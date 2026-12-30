@@ -112,6 +112,8 @@ python scripts/Test-LocalCi.py --suite all
 python scripts/Test-LocalCi.py --group world-backups --group legacy-java
 python scripts/Test-LocalCi.py --facade-group resource-updates --facade-group glass-shell
 python scripts/Test-LocalCi.py --suite wpf --config both
+python scripts/Test-LocalCi.py --suite headless
+python scripts/Test-LocalCi.py --suite headless --facade-group instance-list-scan
 ```
 
 | 选项 | 本地执行内容 |
@@ -119,6 +121,7 @@ python scripts/Test-LocalCi.py --suite wpf --config both
 | `quick` | 文档、许可证、工作流选路与失败状态、CNB 合成数据测试 |
 | `tools` | 迁移选择器、文档检测器、MMC 离线审计、升级凭据与归档拒绝用例 |
 | `migration` | 按宿主注册表运行全部迁移组，Java 进程交接组单独运行。Linux 也能执行本平台适用的迁移用例 |
+| `headless` | 在 .NET 10 上构建独立入口，使用临时游戏目录核对 JSON、编码、错误码、只读性和依赖。Windows 追加 `--facade-group instance-list-scan` 可比较两个 WPF 宿主与同一次构建的命令行程序。详见[第一阶段进度](PHASE1-PROGRESS.md) |
 | `wpf` | 严格编译 WPF 测试工程并执行 STA 资源与交互检查 |
 | `native` | 严格编译依赖与构建工具，编译真实启动器，检查资源、MMC 导出和可选 LegacyLink |
 | `facade` | 从真实 Main 测试宿主枚举本地分组，逐组启动隔离子进程，另含四个显式启动用例 |

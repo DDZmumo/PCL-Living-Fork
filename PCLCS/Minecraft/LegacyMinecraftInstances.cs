@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Threading.Tasks;
 using MeloongCore;
 using MeloongCore.Extensions;
 using Microsoft.VisualBasic;
@@ -16,6 +15,8 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
     where TFolder : LegacyMinecraftFolder<TFolderKind>, new() where TLibrary : LegacyMinecraftLibrary, new()
     where TNetFile : class where TState : struct, Enum where TCard : struct, Enum where TFolderKind : struct, Enum {
     public void InitMcInstanceList(string pathMc, Func<bool> isCanceled) {
+        if (isCanceled()) return;
+        var cancellation = new CatalogCancellation(default, isCanceled);
         var elapsed = Stopwatch.StartNew();
         try {
             // Keep a canceled folder scan from publishing its rows over the new folder.
@@ -23,43 +24,40 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
             List<string> folderList = [];
             if (DirectoryUtils.Exists(pathMc + "versions")) {
                 try {
-                    foreach (DirectoryInfo folder in LegacyMinecraftDirectoryScanner.GetDirectories(pathMc + "versions")) folderList.Add(folder.Name);
-                } catch (Exception ex) {
+                    foreach (DirectoryInfo folder in LegacyMinecraftDirectoryScanner.GetDirectories(pathMc + "versions", cancellation))
+                        folderList.Add(InstanceCatalogReader<TInstance, TState, TCard>.CacheEntry(folder.FullName));
+                } catch (Exception ex) when (ex is not OperationCanceledException) {
                     throw new Exception("无法读取版本文件夹，可能是由于没有权限（" + pathMc + "versions）", ex);
                 }
             }
+            cancellation.Check();
             if (!folderList.Any()) {
                 WriteIni(pathMc + "PCL.ini", "InstanceCache", "");
             } else {
-                int folderListCheck = (int)((Versions.McInstanceCacheVersion + "#" + folderList.Join('#')).GetStableHashCode() % (int.MaxValue - 1));
+                int CacheStamp() => (int)((Versions.McInstanceCacheVersion + "#visibility1#" + folderList.Join('#')).GetStableHashCode() % (int.MaxValue - 1));
                 Dictionary<TCard, List<TInstance>>? result = null;
-                if (!host.ForceRefresh() && Conversion.Val(ReadIni(pathMc + "PCL.ini", "InstanceCache")) == folderListCheck)
-                    result = InitMcInstanceListWithCache(pathMc);
+                if (!host.ForceRefresh() && Conversion.Val(ReadIni(pathMc + "PCL.ini", "InstanceCache")) == CacheStamp())
+                    result = ReadCachedCatalog(pathMc, cancellation);
                 if (result != null) {
                     instances = result;
                 } else {
-                    host.StoreForceRefresh(false);
                     Logger.Info("文件夹列表变更，重载所有版本");
-                    WriteIni(pathMc + "PCL.ini", "InstanceCache", Conversions.ToString(folderListCheck));
-                    instances = InitMcInstanceListWithoutCache(pathMc);
+                    folderList.Clear();
+                    instances = RefreshCatalog(pathMc, cancellation, folderList);
+                    // Only advertise a completed card cache.
+                    WriteIni(pathMc + "PCL.ini", "InstanceCache", Conversions.ToString(CacheStamp()));
+                    host.StoreForceRefresh(false);
                 }
+                cancellation.Check();
                 host.StoreFirstLoad(false);
             }
             if (isCanceled()) return;
-            TInstance? selected = null;
-            if (instances.Any(v => LegacyMinecraftCodes.Number(v.Key) != 6)) {
-                string? savedSelection = ReadIni(pathMc + "PCL.ini", "Version");
-                if (!string.IsNullOrEmpty(savedSelection)) {
-                    selected = instances.Values.SelectMany(items => items)
-                        .FirstOrDefault(item => item.Name == savedSelection && item.StateCode != 0);
-                }
-                selected ??= instances.Where(pair => LegacyMinecraftCodes.Number(pair.Key) != 6)
-                    .SelectMany(pair => pair.Value).FirstOrDefault(item => item.StateCode != 0);
-            }
+            var selection = InstanceCatalogReader<TInstance, TState, TCard>.Select(pathMc, instances,
+                () => ReadIni(Path.Combine(pathMc, "PCL.ini"), "Version"));
             if (isCanceled()) return;
             host.StoreInstances(instances);
-            SelectInstance(selected);
-            if (selected is null) Logger.Info("未找到可用 Minecraft 版本");
+            SelectInstance(selection.Instance);
+            if (selection.Instance is null) Logger.Info("未找到可用 Minecraft 版本");
             if (ReadBoolean("SystemDebugDelay")) host.RandomDelay(200, 3000);
         } catch (Exception ex) {
             if (isCanceled() || ex.IsCanceled()) return;
@@ -75,74 +73,27 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
         }
     }
 
-    // Each batch owns its model and INI lookups. Logo migration uses the existing
-    // per-file writer. Publish, clean ignored folders and run Load() in saved order.
-    private IEnumerable<(string Folder, TInstance Instance, bool Managed, IReadOnlyDictionary<string, string>? Setup)>
-        PrepareInstances(IEnumerable<string> folders, bool cached) {
-        var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 4) };
-        foreach (var batch in folders.Chunk(12)) {
-            var ready = new (TInstance? Instance, bool Managed, IReadOnlyDictionary<string, string>? Setup)[batch.Length];
-            void Prepare(int index) {
-                string path = batch[index];
-                if (!Directory.Exists(path)) return;
-                if (cached && (MmcImportVisibility.IsPrivateReservation(path) || MmcInstanceLifecycleVisibility.IsCompletedQuarantine(path))) return;
-                string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-                bool ignored = FileUtils.Exists(path + ".pclignore");
-                bool skipLegacy = ignored && !host.FirstLoad() ||
-                    !cached && (name is "cache" or "BLClient" or "PCL") && !FileUtils.Exists(path + name + ".json") ||
-                    !LegacyMinecraftDirectoryScanner.HasFiles(DirectoryUtils.GetInfo(path));
-                if (skipLegacy) {
-                    // Incomplete or managed directories must remain visible for recovery.
-                    var inspection = MmcInstanceInspector.Read(path);
-                    if (inspection.IsLegacy && inspection.Management.ObservationComplete) return;
-                }
-                if (!Directory.Exists(path)) return;
-                var instance = host.Instance.CreateInstance(path);
-                // The newly attached provider already probed this root. Only a complete
-                // unmanaged observation may use cached fields. Load revalidates all others.
-                bool managed = skipLegacy || instance.Config.ContextStamp.Kind != MmcConfigurationContextKind.Unmanaged;
-                IReadOnlyDictionary<string, string>? setup = null;
-                if (cached && !managed && !ignored) {
-                    string file = instance.PathVersion + "PCL\\Setup.ini";
-                    setup = host.Instance.ReadIniValues?.Invoke(file);
-                    instance.Logo = host.Instance.ReadVersionLogo(file, instance.LogoForStorage);
-                }
-                ready[index] = (instance, managed, setup);
-            }
-            if (batch.Length == 1) Prepare(0);
-            else Parallel.For(0, batch.Length, options, Prepare);
-            for (int i = 0; i < batch.Length; ++i)
-                if (ready[i].Instance is { } instance) yield return (batch[i], instance, ready[i].Managed, ready[i].Setup);
-        }
-    }
+    public Dictionary<TCard, List<TInstance>>? InitMcInstanceListWithCache(string folder) => ReadCachedCatalog(folder, default);
 
-    public Dictionary<TCard, List<TInstance>>? InitMcInstanceListWithCache(string folder) {
+    private Dictionary<TCard, List<TInstance>>? ReadCachedCatalog(string folder, CatalogCancellation cancellation) {
         Dictionary<TCard, List<TInstance>> results = [];
         try {
             int cardCount = Conversions.ToInteger(ReadIni(folder + "PCL.ini", "CardCount", "-1"));
             if (cardCount == -1) return null;
             for (int i = 0; i < cardCount; i++) {
+                cancellation.Check();
                 TCard cardType = Card(Conversions.ToInteger(ReadIni(folder + "PCL.ini", "CardKey" + (i + 1), ":")));
                 List<TInstance> instanceList = [];
                 var folders = ReadIni(folder + "PCL.ini", "CardValue" + (i + 1), ":")!
-                    .Split(':', StringSplitOptions.RemoveEmptyEntries).Select(name => $"{folder}versions\\{name}\\");
-                foreach (var (versionsFolder, instance, managed, values) in PrepareInstances(folders, cached: true)) {
+                    .Split(':', StringSplitOptions.RemoveEmptyEntries).Select(name => $"{folder}versions{Path.DirectorySeparatorChar}{name}{Path.DirectorySeparatorChar}");
+                foreach (var (_, instance, managed, values) in InstanceCatalogReader<TInstance, TState, TCard>.Prepare(folders, host.Instance, cached: true, cancellation)) {
                     if (managed) {
                         instanceList.Add(instance.Load());
                         continue;
                     }
-                    if (FileUtils.Exists(versionsFolder + ".pclignore")) {
-                        if (host.FirstLoad()) {
-                            Logger.Info($"清理残留的忽略项目：{versionsFolder}");
-                            FileUtils.Delete(versionsFolder + ".pclignore");
-                        } else {
-                            Logger.Info($"跳过要求忽略的项目：{versionsFolder}");
-                            continue;
-                        }
-                    }
                     try {
                         instanceList.Add(instance);
-                        string setup = instance.PathVersion + "PCL\\Setup.ini";
+                        string setup = Path.Combine(instance.PathVersion, "PCL", "Setup.ini");
                         // Resolve the INI context once per row instead of resolving the physical
                         // instance directory again for every cached field. Never retain it across scans.
                         string? Field(string key, string? fallback = null) => values == null
@@ -211,146 +162,22 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
                 if (instanceList.Any()) results.Add(cardType, instanceList);
             }
             return results;
-        } catch (Exception ex) {
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
             Logger.Warn(ex, "读取版本缓存失败");
             return null;
         }
     }
 
-    public Dictionary<TCard, List<TInstance>> InitMcInstanceListWithoutCache(string folder) {
-        List<TInstance> instanceList = [];
-        var folders = LegacyMinecraftDirectoryScanner.GetDirectories(folder + "versions").Select(entry => entry.FullName + "\\");
-        foreach (var (versionFolder, instance, managed, _) in PrepareInstances(folders, cached: false)) {
-            if (managed) {
-                instanceList.Add(instance.Load());
-                continue;
-            }
-            if (FileUtils.Exists(versionFolder + ".pclignore")) {
-                if (host.FirstLoad()) {
-                    Logger.Info($"清理残留的忽略项目：{versionFolder}");
-                    FileUtils.Delete(versionFolder + ".pclignore");
-                } else {
-                    Logger.Info($"跳过要求忽略的项目：{versionFolder}");
-                    continue;
-                }
-            }
-            instanceList.Add(instance);
-            instance.Load();
-        }
-        Dictionary<TCard, List<TInstance>> results = [];
-        try {
-            Dictionary<TCard, List<TInstance>> original = [];
-            List<TInstance> stars = [];
-            foreach (TInstance instance in instanceList.ToList()) {
-                if (!instance.IsStar || instance.CardCode == 1) continue;
-                stars.Add(instance);
-                instanceList.Remove(instance);
-            }
-            if (stars.Any()) original.Add(Card(-1), stars);
-            Filter(ref instanceList, original, [0], 6);
-            Filter(ref instanceList, original, [3], 5);
-            Filter(ref instanceList, original, [6, 7, 8, 9], 2);
-            List<TInstance> useful = [];
-            List<TInstance> rubbish = [];
-            Filter(ref instanceList, [5], rubbish);
-            TInstance? largest = MeloongCore.Extensions.EnumerableExtensions.MaxBy(
-                instanceList.Where(v => v.StateCode == 1 || v.StateCode == 2), v => v.ReleaseTime);
-            if (largest != null && largest.StateCode == 2) {
-                useful.Add(largest);
-                instanceList.Remove(largest);
-            }
-            Filter(ref instanceList, [2], rubbish);
-            Dictionary<string, TInstance> newer = [];
-            List<int> drops = [];
-            foreach (TInstance instance in instanceList) {
-                if (!instance.Version.Valid) continue;
-                if (!drops.Contains(instance.Version.Drop)) drops.Add(instance.Version.Drop);
-                string key = instance.Version.Drop + "-" + instance.StateCode;
-                if (!newer.ContainsKey(key)) {
-                    newer.Add(key, instance);
-                    continue;
-                }
-                if (instance.StateCode == 4) {
-                    if (instance.Version.OptiFineCode > newer[key].Version.OptiFineCode) newer[key] = instance;
-                } else if (instance.ReleaseTime > newer[key].ReleaseTime) newer[key] = instance;
-            }
-            foreach (int drop in drops) {
-                string optifine = drop + "-4", vanilla = drop + "-1";
-                if (newer.ContainsKey(optifine) && newer.ContainsKey(vanilla)) {
-                    TInstance vanillaInstance = newer[vanilla];
-                    TInstance optifineInstance = newer[optifine];
-                    if (vanillaInstance.Version.Drop > optifineInstance.Version.Drop) {
-                        useful.Add(vanillaInstance);
-                        instanceList.Remove(vanillaInstance);
-                    }
-                    useful.Add(optifineInstance);
-                    instanceList.Remove(optifineInstance);
-                } else if (newer.ContainsKey(optifine)) {
-                    useful.Add(newer[optifine]);
-                    instanceList.Remove(newer[optifine]);
-                } else if (newer.ContainsKey(vanilla)) {
-                    useful.Add(newer[vanilla]);
-                    instanceList.Remove(newer[vanilla]);
-                }
-            }
-            rubbish.AddRange(instanceList);
-            if (useful.Any()) original.Add(Card(3), useful);
-            if (rubbish.Any()) original.Add(Card(4), rubbish);
-            foreach (KeyValuePair<TCard, List<TInstance>> pair in original) {
-                foreach (TInstance instance in pair.Value) {
-                    TCard realType = instance.CardCode == 0 || LegacyMinecraftCodes.Number(pair.Key) == -1 ? pair.Key : instance.DisplayType;
-                    if (!results.ContainsKey(realType)) results.Add(realType, []);
-                    results[realType].Add(instance);
-                }
-            }
-        } catch (Exception ex) {
-            results.Clear();
-            Logger.Error(ex, "分类版本列表失败");
-        }
-        Dictionary<TCard, List<TInstance>> sorted = [];
-        foreach (int rule in new[] { -1, 2, 3, 4, 5, 6, 1 }) {
-            if (results.ContainsKey(Card(rule))) sorted.Add(Card(rule), results[Card(rule)]);
-        }
-        results = sorted;
-        foreach (int code in new[] { -1, 2, 3, 4, 5 }) {
-            TCard cardType = Card(code);
-            if (!results.ContainsKey(cardType)) continue;
-            int ComponentCode(TInstance instance) {
-                if (instance.Version.ForgelikeCode > 0) return instance.Version.ForgelikeCode;
-                if (instance.Version.HasOptiFine) return instance.Version.OptiFineCode;
-                return 0;
-            }
-            results[cardType] = LegacyMinecraftListOrder.SortByComparison(results[cardType], (left, right) => {
-                if ((left.ReleaseTime.Year >= 2000 || right.ReleaseTime.Year >= 2000) && left.ReleaseTime != right.ReleaseTime)
-                    return left.ReleaseTime > right.ReleaseTime;
-                foreach (ModLoaders loader in new[] { ModLoaders.Fabric, ModLoaders.NeoForge, ModLoaders.Forge }) {
-                    if (left.Version.ModLoaders.HasFlagF(loader) != right.Version.ModLoaders.HasFlagF(loader)) return left.Version.ModLoaders.HasFlagF(loader);
-                }
-                if (left.Version.HasOptiFine != right.Version.HasOptiFine) return left.Version.HasOptiFine;
-                if (left.Version.ModLoaders.HasFlagF(ModLoaders.LiteLoader) != right.Version.ModLoaders.HasFlagF(ModLoaders.LiteLoader)) return left.Version.ModLoaders.HasFlagF(ModLoaders.LiteLoader);
-                if (ComponentCode(left) != ComponentCode(right)) return ComponentCode(left) > ComponentCode(right);
-                return Operators.CompareString(left.Name, right.Name, false) > 0;
-            });
-        }
+    public Dictionary<TCard, List<TInstance>> InitMcInstanceListWithoutCache(string folder) => RefreshCatalog(folder, default);
+
+    private Dictionary<TCard, List<TInstance>> RefreshCatalog(string folder, CatalogCancellation cancellation, List<string>? observed = null) {
+        var results = InstanceCatalogReader<TInstance, TState, TCard>.Read(folder, host.Instance, cancellation, observed);
         WriteIni(folder + "PCL.ini", "CardCount", Conversions.ToString(results.Count));
         for (int i = 0; i < results.Count; i++) {
             WriteIni(folder + "PCL.ini", "CardKey" + (i + 1), Conversions.ToString(LegacyMinecraftCodes.Number(results.Keys.ElementAt(i))));
-            string value = "";
-            foreach (TInstance instance in results.Values.ElementAt(i)) value += instance.Name + ":";
+            string value = string.Join(":", results.Values.ElementAt(i).Select(instance => instance.Name)) + ":";
             WriteIni(folder + "PCL.ini", "CardValue" + (i + 1), value);
         }
         return results;
-    }
-
-    private static void Filter(ref List<TInstance> instances, Dictionary<TCard, List<TInstance>> target, int[] formula, int cardType) {
-        List<TInstance> keep = instances.Where(v => formula.Contains(v.StateCode)).ToList();
-        if (keep.Any()) {
-            target.Add(Card(cardType), keep);
-            instances = instances.Except(keep).ToList();
-        }
-    }
-    private static void Filter(ref List<TInstance> instances, int[] formula, List<TInstance> keep) {
-        keep.AddRange(instances.Where(v => formula.Contains(v.StateCode)));
-        if (keep.Any()) instances = instances.Except(keep).ToList();
     }
 }

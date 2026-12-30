@@ -9,6 +9,9 @@ flowchart TD
     Main[Main：程序入口与现有页面] --> Presentation[Presentation：控件、动画、窗口表现]
     Main --> Wpf[PCLLF.WPF.Core：Windows / WPF 适配]
     Main --> Core[PCLLF.Core 项目：PCLCS.dll]
+    Headless[PCLLF.Headless：只读实例目录查询] --> Core
+    Classic[经典 Main] --> Core
+    Core --> Mmc[PCLLF.MMCC.Core]
     Main --> WorldWpf[PCLLF.WorldPreview.Wpf]
     WorldWpf --> SchematicKit
     WorldWpf --> Wpf
@@ -23,6 +26,7 @@ flowchart TD
 | 工程 | 框架 / 程序集 | 源码职责 |
 | --- | --- | --- |
 | [Core](../modern/Core/PCLLF.Core.csproj) | `net10.0` / `PCLCS.dll` | `PCLCS` 下的模型、规则、启动与下载引擎、设置、任务、文件事务 |
+| [Headless](../PCLLF.Headless/PCLLF.Headless.csproj) | `net10.0` / `PCLLF.Headless.dll` | 仅引用 Core。接收目录参数，输出实例目录快照，见[三端验证](PHASE1-PROGRESS.md) |
 | [WPF 适配](../PCLLF.WPF.Core/PCLLF.WPF.Core.csproj) | `net10.0-windows` / `PCLLF.WPF.Core.dll` | `PCLLF.WPF.Core` 下的页面控制器、WPF 契约、图像解码及 Windows 服务 |
 | [Presentation](../modern/Presentation/PCLLF.Presentation.Modern.csproj) | `net10.0-windows` / `PCLLF.Presentation.dll` | `presentation` 与 `modern/Presentation/NativeWpf` 的控件、主题、动画和旧窗口流程 |
 | [Main](../modern/Main/PCL-Living-Fork.Modern.csproj) | `net10.0-windows` / `LivingPCL.dll` | WPF 入口、业务宿主装配、页面与原生事件兼容层 |
@@ -85,7 +89,7 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 - 账号仍使用现行注册表隔离与事务规则，`Setup.ini`、游戏目录、备份位置和用户偏好保持兼容。
 - 任务取消后，等待实际写入、流关闭、回滚及 worker 收尾完成，才能释放实例占用；界面关闭或进度停止不等于业务结束。
 - 实例切换不改变正在执行操作的目标；游戏退出后的备份、个人设置与 Quick Play 收尾仍以真实进程状态为准。
-- 四个 Core 嵌入资源继续由 `PCLCS.dll` 持有；Main 的 WPF pack URI、WithEvents 事件绑定和原生资源保持现有规则。
+- 七个 Core 嵌入资源继续由 `PCLCS.dll` 持有。Main 的 WPF pack URI、WithEvents 事件绑定和原生资源保持现有规则。
 - 完整新 UI 上线时需整体核对功能入口、键盘操作、深浅色、最小窗口尺寸、任务进度、错误反馈和取消恢复，不能仅凭编译通过替代验收。
 
 详细行为契约见 [文件任务与导航](file-task-progress-and-navigation.md)、[账号存储](microsoft-account-storage.md)、[整合包更新](modpack-update-ownership.md)和 [主题与更新](theme-and-update-channels.md)。
@@ -104,6 +108,6 @@ dotnet run --project tests/PCLLF.Native.Facade.Tests --configuration Debug --no-
 
 纯业务测试现在引用 Core 工程，避免测试用源码副本与产品程序集脱节。`foundation` 组约束 Core 依赖和资源归属；WPF 组件测试核对适配库单向引用、真实图像解码和资源原始字节；Native facade 使用实际 Main 与新依赖图验证页面、任务和业务适配。
 
-Core 的四个嵌入资源通过 [编译器响应文件](../modern/Core/CoreResources.rsp)声明，保留原始反斜线名称及大小写，防止构建工具在 Linux 上将逻辑名称改为路径分隔符。资源文件与响应文件均进入增量编译输入；更换资源时需同时维护该清单。Windows 与 Linux 的业务 CI 都检查实际 DLL 中的精确名称及 Shared 读取入口，不把名称归一化后计为通过。
+Core 的六个兼容资源通过[编译器响应文件](../modern/Core/CoreResources.rsp)声明，保留原始反斜线名称及大小写，防止构建工具在 Linux 上将逻辑名称改为路径分隔符。英文语言包由[工程文件](../modern/Core/PCLLF.Core.csproj)作为第七个资源嵌入。更换兼容资源时应同时核对响应文件及增量编译输入。清单核对使用实际 DLL 中的精确名称。
 
 普通本地测试使用自有临时数据。`PCL_NATIVE_REPOSITORY_ROOT` 必须指向真实源码工作树，供 facade 的 `review-fixes` 组检查当前工作流。`account-ui` 需单独选择，默认 facade 不运行它；真实注册表迁移的 `registry-data`、冷启动与升级 smoke 仍要求其声明的隔离 CI 环境，不能通过伪造环境变量运行。GUI 组件、冷启动、真实账号、游戏启动和发布包的证据分别报告，命令存在不表示某次提交已通过这些检查。

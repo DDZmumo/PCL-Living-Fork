@@ -50,7 +50,7 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
             MmcIniConfiguration.WithInstanceContext(Config, () => {
                 string? custom = Ini("CustomInfo");
                 if (!string.IsNullOrEmpty(custom)) Info = custom;
-                Logo = host.ReadVersionLogo(PathVersion + "PCL\\Setup.ini", "");
+                Logo = host.ReadVersionLogo(Path.Combine(PathVersion, "PCL", "Setup.ini"), "");
             });
             if (string.IsNullOrEmpty(Logo)) Logo = host.ImagePath() + (StateCode == 6 ? "Blocks/Anvil.png" : StateCode == 9 ? "Blocks/Fabric.png" : "Blocks/Grass.png");
             return true;

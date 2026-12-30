@@ -145,7 +145,14 @@ public static partial class MmcIniConfiguration {
         string temporary = file + ".preferences-" + Guid.NewGuid().ToString("N"); byte[] content = new UTF8Encoding(false).GetBytes(text);
         if (content.Length > MmcManagementReader.MaximumDocumentBytes) throw new IOException("实例 INI 写入超过预算。");
         MmcDurableFiles.WriteNew(temporary, content);
-        if (MmcInstancePaths.Attributes(file) is null) File.Move(temporary, file, false); else File.Replace(temporary, file, null, false);
+        try {
+            if (MmcInstancePaths.Attributes(file) is null) File.Move(temporary, file, false);
+            else File.Replace(temporary, file, null, false);
+        } catch {
+            // WriteNew succeeded, but publication did not. Leave the original setup intact.
+            try { File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
         if (MmcDurableFiles.Observe(file) != MmcDurableFiles.Hash(content)) throw new IOException("实例 INI 写入后校验失败。");
     }
 }

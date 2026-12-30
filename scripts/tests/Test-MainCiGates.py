@@ -34,7 +34,7 @@ def main():
              "gate": "LF CSharp NET10 WPF product and original consumer acceptance / Native product gate"}
     for key, expected in names.items():
         assert jobs[key]["name"] == expected, "main ruleset requires " + expected
-    assert set(jobs) == {*names, "release"}
+    assert set(jobs) == {*names, "release", "headless"}
     assert "if" not in jobs["scope"] and jobs["gate"]["if"] == "always()"
     assert "&& '0' || '2'" in jobs["scope"]["steps"][0]["with"]["fetch-depth"], "Push needs all version tags"
     assert set(jobs["gate"]["needs"]) == set(jobs) - {"gate"}
@@ -42,26 +42,32 @@ def main():
     assert not any("strategy" in job or "continue-on-error" in job for job in jobs.values())
     assert jobs["wpf"]["runs-on"] == "windows-latest"
     commands = [step["run"] for step in jobs["wpf"]["steps"] if "run" in step]
-    assert len(commands) == 1 and "dotnet build modern/Main/PCL-Living-Fork.Modern.csproj -c Release" in commands[0]
+    assert commands == ["python scripts/Test-LocalCi.py --config Release --suite facade --facade-group instance-list-scan"]
+    assert jobs["scope"]["outputs"]["headless"] == "${{ toJSON(steps.plan.outputs.wpf == 'true' || steps.plan.outputs.release == 'true') }}"
+    assert jobs["headless"]["runs-on"] == "ubuntu-latest"
+    assert jobs["headless"]["steps"][0]["with"]["submodules"] == "true"
+    commands = [step["run"] for step in jobs["headless"]["steps"] if "run" in step]
+    assert commands == ["env -u DISPLAY -u WAYLAND_DISPLAY python3 scripts/Test-LocalCi.py --suite headless"]
     assert not any("secrets" in job for key, job in jobs.items() if key != "release")
     release = jobs["release"]
     assert release["uses"] == "./.github/workflows/native-main.yml"
     assert "refs/heads/main" in release["if"] and "github.event_name == 'push'" in release["if"]
     guard = jobs["gate"]["steps"][-1]
     assert guard["env"]["SELECTION_RESULT"] == "${{ needs.scope.result }}"
-    assert "scripts/Check-CiGate.py" in guard["run"] and "for job in WPF CNB RELEASE" in guard["run"]
-    for job in ("wpf", "cnb", "release"):
+    assert "scripts/Check-CiGate.py" in guard["run"] and "for job in WPF HEADLESS CNB RELEASE" in guard["run"]
+    for job in ("wpf", "headless", "cnb", "release"):
         assert jobs[job]["needs"] == "scope"
         assert "needs.scope.outputs." + job + " == 'true'" in jobs[job]["if"]
         assert guard["env"][job.upper()+"_SELECTED"] == "${{ needs.scope.outputs."+job+" }}"
         assert guard["env"][job.upper()+"_RESULT"] == "${{ needs."+job+".result }}"
-    checks = len(names)
+    checks = len(names) + 1
     main_ref = "refs/heads/main"
     for event in ("pull_request", "merge_group"):
         for paths, expected in (
             (["README.md", "docs/assets/card.svg"], {"docs"}),
             (["scripts/Sync-CnbRelease.py"], {"cnb"}),
             (["docs/example.md", "modern/Main/FormMain.xaml.cs"], {"wpf"}),
+            (["PCLLF.Headless/Program.cs", "scripts/Test-Headless.py"], {"wpf"}),
             (["global.json", "scripts/Test-CnbTrigger.py"], {"wpf", "cnb"}),
             (["arbitrary/unknown"], {"wpf"}),
             (["docs/tool.py"], {"wpf"}),
@@ -86,14 +92,21 @@ def main():
     assert "workflow_dispatch" in steps["interaction"]["if"]
     assert "Run actual Main facade feature groups" not in str(native)
     assert "--groups registry-data" in str(native)
+    scan = steps["instance_scan"]
+    assert "steps.facade.outcome == 'success'" in scan["if"]
+    assert "dotnet build PCLLF.Headless/PCLLF.Headless.csproj" in scan["run"]
+    assert "$env:PCLLF_HEADLESS_EXE = (Resolve-Path" in scan["run"] and "net10.0/PCLLF.Headless.exe" in scan["run"]
+    assert "--no-build -- --groups instance-list-scan" in scan["run"]
     assert "--windows-links-only" in str(native) and "Test-MigrationResourcePaths.ps1" in str(native)
     assert "actions/setup-java" not in str(native)
     local = runpy.run_path(str(ROOT / "scripts/Test-LocalCi.py"))
+    assert "headless" in local["SUITES"] and local["HEADLESS"] == Path("PCLLF.Headless/PCLLF.Headless.csproj")
+    assert local["MAIN"] == "modern/Main/PCL-Living-Fork.Modern.csproj"
     assert {"launcher-lifecycle", "launch-process", "account-ui", "glass-window", "updater", "pack-root-install",
             "classic-shell", "onboarding-backend", "resource-detail-loader-filters"}.issubset(local["REVIEW"])
     assert set(local["EXPLICIT"]) == {"glass-onboarding-tour", "launch-relaunch", "mmc-launch-replay", "mmc-phase2-launch"}
     assert "registry-data" not in local["REVIEW"]
-    checks += 5
+    checks += 7
     assert reusable["jobs"]["native-upgrade"]["needs"] == "native"
     package = steps["public_slim"]["run"]
     for term in ("-OfficialRelease", "if ($publishPackage)", "'public-prerelease'", "'public-release'",

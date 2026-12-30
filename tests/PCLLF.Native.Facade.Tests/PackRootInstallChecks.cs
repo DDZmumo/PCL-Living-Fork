@@ -46,8 +46,44 @@ internal static partial class PackRootInstallChecks
             ModpackUpdateCleanup.TerminateChild("Pack root-install failed with all live context retained: " + error);
         }
     }
+    private static void CheckOverrideSetup(string root) {
+        string source = Path.Combine(root, "overrides-source");
+        string target = Path.Combine(root, "overrides-target");
+        string original = Path.Combine(Directory.CreateDirectory(Path.Combine(source, "PCL")).FullName, "Setup.ini");
+        string setup = Path.Combine(Directory.CreateDirectory(Path.Combine(target, "PCL")).FullName, "Setup.ini");
+        byte[] bytes = Encoding.UTF8.GetBytes("VersionArgumentIndieV2:False\r\nIsStar:True\r\nUnknownPackRoot:keep\r\n");
+        File.WriteAllBytes(original, bytes);
+        ModBase.WriteIni(setup, "UnknownPackRoot", "old");
+        void Apply() => Native.Call(typeof(ModModpack), "CopyOverrideDirectory", null, source, target, null, null, null);
+        string version = Path.Combine(target, Path.GetFileName(target) + ".json");
+        File.WriteAllText(version, "{}");
+        using (var held = File.Open(version, FileMode.Open, FileAccess.Read, FileShare.None)) {
+            var release = Task.Run(async () => { await Task.Delay(80); held.Dispose(); });
+            try { Apply(); } finally { release.GetAwaiter().GetResult(); }
+        }
+        Native.Check(File.ReadAllBytes(original).SequenceEqual(bytes), "Override installation rewrote the source setup.");
+        Native.Check(ModBase.ReadIni(setup, "UnknownPackRoot") == "keep" &&
+            ModBase.ReadIni(setup, "VersionArgumentIndie") == "1" &&
+            ModBase.ReadIni(setup, "VersionArgumentIndieV2") == "True" && ModBase.ReadIni(setup, "IsStar") == "False" &&
+            File.ReadAllText(setup).Contains("UnknownPackRoot:keep"), "Setup publication lost pack keys or exposed stale cached preferences.");
+        var installed = File.ReadAllBytes(setup);
+        File.WriteAllText(version, "{");
+        bool denied = false;
+        try { Apply(); } catch (IOException) { denied = true; }
+        Native.Check(denied && File.ReadAllBytes(setup).SequenceEqual(installed), "Invalid version metadata bypassed setup admission.");
+        File.WriteAllText(version, "{}");
+        using (var held = File.Open(setup, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+            denied = false;
+            try { Apply(); } catch (IOException) { denied = true; }
+            Native.Check(denied, "A locked setup was overwritten.");
+        }
+        Native.Check(!Directory.EnumerateFiles(Path.GetDirectoryName(setup)!, "Setup.ini.preferences-*").Any() &&
+            File.ReadAllBytes(setup).SequenceEqual(installed), "Failed setup replacement left temporary files or changed live preferences.");
+    }
+
     private static void Scenarios(PackRootInstallChecksScope scope)
     {
+        CheckOverrideSetup(scope.Root);
         byte[] outside = Encoding.UTF8.GetBytes("unrelated-guid-sibling-must-survive");
         string sibling = Path.Combine(scope.Root, "unrelated.txt"); File.WriteAllBytes(sibling, outside);
         var success = scope.Case("RootSuccess-1.20.1");
@@ -59,6 +95,8 @@ internal static partial class PackRootInstallChecks
         Check("real-game-plan", game.Name == "游戏安装" && game.Loaders.Count >= 6 && game.Loaders.Any(loader => loader.Name == "安装游戏") && game.Loaders.Any(loader => loader.Name == "记录安装清单") && scope.InstallGameCalls == 1 && scope.LibraryAnalyses >= 2 && scope.AssetAnalyses == 1);
         string folder = success.Folder;
         Check("pack-bytes", File.ReadAllText(Path.Combine(folder,"options.txt")) == "gamma:1.0" && File.ReadAllText(Path.Combine(folder,"config","root.txt")) == "actual-hmcl-overrides" && ModBase.ReadIni(Path.Combine(folder,"PCL","Setup.ini"),"VersionArgumentIndieV2") == "True");
+        Native.Check(ModBase.ReadIni(Path.Combine(folder, "PCL", "Setup.ini"), "UnknownPackRoot") == "keep",
+            "The live install lost the pack's setup while writing the game metadata.");
         JObject json = JObject.Parse(File.ReadAllText(Path.Combine(folder,success.Name+".json")));
         Check("game-json", json["id"]?.ToString() == success.Name && json["clientVersion"]?.ToString() == "1.20.1" && json["mainClass"]?.ToString() == "fixture.NotExecutableMain" && json["inheritsFrom"] is null && json["libraries"] is JArray { Count:1 });
         Check("client-jar", File.ReadAllBytes(Path.Combine(folder,success.Name+".jar")).SequenceEqual(scope.JarBytes));
