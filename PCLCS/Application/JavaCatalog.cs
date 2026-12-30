@@ -56,10 +56,8 @@ public static class JavaCatalog {
         return Choose(runtimes.Where(j => j.Version.Major >= minimumMajor), preference, preferHotSpot: false);
     }
 
-    // Use the desktop game's requirements without initializing desktop settings, discovery or downloads.
-    // A CLI path restricts the candidate set. It does not waive a loader's upper bound.
-    internal static JavaInstallation? SelectForInstance(IEnumerable<JavaInstallation> runtimes, JavaPreference preference,
-        McVersion version, JObject metadata, JObject? jarVersion = null) {
+    // Both hosts need the inferred minimum even if the manifest lacks javaVersion.
+    public static MeloongCore.ValueRange<Version> Requirements(McVersion version, JObject metadata, JObject? jarVersion = null) {
         var service = new LegacyJavaService<McVersion>(new() {
             ReadInteger = (_, _) => 0, IsNideLogin = () => false,
             Version = current => current, ReleaseTime = current => current.ReleaseTime,
@@ -70,8 +68,15 @@ public static class JavaCatalog {
         // LF infers older Minecraft requirements from the game version. Keep an explicit
         // manifest floor as well, including values below the desktop component threshold.
         int minimum = (int?)metadata["javaVersion"]?["majorVersion"] ?? (int?)jarVersion?["java_version"] ?? 0;
+        return minimum <= 0 ? range : range.Intersect(MeloongCore.ValueRange<Version>.AtLeast(new Version(minimum, 0)));
+    }
+
+    // An explicit path restricts the candidate set. It does not waive a loader's upper bound.
+    public static JavaInstallation? SelectForInstance(IEnumerable<JavaInstallation> runtimes, JavaPreference preference,
+        McVersion version, JObject metadata, JObject? jarVersion = null) {
+        var range = Requirements(version, metadata, jarVersion);
         bool? supportsX86 = null;
-        var supported = runtimes.Where(j => j.Version.Major >= minimum && range.Contains(j.Version) &&
+        var supported = runtimes.Where(j => range.Contains(j.Version) &&
             (j.Architecture != "x86" || !OperatingSystem.IsWindows() ||
                 (supportsX86 ??= LegacyWindowsNatives.SupportsX86(metadata))));
         return Choose(supported, preference, preferHotSpot: preference.GarbageCollector != 3);

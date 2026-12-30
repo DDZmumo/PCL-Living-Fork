@@ -6,6 +6,10 @@ namespace PCLCS.Applications;
 
 public sealed record GameProcessResult(int ProcessId, int ExitCode, bool Ready);
 
+/// <summary>Borrowed output from one pipe. The two pipes may report concurrently.
+/// An empty span marks EOF. A sink must redact credentials before displaying or retaining text.</summary>
+public delegate void GameOutputSink(bool standardError, ReadOnlySpan<char> text);
+
 public static class GameProcessRunner {
     private const string AnimationReady = "Found animation info";
 
@@ -28,7 +32,11 @@ public static class GameProcessRunner {
         return create(start) ?? throw new IOException("未能创建游戏进程。");
     }
 
-    public static async Task<GameProcessResult> RunAsync(LaunchLifetime lifetime, ProcessStartInfo start, CancellationToken token) {
+    public static Task<GameProcessResult> RunAsync(LaunchLifetime lifetime, ProcessStartInfo start, CancellationToken token) =>
+        RunAsync(lifetime, start, token, null);
+
+    public static async Task<GameProcessResult> RunAsync(LaunchLifetime lifetime, ProcessStartInfo start, CancellationToken token,
+        GameOutputSink? output) {
         Process? game = null;
         MmcSessionProcessTree? tree = null;
         Task? inheritedPipes = null;
@@ -71,7 +79,7 @@ public static class GameProcessRunner {
             }, token);
             lifetime.Created(gameId = game.Id);
             var result = await ObserveAsync(lifetime, game, WaitForGames(), Terminate, token, tree?.DirectPipes,
-                tree == null ? pending => inheritedPipes = pending : null).ConfigureAwait(false);
+                tree == null ? pending => inheritedPipes = pending : null, output).ConfigureAwait(false);
             return result with { ProcessId = gameId, ExitCode = gameExit!.Value };
         } finally {
             try {
@@ -96,7 +104,7 @@ public static class GameProcessRunner {
     // Neither the raw output nor an unbounded line is ever retained for the result.
     private static async Task<GameProcessResult> ObserveAsync(LaunchLifetime lifetime, Process game, Task exited,
         Action terminate, CancellationToken token, (StreamReader Output, StreamReader Error)? pipes = null,
-        Action<Task>? deferInheritedPipes = null) {
+        Action<Task>? deferInheritedPipes = null, GameOutputSink? output = null) {
         // Without an owned job, an orphan may still have an inherited pipe. Never
         // signal a guessed successor PID or the launcher's own Unix process group.
         TaskCompletionSource? stopping = deferInheritedPipes == null ? null : new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -108,12 +116,23 @@ public static class GameProcessRunner {
         using var stop = token.Register(StopObserved);
         lifetime.ArmCancellation(StopObserved);
         int ready = 0;
-        async Task Drain(StreamReader reader) {
+        async Task Drain(StreamReader reader, bool error) {
+            var sink = output;
+            void Forward(ReadOnlySpan<char> text) {
+                if (sink == null || token.IsCancellationRequested || stopping?.Task.IsCompleted == true) return;
+                try { sink(error, text); }
+                catch (Exception ex) {
+                    // Losing a log consumer must never stop pipe drainage or kill the game.
+                    sink = null;
+                    Trace.TraceWarning("Game output observer: {0}", ex.GetType().Name);
+                }
+            }
             try {
                 char[] buffer = new char[4096];
                 var detector = new ReadinessDetector();
                 int read;
                 while ((read = await reader.ReadAsync(buffer).ConfigureAwait(false)) > 0) {
+                    Forward(buffer.AsSpan(0, read));
                     if (Volatile.Read(ref ready) != 0 || token.IsCancellationRequested || stopping?.Task.IsCompleted == true ||
                         !detector.Append(buffer.AsSpan(0, read)))
                         continue;
@@ -121,13 +140,14 @@ public static class GameProcessRunner {
                     lifetime.Ready();
                     lifetime.EndLaunch();
                 }
+                Forward(default);
             } catch {
                 // A child blocked on a failed pipe cannot finish while we await the other pipe.
                 terminate();
                 throw;
             }
         }
-        var drained = Task.WhenAll(Drain(pipes?.Output ?? game.StandardOutput), Drain(pipes?.Error ?? game.StandardError));
+        var drained = Task.WhenAll(Drain(pipes?.Output ?? game.StandardOutput, false), Drain(pipes?.Error ?? game.StandardError, true));
         if (stopping == null) await Task.WhenAll(exited, drained).ConfigureAwait(false);
         else {
             await exited.ConfigureAwait(false);

@@ -50,9 +50,8 @@ public sealed partial class InstalledGameService(LauncherSession session, Launch
             void ValidateTarget() {
                 token.ThrowIfCancellationRequested();
                 versionBinding.Validate();
-                if (MmcInstancePaths.Attributes(workspace.Resolve("versions", options.Instance, ".pclignore")) != null)
-                    throw new IOException("版本尚未安装完成。");
-                VerifyTransactions(version, token);
+                workspace.Resolve("versions", options.Instance, ".pclignore");
+                VerifyOrdinaryInstance(version, token);
                 if (backups.HasPendingRecovery(target, token))
                     throw new IOException("存在未完成的存档恢复，请先处理后再启动。");
             }
@@ -66,7 +65,7 @@ public sealed partial class InstalledGameService(LauncherSession session, Launch
                 ?? throw new InvalidOperationException("Java 版本不符合要求。");
             if (java != initial) profile = Profile(java);
             InstalledProfile Profile(JavaInstallation selected) => InstanceCatalogService.Open(workspace, options.Instance,
-                rules => Matches(rules, selected.Architecture), PlatformName, selected.Architecture == "x86", token);
+                RulesFor(selected).Matches, PlatformName, selected.Architecture == "x86", token);
             string entry = (string?)profile.Metadata["mainClass"] ?? throw new InvalidDataException("缺少游戏入口。");
             if (!Regex.IsMatch(entry, @"\A[\w$]+(?:\.[\w$]+)*\z")) throw new InvalidDataException("游戏入口无效。");
             var player = OfflineLoginPolicy.Authorize(options.Player, profile.Version.Vanilla, false);
@@ -104,7 +103,12 @@ public sealed partial class InstalledGameService(LauncherSession session, Launch
         } finally { lifetime.EndLaunch(); }
     }
 
-    private static void VerifyTransactions(string version, CancellationToken token) {
+    /// <summary>Read-only admission check shared by hosts that already hold the launch reservation.</summary>
+    public static void VerifyOrdinaryInstance(string version, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        MmcInstanceCapabilities.RequireLegacy(version, "普通启动");
+        if (MmcInstancePaths.Attributes(Path.Combine(version, ".pclignore")) != null)
+            throw new IOException("版本尚未安装完成。");
         // Only expose Pending's path callback. The desktop reader skips oversized
         // journals, which cannot prove that a headless launch is safe to proceed.
         var reader = new PackUpdateEngine<MmcPackageUpdateFile, MmcPackageUpdatePackage, MmcPackageUpdateChange,
@@ -140,10 +144,16 @@ public sealed partial class InstalledGameService(LauncherSession session, Launch
     private async Task Verify(LegacyMinecraftLibrary file, CancellationToken token) {
         token.ThrowIfCancellationRequested();
         workspace.Check(file.LocalPath);
-        await using var input = File.OpenRead(file.LocalPath);
-        if (file.Size > 0 && input.Length != file.Size) throw new InvalidDataException("支持库大小不符。");
-        if (!string.IsNullOrEmpty(file.SHA1) && !string.Equals(
-            Convert.ToHexString(await SHA1.HashDataAsync(input, token).ConfigureAwait(false)), file.SHA1, StringComparison.OrdinalIgnoreCase))
+        await VerifyFileAsync(file.LocalPath, file.Size > 0 ? file.Size : null, file.SHA1, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Check a manifest entry after the host has validated the file's location.</summary>
+    public static async Task VerifyFileAsync(string path, long? size, string? sha1, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        await using var input = File.OpenRead(path);
+        if (size.HasValue && input.Length != size.Value) throw new InvalidDataException("支持库大小不符。");
+        if (!string.IsNullOrEmpty(sha1) && !string.Equals(
+            Convert.ToHexString(await SHA1.HashDataAsync(input, token).ConfigureAwait(false)), sha1, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("游戏文件校验失败。");
     }
 

@@ -130,7 +130,7 @@ public sealed class LaunchLifetime {
     public Task Settled => settled.Task;
     public bool CancellationRequested { get { lock (Gate) return requested; } }
     internal bool StopRequested { get { lock (Gate) return stopRequested; } }
-    internal bool PreserveNativeDirectory { get; private set; }
+    public bool PreserveNativeDirectory { get; private set; }
 
     internal LaunchLifetime(LauncherSession owner, InstanceReservation lease, LaunchLocation target) {
         this.owner = owner;

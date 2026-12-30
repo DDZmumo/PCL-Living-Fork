@@ -7,39 +7,57 @@ using PCLLF.MMCC.Core;
 
 namespace PCLCS.Applications;
 
-public sealed partial class InstalledGameService {
-    private static bool Matches(JToken? rules, string? arch) {
+/// <summary>Manifest rules and token expansion shared by launchers. Every host supplies its actual features.</summary>
+public sealed class GameManifestRules(string platform, string? architecture, bool demo = false, bool customResolution = false) {
+    private readonly string? arch = WindowsJavaDiscovery.Architecture(architecture);
+
+    private bool Feature(string name) => name switch {
+        "is_demo_user" => demo,
+        "has_custom_resolution" => customResolution,
+        _ => false
+    };
+
+    public bool Matches(JToken? rules) {
         if (rules == null) return true;
         if (rules is not JArray array) throw new InvalidDataException("版本规则无效。");
         bool allowed = false;
         foreach (var rule in array) {
             if (rule["os"] is JObject os) {
-                if (os["name"] is { } name && name.ToString() != PlatformName) continue;
-                if (os["arch"] is { } architecture && WindowsJavaDiscovery.Architecture(architecture.ToString()) != arch) continue;
+                if (os["name"] is { } name && name.ToString() != platform) continue;
+                if (os["arch"] is { } required && WindowsJavaDiscovery.Architecture(required.ToString()) != arch) continue;
                 if (os["version"] is { } version && !Regex.IsMatch(Environment.OSVersion.Version.ToString(), version.ToString(),
                     RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250))) continue;
             }
             if (rule["features"] is JObject features &&
-                features.Properties().Any(p => p.Value.Type != JTokenType.Boolean || (bool)p.Value != (p.Name == "has_custom_resolution")))
+                features.Properties().Any(p => p.Value.Type != JTokenType.Boolean || (bool)p.Value != Feature(p.Name)))
                 continue;
             allowed = (string?)rule["action"] == "allow";
         }
         return allowed;
     }
 
-    private static IEnumerable<string> Tokens(JToken? args, string? arch) {
+    public IEnumerable<string> Tokens(JToken? args) {
         if (args == null) yield break;
         if (args is not JArray array) throw new InvalidDataException("启动参数格式无效。");
         foreach (JToken item in array) {
             JToken value = item;
             if (item is JObject group) {
-                if (!Matches(group["rules"], arch)) continue;
+                if (!Matches(group["rules"])) continue;
                 value = group["value"] ?? throw new InvalidDataException("缺少启动参数。");
             }
             foreach (var token in value is JArray values ? values.Children() : new[] { value }.AsEnumerable())
                 yield return token.Type == JTokenType.String ? token.ToString() : throw new InvalidDataException("启动参数无效。");
         }
     }
+
+    public static string Expand(string argument, IReadOnlyDictionary<string, string> properties) =>
+        Regex.Replace(argument, @"\$\{([^}]+)\}", match =>
+            properties.TryGetValue(match.Groups[1].Value, out var value) ? value : throw new InvalidDataException("未识别的启动占位符。"));
+}
+
+public sealed partial class InstalledGameService {
+    private static GameManifestRules RulesFor(JavaInstallation java) =>
+        new(PlatformName, java.Architecture, customResolution: true);
 
     private void VerifyWorld(string game, string world) =>
         QuickPlayWorldRules.WorldPath(game, world, (_, path) => workspace.Check(Path.Combine(path, "level.dat")));
@@ -63,12 +81,12 @@ public sealed partial class InstalledGameService {
             ["library_directory"] = Path.Combine(root, "libraries"), ["classpath"] = classpath, ["classpath_separator"] = Path.PathSeparator.ToString(),
             ["resolution_width"] = pixels.Width.ToString(CultureInfo.InvariantCulture), ["resolution_height"] = pixels.Height.ToString(CultureInfo.InvariantCulture)
         };
-        string Expand(string arg) => Regex.Replace(arg, @"\$\{([^}]+)\}", match =>
-            properties.TryGetValue(match.Groups[1].Value, out var value) ? value : throw new InvalidDataException("未识别的启动占位符。"));
+        var rules = RulesFor(java);
+        string Expand(string arg) => GameManifestRules.Expand(arg, properties);
         var start = new ProcessStartInfo(java.Executable) { UseShellExecute = false, WorkingDirectory = game, CreateNoWindow = true };
         var args = start.ArgumentList;
         args.Add("-Xmx" + request.MemoryMiB.ToString(CultureInfo.InvariantCulture) + "m");
-        foreach (var arg in Tokens(json["arguments"]?["jvm"], java.Architecture)) {
+        foreach (var arg in rules.Tokens(json["arguments"]?["jvm"])) {
             if (arg.StartsWith('@') || arg.StartsWith("-javaagent:", StringComparison.OrdinalIgnoreCase) ||
                 arg.StartsWith("-agent", StringComparison.OrdinalIgnoreCase)) throw new PlatformNotSupportedException("未授权的 JVM 扩展。");
             if (!arg.StartsWith("-Xmx", StringComparison.OrdinalIgnoreCase)) args.Add(Expand(arg));
@@ -80,7 +98,7 @@ public sealed partial class InstalledGameService {
         }
         args.Add(entry);
         var tokens = json["minecraftArguments"] is JValue legacy ? MmcArgumentTokenizer.Tokenize(legacy.ToString()).AsEnumerable()
-            : Tokens(json["arguments"]?["game"], java.Architecture);
+            : rules.Tokens(json["arguments"]?["game"]);
         // Old manifest targets can contain placeholders owned by other launchers.
         // Remove those tokens before expansion. Never expand the selected world name.
         var gameArgs = tokens.ToList();
