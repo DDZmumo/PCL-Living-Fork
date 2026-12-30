@@ -28,7 +28,9 @@ internal static partial class Host {
             owner != project || revision != version.Id && revision != version.Version || filename != name || name.Contains('\\'))
             return null;
         return new(version.Id!, version.Version ?? name, data.Value<string>("version_type") ?? "release",
-            string.Join(", ", games.Values<string>().Take(3)), string.Join(", ", loaders.Values<string>().Take(3)),
+            // Filtering takes place in the workbench. Keep every supported
+            // version so a valid match after the first three isn't lost.
+            string.Join(", ", games.Values<string>()), string.Join(", ", loaders.Values<string>()),
             data["date_published"]!.ToObject<DateTimeOffset>(), version.Size, source, digest.ToLowerInvariant(), hash);
     }
 

@@ -14,7 +14,7 @@ internal static partial class Host {
             var release = JObject.FromObject(new {
                 id=version,project_id=project,status="listed",name="Online fixture",version_number="2",
                 version_type="release",date_published="2024-11-01T01:02:03Z",downloads=23,
-                game_versions=new[]{"1.21.1"},loaders=new[]{"fabric"},
+                game_versions=new[]{"1.21.1","1.21","1.20.6","1.20.1"},loaders=new[]{"fabric"},
                 files=new[] {new {
                     filename="second.mrpack",url,primary=true,size=bytes.Length,
                     hashes=new {sha1=Digest(bytes),sha512=Convert.ToHexStringLower(SHA512.HashData(bytes))}
@@ -118,6 +118,8 @@ internal static partial class Host {
         var model = Server.PackReleaseMetadata(next);
         var search = new JObject {["project"]=model["project_id"]};
         var available = JObject.FromObject(await PackSearch(search,default))["versions"]!.Single();
+        Require(available.Value<string>("minecraft")!.Split(", ").Contains("1.20.1"),
+            "Pack details dropped a supported version after the first three labels.");
         string download = Directory.CreateDirectory(Under(root,"PCLLF-pack-"+Guid.NewGuid().ToString("D"))).FullName;
         search["revision"]=available["id"];search["sha512"]=available["sha512"];search["root"]=download;
         var archive = JObject.FromObject(await PackFile(search,default));

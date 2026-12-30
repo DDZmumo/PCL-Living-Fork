@@ -299,7 +299,7 @@ private struct PageBody:View {
             case .instance(let id,let pane):InstanceContent(id:id,pane:pane)
             case .download(.game),.install:VersionWorkspace(page:page)
             case .download(let type):DownloadContent(kind:type)
-            case .project(let project):StackPage {ResourceForm(project:project)}
+            case .project(let project,let filter):StackPage {ResourceForm(project:project,packFilter:filter)}
             case .favorites:FavoritesContent()
             case .servers:LobbyPage(live:store.lobby)
             case .settings(let pane):SettingsPage(pane:pane).id(store.settingsRevision)

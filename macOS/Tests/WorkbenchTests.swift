@@ -54,6 +54,7 @@ import SwiftUI
             try await WorldPreviewChecks.run(directory)
             try VersionDownloadChecks.run()
             try ResourcePageTests.run()
+            try await WorkspaceChecks.removal(directory)
             try await WorkspaceChecks.identities(directory)
             try await AccountTests.run()
             print("PASS Microsoft session and Keychain adapter (mocked)")

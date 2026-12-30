@@ -134,7 +134,7 @@ struct Sidebar:View {
                             SideMenu(selected:kind) {store.nav.replace(.download($0))}
                         case .install:
                             SideMenu(selected:ContentType.game) {type in store.nav.back();store.nav.replace(.download(type))}
-                        case .project(let project):
+                        case .project(let project,_):
                             if store.nav.source == .favorites {
                                 FavoriteSidebar()
                             } else {

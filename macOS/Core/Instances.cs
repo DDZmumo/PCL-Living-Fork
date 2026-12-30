@@ -22,6 +22,19 @@ internal static partial class Host {
             HasRunningGame = () => false, HasRunningSessions = () => false,
             LaunchLoading = () => false, WorldBackupBusy = () => backups.IsBusy,
             PublishClone = (stage, destination) => {
+                // The shared cloner has changed id to the new display name. Keep
+                // standalone profiles tied to the source game, even for numeric names.
+                string manifest = Under(stage, Path.GetFileName(destination) + ".json");
+                var clone = (JObject)InstallJson(File.ReadAllText(manifest));
+                if (string.IsNullOrEmpty(clone.Value<string>("clientVersion")) &&
+                    string.IsNullOrEmpty(clone.Value<string>("inheritsFrom"))) {
+                    string version = ReadProfile(root, Path.GetFileName(dir)).Game.VanillaName;
+                    if (!string.IsNullOrEmpty(version) && version != "Unknown") {
+                        clone["clientVersion"] = version;
+                        File.WriteAllText(manifest, clone.ToString());
+                    }
+                }
+
                 // The shared cloner intentionally drops launcher-private config. Re-bind
                 // the Mac install marker only if the shared manifest survived the copy.
                 string source = Under(dir,"PCL/config.json");

@@ -202,11 +202,34 @@ struct InstanceLocation:Identifiable {
             }
         } catch {store.failure = Message(text:error.localizedDescription)}
     }
-    @MainActor func recycle(in store:WorkbenchStore) {
+    @MainActor static func requestRemoval(_ item:Instance,in store:WorkbenchStore,pending:Binding<InstanceLocation?>) {
+        let page = store.nav.page
+        Task { @MainActor in
+            do {
+                let location = try InstanceLocation(item,store:store)
+                try await location.checkRemoval(in:store)
+                guard store.nav.page == page,pending.wrappedValue == nil else {return}
+                pending.wrappedValue = location
+            } catch {store.failure = Message(text:error.localizedDescription)}
+        }
+    }
+
+    @MainActor func checkRemoval(in store:WorkbenchStore) async throws {
+        let root = try folder.url(in:store.storage)
+        let checked:PublishedFile = try await Core.call(.checkInstanceRemoval,[
+            "root":root.path,"gameVolume":folder.volume ?? "","id":item.id])
+        try Task.checkCancellation()
+        let current = try InstanceLocation(item,store:store)
+        guard checked.id == item.id,current.folder.id == folder.id,current.revision == revision,
+              current.identity == identity,current.directory == directory else {
+            throw WorkbenchError("实例已变化，未移动任何文件。")
+        }
+    }
+
+    @MainActor func recycle(in store:WorkbenchStore) async {
         do {
-            let current = try InstanceLocation(item,store:store)
-            guard current.folder.id == folder.id,current.revision == revision,current.identity == identity,
-                  current.directory == directory else {throw WorkbenchError("实例已变化，未移动任何文件。")}
+            // A dependent may have been created while the confirmation was open.
+            try await checkRemoval(in:store)
             try FileManager.default.trashItem(at:directory,resultingItemURL:nil)
             store.settings.favorites.remove(store.key(item.id))
             store.settings.overrides[store.key(item.id)] = nil
@@ -223,7 +246,7 @@ private struct InstanceRemoval:ViewModifier {
     func body(content:Content) -> some View {
         content.alert("版本删除确认",isPresented:Binding(get:{pending != nil},set:{if !$0 {pending = nil}}),presenting:pending) {location in
             Button("取消",role:.cancel) {}
-            Button("移到废纸篓",role:.destructive) {location.recycle(in:store)}
+            Button("移到废纸篓",role:.destructive) {Task {await location.recycle(in:store)}}
         } message:{location in
             Text(NativeText.format("确定要将版本「{0}」及其中的存档、模组和设置一起移到废纸篓吗？",location.id) +
                  (store.isShared(location.id) ? NativeText.localized("共享游戏目录中的文件会保留。"):"") + "\n\(location.directory.path)")

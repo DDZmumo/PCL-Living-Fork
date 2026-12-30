@@ -184,8 +184,7 @@ struct InstanceOverview:View {
             SettingsRow(title:"删除版本",note:scope.shared ? "移除版本文件夹及其内容。共享目录中的存档、Mod 和设置会保留。" :
                         "将版本文件夹移到废纸篓，其中的存档、Mod 和设置会一并移除。") {
                 Action(title:"删除",tone:.danger) {
-                    do {pending = try InstanceLocation(item,store:store)}
-                    catch {store.failure = Message(text:error.localizedDescription)}
+                    InstanceLocation.requestRemoval(item,in:store,pending:$pending)
                 }.foregroundStyle(.red).disabled(!scope.canWrite(store))
             }
         }.confirmInstanceRemoval($pending)

@@ -96,7 +96,7 @@ enum Tool: String, SideItem {
 }
 enum Page: Hashable {
     case home, library, instance(String,InstancePane), download(ContentType), favorites, servers
-    case settings(SettingsPane), tools(Tool), install(GameRelease), project(Project)
+    case settings(SettingsPane), tools(Tool), install(GameRelease), project(Project,filter:PackFilter = .init())
     var section: SectionID {
         switch self {
         case .home,.library,.instance:return .play
@@ -115,7 +115,7 @@ enum Page: Hashable {
         case .download(let type):return type.rawValue
         case .favorites:return "收藏"
         case .install:return ContentType.game.rawValue
-        case .project(let project):return project.title
+        case .project(let project,_):return project.title
         case .servers:return "联机"
         case .settings(let pane):return pane.rawValue
         case .tools(let tool):return tool.rawValue

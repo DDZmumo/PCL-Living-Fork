@@ -36,10 +36,30 @@ final class PackLease {
     }
 }
 
+struct PackFilter:Hashable {
+    var version:String
+    var loader:String
+
+    init(version:String = "",loader:String = "") {
+        self.version = version
+        self.loader = loader.lowercased()
+    }
+
+    func matches(games:[String],loaders:[String]) -> Bool {
+        (version.isEmpty || games.contains(version)) &&
+        (loader.isEmpty || loaders.contains{ $0.lowercased() == loader })
+    }
+}
+
 struct PackVersions: Decodable {
     struct Version: Decodable, Identifiable {
         let id, number, channel, loaders, minecraft, sha512: String
         let size: Int64
+        var games:[String] {minecraft.components(separatedBy:", ")}
+        var loaderNames:[String] {loaders.lowercased().components(separatedBy:", ")}
+        func matches(_ filter:PackFilter,channel selected:String) -> Bool {
+            (selected.isEmpty || channel == selected) && filter.matches(games:games,loaders:loaderNames)
+        }
     }
     let versions: [Version]
 }
@@ -67,6 +87,7 @@ struct ArchiveProgress:View {
 struct ModpackOnline: View {
     @EnvironmentObject private var store: WorkbenchStore
     let selected:Project
+    @State var filter = PackFilter()
     let receive:(PackLease)->Void
     @State private var releases:[PackVersions.Version]?
     @State private var request = UUID()
@@ -83,7 +104,7 @@ struct ModpackOnline: View {
                 if releases.isEmpty {
                     EmptyViewHint(symbol:"shippingbox",title:"没有符合条件的版本",note:"这个项目还没有可用的 .mrpack 文件。")
                 } else {
-                    PackVersionList(project:selected,releases:releases,select:download)
+                    PackVersionList(project:selected,releases:releases,filter:$filter,select:download)
                 }
             } else {
                 DownloadStatus(message:"正在获取版本列表"){request = UUID()}.frosted()
@@ -127,22 +148,18 @@ private struct PackVersionList:View {
     @EnvironmentObject private var store:WorkbenchStore
     let project:Project
     let releases:[PackVersions.Version]
+    @Binding var filter:PackFilter
     let select:(PackVersions.Version)->Void
     @State private var open = true
-    @State private var version = ""
-    @State private var loader = ""
     @State private var channel = ""
-    private func labels(_ text:String)->[String] {text.components(separatedBy:", ")}
     var body:some View {
-        let visible = releases.filter {
-            (version.isEmpty || labels($0.minecraft).contains(version)) &&
-            (loader.isEmpty || labels($0.loaders).contains(loader)) && (channel.isEmpty || $0.channel == channel)
-        }
-        let games = Array(Set(releases.flatMap{labels($0.minecraft)})).sorted{$0.localizedStandardCompare($1) == .orderedDescending}
-        let loaders = Array(Set(releases.flatMap{labels($0.loaders)})).sorted()
+        let visible = releases.filter{$0.matches(filter,channel:channel)}
+        let games = Set(releases.flatMap(\.games)).union([filter.version]).subtracting([""])
+            .sorted{$0.localizedStandardCompare($1) == .orderedDescending}
+        let loaders = Set(releases.flatMap(\.loaderNames)).union([filter.loader]).subtracting([""]).sorted()
         HStack(spacing:8) {
-            DownloadChoice(label:"游戏版本",value:$version,options:[""]+games,title:{$0.isEmpty ? "全部版本":$0})
-            DownloadChoice(label:"加载器",value:$loader,options:[""]+loaders,title:{$0.isEmpty ? "全部加载器":$0.capitalized})
+            DownloadChoice(label:"游戏版本",value:$filter.version,options:[""]+games,title:{$0.isEmpty ? "全部版本":$0})
+            DownloadChoice(label:"加载器",value:$filter.loader,options:[""]+loaders,title:{$0.isEmpty ? "全部加载器":$0.capitalized})
             DownloadChoice(label:"发布类型",value:$channel,options:["","release","beta","alpha"],title:{["":"全部类型","release":"正式版","beta":"测试版","alpha":"预览版"][$0] ?? $0})
         }.padding(16).frosted(radius:14)
         DownloadGroup(title:"可用版本",expanded:$open,badge:String(visible.count)) {

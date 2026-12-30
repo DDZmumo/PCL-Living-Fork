@@ -126,6 +126,7 @@ enum Operation: String {
     case gameCleanup
     case launcherUpdate, fileDownload
     case personalOptions
+    case checkInstanceRemoval
     case saveComponent, relocateInstance, renameResource, homepage, helpCatalog
     case history, worldBackup, backupStorage, components, packUpdate, packExport, launchOptions
     case resourceExport

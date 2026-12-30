@@ -7,6 +7,27 @@ enum ResourcePageTests {
             if !value {throw WorkbenchError("资源页检查失败 · "+message)}
         }
         let project = Project(id:"demo",title:"Test",author:"fixture",summary:"",kind:"mod",downloads:400000)
+        let pack = Project(id:"pack",title:"Pack",author:"fixture",summary:"",kind:"modpack",downloads:1)
+        var search = DownloadFilter(version:"1.20.1",loader:"Fabric")
+        let detail = search.detail(for:pack)
+        search.version = "1.21.1"
+        guard case .project(_,let filter) = detail else {throw WorkbenchError("缺少整合包详情")}
+        let older = PackVersions.Version(id:"old",number:"1",channel:"release",loaders:"fabric",
+            minecraft:"1.20.4, 1.20.3, 1.20.2, 1.20.1",sha512:"",size:1)
+        let newer = PackVersions.Version(id:"new",number:"2",channel:"beta",loaders:"forge",
+            minecraft:"1.21.1",sha512:"",size:1)
+        try require(filter.version == "1.20.1" && filter.loader == "fabric" &&
+            [newer,older].filter{$0.matches(filter,channel:"")}.map(\.id) == ["old"],"整合包详情继承已应用的筛选")
+        try require(!filter.matches(games:["1.20.1"],loaders:["forge"]) &&
+            !filter.matches(games:["1.21.1"],loaders:["fabric"]) &&
+            !older.matches(filter,channel:"alpha"),"不匹配时不回退到全部版本")
+        try require(newer.matches(PackFilter(),channel:"") && search.detail(for:project) == .project(project) &&
+            detail != .project(pack),"清空筛选和非搜索入口保持独立")
+        let cursePack = Project(id:"cf:17",title:"Pack",author:"",summary:"",kind:"modpack",downloads:1)
+        try require(search.detail(for:cursePack) == .project(cursePack,filter:PackFilter(version:"1.21.1",loader:"fabric")) &&
+            ReleasePage.request(cursePack,game:filter.version,cursor:0)["version"] as? String == "1.20.1",
+            "CurseForge 整合包的搜索条件和分页请求")
+        print("PASS pack search to detail, exact version and loader, release channel and independent entry points")
         let file = ResourceRelease(id:"test",number:"2.0.0",channel:"release",games:["1.21.1","1.21.4"],
             loaders:["fabric"],date:"2025-01-31",size:11931,required:[.init(project:"support",revision:nil,file:nil)],file:"example.jar")
         let fabric = Instance(id:"Test",version:"1.21.1",loader:"Fabric 0.16.14",java:21,ready:true,needsJava:false,reason:"")
@@ -54,7 +75,11 @@ enum ResourcePageTests {
             FavoriteShareCode.keys(in:"新文件夹",settings:imported) == [project.id,alias.id],"部分导入不覆盖本地项目")
         print("PASS 22 favorite share code round trip, provider identities, invalid inputs, partial import and existing folders")
         let nodes = (0..<112).map{ModNetwork.Node(id:String($0),name:"Mod "+String($0),detail:"")}
-        let links = (1..<112).map{ModNetwork.Link(owner:"0",provider:String($0),kind:$0 == 1 ? "alternative":"required",uncertain:$0 == 1,source:"")}
+        let links = (1..<112).map { index -> ModNetwork.Link in
+            let alternative = index == 1
+            return ModNetwork.Link(owner:"0",provider:String(index),kind:alternative ? "alternative":"required",
+                                   uncertain:alternative,source:"")
+        }
         let network = ModNetwork(origin:"0",nodes:nodes,links:links,total:112,next:-1,incomplete:false)
         for count in [15,30,50,100] {
             guard let layout = StarLayout(network,focus:"1",limit:count) else {throw WorkbenchError("空星图")}

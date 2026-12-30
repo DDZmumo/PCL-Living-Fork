@@ -309,8 +309,7 @@ private struct InstanceTile:View {
                 store.toggleFavorite(item)
             }
             IconAction(symbol:"trash",help:"移到废纸篓",size:30) {
-                do {pending = try InstanceLocation(item,store:store)}
-                catch {store.failure = Message(text:error.localizedDescription)}
+                InstanceLocation.requestRemoval(item,in:store,pending:$pending)
             }.disabled(store.preview)
             IconAction(symbol:broken ? "folder":"gearshape",help:broken ? "打开文件夹":"设置",size:30) {
                 if broken {InstanceLocation.open(item,in:store)}

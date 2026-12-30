@@ -58,12 +58,25 @@ internal static partial class Host {
         }
         MmcInstanceCapabilities.RequireLegacy(move.Folder,"重命名或移动");
         ValidateInstanceRelocation(move.Root,move.Id,move.NewRoot,move.NewId);
+        RequireIndependentSiblings(move.Root,move.Id,token);
+    }
+
+    // A broken instance may have lost its own manifest. Other instances can
+    // still reference its JAR, so inspect siblings even in that case.
+    private static object CheckInstanceRemoval(JObject input,CancellationToken token) {
+        string root = Root(input), id = Name(input.Value<string>("id") ?? "");
+        if (!Directory.Exists(Under(root,"versions",id))) throw new IOException("实例已移走，请重新扫描。");
+        RequireIndependentSiblings(root,id,token);
+        return new { id };
+    }
+
+    private static void RequireIndependentSiblings(string root,string id,CancellationToken token) {
         // An old-version jar or parent JSON may be shared by another profile.
-        // Do not mutate a sibling's manifest to make a relocation possible.
-        var comparer = CaseSensitive(move.Root) ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
-        foreach (var sibling in new DirectoryInfo(Under(move.Root,"versions")).EnumerateDirectories()) {
+        var comparer = CaseSensitive(root) ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+        string normalized = id.Normalize();
+        foreach (var sibling in new DirectoryInfo(Under(root,"versions")).EnumerateDirectories()) {
             token.ThrowIfCancellationRequested();
-            if (sibling.Name.StartsWith('.') || sibling.LinkTarget != null || comparer.Equals(sibling.Name.Normalize(),move.Id.Normalize())) continue;
+            if (sibling.Name.StartsWith('.') || sibling.LinkTarget != null || comparer.Equals(sibling.Name.Normalize(),normalized)) continue;
             string leaf = sibling.Name+".json";
             if (!File.Exists(Path.Combine(sibling.FullName,leaf))) continue;
             try {
@@ -72,7 +85,7 @@ internal static partial class Host {
                 using var reader = new StreamReader(stream);
                 if (InstallJson(reader.ReadToEnd()) is not JObject other) continue;
                 if (new[]{"inheritsFrom","jar"}.Any(k=>other[k]?.Type == JTokenType.String &&
-                    comparer.Equals(other.Value<string>(k)!.Normalize(),move.Id.Normalize())))
+                    comparer.Equals(other.Value<string>(k)!.Normalize(),normalized)))
                     throw new IOException($"「{sibling.Name}」仍依赖此版本。请先解除版本继承。");
             } catch (JsonException) { /* An unrelated corrupt JSON has no usable inheritance chain. */ }
         }

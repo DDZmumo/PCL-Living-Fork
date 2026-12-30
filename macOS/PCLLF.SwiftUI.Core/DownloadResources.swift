@@ -77,11 +77,17 @@ struct ProjectMark:View {
     }
 }
 
-private struct DownloadFilter:Hashable {
+struct DownloadFilter:Hashable {
     var version = ""
     var tag = ""
     var source = ""
     var loader = ""
+
+    // Capture the submitted search with the route, independently of future edits.
+    func detail(for item:Project) -> Page {
+        guard item.category == .modpack else {return .project(item)}
+        return .project(item,filter:PackFilter(version:version,loader:loader))
+    }
 }
 
 private struct SearchPage:Hashable {
@@ -433,7 +439,7 @@ struct ProjectBrowser:View {
                                             .accessibilityLabel(NativeText.localized(marked.contains(item.id) ? "取消选择":"选择")+" "+item.title)
                                             .accessibilityAddTraits(marked.contains(item.id) ? .isSelected:[])
                                     }
-                                    ProjectRow(item:item,showNotes:favorites ? showNotes:nil,confidence:confidence(item),
+                                    ProjectRow(item:item,filter:page.filter,showNotes:favorites ? showNotes:nil,confidence:confidence(item),
                                                selecting:!marked.isEmpty,selected:marked.contains(item.id)) {
                                         toggle(item.id)
                                     }
@@ -727,6 +733,7 @@ private struct ProjectRow:View {
     @EnvironmentObject private var store:WorkbenchStore
     @Environment(\.workbench) private var style
     let item:Project
+    let filter:DownloadFilter
     let showNotes:Bool?
     let confidence:ProjectCompatibility
     let selecting:Bool
@@ -743,7 +750,10 @@ private struct ProjectRow:View {
     var body:some View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:0) {
-                DownloadBand(selected:selected,select:{if selecting {mark()} else {store.nav.push(.project(item))}}) {
+                DownloadBand(selected:selected,select:{
+                    if selecting {mark();return}
+                    store.nav.push(filter.detail(for:item))
+                }) {
                     ProjectMark(project:item)
                     VStack(alignment:.leading,spacing:2) {
                         HStack(spacing:6) {

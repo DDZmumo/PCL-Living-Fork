@@ -68,6 +68,7 @@ internal static partial class Host {
                     "helpCatalog" => HelpCatalog(input,token),
                     "renameResource" => RenameResource(input,token),
                     "relocateInstance" => RelocateInstance(input,token),
+                    "checkInstanceRemoval" => CheckInstanceRemoval(input,token),
                     "updates" => await Updates(input,token),
                     "updateLocal" => await UpdateLocal(input,token),
                     "setResourceLock" => SetResourceLock(input),

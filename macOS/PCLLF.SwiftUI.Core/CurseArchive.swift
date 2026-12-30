@@ -49,10 +49,17 @@ struct CurseArchiveView:View {
     @State private var lease:CurseLease?
     private var pending:CurseLease? {store.downloadHistory.pendingCurse[project.id]}
     @State private var name = ""
-    @State private var game = ""
+    @State private var filter:PackFilter
+    private let showLoader:Bool
     @State private var trusted = false
     @State private var options:[ResourceRelease]?
     private var locked:Bool {store.preview || store.exclusiveBusy || store.isDownloading(project.archiveKey)}
+    init(project:Project,filter:PackFilter = .init()) {
+        self.project = project
+        let applied = project.kind == "modpack" ? filter : PackFilter()
+        _filter = State(initialValue:applied)
+        showLoader = !applied.loader.isEmpty
+    }
     var body:some View {
         Group {
             if let lease {
@@ -62,14 +69,21 @@ struct CurseArchiveView:View {
             } else if let job = store.jobs.first(where:{$0.key == project.archiveKey}) {
                 ArchiveProgress(job:job)
             } else {
-                ReleaseFeed(project:project,game:game,versions:$options) {options in
-                    let versions = Array(Set(options.flatMap(\.games)).union(project.gameVersions ?? []).union(game.isEmpty ? []:[game])).sorted{$0.localizedStandardCompare($1) == .orderedDescending}
+                ReleaseFeed(project:project,game:filter.version,versions:$options) {options in
+                    let versions = Set(options.flatMap(\.games)).union(project.gameVersions ?? []).union([filter.version])
+                        .subtracting([""]).sorted{$0.localizedStandardCompare($1) == .orderedDescending}
+                    let visible = options.filter{filter.matches(games:$0.games,loaders:$0.loaders)}
                     HStack {
                         Text("游戏版本")
-                        DownloadChoice(label:"游戏版本",value:$game,options:[""]+versions,title:{$0.isEmpty ? "全部版本":$0})
+                        DownloadChoice(label:"游戏版本",value:$filter.version,options:[""]+versions,title:{$0.isEmpty ? "全部版本":$0})
+                        if showLoader {
+                            let loaders = Set(options.flatMap(\.loaders)).union([filter.loader]).subtracting([""]).sorted()
+                            DownloadChoice(label:"加载器",value:$filter.loader,options:[""]+loaders,title:{$0.isEmpty ? "全部加载器":$0.capitalized})
+                        }
                     }.padding(14).frosted()
                     Surface(title:"CurseForge 版本") {
-                        ForEach(options.filter{game.isEmpty || $0.games.contains(game)}) {release in
+                        if visible.isEmpty {Text("没有符合条件的版本。").padding(12)}
+                        ForEach(visible) {release in
                             HStack(spacing:0) {
                                 DownloadBand(select:{fetch(release)}) {
                                     BlockIcon(asset:"Grass",size:32)

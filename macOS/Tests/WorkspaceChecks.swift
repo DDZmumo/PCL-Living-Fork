@@ -5,6 +5,32 @@ import SwiftUI
 @MainActor enum WorkspaceChecks {
     private static func check(_ value:Bool,_ name:String)throws {try WorkbenchTests.require(value,name)}
 
+    static func removal(_ temp:URL) async throws {
+        let storage = ProfileStorage(directory:temp.appendingPathComponent("removal"))
+        let versions = storage.defaultRoot.appendingPathComponent("versions")
+        let parent = versions.appendingPathComponent("Parent")
+        let child = versions.appendingPathComponent("Child")
+        let fm = FileManager.default
+        try fm.createDirectory(at:parent,withIntermediateDirectories:true)
+        try Data(#"{"id":"Parent","clientVersion":"1.21.11"}"#.utf8).write(to:parent.appendingPathComponent("Parent.json"))
+        let store = WorkbenchStore(storage:storage,service:AccountService(clientID:""))
+        let item = Instance(id:"Parent",version:"1.21.11",loader:"原版",java:21,ready:true,needsJava:false,reason:"")
+        store.sample([item])
+        let key = store.key(item.id)
+        store.settings.favorites.insert(key)
+        store.settings.overrides[key] = InstanceSettings(java:"/fixture/java")
+        let location = try InstanceLocation(item,store:store)
+        try await location.checkRemoval(in:store)
+        // Simulate a child appearing while the user is reading the alert.
+        try fm.createDirectory(at:child,withIntermediateDirectories:true)
+        try Data(#"{"id":"Child","inheritsFrom":"Parent"}"#.utf8).write(to:child.appendingPathComponent("Child.json"))
+        await location.recycle(in:store)
+        try check(store.failure?.text.contains("Child") == true && fm.fileExists(atPath:parent.path) &&
+            store.settings.favorites.contains(key) && store.settings.overrides[key]?.java == "/fixture/java",
+            "确认后新增子实例应阻止删除，并保留父实例设置")
+        print("PASS live removal preflight, stale confirmation refusal and retained parent preferences")
+    }
+
     static func identities(_ temp:URL) async throws {
         let folder = temp.appendingPathComponent("游戏账号")
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)

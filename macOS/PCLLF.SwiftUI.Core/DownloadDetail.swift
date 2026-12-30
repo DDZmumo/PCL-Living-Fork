@@ -6,6 +6,7 @@ struct ResourceForm:View {
     @EnvironmentObject private var store:WorkbenchStore
     @Environment(\.workbench) private var style
     let project:Project
+    var packFilter = PackFilter()
     @State private var editing = false
     @State private var draft = ""
     @State private var translated:String?
@@ -141,8 +142,8 @@ struct ResourceForm:View {
                     Action(title:"删除",tone:.danger){save("")}
                 }.padding(20).frosted(radius:14)
             }
-            if project.isCurseForge && (project.kind == "modpack" || project.kind == "map") {CurseArchiveView(project:project)}
-            else if project.category == .modpack {ModpackContent(project:project)}
+            if project.isCurseForge && (project.kind == "modpack" || project.kind == "map") {CurseArchiveView(project:project,filter:packFilter)}
+            else if project.category == .modpack {ModpackContent(project:project,packFilter:packFilter)}
             else {
                 if let alternative = effective.otherKind {
                     HStack {

@@ -48,6 +48,7 @@ struct ModpackContent: View {
     @EnvironmentObject private var store: WorkbenchStore
     @Environment(\.workbench) private var style
     var project:Project?
+    var packFilter = PackFilter()
     var curseLease:CurseLease?
     var closeCurse:(()->Void)?
     @State private var archive: URL?
@@ -77,7 +78,7 @@ struct ModpackContent: View {
             if curseLease != nil {preview}
             else if let project {
                 if archive != nil {preview}
-                else {ModpackOnline(selected:project){select($0.file,keeping:$0)}}
+                else {ModpackOnline(selected:project,filter:packFilter){select($0.file,keeping:$0)}}
             } else if archive != nil {
                 StackPage {preview}
             } else {

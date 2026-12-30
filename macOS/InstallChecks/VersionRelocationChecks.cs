@@ -4,7 +4,48 @@ using Newtonsoft.Json.Linq;
 namespace PCLLF.Mac;
 
 internal static partial class Host {
+    private static async Task CheckCloneIdentity(string root) {
+        const string game = "1.21.11";
+        string source = Directory.CreateDirectory(Under(root,"versions",game)).FullName;
+        string path = Under(source,game+".json");
+        string original = new JObject {["id"]=game,["mainClass"]=VanillaMain,["libraries"]=new JArray()}.ToString();
+        File.WriteAllText(path,original);
+        File.WriteAllText(Under(source,game+".jar"),"client");
+        foreach (string name in new[]{"中文副本","1.12.2"}) {
+            var request = new JObject {["root"]=root,["id"]=game,["name"]=name};
+            await CloneInstance(request,default);
+            var copy = ReadProfile(root,name);
+            Require(copy.Json.Value<string>("id")==name && copy.Jar==name && copy.Game.VanillaName==game &&
+                copy.Json.Value<string>("clientVersion")==game && File.ReadAllText(path)==original,
+                "A clone inherited its display name as the Minecraft version or changed the original.");
+            var scan = JObject.FromObject(await PackExport(new JObject {["root"]=root,["id"]=name,
+                ["action"]="scan",["format"]="mmc"},default));
+            Require(scan.Value<string>("minecraft")==game,"Prism export lost the source version.");
+        }
+        var parent = new JObject {["root"]=root,["id"]=game};
+        _ = CheckInstanceRemoval(parent,default); // Independent copies do not depend on their origin.
+        string child = Directory.CreateDirectory(Under(root,"versions","Child")).FullName;
+        string manifest = Under(child,"Child.json");
+        void Reference(string key,string id) =>
+            File.WriteAllText(manifest,new JObject {["id"]="Child",[key]=id}.ToString());
+        Reference("inheritsFrom",game);
+        await Reject<IOException>(()=>Task.FromResult(CheckInstanceRemoval(parent,default)));
+        await CloneInstance(new JObject {["root"]=root,["id"]="Child",["name"]="ChildCopy"},default);
+        var childCopy = JObject.Parse(File.ReadAllText(Under(root,"versions/ChildCopy/ChildCopy.json")));
+        Require(childCopy.Value<string>("inheritsFrom")==game && childCopy["clientVersion"]==null &&
+            ReadProfile(root,"ChildCopy").Game.VanillaName==game,"Inherited clone was flattened.");
+        Reference("jar","中文副本");
+        var jar = new JObject {["root"]=root,["id"]="中文副本"};
+        await Reject<IOException>(()=>Task.FromResult(CheckInstanceRemoval(jar,default)));
+        Reference("jar","Child");
+        _ = CheckInstanceRemoval(jar,default);
+        _ = CheckInstanceRemoval(new JObject {["root"]=root,["id"]="Child"},default);
+        Require(File.ReadAllText(path)==original,"Dependency checks changed the parent.");
+        Console.WriteLine("PASS cloned vanilla version, Prism export, inherited clone and removal guards for parent and JAR");
+    }
+
     private static async Task CheckVersionRelocation(string root,string java) {
+        await CheckCloneIdentity(Directory.CreateDirectory(Under(root,"clone-checks")).FullName);
         const string oldId = "共享目录的独立副本",renamed = "迁移实例",targetId = "已迁移的独立版本";
         string from = Under(root,"versions",oldId);
         string target = Under(root,"versions",renamed);
