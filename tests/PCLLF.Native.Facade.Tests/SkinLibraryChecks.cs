@@ -60,7 +60,6 @@ internal static class SkinLibraryChecks {
             "Deleting a skin disturbed unrelated assignments.");
         Task.Run(() => CheckBundleAsync(Path.Combine(environment.Data, "LocalSkinAgent"))).GetAwaiter().GetResult();
         Task.Run(() => CheckWorkerAsync(appearance, skin, cape)).GetAwaiter().GetResult();
-        CheckMicrosoftCapeRefresh();
     }
 
     private static void CheckHighResolutionCapeSelection(SkinLibraryStore store, string skinId) {
@@ -207,9 +206,11 @@ internal static class SkinLibraryChecks {
 
     private static void CheckPreviewOwnership(SkinLibraryStore store, SkinLibraryEntry skin, SkinLibraryEntry cape) {
         var host = Native.Get(Native.Field(typeof(Settings), "Backend").GetValue(null)!, "host")!;
-        var read = Native.Get(host, "ReadRegistry");
-        var before = new[] { "LoginType", "LoginLegacyName", "CacheMsV2Name", "CacheMsV2Uuid", "CacheMsV2OAuthRefresh" }
+        var read = (Func<string, string, string?, string?>)Native.Get(host, "ReadRegistry")!;
+        var before = new[] { "LoginType", "LoginLegacyName", "CacheMsV2Name", "CacheMsV2Uuid", "CacheMsV2OAuthRefresh",
+            "CacheMsV2Access", "CacheMsV2ProfileJson", "CacheMsV2Expires", "CacheMsV2Migrated" }
             .ToDictionary(key => key, key => Settings.Entries[key].ValueCache.GetValueOrDefault(""));
+        const string lf = @"HKEY_CURRENT_USER\Software\" + LfRegistryStorage.Folder;
         string key = "PCL" + ((Func<string>)Native.Get(host, "Identify")!)();
         string Encoded(string value) => LegacySettingsCrypto.Encrypt(value, key);
         var provider = ModLaunch.McLoginType.Legacy;
@@ -218,12 +219,13 @@ internal static class SkinLibraryChecks {
         using var library = new GlassSkinLibrary(() => false, () => { },
             (_, _) => Task.FromResult<IReadOnlyList<MicrosoftCape>>([]), new SkinLibraryApplicationService(store));
         try {
-            Native.Set(host, "ReadRegistry", new Func<string, string, string?, string?>((_, field, fallback) => field switch {
-                LfRegistryStorage.LoginTypeName => ((int)provider).ToString(System.Globalization.CultureInfo.InvariantCulture),
-                "LoginLegacyName" or "CacheMsV2Name_LF" => Encoded("Current"),
-                "CacheMsV2Uuid_LF" => Encoded(profile),
-                "CacheMsV2OAuthRefresh_LF" => Encoded("fixture-session"),
-                _ => fallback
+            Native.Set(host, "ReadRegistry", new Func<string, string, string?, string?>((folder, field, fallback) => (folder, field) switch {
+                (lf, LfRegistryStorage.LoginTypeName) => ((int)provider).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                (@"HKEY_CURRENT_USER\Software\PCL", "LoginLegacyName") or (lf, "CacheMsV2Name_LF") => Encoded("Current"),
+                (lf, "CacheMsV2Uuid_LF") => Encoded(profile),
+                (lf, "CacheMsV2OAuthRefresh_LF") => Encoded("fixture-session"),
+                (lf, "CacheMsV2Access_LF" or "CacheMsV2ProfileJson_LF" or "CacheMsV2Expires_LF" or "CacheMsV2Migrated_LF") => null,
+                _ => read(folder, field, fallback)
             }));
             library.Open();
             Native.Call(typeof(GlassSkinLibrary), "Select", library, skin);
@@ -243,6 +245,9 @@ internal static class SkinLibraryChecks {
                 Native.Get(library, "_selectedSkin") is null && Native.Get(library, "_selectedCape") is null &&
                 Native.Get(Native.Get(library, "_gallery")!, "_skin") is null,
                 "The Microsoft cape page loaded the previous offline role's manual preview.");
+            // Refresh rechecks the active profile and login generation when drawing the worn skin.
+            // Exercise it before restoring the account store, with the same isolated library.
+            CheckMicrosoftCapeRefresh(store, account);
         } finally {
             library.Close();
             Native.Set(host, "ReadRegistry", read);
@@ -253,8 +258,8 @@ internal static class SkinLibraryChecks {
         }
     }
 
-    private static void CheckMicrosoftCapeRefresh() {
-        var target = new SkinLibraryTarget(AccountProvider.Microsoft, "Explorer", Guid.NewGuid().ToString("N"), "");
+    private static void CheckMicrosoftCapeRefresh(SkinLibraryStore store, SkinLibraryAccount account) {
+        var target = account.Target!;
         IReadOnlyList<MicrosoftCape> cached = [new("old", "Old cape", false, null)];
         IReadOnlyList<MicrosoftCape> latest = [new("new", "New cape", true, null)];
         int requests = 0;
@@ -263,15 +268,14 @@ internal static class SkinLibraryChecks {
             requests++;
             return Task.FromResult(latest);
         };
-        Type type = Native.Type("PCL.GlassSkinLibrary");
-        using var library = (IDisposable)Activator.CreateInstance(type, Native.Flags, null, [(Func<bool>)(() => false), (Action)(() => { }), fetch, null], null)!;
-        Native.Set(library, "_account", new SkinLibraryAccount(target, null, false, new(), null));
+        using var library = new GlassSkinLibrary(() => false, () => { }, fetch, new SkinLibraryApplicationService(store));
+        Native.Set(library, "_account", account);
         Native.Set(library, "_kind", SkinTextureKind.Cape);
         Native.Set(library, "_microsoftCapes", cached);
-        var scene = (FrameworkElement)Native.Property(type, "Scene").GetValue(library)!;
-        Button refresh = Buttons(scene).Single(button => AutomationProperties.GetName(button) == "刷新");
+        Button refresh = Buttons(library.Scene).Single(button => AutomationProperties.GetName(button) == "刷新");
         refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Native.Check(requests == 1 && ReferenceEquals(Native.Get(library, "_microsoftCapes"), latest), "Refresh retained the cached Microsoft cape list.");
+        Native.Check(Native.Get(library, "_wornSkin") is not null, "Refreshing Microsoft capes lost the worn skin preview.");
     }
 
     private static void CheckSameNamedSkinAndCapePreservesSlimModel(FixtureEnvironment environment) {

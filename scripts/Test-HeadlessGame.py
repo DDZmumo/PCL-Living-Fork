@@ -18,7 +18,8 @@ def test(dll, home):
     assert java.is_file() and javac.is_file()
     with tempfile.TemporaryDirectory(prefix="pcllf-jvm-") as tmp:
         base = Path(tmp).resolve()
-        workspace = base / "临时 工作区"
+        # Deliberately cover both a Western and a Chinese Windows code page.
+        workspace = base / "临时 한 工作区"
         root = workspace / "versions" / "fixture"
         env = dict(os.environ, HOME=str(base), USERPROFILE=str(base), APPDATA=str(base), LOCALAPPDATA=str(base),
                    XDG_CACHE_HOME=str(base), XDG_CONFIG_HOME=str(base), DOTNET_CLI_HOME=str(base))
@@ -36,6 +37,8 @@ import java.util.*;
 public class SmokeGame {
     public static void main(String[] args) throws Exception {
         if (!Files.isSameFile(Paths.get(""), Paths.get(args[0]))) throw new Exception("working directory");
+        if (Arrays.asList(args).contains("localhost:25565") &&
+            SmokeGame.class.getResource("/extra-path-marker") == null) throw new Exception("lost class path entry");
         Files.write(Paths.get("observed.txt"), Arrays.asList(args));
         if (args[1].equals("Silent")) return;
         System.out.println("Created textures test-atlas");
@@ -77,6 +80,7 @@ public class SmokeGame {
         run('launch', *args, code=3)
         planned = run('plan', *args, '--offline', 'Player')
         assert not planned['started'] and not (root / 'observed.txt').exists(), planned
+        assert not list(workspace.glob('.pcl-natives-*'))
         if os.name == 'posix':
             # Neither the identity probe nor the JAR metadata fallback may open a FIFO.
             for item in (root / 'fixture.json', jar):
@@ -107,7 +111,7 @@ public class SmokeGame {
         silent = run('launch', *args, '--offline', 'Silent', code=1)
         assert silent['error'] == 'game_not_ready' and silent['exitCode'] == 0, silent
         (root / 'observed.txt').unlink()
-        world = root / 'saves' / '测试 World'
+        world = root / 'saves' / '测试 🧭 World'
         world.mkdir(parents=True)
         (world / 'level.dat').write_bytes(b'game fixture')
         # A real, intact level must not bypass the same version check as the desktop flow.
@@ -144,6 +148,10 @@ public class SmokeGame {
         # The host JDK can be 25 or later. Use a compatible loader for this dependency fixture.
         lib = workspace / 'libraries' / 'net' / 'fabricmc' / 'fabric-loader' / '0.17.0' / 'fabric-loader-0.17.0.jar'
         lib.parent.mkdir(parents=True)
+        # Also exercise a class path whose relative spelling cannot be round-tripped.
+        (root / "附加 한").mkdir()
+        (root / "附加 한" / "extra-path-marker").write_text("test", encoding="ascii")
+        profile['arguments']['jvm'][-1] += '${classpath_separator}${game_directory}/附加 한'
         with zipfile.ZipFile(lib, 'w') as archive:
             archive.writestr('marker', 'test')
         profile['libraries'].append({'name': 'net.fabricmc:fabric-loader:0.17.0'})
@@ -161,6 +169,7 @@ public class SmokeGame {
         assert allowed['libraryCount'] == 2 and allowed['exitCode'] == 0, allowed
         observed = (root / 'observed.txt').read_text(encoding="utf-8").splitlines()
         assert observed[1:] == ['Player', 'fixture', '--width', '854', '--height', '480', '--quickPlayMultiplayer', server], observed
+        assert not list(workspace.glob('.pcl-natives-*'))
         (root / 'observed.txt').unlink()
         with jar.open('ab') as output:
             output.write(b'x')

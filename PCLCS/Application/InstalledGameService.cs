@@ -80,13 +80,18 @@ public sealed partial class InstalledGameService(LauncherSession session, Launch
             var summary = new LaunchSummary(options.Instance, entry, java.Version, profile.Libraries.Count,
                 request.MemoryMiB, false, false);
             string natives = workspace.Resolve(".pcl-natives-" + Guid.NewGuid().ToString("N"));
-            var start = Build(profile, java, request, player, entry, natives);
+            var start = Build(profile, java, request, player, entry, natives, out var bridge);
             ValidateTarget();
             if (planOnly) return summary;
             Directory.CreateDirectory(natives);
             var binding = DirectoryBinding.Capture(natives);
             try {
                 await ExtractNatives(natives, profile.Libraries, token).ConfigureAwait(false);
+                if (bridge != null) {
+                    binding.Validate();
+                    using var stream = new FileStream(Path.Combine(natives, BridgeName), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    stream.Write(bridge);
+                }
                 LegacyFreeTypeSecurityPatch.VerifyBeforeLaunch(
                     profile.Libraries.Where(f => f.RequiredSecuritySha256 != null).ToArray(), natives);
                 request.Validate(target);

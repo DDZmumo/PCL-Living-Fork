@@ -141,9 +141,31 @@ internal static class MmcLifecycleChecks {
         }
         Refuse(()=>Native.Static("PCL.InstanceCloner","Clone",path,path,"blocked-copy",null,CancellationToken.None,null));
         Refuse(()=>Native.Static("PCL.InstanceCloner","PreviewMigration",path,path,CancellationToken.None));
-        object migration=Activator.CreateInstance(Native.Type("PCL.InstanceCloneMigrationPlan"),true)!;
-        Native.Set(migration,"SourceVersionFolder",path); Native.Set(migration,"CloneVersionFolder",path);
+        // An empty plan stops at the preview check. Bind two real directories before
+        // replaying the transition to a managed or damaged source in this fixture.
+        string name = Path.GetFileName(path);
+        string versions = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(path)!)!, "migration-" + name, "versions");
+        string source = Path.Combine(versions, name), clone = Path.Combine(versions, "copy");
+        Put(source, name + ".json", new JObject { ["id"] = name, ["inheritsFrom"] = "1.20.1" }.ToString());
+        // Keep isolation identical so only the new MMC evidence invalidates admission.
+        string setup = Path.Combine(path, "PCL", "Setup.ini");
+        if (File.Exists(setup)) {
+            Directory.CreateDirectory(Path.Combine(source, "PCL"));
+            File.Copy(setup, Path.Combine(source, "PCL", "Setup.ini"));
+        }
+        Put(clone, "copy.json", """{"id":"copy","inheritsFrom":"1.20.1"}""");
+        Put(clone, "PCL/CloneOrigin.json", new JObject {
+            ["schema"] = 1, ["sourceVersionFolder"] = source, ["sourceGameRoot"] = source, ["cloneName"] = "copy"
+        }.ToString());
+        object migration = Native.Static("PCL.InstanceCloner","PreviewMigration",clone,source,CancellationToken.None)!;
+        foreach (string file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)) {
+            string target = Path.Combine(source, Path.GetRelativePath(path, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, overwrite: true);
+        }
+        string migrationBefore = TreeHash(versions);
         Refuse(()=>Native.Static("PCL.InstanceCloner","ApplyMigration",migration,CancellationToken.None,null,null,null));
+        Native.Check(TreeHash(versions) == migrationBefore, "Rejected migration changed the bound directories.");
         Refuse(()=>Native.Static("PCL.EnvironmentHistory","Capture",path,path,"blocked",CancellationToken.None,null,""));
         Refuse(()=>Native.Static("PCL.EnvironmentHistory","Restore",path,path,Path.GetDirectoryName(Path.GetDirectoryName(path)!)!,"missing-point",CancellationToken.None,null,null));
         Refuse(()=>Native.Static("PCL.ModpackUpdate","Recover",path,path));
