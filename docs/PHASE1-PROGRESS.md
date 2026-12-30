@@ -121,6 +121,9 @@ pwsh -NoProfile -File scripts/Inspect-Phase1Assemblies.ps1
 - [三端对照](../tests/PCLLF.Native.Facade.Tests/InstanceCatalogParityChecks.cs)还覆盖了在缓存判断后、冷扫描前开始安装的情况。移除临时标记后再次扫描应找回原实例，再次读取才应命中缓存。
 - [安装回归](../tests/PCLLF.Native.Facade.Tests/PackRootInstallChecks.cs)增加了短时间占用版本 JSON、持续损坏的版本 JSON 和设置文件被占用三条路径。重试前释放写入许可，再核对实例管理状态。持续失败须保留原文件，并清理本轮写入未能发布的临时文件。
 
+- 两项新增断言在旧版分别复现了错误命中和临时文件残留。修复后本地 instance-list-scan、pack-root-install、application-services 和 modpack-mode 均通过，另跑 336 项迁移检查通过。
+- Windows 干净构建发现调用方的 OutputPath 被资源生成器继承，既有产物会掩盖这一问题。[MainResources.targets](../modern/Main/MainResources.targets) 现在隔离工具与 WPF 的输出路径。使用全新配置并重定向应用目录后，生成器能从自己的 net10.0 目录运行，生成 5 项字节资源和 115 项 WPF 资源。
+
 ### 对照与排查
 
 - 全量迁移基线先于产品改动启动。Java 组 19/19，其余组 1,263/1,264，整次基线返回非零。隔离删除的 LockedFiles 用例在准备临时隔离目录时遇到一次访问被拒，尚未进入被测的读写锁定步骤。同一构建保留原断言，单独重跑 `--group mmc-purge` 后 15/15 通过。未确定首次拒绝的原因，保留两次结果，详见 `baseline/migration.log` 与 `mmc-purge-baseline-replay.log`。
@@ -131,6 +134,6 @@ pwsh -NoProfile -File scripts/Inspect-Phase1Assemblies.ps1
 ## 回退与后续
 
 - M1 文档和两个检查脚本可独立移除，不影响启动器。M2 如需回退，先移除新增的命令行、测试与工作流入口，再一起恢复原目录读取、模型与配置访问实现，最后同步项目与许可清单。保留此前的工作区改动。无需要迁移或降级的用户数据。
-- 共享工作区保留 `artifacts/phase1/m1-m2.patch`（38 个文件）和 `artifacts/phase1/completion/hmcl-setup.patch`（安装修复与回归，3 个文件）。`artifacts/phase1/completion/complete.patch` 是两者合计 41 个文件的完整差异。使用前先运行 `git apply --reverse --check artifacts/phase1/completion/complete.patch`，有冲突时逐文件核对。禁止整仓重置或覆盖后续工作。
+- 共享工作区保留 `artifacts/phase1/m1-m2.patch`（39 个文件）和 `artifacts/phase1/completion/hmcl-setup.patch`（安装修复与回归，3 个文件）。`artifacts/phase1/completion/complete.patch` 是两者合计 42 个文件的完整差异。使用前先运行 `git apply --reverse --check artifacts/phase1/completion/complete.patch`，有冲突时逐文件核对。禁止整仓重置或覆盖后续工作。
 - M3 优先核对两个 Main 的任务注册表、实例锁与结束通知，先补取消两次、回滚异常、迟到回调及切换界面的对照。业务代码和静态状态合并前，显示完成和实际收尾仍有时间差。
 - 按剩余工作重新估算 M3–M10 约 40–75 人日。任务与启动目标 7–12，账号、启动和退出 10–18，安装与文件事务 7–13，平台实现及其余业务 11–22，跨平台回归与交付 5–10。估算考虑了两个 Main 仍各自持有的运行状态、MMC 文件事务以及其余业务在 Linux 和真实授权环境中的验证。

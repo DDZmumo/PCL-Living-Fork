@@ -14,7 +14,9 @@
     <EmbeddedResource Include="$(LFGeneratedResourceDirectory)/PCL.Resources.resources" LogicalName="PCL.Resources.resources" />
   </ItemGroup>
   <Target Name="GenerateLFModernResources" BeforeTargets="GenerateTemporaryTargetAssembly;AssignTargetPaths" DependsOnTargets="ResolveReferences">
-    <MSBuild Projects="$(LFResourceGeneratorProject)" Targets="Restore;Build" Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework;TargetFrameworks;RuntimeIdentifier;SelfContained;PublishSingleFile;PublishTrimmed;PublishReadyToRun" />
+    <!-- The generator runs from its own net10.0 output, even when the caller
+         redirects the WPF application's binaries to a separate test directory. -->
+    <MSBuild Projects="$(LFResourceGeneratorProject)" Targets="Restore;Build" Properties="Configuration=$(Configuration)" RemoveProperties="OutputPath;BaseOutputPath;OutDir;TargetFramework;TargetFrameworks;RuntimeIdentifier;SelfContained;PublishSingleFile;PublishTrimmed;PublishReadyToRun" />
     <Exec Command="&quot;$(LFResourceDotNetHost)&quot; &quot;$(LFResourceGeneratorAssembly)&quot; --lf-project &quot;$(LFOriginalProjectDirectory)&quot; --output &quot;$(LFGeneratedResourceDirectory)&quot;" />
     <ItemGroup>
       <FileWrites Include="$(LFGeneratedResourceDirectory)/PCL.Resources.resources;$(LFGeneratedResourceDirectory)/Resources.Designer.cs;$(LFGeneratedResourceDirectory)/Resources.resx;$(LFGeneratedResourceDirectory)/resource-manifest.json;$(LFGeneratedResourceDirectory)/LF.PackResources.props" />
