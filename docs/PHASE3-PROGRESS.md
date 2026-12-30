@@ -66,3 +66,9 @@ Win32 夹具模拟 en-US 和 zh-CN 两组区域，先验证「返回」不会创
 - Kali Xfce 前台，软件渲染、125%。在 `PCLLF_RESOURCE_UI=1` 基础上设置 `PCLLF_INSTALL_CACHE` 指向受信任的 1.20.1 缓存目录，再运行 `linux/Tests/workbench_x11.py`。这会在临时目录复制 assets 与 libraries，联网安装原版 1.20.1。此用例不启动游戏。
 - 2026-12-31 实测从版本筛选进入安装页，提示已有同名实例，改名后回车下载。补齐资源并确认客户端大小、原实例配置未变、暂存目录清理及首页选中 Vanilla-acceptance。截图为 release-config125、install-ready、install-progress、install-finished。第一次索引连接重置，已加入有限重试。初次安装等待上限两分钟不足，改为最多十分钟并记录每半分钟的资源数量。
 - 140 项 Kali 测试通过。安装范围仍为 1.19 至 1.21.x 的正式版，沿用预览的音乐资源排除设置。上述前台验收未安装 Fabric API、Forge 或 MMC。第三方依赖精确锁定和批量更新回滚待验收。
+
+## A3 帮助与信息复测
+
+[GlassHelpPage](../modern/Main/Glass/GlassHelpPage.cs) 对应 [Help](../linux/Avalonia.Modern/WorkspaceHost.Help.cs) 和 [HelpDetail](../linux/Avalonia.Modern/WorkspaceHost.HelpDetail.cs)。内置教程的图形、按钮图标、文字对齐和提示标记使用受限控件绘制，不执行任意 XAML。友链和关于页的内容宽度上限分别为 1050 和 800。
+
+Kali 前台设置 `PCLLF_INFORMATION_UI=1`，依次验证帮助、详情、返回、Ctrl+F 搜索、Esc 清空、日志、友链、分类切换、关于、展开、离线许可。11 个截图点通过，保留原有 F5 刷新与日志导出流程。

@@ -299,7 +299,8 @@ public sealed partial class WorkspaceHost : UserControl
         sidebarWidth = 0;
         UpdateWidth();
         grid.Children.Add(left);
-        var pane = new Grid { RowDefinitions = new(vm.Page is Route.Install or Route.Tools ? "74,*" : "70,*"), MaxWidth = 920 };
+        var pane = new Grid { RowDefinitions = new(vm.Page is Route.Install or Route.Tools ? "74,*" : "70,*"),
+            MaxWidth = vm.Page switch { Route.Links => 1050, Route.About => 800, _ => 920 } };
         var top = Symbol("M5,14 L12,7 19,14 M12,8 V21", "回到顶部", () => viewer.Offset = default);
         top.IsVisible = false;
         var back = Symbol("M14,5 L7,12 14,19", "返回", () => { if (!BackFromHelp()) vm.Back(); });

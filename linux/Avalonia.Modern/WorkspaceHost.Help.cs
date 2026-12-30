@@ -60,6 +60,13 @@ public sealed partial class WorkspaceHost
         if (!InHelpDetail)
         {
             var query = Edit("搜索帮助", helpQuery);
+            findVersion = () => { query.Focus(); query.SelectAll(); };
+            escapeAction = () =>
+            {
+                if (!query.IsKeyboardFocusWithin || string.IsNullOrEmpty(query.Text)) return false;
+                query.Clear();
+                return true;
+            };
             var bar = SearchBar(query, () => { Search(); return Task.CompletedTask; });
             bar.Margin = new Thickness(0, 0, 0, 15);
             host.RowDefinitions = new("Auto,*");
@@ -164,6 +171,7 @@ public sealed partial class WorkspaceHost
         icon.Margin = default;
         var note = SingleLine(description, 12);
         note.Classes.Add("muted");
+        if (!string.IsNullOrWhiteSpace(description)) ToolTip.SetTip(note, description);
         var row = AsyncBtn(title, run);
         row.Classes.Clear();
         row.Classes.Add("row");
