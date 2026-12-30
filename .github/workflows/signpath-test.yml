@@ -96,6 +96,24 @@ jobs:
             (Get-FileHash "verified/$_").Hash.ToLowerInvariant() + '  ' + $_
           } | Set-Content -Encoding ascii verified/SHA256SUMS.txt
           Get-Content verified/SHA256SUMS.txt
+      - name: Reject extra data or truncated certificate tables
+        run: |
+          dotnet build scripts/native-update-inspector/NativeUpdateInspector.csproj -c Release -o build/checks -v:q
+          if ($LASTEXITCODE) { throw 'Inspector build failed' }
+          $checker = "build/checks/NativeUpdateInspector.dll"
+          $signed = "signed/native/PCL-Living-Fork.exe"
+          dotnet $checker $signed
+          if ($LASTEXITCODE) { throw 'The signed bundle was rejected' }
+          $bytes = [IO.File]::ReadAllBytes("$PWD/$signed")
+          $malformed = "$PWD/build/invalid.exe"
+          foreach ($delta in @(1, -1)) {
+            $bad = [byte[]]::new($bytes.Length + $delta)
+            [Array]::Copy($bytes, $bad, [Math]::Min($bytes.Length, $bad.Length))
+            [IO.File]::WriteAllBytes($malformed, $bad)
+            dotnet $checker $malformed 2>&1 | Out-Host
+            if ($LASTEXITCODE -ne 1) { throw 'A malformed security directory passed validation' }
+          }
+          exit 0
       - name: Save verification build only (self-signed, not for distribution)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

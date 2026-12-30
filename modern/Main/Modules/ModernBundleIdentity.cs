@@ -19,7 +19,7 @@ namespace PCL;
 // and src/native/corehost/bundle/{header.cpp,header.h,file_entry.cpp,reader.h}.
 // .NET Foundation portions (format/constants) are MIT;
 // see modern/ThirdParty/dotnet-runtime-bundle/LICENSE.TXT and source-manifest.json.
-// Only our unsigned Windows-x64, NET10, uncompressed v6 publish format is supported.
+// Windows-x64, NET10, uncompressed v6, optionally followed by Authenticode.
 // No extraction, loading or execution of candidate DLLs is performed.
 internal static class ModernBundleIdentity
 {
@@ -57,14 +57,14 @@ internal static class ModernBundleIdentity
     {
         using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (file.Length < 1024 || file.Length > MaxBundleBytes) throw Bad("Bundle file length is outside the supported bound.");
-        long hostEnd;
+        long hostEnd, bundleEnd;
         using (PEReader pe = new(file, PEStreamOptions.LeaveOpen))
         {
             PEHeaders headers = pe.PEHeaders;
             if (pe.HasMetadata || headers.PEHeader is null || headers.CoffHeader.Machine != Machine.Amd64 ||
                 headers.PEHeader.Magic != PEMagic.PE32Plus || headers.CoffHeader.NumberOfSections is < 1 or > 96)
                 throw Bad("A real Windows-x64 native apphost is required.");
-            if (headers.PEHeader.CertificateTableDirectory.Size != 0) throw Bad("Signed/trailing-certificate bundles are not this publish format.");
+            bundleEnd = BundleEnd(file, headers.PEHeader.CertificateTableDirectory);
             hostEnd = headers.PEHeader.SizeOfHeaders;
             if (hostEnd < 1 || hostEnd > MaxHostBytes) throw Bad("Invalid host header span.");
             foreach (SectionHeader section in headers.SectionHeaders)
@@ -73,7 +73,7 @@ internal static class ModernBundleIdentity
                 hostEnd = Math.Max(hostEnd, checked((long)section.PointerToRawData + section.SizeOfRawData));
             }
         }
-        if (hostEnd > MaxHostBytes || hostEnd >= file.Length) throw Bad("Invalid apphost image span.");
+        if (hostEnd > MaxHostBytes || hostEnd >= bundleEnd) throw Bad("Invalid apphost image span.");
         byte[] host = ReadBytes(file, 0, checked((int)hostEnd));
         int marker = -1;
         for (int i = 8; i <= host.Length - Signature.Length; i++)
@@ -84,7 +84,7 @@ internal static class ModernBundleIdentity
         }
         if (marker < 8) throw Bad("The actual apphost bundle marker is absent.");
         long headerOffset = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(host.AsSpan(marker - 8, 8));
-        if (headerOffset < hostEnd || headerOffset > file.Length - 64 || file.Length - headerOffset > MaxManifestBytes) throw Bad("Invalid bundle header offset/size.");
+        if (headerOffset < hostEnd || headerOffset > bundleEnd - 64 || bundleEnd - headerOffset > MaxManifestBytes) throw Bad("Invalid bundle header offset/size.");
         file.Position = headerOffset;
         using BinaryReader reader = new(file, StrictUtf8, leaveOpen: true);
         if (reader.ReadUInt32() != 6 || reader.ReadUInt32() != 0) throw Bad("Only bundle version 6.0 is supported.");
@@ -107,7 +107,10 @@ internal static class ModernBundleIdentity
             if (size <= 0 || offset < hostEnd || checked(offset + size) > headerOffset) throw Bad("Invalid payload range.");
             entries.Add(new Entry(offset, size, type, relative));
         }
-        if (file.Position != file.Length) throw Bad("Truncated or unexpected trailing manifest bytes.");
+        long gap = bundleEnd - file.Position;
+        if (gap != 0 && (bundleEnd == file.Length || gap is < 0 or > 7 ||
+            ReadBytes(file, file.Position, (int)gap).AsSpan().IndexOfAnyExcept((byte)0) >= 0))
+            throw Bad("Truncated or unexpected trailing manifest bytes.");
         long previousEnd = hostEnd;
         foreach (Entry entry in entries.OrderBy(value => value.Offset))
         {
@@ -274,6 +277,44 @@ internal static class ModernBundleIdentity
         if (bytes.Length != length) throw new EndOfStreamException();
         return StrictUtf8.GetString(bytes);
     }
+    // The PE security directory contains a file offset, not a mapped RVA.
+    // Recognize the single WIN_CERTIFICATE emitted by the signing pipeline.
+    // This bounds the bundle parser only; it is not a trust decision.
+    private static long BundleEnd(FileStream file, DirectoryEntry table)
+    {
+        long offset = table.RelativeVirtualAddress;
+        if (offset == 0 && table.Size == 0) return file.Length;
+        if (offset <= 0 || (offset & 7) != 0 || table.Size is < 16 or > 1048576 ||
+            (table.Size & 7) != 0 || offset + table.Size != file.Length)
+            throw Bad("Invalid PE security directory.");
+        byte[] record = ReadBytes(file, offset, table.Size);
+        int length = BitConverter.ToInt32(record, 0);
+        if (length < 9 || length > record.Length || record.Length - length > 7 ||
+            BitConverter.ToUInt16(record, 4) != 0x0200 || BitConverter.ToUInt16(record, 6) != 2)
+            throw Bad("Invalid WIN_CERTIFICATE header.");
+        try
+        {
+            var reader = new System.Formats.Asn1.AsnReader(record.AsMemory(8, length - 8), System.Formats.Asn1.AsnEncodingRules.BER);
+            int encoded = reader.PeekEncodedValue().Length;
+            var content = reader.ReadSequence();
+            if (content.ReadObjectIdentifier() != "1.2.840.113549.1.7.2" ||
+                record.Length - 8 - encoded > 7 || record.AsSpan(8 + encoded).IndexOfAnyExcept((byte)0) >= 0)
+                throw Bad("Invalid Authenticode envelope or padding.");
+            var wrapper = content.ReadSequence(new System.Formats.Asn1.Asn1Tag(System.Formats.Asn1.TagClass.ContextSpecific, 0, true));
+            var signed = wrapper.ReadSequence();
+            content.ThrowIfNotEmpty();
+            wrapper.ThrowIfNotEmpty();
+            signed.ReadIntegerBytes();
+            signed.ReadSetOf(skipSortOrderValidation: true);
+            if (signed.ReadSequence().ReadObjectIdentifier() != "1.3.6.1.4.1.311.2.1.4" || !signed.HasData)
+                throw Bad("Expected an Authenticode image signature.");
+        }
+        catch (System.Formats.Asn1.AsnContentException) { throw Bad("Malformed Authenticode record."); }
+        return offset;
+    }
+
+
+
     private static byte[] ReadBytes(FileStream stream, long offset, int size)
     {
         stream.Position = offset;
