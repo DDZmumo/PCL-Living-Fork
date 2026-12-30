@@ -43,6 +43,10 @@ public sealed class GameLaunchService(LauncherSession session, IJavaDiscoverySer
                 InstalledGameService.VerifyOrdinaryInstance(instance.Folder, stop.Token);
             }
             ValidateTarget();
+            status?.Report(new(LaunchPhase.Checking));
+            log.Report("检查 Java 和实例依赖…");
+            var java = await discovery.ProbeAsync(javaPath, stop.Token);
+            ValidateTarget();
             if (options.CheckMods && instance.Fabric != null)
             {
                 status?.Report(new(LaunchPhase.Dependencies));
@@ -51,19 +55,26 @@ public sealed class GameLaunchService(LauncherSession session, IJavaDiscoverySer
                     var download = new Progress<Transfer>(p => status?.Report(new(LaunchPhase.Dependencies, p)));
                     await Catalog.Fill(instance, download, stop.Token);
                 }
-                log.Report(await Task.Run(() => Dependencies.Inspect(instance, stop.Token, true), stop.Token));
+                log.Report(await Task.Run(() => Dependencies.Inspect(instance, stop.Token, true, java.ProbedVersion), stop.Token));
             }
-            status?.Report(new(LaunchPhase.Checking));
-            log.Report("检查 Java 和实例依赖…");
-            var java = await discovery.ProbeAsync(javaPath, stop.Token);
             ValidateTarget();
             var natives = Path.Combine(DesktopPaths.Cache, "natives", Guid.NewGuid().ToString("N"));
-            var start = await Task.Run(() => LaunchPlan.CreateAsync(instance, java, player, natives, stop.Token, options), stop.Token);
+            byte[]? bridge = null;
+            var start = await Task.Run(() => LaunchPlan.CreateAsync(instance, java, player, natives, stop.Token, options,
+                supportJar: bytes => bridge = bytes), stop.Token);
             ValidateTarget();
             Directory.CreateDirectory(natives);
             var binding = DirectoryBinding.Capture(natives);
             try
             {
+                if (bridge != null)
+                {
+                    binding.Validate();
+                    using var stream = new FileStream(Path.Combine(natives, InstalledGameService.BridgeName),
+                        FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    stream.Write(bridge);
+                }
+                ValidateTarget();
                 return await RunProcess(lifetime, start, instance, player, java, options, log, status, stop.Token);
             }
             finally

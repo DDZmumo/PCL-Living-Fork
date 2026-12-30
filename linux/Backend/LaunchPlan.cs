@@ -42,7 +42,8 @@ public static class LaunchPlan
         Rules(target, demo).Tokens(array).Select(arg => GameManifestRules.Expand(arg, values));
 
     public static async Task<ProcessStartInfo> CreateAsync(Instance instance, JavaRuntime runtime, string player,
-        string natives, CancellationToken token = default, LaunchOptions? options = null, DesktopTarget? target = null)
+        string natives, CancellationToken token = default, LaunchOptions? options = null, DesktopTarget? target = null,
+        Action<byte[]>? supportJar = null)
     {
         token.ThrowIfCancellationRequested();
         target ??= DesktopTarget.Current;
@@ -118,21 +119,29 @@ public static class LaunchPlan
             var config = await RequiredFileAsync(Path.Combine(assets, "log_configs"), (string?)log["id"], log, token);
             args.Add("-Dlog4j.configurationFile=" + config);
         }
-        args.Add(main);
-        foreach (var arg in Arguments(game, values, account == null, target)) args.Add(arg);
+        var gameArgs = Arguments(game, values, account == null, target).ToList();
         if (account == null)
         {
-            if (!args.Contains("--demo")) args.Add("--demo");
-            args.Add("--disableMultiplayer");
+            if (!gameArgs.Contains("--demo")) gameArgs.Add("--demo");
+            gameArgs.Add("--disableMultiplayer");
         }
-        if (options.Fullscreen) args.Add("--fullscreen");
+        if (options.Fullscreen) gameArgs.Add("--fullscreen");
         else if (options.Width is > 0 and <= 99999 && options.Height is > 0 and <= 99999)
         {
-            args.Add("--width"); args.Add(options.Width.ToString());
-            args.Add("--height"); args.Add(options.Height.ToString());
+            gameArgs.AddRange(["--width", options.Width.ToString(), "--height", options.Height.ToString()]);
         }
-        if (options.World != null) { args.Add("--quickPlaySingleplayer"); args.Add(LibraryFiles.Leaf(options.World)); }
-        if (options.Server != null) { args.Add("--quickPlayMultiplayer"); args.Add(options.Server); }
+        if (options.World != null) gameArgs.AddRange(["--quickPlaySingleplayer", LibraryFiles.Leaf(options.World)]);
+        if (options.Server != null) gameArgs.AddRange(["--quickPlayMultiplayer", options.Server]);
+        if (supportJar == null)
+        {
+            // Read-only plans expose their expanded arguments without any machine-specific transport.
+            args.Add(main);
+            foreach (var arg in gameArgs) args.Add(arg);
+        }
+        else if (InstalledGameService.AppendGameArguments(start, runtime.Major, main, gameArgs, natives, path =>
+        {
+            if (!files.Contains(path, StringComparer.OrdinalIgnoreCase)) throw new IOException("Java 类路径已更改。");
+        }) is { } bridge) supportJar(bridge);
         return start;
     }
 }

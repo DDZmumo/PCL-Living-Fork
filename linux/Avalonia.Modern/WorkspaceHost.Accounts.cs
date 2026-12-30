@@ -15,10 +15,11 @@ public sealed partial class WorkspaceHost
     private async Task SignIn()
     {
         RequireIdle();
+        var accepting = true;
         MicrosoftSession? account = null;
         var progress = new Progress<DevicePrompt>(value =>
         {
-            if (!vm.Working) return;
+            if (!accepting || !vm.Working) return;
             vm.Prompt = value;
             if (vm.Page == Route.Login) vm.Redraw();
         });
@@ -33,7 +34,9 @@ public sealed partial class WorkspaceHost
             if (vm.Page == Route.Login) Go(Route.Accounts);
             return Task.CompletedTask;
         }, false);
+        accepting = false;
         vm.Prompt = null;
+        if (vm.Page == Route.Login) vm.Redraw();
     }
 
     private StackPanel Diagnostics(Action<bool, bool?>? activity = null)

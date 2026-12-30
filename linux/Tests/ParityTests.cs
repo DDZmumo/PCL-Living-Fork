@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Newtonsoft.Json.Linq;
 using PCLLF.Desktop.Backend;
+using PCLLF.Desktop.Platform;
 using Xunit;
 
 namespace PCLLF.Modern.Tests;
@@ -117,7 +118,8 @@ public sealed class ParityTests
         Assert.Equal("Eclipse Adoptium", java.Vendor);
         Assert.Equal("HotSpot", java.Machine);
         Assert.Equal("17.0.9+9", java.Version);
-        Assert.True(java.Supports(17));
+        Assert.True(java.Supports(17, new(DesktopFamily.Linux, System.Runtime.InteropServices.Architecture.X64)));
+        Assert.Equal(DesktopTarget.Current.MatchesArchitecture("x64"), java.Supports(17));
     }
 
     [Theory]

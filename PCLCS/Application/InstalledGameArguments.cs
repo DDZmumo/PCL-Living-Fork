@@ -109,21 +109,29 @@ public sealed partial class InstalledGameService {
         gameArgs.AddRange(request.Arguments);
         QuickPlayWorldRules.ApplyTarget(gameArgs, profile.Version, request.QuickPlayWorld, request.Server,
             world => VerifyWorld(game, world));
-        if (OperatingSystem.IsWindows() && java.Version.Major >= 8 &&
-            (JavaArgumentEncoding.LosesText(entry) || args.Any(JavaArgumentEncoding.LosesText) || gameArgs.Any(JavaArgumentEncoding.LosesText))) {
-            bridge = PrepareUnicodeLaunch(start, entry, gameArgs, natives);
-            return start;
-        }
-        args.Add(entry);
-        foreach (string arg in gameArgs) args.Add(arg);
+        bridge = AppendGameArguments(start, java.Version.Major, entry, gameArgs, natives, workspace.Check);
         return start;
     }
 
-    private const string BridgeName = "lf-argv.jar";
+    public const string BridgeName = "lf-argv.jar";
+
+    /// <summary>Complete an already validated JVM invocation. The caller publishes any returned bootstrap in its native directory.</summary>
+    public static byte[]? AppendGameArguments(ProcessStartInfo start, int javaMajor, string entry, List<string> gameArgs,
+        string natives, Action<string> validateClasspath) {
+        var args = start.ArgumentList;
+        if (OperatingSystem.IsWindows() && javaMajor >= 8 &&
+            (JavaArgumentEncoding.LosesText(entry) || args.Any(JavaArgumentEncoding.LosesText) || gameArgs.Any(JavaArgumentEncoding.LosesText))) {
+            return PrepareUnicodeLaunch(start, entry, gameArgs, natives, validateClasspath);
+        }
+        args.Add(entry);
+        foreach (string arg in gameArgs) args.Add(arg);
+        return null;
+    }
 
     // java.exe can convert even a CreateProcessW command to the active ANSI code page.
     // The bootstrap must be reachable before any Java code can restore the game arguments.
-    private byte[] PrepareUnicodeLaunch(ProcessStartInfo start, string entry, List<string> gameArgs, string natives) {
+    private static byte[] PrepareUnicodeLaunch(ProcessStartInfo start, string entry, List<string> gameArgs, string natives,
+        Action<string> validateClasspath) {
         var args = start.ArgumentList;
         var restored = new Dictionary<string, string>(StringComparer.Ordinal);
         string game = start.WorkingDirectory;
@@ -152,7 +160,7 @@ public sealed partial class InstalledGameService {
         restored["java.class.path"] = args[cp];
         string[] paths = args[cp].Split(Path.PathSeparator)
             .Select(item => Path.GetFullPath(item.Length == 0 ? "." : item, game)).ToArray();
-        foreach (var path in paths) workspace.Check(path);
+        foreach (var path in paths) validateClasspath(path);
         var relative = paths.Select(path => MmcRuntimeFiles.RelativeJavaPath(game, path)).ToArray();
         args[cp] = bootstrap;
         bool useManifest = relative.Any(JavaArgumentEncoding.LosesText);

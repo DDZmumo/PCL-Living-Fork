@@ -396,7 +396,7 @@ def package(config, credential_runtime=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", action="append", choices=(*SUITES, "review", "all"), help="Repeat to combine. Default: quick")
+    parser.add_argument("--suite", action="append", choices=(*SUITES, "avalonia", "avalonia-desktop", "review", "all"), help="Repeat to combine. Default: quick")
     parser.add_argument("--config", choices=["Debug", "Release", "both"])
     parser.add_argument("--dotnet", help="Path to the .NET 10 dotnet executable")
     parser.add_argument("--x64-dotnet", type=Path,
@@ -437,7 +437,7 @@ def main():
     config = args.config or ("both" if "all" in (args.suite or []) else "Release")
     configs = ["Release", "Debug"] if config == "both" else [config]
     if suites - {"tools", "quick"}:
-        if os.name != "nt" and suites - {"quick", "migration", "headless", "portable", "architecture", "shells", "tools", "package"}:
+        if os.name != "nt" and suites - {"quick", "migration", "headless", "portable", "architecture", "shells", "tools", "package", "avalonia"}:
             parser.error("Use Windows for WPF, Main and historical checks")
         configure_sdk(args.dotnet)
     if suites & {"quick", "tools"}:
@@ -459,6 +459,12 @@ def main():
     if "history" in suites:
         history(links)
     for cfg in configs:
+        if suites & {"avalonia", "avalonia-desktop"}:
+            run(cfg+"-avalonia-build", "dotnet", "build", "linux/PCLLF.Linux.slnx", "-c", cfg)
+        if "avalonia" in suites:
+            run(cfg+"-avalonia-tests", "dotnet", "test", "linux/Tests", "-c", cfg, "--no-build")
+        if "avalonia-desktop" in suites:
+            run(cfg+"-avalonia-desktop", "dotnet", "run", "--project", "linux/Tests.Desktop", "-c", cfg, "--no-build")
         if "headless" in suites:
             headless(cfg)
         if "portable" in suites:

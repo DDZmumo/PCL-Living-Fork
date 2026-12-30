@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MPL-2.0
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Rendering.Composition;
+using Avalonia.Threading;
+using PCLLF.Modern;
+using WindowsHost = PCLLF.Host.Windows.Program;
+
+namespace PCLLF.Desktop.Tests;
+
+internal static partial class Program
+{
+    private static readonly Stopwatch Elapsed = new();
+    private static int result = 1;
+
+    [STAThread]
+    public static int Main()
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Requires an interactive Windows desktop.");
+        var jdk = Environment.GetEnvironmentVariable("JAVA_HOME") ?? throw new IOException("Set JAVA_HOME to JDK 21.");
+        var temp = Directory.CreateTempSubdirectory("lf-ava-");
+        try
+        {
+            var profile = Directory.CreateDirectory(Path.Combine(temp.FullName, "工作区 한")).FullName;
+            Environment.SetEnvironmentVariable("PCLLF_PREVIEW_HOME", profile);
+            Prepare(profile, jdk);
+            Elapsed.Start();
+            WindowsHost.Build().AfterSetup(_ => Dispatcher.UIThread.Post(() => Run(profile, jdk), DispatcherPriority.Background))
+                .StartWithClassicDesktopLifetime([]);
+            return result;
+        }
+        finally { temp.Delete(true); }
+    }
+
+    private static void Prepare(string profile, string jdk)
+    {
+        var game = Path.Combine(profile, "game");
+        var version = Directory.CreateDirectory(Path.Combine(game, "versions", "1.21.1")).FullName;
+        Directory.CreateDirectory(Path.Combine(game, "assets", "indexes"));
+        File.WriteAllText(Path.Combine(game, "assets", "indexes", "test.json"), "{}");
+        File.WriteAllText(Path.Combine(version, "1.21.1.json"), """
+            {"id":"1.21.1","type":"release","javaVersion":{"majorVersion":21},
+             "libraries":[],"assetIndex":{"id":"test"},"mainClass":"net.minecraft.client.main.Main",
+             "arguments":{"jvm":["-Djava.library.path=${natives_directory}","-cp","${classpath}"],
+                          "game":["--gameDir","${game_directory}","--test","世界 한 🌍"]}}
+            """);
+        var classes = Path.GetDirectoryName(profile)!;
+        using var compiler = Process.Start(new ProcessStartInfo(Path.Combine(jdk, "bin", "javac.exe"))
+        {
+            WorkingDirectory = classes,
+            ArgumentList = { "-encoding", "UTF-8", "-d", ".", Path.Combine(AppContext.BaseDirectory, "Main.java") },
+            CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true
+        })!;
+        var errors = compiler.StandardError.ReadToEndAsync();
+        var output = compiler.StandardOutput.ReadToEndAsync();
+        Check(compiler.WaitForExit(30000), "JDK fixture compile timeout");
+        Check(compiler.ExitCode == 0, "JDK fixture compilation " + errors.Result + output.Result);
+        using var zip = ZipFile.Open(Path.Combine(version, "1.21.1.jar"), ZipArchiveMode.Create);
+        const string name = "net/minecraft/client/main/Main.class";
+        zip.CreateEntryFromFile(Path.Combine(classes, name), name);
+    }
+
+    private static void Check(bool value, string description)
+    {
+        if (!value) throw new InvalidOperationException(description);
+    }
+
+    private static async Task Until(Func<bool> condition, string action)
+    {
+        var limit = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (limit.Elapsed.TotalSeconds > 20) throw new TimeoutException(action);
+            await Task.Delay(30);
+        }
+    }
+
+    private static async void Run(string profile, string jdk)
+    {
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime lifetime)
+            throw new InvalidOperationException("Desktop lifetime missing");
+        try
+        {
+            await Until(() => lifetime.MainWindow is { IsVisible: true, DataContext: Workbench }, "open Win32 window");
+            var window = lifetime.MainWindow!;
+            var vm = (Workbench)window.DataContext!;
+            await Until(() => !vm.Scanning && vm.Selected != null && window.Bounds.Width > 0, "scan instance");
+            Console.WriteLine($"Win32 main window and selection {Elapsed.ElapsedMilliseconds} ms, scaling {window.RenderScaling:P0}");
+            Check(vm.Selected is { Id: "1.21.1", Problem: null } && vm.Root == Path.Combine(profile, "game"), "empty profile selection");
+            var java = Path.Combine(jdk, "bin", "java.exe");
+            vm.JavaPath = java;
+            await vm.CheckJavaAsync();
+            vm.Data.Visibility = 2;
+            vm.Data.ConfirmStop = false;
+            vm.Data.Memory = 512;
+            foreach (var (mode, outcome) in new[] { ("normal", "Normal"), ("early", "Abnormal"), ("crash", "Crashed"), ("cancel", "Abnormal") })
+            {
+                Check(!vm.Scanning && !vm.Working && vm.IsHome, "launcher busy before " + mode);
+                vm.JavaPath = java;
+                File.WriteAllText(Path.Combine(vm.Root, "mode"), mode);
+                bool ready = false;
+                void Visibility(bool started, int _) => ready |= started;
+                vm.VisibilityRequested += Visibility;
+                var task = vm.StartAsync();
+                if (mode == "cancel")
+                {
+                    await Until(() => task.IsCompleted || vm.Log.Contains("fixture-args-ok cancel"), "start cancellable JVM");
+                    Check(vm.Launching && window.IsVisible, "no speculative ready");
+                    await vm.StopAsync();
+                }
+                await task.WaitAsync(TimeSpan.FromSeconds(35));
+                vm.VisibilityRequested -= Visibility;
+                Check(vm.Log.Contains("fixture-args-ok " + mode), mode + ": " + vm.Status + " " + vm.Log);
+                using var state = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(profile, "logs", "LastGameRun.json")));
+                var record = state.RootElement;
+                Check(record.GetProperty("Outcome").GetString() == outcome, mode + ": " + vm.Status + " " + vm.Log + " " + record);
+                Check(ready == (mode is "normal" or "crash") && window.IsVisible && !vm.Running && !vm.Launching, "ready/restore " + mode);
+                if (mode == "crash") Check(vm.LogVisible && record.GetProperty("ExitCode").GetInt32() == 42, "crash details");
+                vm.LogVisible = false;
+                Console.WriteLine($"PASS {mode} -> {outcome}, JVM Unicode arguments, preview restored");
+            }
+            await Measure(window);
+            result = 0;
+        }
+        catch (Exception e) { Console.Error.WriteLine(e); }
+        finally { lifetime.Shutdown(result); }
+    }
+
+    private static async Task Measure(Window window)
+    {
+        await Task.Delay(3000);
+        using var process = Process.GetCurrentProcess();
+        var cpu = process.TotalProcessorTime;
+        var idle = Stopwatch.StartNew();
+        await Task.Delay(2000);
+        process.Refresh();
+        var busy = (process.TotalProcessorTime - cpu).TotalSeconds / idle.Elapsed.TotalSeconds;
+        Console.WriteLine($"Idle {busy:P2} of one core, private {process.PrivateMemorySize64 / 1048576d:F1} MiB");
+        var intervals = new List<double>();
+        var compositor = ElementComposition.GetElementVisual(window)!.Compositor;
+        for (int i = 0; i < 61; i++)
+        {
+            var previous = Stopwatch.GetTimestamp();
+            window.InvalidateVisual();
+            await compositor.RequestCompositionBatchCommitAsync().Rendered.WaitAsync(TimeSpan.FromSeconds(3));
+            if (i > 0) intervals.Add(Stopwatch.GetElapsedTime(previous).TotalMilliseconds);
+        }
+        intervals.Sort();
+        Console.WriteLine($"60 composition batches p50 {intervals[29]:F1} ms p95 {intervals[56]:F1} ms");
+    }
+
+}

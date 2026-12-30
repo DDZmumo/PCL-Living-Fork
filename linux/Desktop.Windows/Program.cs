@@ -10,6 +10,8 @@ internal static class Program
     static int Main(string[] args)
     {
         if (!OperatingSystem.IsWindows()) return 1;
-        return AppBuilder.Configure<App>().UseSkia().UseHarfBuzz().UseWin32().StartWithClassicDesktopLifetime(args);
+        return Build().StartWithClassicDesktopLifetime(args);
     }
+
+    internal static AppBuilder Build() => AppBuilder.Configure<App>().UseSkia().UseHarfBuzz().UseWin32();
 }

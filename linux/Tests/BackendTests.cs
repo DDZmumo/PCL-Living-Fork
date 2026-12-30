@@ -12,7 +12,7 @@ public sealed class BackendTests : IDisposable
     private readonly string root = Directory.CreateTempSubdirectory("pcllf 空 格 ").FullName;
     private const string Id = "1.20.1";
     private static readonly DesktopTarget Linux = new(DesktopFamily.Linux, Architecture.X64);
-    private static readonly JavaRuntime Runtime = new("/opt/java 17/bin/java", 17, "amd64");
+    private static readonly JavaRuntime Runtime = new("/opt/java 17/bin/java", 17, DesktopTarget.Current.JavaArch);
     private const string Manifest = """
     {
       "id":"1.20.1", "mainClass":"net.minecraft.client.main.Main", "assetIndex":{"id":"5"},
@@ -207,20 +207,20 @@ public sealed class BackendTests : IDisposable
     }
 
     [Fact]
-    public async Task LaunchUsesLinuxClasspathAndSeparateArguments()
+    public async Task LaunchUsesHostClasspathAndSeparateArguments()
     {
         var instance = Read();
         Assert.Null(instance.Problem);
         Assert.Equal(Id, instance.Version);
-        var start = await LaunchPlan.CreateAsync(instance, Runtime, "Steve", root, target: Linux);
+        var start = await LaunchPlan.CreateAsync(instance, Runtime, "Steve", root);
         Assert.False(start.UseShellExecute);
         Assert.Equal(root, start.WorkingDirectory);
         Assert.Equal(Runtime.Path, start.FileName);
         var args = start.ArgumentList;
         Assert.Equal(root, args[args.IndexOf("--gameDir") + 1]);
-        Assert.Equal(Path.Combine(root, "libraries/a/natives-linux.jar") + ":" +
-            Path.Combine(root, "libraries/b/lwjgl-3.3.1-natives-linux.jar") + ":" +
-            Path.Combine(root, "versions/1.20.1/1.20.1.jar"), args[args.IndexOf("-cp") + 1]);
+        var classpath = args[args.IndexOf("-cp") + 1].Split(Path.PathSeparator);
+        Assert.Equal(Path.GetFullPath(Path.Combine(root, "versions/1.20.1/1.20.1.jar")), classpath[^1]);
+        Assert.All(classpath, path => Assert.True(File.Exists(path)));
         Assert.Single(args, s => s == "--demo");
         Assert.Contains("--disableMultiplayer", args);
         Assert.DoesNotContain("--width", args);
@@ -246,6 +246,11 @@ public sealed class BackendTests : IDisposable
             new DesktopTarget(DesktopFamily.MacOS, Architecture.Arm64), new DesktopTarget(DesktopFamily.MacOS, Architecture.X64) })
         {
             var java = Runtime with { Arch = target.JavaArch };
+            if (root.Contains(target.ClasspathSeparator))
+            {
+                await Assert.ThrowsAsync<IOException>(() => LaunchPlan.CreateAsync(Read(), java, "Steve", root, target: target));
+                continue;
+            }
             var args = (await LaunchPlan.CreateAsync(Read(), java, "Steve", root, target: target)).ArgumentList;
             Assert.Equal(target.Family == DesktopFamily.MacOS, args.Contains("-XstartOnFirstThread"));
             Assert.Equal(target.Windows, args.Any(a => a.StartsWith("-XX:HeapDumpPath=")));
@@ -261,8 +266,21 @@ public sealed class BackendTests : IDisposable
             Assert.Equal(Path.GetFullPath(Path.Combine(root, "versions/1.20.1/1.20.1.jar")), cp[^1]);
             Assert.Single(args, arg => arg == "--demo");
         }
-        await Assert.ThrowsAsync<InvalidDataException>(() => LaunchPlan.CreateAsync(Read(), Runtime, "Steve", root,
+        await Assert.ThrowsAsync<InvalidDataException>(() => LaunchPlan.CreateAsync(Read(), Runtime with { Arch = "x64" }, "Steve", root,
             target: new DesktopTarget(DesktopFamily.MacOS, Architecture.Arm64)));
+    }
+
+    [Fact]
+    public void ReviewUsesTheProbedJavaPatchVersion()
+    {
+        var game = Read() with { Fabric = "0.16.9" };
+        var mods = Directory.CreateDirectory(Path.Combine(game.Data, "mods"));
+        using (var archive = System.IO.Compression.ZipFile.Open(Path.Combine(mods.FullName, "requires-java.jar"),
+            System.IO.Compression.ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(archive.CreateEntry("fabric.mod.json").Open()))
+            writer.Write("""{"schemaVersion":1,"id":"patchtest","version":"1.0.0","depends":{"java":">=17.0.8"}}""");
+        Dependencies.Inspect(game, default, true, new Version(17, 0, 12));
+        Assert.Throws<InvalidDataException>(() => Dependencies.Inspect(game, default, true, new Version(17, 0, 7)));
     }
 
     [Fact]
@@ -356,8 +374,8 @@ public sealed class BackendTests : IDisposable
         var instance = Read();
         await Assert.ThrowsAsync<InvalidDataException>(() => LaunchPlan.CreateAsync(instance, Runtime with { Major = 21 }, "Steve", root));
         await Assert.ThrowsAsync<InvalidDataException>(() => LaunchPlan.CreateAsync(instance, Runtime, "", root));
-        File.Delete(Path.Combine(root, "libraries/a/natives-linux.jar"));
-        await Assert.ThrowsAsync<FileNotFoundException>(() => LaunchPlan.CreateAsync(instance, Runtime, "Steve", root, target: Linux));
+        File.Delete(Path.Combine(root, "versions/1.20.1/1.20.1.jar"));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => LaunchPlan.CreateAsync(instance, Runtime, "Steve", root));
     }
 
     [Fact]

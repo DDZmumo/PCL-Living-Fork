@@ -7,4 +7,5 @@
   <Project Path="Backend/PCLLF.Desktop.Backend.csproj" />
   <Project Path="Platform/PCLLF.Desktop.Platform.csproj" />
   <Project Path="Tests/PCLLF.Linux.Tests.csproj" />
+  <Project Path="Tests.Desktop/PCLLF.Desktop.Tests.csproj" />
 </Solution>

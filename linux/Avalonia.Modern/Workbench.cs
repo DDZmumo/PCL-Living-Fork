@@ -102,8 +102,8 @@ public partial class Workbench : ObservableObject
         OnPropertyChanged(nameof(GameDetail));
         OnPropertyChanged(nameof(LaunchLabel));
         var value = Selected;
-        if (value != null && Data.JavaPriority is { Count: > 0 } && Runtimes.FirstOrDefault(j => j.Supports(value.Java)) is { } preferred)
-            SelectedJava = preferred;
+        if (value != null && Runtimes.Count > 0)
+            ResolveJava(value.Java);
         ApplyGamePreferences();
         UpdateRecent();
         if (Page == Route.Instances && !Scanning && !Running && value != null)
@@ -189,14 +189,20 @@ public partial class Workbench : ObservableObject
         Save();
     }
 
+    private void ResolveJava(int major)
+    {
+        SelectedJava = Runtimes.FirstOrDefault(j => j.Path == JavaPath && j.Supports(major))
+            ?? Runtimes.FirstOrDefault(j => j.Supports(major));
+        if (SelectedJava == null && Runtimes.Any(j => j.Path == JavaPath)) JavaPath = "";
+    }
+
     [RelayCommand]
     public async Task DetectAsync()
     {
         try
         {
             Runtimes = await runtime.DiscoverJavaAsync(Lifetime.Token);
-            SelectedJava = Runtimes.FirstOrDefault(j => j.Path == JavaPath) ??
-                (JavaPath.Length == 0 ? Runtimes.FirstOrDefault(j => j.Supports(Selected?.Java ?? 17)) : null);
+            ResolveJava(Selected?.Java ?? 17);
             if (JavaPath.Length == 0) Report($"需要 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}，请在 Java 设置中指定。");
             else if (SelectedJava?.Supports(Selected?.Java ?? 17) == false) Report($"当前 Java 不兼容，请选择 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}。");
             else if (Selected is { Problem: null } && SelectedJava != null) Report("就绪 · 仅限单人试玩", false);
@@ -250,6 +256,7 @@ public partial class Workbench : ObservableObject
         launch = stop;
         lines.Clear();
         var timer = System.Diagnostics.Stopwatch.StartNew();
+        bool hiddenForGame = false;
         Report("准备启动…");
         void Ready()
         {
@@ -257,13 +264,19 @@ public partial class Workbench : ObservableObject
             LaunchStep = 5;
             Launching = false;
             Status = "游戏运行中";
-            if (!ShowLog && !LogVisible && visibility != 4) VisibilityRequested?.Invoke(true, visibility);
+            if (!ShowLog && !LogVisible && visibility != 4)
+            {
+                hiddenForGame = visibility is 1 or 2;
+                VisibilityRequested?.Invoke(true, visibility);
+            }
         }
+        using var readyTimeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         async Task AwaitUnrecognizedClient()
         {
-            // Clients with custom logging may never emit an atlas line.
-            await Task.Delay(TimeSpan.FromSeconds(60));
-            Ready();
+            try { await Task.Delay(TimeSpan.FromSeconds(60), readyTimeout.Token); }
+            catch (OperationCanceledException) { return; }
+            if (Launching && launch == stop && !readyTimeout.IsCancellationRequested)
+                Status = "游戏进程已启动，尚未确认就绪。";
         }
         Save();
         try
@@ -272,7 +285,7 @@ public partial class Workbench : ObservableObject
                 if (launch != stop || !Launching || stop.IsCancellationRequested) return;
                 switch (update.Phase)
                 {
-                    case LaunchPhase.Dependencies when LaunchStep == 0:
+                    case LaunchPhase.Dependencies when LaunchStep <= 1:
                         Status = update.Transfer is { } p ? $"补全依赖 · {p.Done}/{p.Total}" : "检查模组依赖…";
                         break;
                     case LaunchPhase.Checking:
@@ -295,6 +308,7 @@ public partial class Workbench : ObservableObject
                         Status = "正在加载游戏资源…";
                         break;
                     case LaunchPhase.Ready:
+                        readyTimeout.Cancel();
                         Ready();
                         break;
                 }
@@ -313,9 +327,9 @@ public partial class Workbench : ObservableObject
         catch (Exception e) { Report(e.Message); LogVisible = true; }
         finally
         {
-            bool restore = ProcessActive && visibility is 1 or 2;
+            readyTimeout.Cancel();
             Running = Launching = ProcessActive = false; launch = null; UpdateRecent();
-            if (restore) VisibilityRequested?.Invoke(false, LogVisible ? 2 : visibility);
+            if (hiddenForGame) VisibilityRequested?.Invoke(false, LogVisible ? 2 : visibility);
         }
     }
 
