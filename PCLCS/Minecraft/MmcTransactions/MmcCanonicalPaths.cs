@@ -41,7 +41,8 @@ internal static class MmcCanonicalPaths {
         return ResolveExisting(path);
     }
     private static string ResolveExisting(string existing) {
-        using SafeFileHandle handle = CreateFileW(existing, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
+        // The receipt directory may already exceed MAX_PATH even when the JVM uses a short native directory.
+        using SafeFileHandle handle = CreateFileW(PathUtils.ForApi(existing), 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
         if (handle.IsInvalid) throw new IOException("无法取得准入目录的规范路径。", new Win32Exception(Marshal.GetLastWin32Error()));
         return ForHandle(handle);
     }
