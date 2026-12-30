@@ -1,6 +1,6 @@
-using System.Diagnostics;
+// SPDX-License-Identifier: MPL-2.0
+using PCLCS.Applications;
 using PCLLF.Desktop.Platform;
-using System.Text.RegularExpressions;
 
 namespace PCLLF.Desktop.Backend;
 
@@ -54,43 +54,37 @@ public sealed class JavaDiscovery : IJavaDiscoveryService
         if (!Path.IsPathFullyQualified(path) || !Path.GetFileName(path).Equals(target.JavaFile,
             target.Windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) || !File.Exists(path))
             throw new FileNotFoundException($"请选择有效的 bin/{target.JavaFile} 可执行文件。");
-        var start = new ProcessStartInfo(path) {
-            CreateNoWindow = true,
-            RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false,
-            ArgumentList = { "-XshowSettings:properties", "-version" }
-        };
-        using var process = Process.Start(start) ?? throw new IOException("无法运行 Java。");
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(6));
-        try
-        {
-            var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
-            var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            await process.WaitForExitAsync(timeout.Token);
-            var output = await stderr + "\n" + await stdout;
-            if (process.ExitCode != 0) throw new IOException("Java 检测失败，请确认可执行权限和架构。");
-            return Parse(path, output);
-        }
-        catch (OperationCanceledException)
-        {
-            if (!process.HasExited) process.Kill(true);
-            token.ThrowIfCancellationRequested();
-            throw new TimeoutException("Java 检测超时。");
-        }
+        token.ThrowIfCancellationRequested();
+        var java = (await JavaCatalog.ReadAsync([path], token).ConfigureAwait(false)).SingleOrDefault()
+            ?? throw new IOException("Java 检测失败，请确认可执行权限、版本和架构。");
+        return FromInstallation(java, ReleaseProperties(path));
     }
 
-    public static JavaRuntime Parse(string path, string output)
+    // The shared catalog returns the verified major version, architecture and VM.
+    // The JDK release file supplies optional display and update metadata only.
+    private static string[] ReleaseProperties(string executable)
     {
-        string Property(string name) => Regex.Match(output,
-            @"(?m)^\s*" + Regex.Escape(name) + @"\s*=\s*([^\r\n]+)").Groups[1].Value.Trim();
-        var version = Property("java.version");
-        var match = Regex.Match(version, @"^(?:1\.)?(\d+)");
-        var arch = Property("os.arch");
-        if (!int.TryParse(match.Groups[1].Value, out var major) || arch.Length == 0)
-            throw new InvalidDataException("无法识别 Java 版本或架构。");
-        return new(path, major, arch)
+        try
         {
-            Version = version, Vendor = Property("java.vendor"), Machine = Property("java.vm.name")
+            var real = File.ResolveLinkTarget(executable, true)?.FullName ?? executable;
+            if (Directory.GetParent(real)?.Parent is not { } home) return [];
+            var release = new FileInfo(Path.Combine(home.FullName, "release"));
+            if (release is { Exists: true, Length: > 0 and <= 65536 } && release.LinkTarget == null)
+                return File.ReadAllLines(release.FullName);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return [];
+    }
+
+    public static JavaRuntime FromInstallation(JavaInstallation java, IReadOnlyList<string> properties)
+    {
+        if (string.IsNullOrWhiteSpace(java.Architecture)) throw new InvalidDataException("无法识别 Java 架构。");
+        string? Property(string name) => properties.FirstOrDefault(line => line.StartsWith(name + "=", StringComparison.Ordinal))
+            ?[(name.Length + 1)..].Trim().Trim('"');
+        return new(java.Executable, java.Version.Major, java.Architecture.ToLowerInvariant())
+        {
+            Version = Property("JAVA_RUNTIME_VERSION") ?? Property("JAVA_VERSION") ?? java.Version.ToString(),
+            Vendor = Property("IMPLEMENTOR") ?? "", Machine = java.VirtualMachine ?? ""
         };
     }
 }

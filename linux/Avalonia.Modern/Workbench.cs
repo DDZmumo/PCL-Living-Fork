@@ -12,6 +12,7 @@ public partial class Workbench : ObservableObject
     public Func<(int Width, int Height)> LauncherSize { get; set; } = () => (1080, 660);
     public event Action<bool, int>? VisibilityRequested;
     public event Action? GameLogRequested;
+    private readonly PCLCS.Applications.LauncherSession session;
     private readonly IInstanceService instances;
     private readonly IJavaDiscoveryService discovery;
     private readonly IGameLaunchService launcher;
@@ -39,10 +40,11 @@ public partial class Workbench : ObservableObject
     private Instance? selected;
     [ObservableProperty] private JavaRuntime? selectedJava;
 
-    public Workbench(IInstanceService instances, IJavaDiscoveryService discovery, IGameLaunchService launcher,
+    public Workbench(PCLCS.Applications.LauncherSession session, IInstanceService instances, IJavaDiscoveryService discovery, IGameLaunchService launcher,
         IDesktopService desktop, Preferences settings, WorkspaceData data)
     {
         Data = data;
+        this.session = session;
         this.instances = instances;
         this.discovery = discovery;
         this.launcher = launcher;
@@ -264,7 +266,7 @@ public partial class Workbench : ObservableObject
         var visibility = Data.Visibility ?? (Data.Minimize ? 3 : 4);
         var options = new LaunchOptions(memory, local.Fullscreen ?? Data.Fullscreen, Account, world, server,
             Data.Information, Data.WindowTitle, Data.Priority, width, height,
-            Data.Profiles.FirstOrDefault(p => p.Name == playerName)?.Uuid);
+            Data.Profiles.FirstOrDefault(p => p.Name == playerName)?.Uuid, CheckMods, AutoFill);
         Living = false;
         Home();
         LaunchStep = 0;
@@ -294,40 +296,45 @@ public partial class Workbench : ObservableObject
         {
             Directory.CreateDirectory(DesktopPaths.Logs);
             using var writer = new StreamWriter(Path.Combine(DesktopPaths.Logs, "latest.log"), false) { AutoFlush = true };
+            var stages = new Progress<LaunchProgress>(update => {
+                if (launch != stop || !Launching || stop.IsCancellationRequested) return;
+                switch (update.Phase)
+                {
+                    case LaunchPhase.Dependencies when LaunchStep == 0:
+                        Status = update.Transfer is { } p ? $"补全依赖 · {p.Done}/{p.Total}" : "检查模组依赖…";
+                        break;
+                    case LaunchPhase.Checking:
+                        LaunchStep = 1;
+                        Status = "检查 Java 和游戏文件…";
+                        break;
+                    case LaunchPhase.Created:
+                        if (Data.Timing) Append($"创建游戏进程用时 {timer.Elapsed.TotalSeconds:F2} 秒");
+                        ProcessActive = true;
+                        LaunchStep = 2;
+                        Status = "正在启动游戏…";
+                        _ = AwaitUnrecognizedClient();
+                        break;
+                    case LaunchPhase.Window when LaunchStep < 3:
+                        LaunchStep = 3;
+                        Status = "正在初始化游戏窗口…";
+                        break;
+                    case LaunchPhase.Resources:
+                        LaunchStep = 4;
+                        Status = "正在加载游戏资源…";
+                        break;
+                    case LaunchPhase.Ready:
+                        Ready();
+                        break;
+                }
+            });
             var progress = new Progress<string>(line => {
                 if (launch != stop) return;
-                if (line.StartsWith("Minecraft ") && line.Contains(" · 进程 "))
-                {
-                    if (Data.Timing) Append($"创建游戏进程用时 {timer.Elapsed.TotalSeconds:F2} 秒");
-                    ProcessActive = true;
-                    LaunchStep = 2;
-                    Status = "正在启动游戏…";
-                    _ = AwaitUnrecognizedClient();
-                }
-                else if (Launching && ProcessActive)
-                {
-                    if (line.Contains("Backend library: LWJGL")) { LaunchStep = 3; Status = "正在初始化游戏窗口…"; }
-                    else if (line.Contains("Reloading ResourceManager")) { LaunchStep = 4; Status = "正在加载游戏资源…"; }
-                    else if (line.Contains("Created:") && line.Contains("atlas")) Ready();
-                }
                 if (!line.Contains("<log4j:Event") && !line.Contains("</log4j:Event>"))
                     Append(line.Trim().Replace("<log4j:Message><![CDATA[", "").Replace("]]></log4j:Message>", ""));
                 try { writer.WriteLine(line); }
                 catch (IOException e) { Status = e.Message; }
             });
-            if (CheckMods && game.Fabric != null)
-            {
-                Status = "检查模组依赖…";
-                if (AutoFill)
-                {
-                    var download = new Progress<Transfer>(p => { if (launch == stop) Status = $"补全依赖 · {p.Done}/{p.Total}"; });
-                    await Catalog.Fill(game, download, stop.Token);
-                }
-                Append(await Task.Run(() => Dependencies.Inspect(game, stop.Token, true), stop.Token));
-            }
-            LaunchStep = 1;
-            Status = "检查 Java 和游戏文件…";
-            var code = await launcher.RunAsync(game, path, playerName, progress, stop.Token, options);
+            var code = await launcher.RunAsync(game, path, playerName, progress, stop.Token, options, stages);
             Report(code == 0 ? "游戏已退出。" : $"游戏异常退出（{code}），请查看日志。", code != 0);
             if (code != 0) LogVisible = true;
         }

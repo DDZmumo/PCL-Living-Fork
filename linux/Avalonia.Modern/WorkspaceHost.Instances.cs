@@ -30,7 +30,7 @@ public sealed partial class WorkspaceHost
                 if (Data.Selections.GetValueOrDefault(game.Root) == game.Id) Data.Selections.Remove(game.Root);
                 await vm.RefreshAsync();
                 vm.Save();
-            }, retryable: false);
+            }, retryable: false, access: JobAccess.Delete(game));
     }
 
     private Control InstanceRow(Instance game, Action refresh)

@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: MPL-2.0
+using PCLCS;
+using PCLCS.Applications;
+
+namespace PCLLF.Desktop.Backend;
+
+// The instance directory and the effective game directory can be different.
+public sealed record JobAccess(InstanceOperation Operation, params string[] Paths)
+{
+    public static JobAccess Install(string root, string name) =>
+        new(InstanceOperation.Install, Path.Combine(root, "versions", name));
+    public static JobAccess Update(Instance game) => new(InstanceOperation.Update, game.Folder, game.Data);
+    public static JobAccess Snapshot(Instance game) => new(InstanceOperation.Snapshot, game.Folder, game.Data);
+    public static JobAccess Copy(Instance game, string name, bool restore = false) =>
+        new(restore ? InstanceOperation.Restore : InstanceOperation.Clone, game.Folder, game.Data,
+            Path.Combine(game.Root, "versions", name));
+    public static JobAccess Delete(Instance game) => new(InstanceOperation.Delete, game.Folder);
+    public static JobAccess Cleanup { get; } = new(InstanceOperation.Cleanup);
+}
+
+/// <summary>One producer per attempt. A retired handle cannot cancel a retry.</summary>
+public sealed class DesktopJob(LauncherSession session, string title) : IProgress<Transfer>
+{
+    private static int sequence;
+    private readonly int id = Interlocked.Increment(ref sequence);
+    private CancellationTokenSource? cancellation;
+    private CancellationToken token;
+    private IProgress<Transfer>? observer;
+    private Transfer? latest;
+    private ApplicationTaskSnapshot? terminal;
+    private ApplicationTaskHandle? handle;
+    private int started;
+
+    public bool CancellationRequested => token.IsCancellationRequested;
+    public bool Cancel() => handle?.RequestCancellation() == true;
+    public void DismissFailure()
+    {
+        if (handle != null) session.Tasks.DismissFailure(handle.OperationId);
+    }
+
+    private void RequestCancellation()
+    {
+        try { Volatile.Read(ref cancellation)?.Cancel(); }
+        catch (ObjectDisposedException) { } // The worker finished between sampling and cancellation.
+    }
+
+    void IProgress<Transfer>.Report(Transfer value)
+    {
+        Volatile.Write(ref latest, value);
+        Volatile.Read(ref observer)?.Report(value);
+    }
+
+    private double Fraction => Volatile.Read(ref latest) is { Total: > 0 } p ? Math.Clamp((double)p.Done / p.Total, 0, 1) : 0;
+    private ApplicationTaskSnapshot Read() => Volatile.Read(ref terminal) ??
+        new(id, title, CancellationRequested ? ApplicationTaskState.CancellationRequested : ApplicationTaskState.Running,
+            Fraction, workloadActive: true);
+
+    public async Task RunAsync(Func<IProgress<Transfer>, CancellationToken, Task> work, IProgress<Transfer>? progress,
+        CancellationToken lifetime, JobAccess? access = null)
+    {
+        if (Interlocked.Exchange(ref started, 1) != 0) throw new InvalidOperationException("请为重试创建新任务。");
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        token = source.Token;
+        cancellation = source;
+        observer = progress;
+        InstanceReservation? lease = null;
+        bool cleaning = false;
+        var state = ApplicationTaskState.Failed;
+        string? error = null;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            session.Tasks.Refresh();
+            if (access?.Operation == InstanceOperation.Cleanup)
+            {
+                cleaning = session.TryBeginCleanup();
+                if (!cleaning) throw new IOException("请先等待游戏或其他任务结束。");
+            }
+            else if (access != null)
+                lease = session.Instances.TryReserve(access.Operation, access.Paths) ?? throw new IOException("目标实例正在使用。");
+            else if (session.IsCleaning) throw new IOException("正在清理，请稍后重试。");
+
+            var tasks = new TaskApplicationService<DesktopJob>(job => job.Read(), job => job.RequestCancellation(), () => session.Tasks);
+            handle = tasks.Track(this);
+            await Task.Run(() => work(this, token), token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            state = ApplicationTaskState.Succeeded;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            state = ApplicationTaskState.CancellationRequested;
+            throw;
+        }
+        catch (Exception e)
+        {
+            error = e.GetType().Name;
+            throw;
+        }
+        finally
+        {
+            // A cancel request is not the end of an installer. Keep the lease until its
+            // worker has drained and any temporary files have been cleaned up.
+            Volatile.Write(ref observer, null);
+            Volatile.Write(ref cancellation, null);
+            lease?.Dispose();
+            if (cleaning) session.EndCleanup();
+            Volatile.Write(ref terminal, new(id, title, state, state == ApplicationTaskState.Succeeded ? 1 : Fraction,
+                workloadActive: false, error, cancellationAllowed: false));
+            session.Tasks.Refresh();
+        }
+    }
+}

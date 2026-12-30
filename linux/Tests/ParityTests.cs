@@ -112,15 +112,11 @@ public sealed class ParityTests
     [Fact]
     public void JavaVendorAndBuildAreNotTruncated()
     {
-        var java = JavaDiscovery.Parse("/bin/java", """
-            java.version = 17.0.9
-            java.vendor = Eclipse Adoptium
-            java.vm.name = OpenJDK 64-Bit Server VM
-            os.arch = amd64
-            """);
+        var java = JavaDiscovery.FromInstallation(new("/bin/java", new Version(17, 0, 9, 0), "x64", "HotSpot"),
+            ["JAVA_VERSION=\"17.0.9\"", "JAVA_RUNTIME_VERSION=\"17.0.9+9\"", "IMPLEMENTOR=\"Eclipse Adoptium\""]);
         Assert.Equal("Eclipse Adoptium", java.Vendor);
-        Assert.Equal("OpenJDK 64-Bit Server VM", java.Machine);
-        Assert.Equal("17.0.9", java.Version);
+        Assert.Equal("HotSpot", java.Machine);
+        Assert.Equal("17.0.9+9", java.Version);
         Assert.True(java.Supports(17));
     }
 

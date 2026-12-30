@@ -19,12 +19,13 @@ public sealed partial class App : Application
             PCLCS.LauncherText.Initialize(data.Language);
             var window = new MainWindow();
             var java = new JavaDiscovery();
-            var vm = new Workbench(new InstanceService(), java, new GameLaunchService(java),
+            var session = new PCLCS.Applications.LauncherSession();
+            var vm = new Workbench(session, new InstanceService(), java, new GameLaunchService(session, java),
                 new Desktop(window), Preferences.Load(), data);
             window.Bind(vm);
             window.Opened += async (_, _) => await vm.InitializeAsync();
             window.Closing += (_, e) => {
-                if (vm.Running || vm.Working)
+                if (vm.Running || vm.Working || session.HasRunningGames || session.Tasks.HasActiveWork || session.Tasks.HasBlockingCommit)
                 {
                     e.Cancel = true;
                     vm.Go(vm.Running ? Route.Home : Route.Tasks);

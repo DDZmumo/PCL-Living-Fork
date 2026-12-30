@@ -157,7 +157,7 @@ public sealed partial class WorkspaceHost
                             RequireIdle();
                             if (game.Problem != null) throw new IOException(game.Problem);
                             return vm.Job("补全 " + game.Id, (p, ct) => Downloads.Install(game.Root, game.Id,
-                                game.Version, game.Fabric, Data.Parallelism, p, ct, true));
+                                game.Version, game.Fabric, Data.Parallelism, p, ct, true), access: JobAccess.Update(game));
                         })));
                 break;
             case Route.GameOptions:
@@ -227,12 +227,13 @@ public sealed partial class WorkspaceHost
                     Pair(name, AsyncBtn("克隆", () => {
                         RequireIdle();
                         var id = Leaf(name.Text?.Trim() ?? "");
-                        return vm.Job("克隆 " + id, (_, ct) => Clone(game, id, ct), () => vm.SelectNew(game.Root, id));
+                        return vm.Job("克隆 " + id, (_, ct) => Clone(game, id, ct), () => vm.SelectNew(game.Root, id),
+                            access: JobAccess.Copy(game, id));
                     }, true))));
                 else Add(Card(Caption("导出实例目录", "将此实例目录打包为 ZIP。请在分享前检查配置及存档中的私人信息。"),
                     Row(AsyncBtn("创建压缩包", () => {
                         RequireIdle();
-                        return vm.Job("导出 " + game.Id, (_, ct) => Backup(game.Folder, exports, ct));
+                        return vm.Job("导出 " + game.Id, (_, ct) => Backup(game.Folder, exports, ct), access: JobAccess.Snapshot(game));
                     }), Btn("打开导出目录", () => Open(exports)))));
                 break;
             default: FilesPage(game); break;
@@ -269,7 +270,7 @@ public sealed partial class WorkspaceHost
                 else
                 {
                     if (page == Route.Mods && !await vm.Confirm("导入 Mod", "Mod 会在游戏中运行代码，请确认文件来源可信。")) return;
-                    await vm.Job("导入文件", (_, _) => { CopyNew(path, directory); return Task.CompletedTask; }, RescanHere);
+                    await vm.Job("导入文件", (_, _) => { CopyNew(path, directory); return Task.CompletedTask; }, RescanHere, access: JobAccess.Update(game));
                 }
             }));
         if (page == Route.Mods)
@@ -290,7 +291,8 @@ public sealed partial class WorkspaceHost
                 Row(AsyncBtn("创建还原点", () =>
                 {
                     RequireIdle();
-                    return vm.Job("备份实例 " + game.Id, (_, ct) => Backup(game.Folder, snapshots, ct), RescanHere);
+                    return vm.Job("备份实例 " + game.Id, (_, ct) => Backup(game.Folder, snapshots, ct), RescanHere,
+                        access: JobAccess.Snapshot(game));
                 }, true), Btn("打开目录", () => Open(snapshots)))));
             foreach (var zip in Items(snapshots).Where(p => p.EndsWith(".zip")))
                 Add(Card(Pair(Text(Path.GetFileName(zip)), AsyncBtn("还原为副本", async () =>
@@ -298,7 +300,8 @@ public sealed partial class WorkspaceHost
                     RequireIdle();
                     var id = game.Id + "-" + DateTime.Now.ToString("MMdd-HHmmss");
                     if (!await vm.Confirm("还原实例", $"还原为 {id} 并保留原实例？")) return;
-                    await vm.Job("还原 " + id, (_, ct) => GameFiles.RestoreCopy(game, zip, id, ct), () => vm.SelectNew(game.Root, id));
+                    await vm.Job("还原 " + id, (_, ct) => GameFiles.RestoreCopy(game, zip, id, ct), () => vm.SelectNew(game.Root, id),
+                        access: JobAccess.Copy(game, id, restore: true));
                 }))));
             Add(Card(Pair(Caption("存档还原点", "还原时创建新存档。"), Nav("管理存档", Route.Saves))));
         }
@@ -322,7 +325,7 @@ public sealed partial class WorkspaceHost
                 vm.UpdateRecent();
                 if (vm.Page == page) Go(Route.Saves);
                 return Task.CompletedTask;
-            });
+            }, access: JobAccess.Update(game));
         }
 
         var files = Items(directory).Where(file => worlds ? Directory.Exists(file) : File.Exists(file) &&
@@ -356,7 +359,7 @@ public sealed partial class WorkspaceHost
                     actions.Children.Add(AsyncBtn("备份", () =>
                     {
                         RequireIdle();
-                        return vm.Job("备份 " + name, (_, ct) => Backup(file, BackupFolder(game), ct));
+                        return vm.Job("备份 " + name, (_, ct) => Backup(file, BackupFolder(game), ct), access: JobAccess.Snapshot(game));
                     }));
                     if (!game.Version.StartsWith("1.19") && vm.Account != null)
                         actions.Children.Add(AsyncBtn("进入", () => vm.StartAsync(name), true));

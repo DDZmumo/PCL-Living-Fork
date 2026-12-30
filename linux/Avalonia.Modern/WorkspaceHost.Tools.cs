@@ -52,7 +52,7 @@ public sealed partial class WorkspaceHost
                 await MoveToTrash(file, token);
                 progress.Report(new(++done, files.Count, info.Name));
             }
-        }, retryable: false);
+        }, retryable: false, access: JobAccess.Cleanup);
     }
 
     private void ToolboxPage()

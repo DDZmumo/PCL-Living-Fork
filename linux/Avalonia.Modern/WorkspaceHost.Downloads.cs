@@ -51,7 +51,7 @@ public sealed partial class WorkspaceHost
         {
             if (online != null) await Downloads.GetAsync(new Fetch(online.Url, file, online.Hash, online.Size), ct);
             await Modpacks.Install(file, root, name, workers, progress, ct);
-        }, () => vm.SelectNew(root, name));
+        }, () => vm.SelectNew(root, name), access: JobAccess.Install(root, name));
     }
 
     private bool requestFabric;
@@ -146,7 +146,8 @@ public sealed partial class WorkspaceHost
                     var workers = Data.Parallelism;
                     bool isolated = source != null || Data.IsolateNewGame(loader != null);
                     return vm.Job("安装 " + target, (progress, token) =>
-                        Downloads.Install(root, target, id, loader, workers, progress, token, isolated: isolated), () => vm.SelectNew(root, target));
+                        Downloads.Install(root, target, id, loader, workers, progress, token, isolated: isolated),
+                        () => vm.SelectNew(root, target), access: JobAccess.Install(root, target));
                 }, true);
                 targetPanel.Children.Add(Card(Leading(Block(Channel.Stable, 36), Pair(Text("Minecraft", 16, true), version)),
                     Divider(), Leading(new Image { Source = Asset("Fabric"), Width = 36, Height = 36 }, fabric), loaders));
@@ -283,7 +284,8 @@ public sealed partial class WorkspaceHost
                     var world = worlds?.SelectedItem as string;
                     if (mod && !await vm.Confirm("添加 Mod", $"将 {file.Name} 添加至 {game!.Id}。请确认你信任此项目及其依赖。")) return;
                     bool deps = include.IsChecked == true;
-                    await vm.Job("下载 " + project.Title, (p, token) => Catalog.Install(project, file, game!, deps, p, token, world));
+                    await vm.Job("下载 " + project.Title, (p, token) => Catalog.Install(project, file, game!, deps, p, token, world),
+                        access: JobAccess.Update(game!));
                 }));
             }
             var label = pack ? "整合包版本" : (mod ? "Fabric " : "") + game!.Version + "（所选版本）";

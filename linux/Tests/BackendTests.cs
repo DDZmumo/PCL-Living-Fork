@@ -1,4 +1,5 @@
 using Newtonsoft.Json.Linq;
+using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using System.Runtime.InteropServices;
@@ -51,6 +52,35 @@ public sealed class BackendTests : IDisposable
 
     public void Dispose() => Directory.Delete(root, true);
     Instance Read() => Assert.Single(new InstanceService().Scan(root, default));
+
+    [Fact]
+    public async Task ProcessPublishesReadyOnceAndDrainsBeforeReleasingTheInstance()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        var instance = Read();
+        var file = Path.Combine(root, "bin", "java");
+        Write("bin/java", """
+            #!/bin/sh
+            if [ "$1" = "-XshowSettings:properties" ]; then
+                echo 'openjdk version "17.0.9"' >&2
+                echo '    os.arch = amd64' >&2
+                exit 0
+            fi
+            echo 'Created: 1024x1024 minecraft:textures/atlas/blocks.png-atlas'
+            echo 'Found animation info' >&2
+            """.Replace("\r", "") + "\n");
+        File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var session = new LauncherSession();
+        var seen = new List<(GameProcessChange Change, bool Reserved)>();
+        session.GameChanged += game => seen.Add((game.Change, session.HasGameAt(instance.Folder)));
+        var launcher = new GameLaunchService(session, new JavaDiscovery());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        Assert.Equal(0, await launcher.RunAsync(instance, file, "Steve", new Progress<string>(), timeout.Token));
+        Assert.Equal([(GameProcessChange.Created, true), (GameProcessChange.Ready, true), (GameProcessChange.Exited, false)], seen);
+        Assert.Null(session.Launching);
+        Assert.False(session.Instances.IsAnyLocked);
+        Assert.Empty(session.Games);
+    }
 
     [Fact]
     public void LocalReviewOnlyIncludesBoundedErrorEvidence()
@@ -339,7 +369,9 @@ public sealed class BackendTests : IDisposable
     [InlineData("21", "amd64", 21, false)]
     public void JavaMetadata(string version, string arch, int major, bool compatible)
     {
-        var java = JavaDiscovery.Parse("/bin/java", $"  java.version = {version}\n  os.arch = {arch}\n");
+        var java = JavaDiscovery.FromInstallation(new("/bin/java", new Version(major, 0), arch, null),
+            [$"JAVA_VERSION=\"{version}\""]);
+        Assert.Equal(version, java.Version);
         Assert.Equal(major, java.Major);
         Assert.Equal(compatible, java.Supports(17, Linux));
     }

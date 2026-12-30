@@ -58,7 +58,8 @@ public partial class Workbench
     public CancellationTokenSource Lifetime { get; } = new();
     public DevicePrompt? Prompt { get; set; }
     public List<string> Jobs { get; } = [];
-    private CancellationTokenSource? job;
+    private DesktopJob? job;
+    private DesktopJob? lastFailure;
     private Func<Task>? retry;
     private int toastId;
 
@@ -214,11 +215,12 @@ public partial class Workbench
     }
 
     public async Task Job(string title, Func<IProgress<Transfer>, CancellationToken, Task> work,
-        Func<Task>? complete = null, bool retryable = true)
+        Func<Task>? complete = null, bool retryable = true, JobAccess? access = null)
     {
         if (Working) { Notify("请先等待当前任务结束。"); return; }
-        using var source = CancellationTokenSource.CreateLinkedTokenSource(Lifetime.Token);
-        job = source;
+        lastFailure?.DismissFailure();
+        lastFailure = null;
+        var current = job = new DesktopJob(session, title);
         JobTitle = title;
         JobDetail = "准备中…";
         Indeterminate = true;
@@ -227,24 +229,24 @@ public partial class Workbench
         retry = null;
         if (Page == Route.Tasks) Redraw();
         var progress = new Progress<Transfer>(p => {
-            if (job != source) return;
+            if (job != current) return;
             Indeterminate = p.Total == 0;
             Percent = p.Total == 0 ? 0 : 100d * p.Done / p.Total;
             JobDetail = p.Total == 0 ? p.Label : $"{p.Done} / {p.Total}   {p.Label}";
         });
         try
         {
-            await Task.Run(() => work(progress, source.Token), source.Token);
-            source.Token.ThrowIfCancellationRequested();
+            await current.RunAsync(work, progress, Lifetime.Token, access);
             if (complete != null) await complete();
             JobDetail = "已完成";
             Percent = 100;
         }
-        catch (OperationCanceledException) when (source.IsCancellationRequested) { JobDetail = "已取消"; }
+        catch (OperationCanceledException) when (current.CancellationRequested) { JobDetail = "已取消"; }
         catch (Exception e)
         {
             JobDetail = "失败 · " + e.GetBaseException().Message;
-            if (retryable) retry = () => Running ? Task.FromException(new IOException("请先退出游戏。")) : Job(title, work, complete);
+            lastFailure = current;
+            if (retryable) retry = () => Running ? Task.FromException(new IOException("请先退出游戏。")) : Job(title, work, complete, access: access);
         }
         finally
         {
