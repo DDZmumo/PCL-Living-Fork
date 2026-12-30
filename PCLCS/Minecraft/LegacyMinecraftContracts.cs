@@ -9,6 +9,9 @@ namespace PCLCS;
 
 /// <summary>Typed access to LF settings and platform primitives. Every instance keeps its actual model and config provider.</summary>
 public sealed class LegacyMinecraftInstanceHost<TInstance> where TInstance : class {
+    // A catalog read must not migrate settings, clean ignored folders or populate caches.
+    internal bool CatalogOnly { get; init; }
+    internal CancellationToken CatalogToken { get; init; }
     public Func<string> SelectedFolder = null!;
     public Func<string, TInstance> CreateInstance = null!;
     public Func<string, TInstance?, string?> ReadString = null!;

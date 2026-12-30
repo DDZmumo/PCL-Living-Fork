@@ -10,6 +10,7 @@ using LaunchService = PCLCS.Applications.LaunchApplicationService<object, object
 
 internal static class ApplicationServiceTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
+        foreach (var check in InstanceCatalogTests.Cases()) yield return check;
         foreach (var check in MicrosoftLoginNetworkTests.Cases()) yield return check;
         yield return ("application launch rejects overlapping requests before changing the active session", LaunchAdmission);
         yield return ("application launch pins its target and restores it after failed admission", LaunchTarget);

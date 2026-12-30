@@ -109,6 +109,15 @@ internal static class ApplicationServiceChecks {
             ModAnimation.AniControlEnabled = 1;
             Native.Check(instances.Select(first) && instances.Select(first) && changes == 1 &&
                 ReferenceEquals(ModMinecraft.McInstanceSelected, first), "Application and compatibility selection paths diverged.");
+            string otherRoot = Path.Combine(scope.Root, "other-catalog");
+            string other = Directory.CreateDirectory(Path.Combine(otherRoot, "versions", "independent")).FullName;
+            File.WriteAllText(Path.Combine(other, "independent.json"),
+                """{"id":"independent","clientVersion":"1.20.1","mainClass":"example.Game","type":"release","libraries":[]}""");
+            var original = instances.ReadSnapshot();
+            var queried = Task.Run(() => InstanceCatalogService.Scan(otherRoot)).GetAwaiter().GetResult();
+            Native.Check(queried.SelectedId == other && !File.Exists(Path.Combine(otherRoot, "PCL.ini")) &&
+                instances.ReadSnapshot().Folder == original.Folder && ReferenceEquals(instances.ReadSnapshot().Instance, first) &&
+                changes == 1, "A background catalog read changed the live selection, fired Changed or saved a preference.");
             ModLaunch.McLaunchLoader = task;
             Native.Set(launchState, "Target", first);
             Native.Check(ReferenceEquals(Native.Get(launchState, "Task"), task), "Legacy task replacement did not reach the real launch owner.");

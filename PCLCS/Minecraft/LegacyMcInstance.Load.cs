@@ -11,7 +11,7 @@ namespace PCLCS;
 public partial class LegacyMcInstance<TSelf, TState, TCard>
     where TSelf : LegacyMcInstance<TSelf, TState, TCard>
     where TState : struct, Enum where TCard : struct, Enum {
-    private string? Ini(string key, string? defaultValue = "") => host.ReadIni(PathVersion + "PCL\\Setup.ini", key, defaultValue);
+    private string? Ini(string key, string? defaultValue = "") => host.ReadIni(Path.Combine(PathVersion, "PCL", "Setup.ini"), key, defaultValue);
 
     public bool Check() {
         MmcInstanceInspection managed = MmcInstanceInspector.Read(PathVersion);
@@ -46,7 +46,7 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
         }
         try {
             if (!string.IsNullOrEmpty(InheritName)) {
-                if (!FileUtils.Exists($"{PathUtils.RemoveLastPart(PathVersion)}\\{InheritName}\\{InheritName}.json")) {
+                if (!ValidParent(InheritName) || !FileUtils.Exists(Path.Combine(PathUtils.RemoveLastPart(PathVersion), InheritName, InheritName + ".json"))) {
                     StateCode = 0;
                     Info = "需要安装 " + InheritName + " 作为前置版本";
                     return false;
@@ -104,7 +104,7 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
             RefreshInfo();
             IsStar = Conversions.ToBoolean(Ini("IsStar", Conversions.ToString(false)));
             CardCode = Conversions.ToInteger(Ini("DisplayType", "0"));
-            if (DirectoryUtils.Exists(PathVersion)) SaveInstanceCache();
+            if (!host.CatalogOnly && DirectoryUtils.Exists(PathVersion)) SaveInstanceCache();
         } catch (Exception ex) {
             Info = ex.GetDisplay(false);
             Logo = host.ImagePath() + "Blocks/RedstoneBlock.png";

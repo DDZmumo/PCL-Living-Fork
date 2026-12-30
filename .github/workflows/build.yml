@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       wpf: ${{ steps.plan.outputs.wpf }}
+      headless: ${{ toJSON(steps.plan.outputs.wpf == 'true' || steps.plan.outputs.release == 'true') }}
       cnb: ${{ steps.plan.outputs.cnb }}
       release: ${{ steps.plan.outputs.release }}
     steps:
@@ -43,6 +44,23 @@ jobs:
       - if: steps.plan.outputs.docs == 'true'
         run: python3 scripts/Check-Documentation.py
 
+  headless:
+    name: Headless instance scan on Linux
+    needs: scope
+    if: needs.scope.outputs.headless == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Scan without a desktop session
+        run: env -u DISPLAY -u WAYLAND_DISPLAY python3 scripts/Test-LocalCi.py --suite headless
+
   wpf:
     name: Modern WPF gate
     needs: scope
@@ -57,8 +75,8 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - name: Compile the actual launcher and both interfaces once
-        run: dotnet build modern/Main/PCL-Living-Fork.Modern.csproj -c Release -p:ContinuousIntegrationBuild=true --disable-build-servers -m:1 -v:q -clp:ErrorsOnly
+      - name: Compile both interfaces once and compare their instance lists with Headless
+        run: python scripts/Test-LocalCi.py --config Release --suite facade --facade-group instance-list-scan
 
   cnb:
     name: Validate synthetic stable and preview mirroring
@@ -86,7 +104,7 @@ jobs:
 
   gate:
     name: LF CSharp NET10 WPF product and original consumer acceptance / Native product gate
-    needs: [scope, wpf, cnb, release]
+    needs: [scope, wpf, headless, cnb, release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -101,13 +119,15 @@ jobs:
           SELECTION_RESULT: ${{ needs.scope.result }}
           WPF_SELECTED: ${{ needs.scope.outputs.wpf }}
           WPF_RESULT: ${{ needs.wpf.result }}
+          HEADLESS_SELECTED: ${{ needs.scope.outputs.headless }}
+          HEADLESS_RESULT: ${{ needs.headless.result }}
           CNB_SELECTED: ${{ needs.scope.outputs.cnb }}
           CNB_RESULT: ${{ needs.cnb.result }}
           RELEASE_SELECTED: ${{ needs.scope.outputs.release }}
           RELEASE_RESULT: ${{ needs.release.result }}
         run: |
           set -eu
-          for job in WPF CNB RELEASE; do
+          for job in WPF HEADLESS CNB RELEASE; do
             selected=${job}_SELECTED
             result=${job}_RESULT
             VALIDATION_SELECTED="${!selected}" VALIDATION_RESULT="${!result}" python3 scripts/Check-CiGate.py

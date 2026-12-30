@@ -35,6 +35,20 @@ public sealed class InstanceSelectionApplicationService<TInstance> : IInstanceSe
     public InstanceSelectionRuntimeState<TInstance> Runtime { get; } = new();
     public event Action? Changed;
     public InstanceSelectionSnapshot<TInstance> ReadSnapshot() => new(commands.ReadFolder(), Runtime.Instance);
+    // Resolve a scan result without changing the live selection or notifying a UI.
+    // The catalog supplies valid candidates in display order and owns the group semantics.
+    internal static InstanceSelectionSnapshot<TInstance> ResolveCatalog(string folder, string? saved,
+        IEnumerable<(TInstance Item, string Name, bool CanBeDefault)> candidates) {
+        TInstance? fallback = null;
+        foreach (var (item, name, canBeDefault) in candidates) {
+            if (!string.IsNullOrEmpty(saved) && name == saved) return new(folder, item);
+            if (!canBeDefault || fallback != null) continue;
+            fallback = item;
+            if (string.IsNullOrEmpty(saved)) break;
+        }
+        return new(folder, fallback);
+    }
+
     public bool Select(TInstance? instance) {
         commands.VerifyAccess();
         if (!commands.CanSelect(instance)) return false;

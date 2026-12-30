@@ -101,8 +101,9 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
         if (!FileUtils.Exists(jsonPath)) {
             jsonPath = null;
             foreach (string candidatePath in DirectoryUtils.EnumerateFiles(PathVersion, searchPattern: "*.json")) {
+                host.CatalogToken.ThrowIfCancellationRequested();
                 try {
-                    JObject candidate = (JObject)FileUtils.ReadAsJson(candidatePath)!;
+                    JObject candidate = (JObject)LegacyBaseOperations.ReadLegacyText(candidatePath).DeserializeJson()!;
                     if (!candidate.ContainsKey("mainClass")) continue;
                     if (!candidate.ContainsKey("type")) continue;
                     if (!candidate.ContainsKey("id")) continue;
@@ -123,15 +124,19 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
             }
             if (jsonText == null) {
                 string jsonPath = GetJsonPath();
-                jsonText = FileUtils.TryReadAsString(jsonPath) ?? "";
+                host.CatalogToken.ThrowIfCancellationRequested();
+                try { jsonText = LegacyBaseOperations.ReadLegacyText(jsonPath); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { jsonText = ""; }
                 if (!FastJsonCheck(jsonText)) {
-                    if (host.OnUiThread()) {
+                    if (host.CatalogOnly) {
+                        jsonText.DeserializeJson();
+                    } else if (host.OnUiThread()) {
                         Logger.Warn("版本 JSON 文件为空或有误，由于代码在主线程运行，将不再进行重试");
                         jsonText.DeserializeJson();
                     } else {
                         Logger.Warn($"版本 JSON 文件为空或有误，将在 2s 后重试读取（{jsonPath}）");
                         Thread.Sleep(2000);
-                        jsonText = FileUtils.ReadAsString(jsonPath);
+                        jsonText = LegacyBaseOperations.ReadLegacyText(jsonPath);
                         if (!FastJsonCheck(jsonText)) jsonText.DeserializeJson();
                     }
                 }
@@ -141,6 +146,26 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
         set => jsonText = value;
     }
     private string? jsonText;
+    private sealed class InvalidInheritance(string message) : Exception(message);
+    private LegacyMcInstance<TSelf, TState, TCard>? inheritedBy;
+    private static bool ValidParent(string name) =>
+        name is not ("." or "..") && !string.IsNullOrWhiteSpace(name) && name.IndexOfAny(['/', '\\', ':', '\0']) < 0;
+
+    private JObject ReadParent(string parent) {
+        host.CatalogToken.ThrowIfCancellationRequested();
+        if (!ValidParent(parent)) throw new InvalidInheritance("继承版本名称无效");
+        int depth = 0;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        for (var item = this; item != null; item = item.inheritedBy)
+            if (++depth > 64 || string.Equals(item.Name, parent, comparison))
+                throw new InvalidInheritance("版本继承出现循环或层数过多");
+        // Bind to the same versions directory even if the selected game folder changes.
+        var instance = host.CreateInstance(Path.Combine(PathUtils.RemoveLastPart(PathVersion), parent));
+        instance.inheritedBy = this;
+        try { return instance.JsonObject; }
+        finally { instance.inheritedBy = null; }
+    }
+
     public JObject JsonObject {
         get {
             if (jsonObject == null) {
@@ -171,25 +196,22 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
                     string? instanceNameInheritFrom = null;
                     try {
                         instanceNameInheritFrom = jsonObject["inheritsFrom"] == null ? "" : jsonObject["inheritsFrom"]!.ToString();
-                        if (Operators.CompareString(instanceNameInheritFrom, Name, false) == 0) {
-                            Logger.Warn($"自引用的继承版本：{Name}");
-                            instanceNameInheritFrom = "";
-                        } else {
-                            while (!string.IsNullOrEmpty(instanceNameInheritFrom)) {
-                                TSelf inheritInstance = host.CreateInstance(instanceNameInheritFrom!);
-                                if (Operators.CompareString(inheritInstance.InheritName, instanceNameInheritFrom, false) == 0)
-                                    throw new Exception("版本依赖项出现嵌套：" + instanceNameInheritFrom);
-                                instanceNameInheritFrom = inheritInstance.InheritName;
-                                JArray currentLib = (JArray)jsonObject["libraries"]!.DeepClone();
-                                foreach (JToken libToken in inheritInstance.JsonObject["libraries"]!) currentLib.Add(libToken);
-                                inheritInstance.JsonObject.Merge(jsonObject);
-                                jsonObject = inheritInstance.JsonObject;
-                                jsonObject["libraries"] = currentLib;
-                            }
+                        if (!string.IsNullOrEmpty(instanceNameInheritFrom)) {
+                            // The parent already includes its ancestors. Rewalking the chain would merge
+                            // their libraries repeatedly and can double the work for every added level.
+                            JObject parent = ReadParent(instanceNameInheritFrom);
+                            JArray currentLib = (JArray)jsonObject["libraries"]!.DeepClone();
+                            foreach (JToken libToken in parent["libraries"]!) currentLib.Add(libToken);
+                            parent.Merge(jsonObject);
+                            jsonObject = parent;
+                            jsonObject["libraries"] = currentLib;
                         }
-                    } catch (Exception ex) {
+                    } catch (Exception ex) when (ex is not (InvalidInheritance or OperationCanceledException)) {
                         Logger.Warn(ex, $"合并版本依赖项 JSON 失败（{instanceNameInheritFrom ?? "null"}）");
                     }
+                } catch (Exception ex) when (ex is InvalidInheritance or OperationCanceledException) {
+                    jsonObject = null;
+                    throw;
                 } catch (Exception ex) {
                     throw new Exception("初始化版本 JSON 时失败（" + (Name ?? "null") + "）", ex);
                 }
@@ -204,6 +226,7 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
     public JObject? JsonVersion {
         get {
             if (!jsonVersionInited) {
+                host.CatalogToken.ThrowIfCancellationRequested();
                 jsonVersionInited = true;
                 try {
                     if (FileUtils.Exists($"{PathVersion}{Name}.jar")) {
@@ -246,12 +269,16 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
     }
     public LegacyMcInstance(string nameOrFullPath, LegacyMinecraftInstanceHost<TSelf> host)
         : this(nameOrFullPath, () => host) { }
-    public LegacyMcInstance(string nameOrFullPath, Func<LegacyMinecraftInstanceHost<TSelf>> hostProvider) {
+    public LegacyMcInstance(string nameOrFullPath, Func<LegacyMinecraftInstanceHost<TSelf>> hostProvider)
+        : this(nameOrFullPath, hostProvider, null) { }
+    internal LegacyMcInstance(string nameOrFullPath, Func<LegacyMinecraftInstanceHost<TSelf>> hostProvider,
+        IInstanceConfigProvider? readOnlyContext) {
         this.hostProvider = hostProvider;
         nameOrFullPath = PathUtils.RemoveExtendedPrefix(nameOrFullPath);
         // A full path did not initialize ModMinecraft's module/loader fields in LF. Keep its platform host lazy.
-        PathVersion = PathUtils.AddSlashSuffix((nameOrFullPath.Contains(":") ? "" : host.SelectedFolder() + "versions\\") + nameOrFullPath);
-        Config = new InstanceConfigProvider(PathVersion);
+        PathVersion = PathUtils.AddSlashSuffix(Path.IsPathFullyQualified(nameOrFullPath) || nameOrFullPath.Contains(':')
+            ? nameOrFullPath : host.SelectedFolder() + "versions" + Path.DirectorySeparatorChar + nameOrFullPath);
+        Config = readOnlyContext ?? new InstanceConfigProvider(PathVersion);
     }
     public override bool Equals(object? obj) => obj is TSelf instance && PathUtils.IsSame(PathVersion, instance.PathVersion);
     public override int GetHashCode() => base.GetHashCode();

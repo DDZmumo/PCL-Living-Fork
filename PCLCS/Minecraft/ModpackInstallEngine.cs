@@ -128,16 +128,52 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
     public void CopyOverrideDirectory(string overridesFolder, string versionFolder, TLoader loader, TIsolation? isolation = null, string? gameFolder = null) {
         overridesFolder = PathUtils.AddSlashSuffix(overridesFolder); versionFolder = PathUtils.AddSlashSuffix(versionFolder);
         if (isolation is not null) { host.CopyIsolatedOverrides(overridesFolder, versionFolder, gameFolder ?? versionFolder, isolation); return; }
+        string setup = Path.Combine("PCL", "Setup.ini");
+        string versionIni = Path.Combine(versionFolder, setup);
+        string? overridesIni = null;
         if (DirectoryUtils.Exists(overridesFolder)) {
-            Logger.Info("处理整合包覆写文件夹：" + overridesFolder + " → " + versionFolder); DirectoryUtils.Copy(overridesFolder, versionFolder);
+            Logger.Info("处理整合包覆写文件夹：" + overridesFolder + " → " + versionFolder);
+            string root = Path.GetFullPath(PathUtils.RemoveExtendedPrefix(overridesFolder));
+            foreach (var file in DirectoryUtils.EnumerateFiles(root, includeSubDirectories: true).ToList()) {
+                string relative = Path.GetRelativePath(root, file);
+                if (relative.Equals(setup, StringComparison.OrdinalIgnoreCase)) {
+                    overridesIni = file;
+                    continue;
+                }
+                FileUtils.Copy(file, Path.Combine(versionFolder, relative));
+            }
         } else Logger.Info("整合包中没有覆写文件夹：" + overridesFolder);
-        string overridesIni = overridesFolder + "PCL\\Setup.ini", versionIni = versionFolder + "PCL\\Setup.ini";
-        if (FileUtils.Exists(overridesIni)) {
-            host.WriteIni(overridesIni, "VersionArgumentIndie", 1); host.WriteIni(overridesIni, "VersionArgumentIndieV2", true); host.WriteIni(overridesIni, "IsStar", false);
-            FileUtils.Copy(overridesIni, versionIni);
+        if (overridesIni is not null) {
+            // The game installer can update Setup.ini in parallel. Never bulk-copy an
+            // intermediate setup or race its replacement with a second FileUtils.Copy.
+            string text = LegacyBaseOperations.ReadLegacyText(overridesIni);
+            text = LegacyBaseOperations.ReplaceIniValue(text, "VersionArgumentIndie", "1");
+            text = LegacyBaseOperations.ReplaceIniValue(text, "VersionArgumentIndieV2", "True");
+            text = LegacyBaseOperations.ReplaceIniValue(text, "IsStar", "False");
+            Directory.CreateDirectory(versionFolder);
+            PublishOverrideSetup(versionIni, text);
         } else { host.WriteIni(versionIni, "VersionArgumentIndie", 1); host.WriteIni(versionIni, "VersionArgumentIndieV2", true); }
         host.ClearIniCache(versionIni);
     }
+    private static void PublishOverrideSetup(string file, string text) {
+        var keys = LegacyBaseOperations.ParseIni(text).Keys.ToArray();
+        for (int attempt = 0; ; attempt++) {
+            bool admitted = false;
+            try {
+                // The parallel game task may still be writing the version JSON. Recheck
+                // ownership from scratch on every attempt, never bypass the admission gate.
+                using var lease = MmcIniConfiguration.AdmitSynchronousUpdate(file, keys)
+                    ?? throw new InvalidOperationException("整合包设置路径不属于实例。");
+                admitted = true;
+                MmcIniConfiguration.WriteIni(lease.VersionRoot, text);
+                MmcIniConfiguration.PublishedOrdinary(file, text);
+                return;
+            } catch (IOException error) when (attempt < 3 && (!admitted || (error.HResult & 0xffff) is 32 or 33)) {
+                Thread.Sleep(50 << attempt);
+            }
+        }
+    }
+
     public void NotifyIncompatibleLoader(string loaderName) {
         if (Message("整合包中存在不兼容的加载器：" + loaderName + "\r\n如果你知道如何手动安装它，可以先选择跳过，然后在整合包下载结束后手动安装。",
             "不兼容的加载器", "取消", "不安装 " + loaderName + " 并继续") == 1) throw new OperationCanceledException();

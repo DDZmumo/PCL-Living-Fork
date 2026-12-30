@@ -541,3 +541,10 @@ tests/PCLLF.Native.Facade.Tests/InstanceLoginChecks.cs
 PCLCS/Application/OfflinePlayerUuid.cs
 modern/Main/Glass/GlassLinksPage.cs
 tests/PCLLF.Native.Facade.Tests/LinksPageChecks.cs
+PCLCS/Application/InstanceCatalogService.cs
+PCLLF.Headless/Program.cs
+tests/PCLLF.Migration.Tests/InstanceCatalogTests.cs
+tests/PCLLF.Native.Facade.Tests/InstanceCatalogParityChecks.cs
+scripts/Inspect-Phase1Assemblies.ps1
+scripts/Inspect-Phase1Boundaries.py
+scripts/Test-Headless.py

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run LF checks in this checkout. Never publishes, stamps sources or simulates a hosted runner."""
 import argparse
+from functools import cache
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / "artifacts/local-ci"
 MAIN = "modern/Main/PCL-Living-Fork.Modern.csproj"
+HEADLESS = Path("PCLLF.Headless/PCLLF.Headless.csproj")
 FACADE = "tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj"
 BASELINE = "f4aa0fae62c3ee8af24c81e61844c8fdd13c8983"
 SHARED = "c774ae4c85fd94e0eaa171db21e78a65870df19b"
@@ -30,15 +32,15 @@ REVIEW = (
     "classic-shell", "onboarding-backend", "resource-detail-loader-filters",
     "pack-root-install", "mmc-managed-import", "modpack-update", "resource-updates",
 )
-SUITES = ("quick", "tools", "migration", "wpf", "native", "facade", "history", "package")
+SUITES = ("quick", "tools", "migration", "headless", "wpf", "native", "facade", "history", "package")
 
 
-def run(name, *cmd):
+def run(name, *cmd, env=None):
     log = LOGS / (name + ".log")
     print(f"RUN  {name}", flush=True)
     start = time.monotonic()
     with log.open("wb") as output:
-        result = subprocess.run(cmd, stdout=output, stderr=subprocess.STDOUT)
+        result = subprocess.run(cmd, stdout=output, stderr=subprocess.STDOUT, env=env)
     if result.returncode:
         print("\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]), file=sys.stderr)
         raise SystemExit(f"FAIL {name} (exit {result.returncode}): {log}")
@@ -140,6 +142,14 @@ def migration(requested, links):
         run("migration-targeted" if requested else "migration", host, *args)
 
 
+@cache
+def build_headless(config):
+    # Both the portable smoke test and the desktop comparison use this build.
+    out = f"bin/local-ci/{config}/net10.0"
+    build(HEADLESS, config, f"-p:OutputPath={out}/")
+    return ROOT / HEADLESS.parent / out / "PCLLF.Headless.dll"
+
+
 def native(config, strict):
     # Never copy bin/Release user profiles, saves or credentials into a fixture.
     out = f"bin/local-ci/{config}/net10.0-windows"
@@ -169,7 +179,7 @@ def facade(config, main, requested):
         return names
     registered = registry("--list-groups")
     explicit = registry("--list-explicit-groups")
-    if ("registry-data" not in registered or not set(EXPLICIT).issubset(explicit)
+    if (not {"registry-data", "instance-list-scan"}.issubset(registered) or not set(EXPLICIT).issubset(explicit)
             or not set(REVIEW).issubset(registered)):
         raise SystemExit("Missing isolated facade group")
     groups = [n for n in registered if n != "registry-data"] + list(EXPLICIT)
@@ -183,10 +193,17 @@ def facade(config, main, requested):
             key = f"PCLLF_MMC_TEST_JAVA{major}"
             if not Path(os.getenv(key, "")).is_file():
                 raise SystemExit(f"Set {key} to a Java {major} executable")
+    scan_env = None
+    if "instance-list-scan" in groups:
+        apphost = build_headless(config).with_suffix(".exe")
+        if not apphost.is_file():
+            raise SystemExit(f"Missing Headless apphost: {apphost}")
+        scan_env = dict(os.environ, PCLLF_HEADLESS_EXE=str(apphost))
     failures = []
     for group in groups:
         try:
-            run(f"{config}-facade-{group}", exe, "--groups", group)
+            run(f"{config}-facade-{group}", exe, "--groups", group,
+                env=scan_env if group == "instance-list-scan" else None)
         except SystemExit as error:
             print(error, file=sys.stderr)
             failures.append(group)
@@ -266,7 +283,7 @@ def main():
     config = args.config or ("both" if "all" in (args.suite or []) else "Release")
     configs = ["Release", "Debug"] if config == "both" else [config]
     if suites - {"tools", "quick"}:
-        if os.name != "nt" and suites - {"quick", "migration", "tools"}:
+        if os.name != "nt" and suites - {"quick", "migration", "headless", "tools"}:
             parser.error("Use Windows for WPF, Main and historical checks")
         configure_sdk(args.dotnet)
     if suites & {"quick", "tools"}:
@@ -288,6 +305,8 @@ def main():
     if "history" in suites:
         history(links)
     for cfg in configs:
+        if "headless" in suites:
+            run(cfg+"-headless", sys.executable, "scripts/Test-Headless.py", build_headless(cfg))
         if "wpf" in suites:
             project = "tests/PCLLF.Modern.Wpf.Tests/PCLLF.Modern.Wpf.Tests.csproj"
             build(project, cfg)

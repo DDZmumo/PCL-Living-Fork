@@ -53,6 +53,7 @@ internal static class InstanceListScanChecks {
         }
         if (measure) Console.WriteLine($"groupMs={JsonSerializer.Serialize(groups)} renderWithGroupsMs={JsonSerializer.Serialize(render)}");
         CheckFullScan(environment);
+        InstanceCatalogParityChecks.Run(environment);
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS instance-list-scan: 13 ordinary versions through actual Main cache/model/config adapters; elapsedMs=" + JsonSerializer.Serialize(times));
     }
