@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Avalonia.Modern/PCLLF.Avalonia.Modern.csproj" />
+    <PackageReference Include="Avalonia.X11" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Wayland" Version="$(AvaloniaVersion)" />
+  </ItemGroup>
+</Project>

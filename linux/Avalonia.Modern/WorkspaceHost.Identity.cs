@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: MPL-2.0
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using PCLLF.Desktop.Backend;
+using PCLLF.Desktop.Platform;
+
+namespace PCLLF.Modern;
+
+public sealed partial class WorkspaceHost
+{
+    private enum AccountKind { Microsoft, Offline, Site }
+    private AccountKind accountKind;
+    private readonly List<MicrosoftSession> signedAccounts = [];
+    private string? focusedAccount;
+    private string? skinName;
+    private (AccountKind Kind, string Name)? displayedIdentity;
+    private const string AccountEdit = "M4,20 H8 L19,9 15,5 4,16 Z M13,7 L17,11";
+    private const string AccountExit = "M14,4 H19 A1,1 0 0 1 20,5 V19 A1,1 0 0 1 19,20 H14 M10,8 L6,12 10,16 M6,12 H15";
+    private const string AccountGrid = "M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z";
+
+    private sealed record Identity(Profile? Local, MicrosoftSession? Session)
+    {
+        internal string Name => Local?.Name ?? Session!.Name;
+        internal string Key => Local == null ? "msa:" + Session!.Id : "offline:" + Local.Name;
+        internal string Id => Local?.PlayerId ?? Session!.Id;
+        internal string Kind => Local == null ? "正版账号" : "离线账号";
+        internal bool Current(Workbench model) => Local == null ? model.Account == Session
+            : model.Account == null && model.Player == Local.Name;
+    }
+
+    private void ShowAccountWorkspace(Group group)
+    {
+        if (scene == null || !ShellNavigation.IsAccount(scene.Page))
+        {
+            focusedAccount = null;
+            accountKind = vm.Account != null || vm.Page == Route.Login ? AccountKind.Microsoft : AccountKind.Offline;
+            skinName = vm.Player;
+        }
+        if (vm.Account is { } ms && !signedAccounts.Contains(ms)) signedAccounts.Add(ms);
+        var grid = new Grid { ColumnDefinitions = new("280,24,*"), RowDefinitions = new("54,*") };
+        columns = grid;
+        sidebarWidth = 0;
+        UpdateWidth();
+        if (vm.Page == Route.Skins)
+        {
+            ShowSkinLibrary(grid, group);
+            return;
+        }
+        var side = AccountPanel();
+        Grid.SetRowSpan(side, 2);
+        var heading = new Grid();
+        var label = vm.Page switch
+        {
+            Route.Login => "添加正版账号",
+            _ when accountKind == AccountKind.Site => "外置登录服务器", _ => "切换账号"
+        };
+        var title = SingleLine(label, 22, true);
+        title.Effect = new DropShadowEffect { BlurRadius = 7, OffsetY = 1, OffsetX = 0,
+            Color = vm.Dark ? Colors.Black : Colors.White, Opacity = .65 };
+        title.Margin = new Thickness(4, 6, 0, 18);
+        heading.Children.Add(title);
+        Control stage = vm.Page switch
+        {
+            Route.Login => MicrosoftLogin(),
+            _ when accountKind == AccountKind.Site => LoginServers(),
+            _ => IdentityDeck(heading)
+        };
+        if (vm.Page != Route.Accounts)
+            escapeAction = () => { Go(Route.Accounts); return true; };
+        Grid.SetColumn(heading, 2);
+        Grid.SetColumn(stage, 2);
+        Grid.SetRow(stage, 1);
+        grid.Children.AddRange([side, heading, stage]);
+        Switch(new Scene(grid, side, heading, stage, group, vm.Page));
+    }
+
+    private static Button ShapePill(Button b, bool chosen)
+    {
+        b.Classes.Remove("slim");
+        if (chosen) b.Classes.Add("primary");
+        b.CornerRadius = new(17);
+        b.Height = 34;
+        b.Padding = new Thickness(16, 0);
+        b.FontSize = 13.5;
+        b.FontWeight = chosen ? FontWeight.SemiBold : FontWeight.Normal;
+        b.HorizontalAlignment = HorizontalAlignment.Center;
+        return b;
+    }
+
+    private Button RoundAction(string glyph, string label, Action? click, int size = 38, int icon = 17)
+    {
+        // Navigation arrows set their own enabled state synchronously on each
+        // turn. Do not let AsyncBtn's finally block re-enable an end arrow.
+        var b = click == null ? new Button { Classes = { "icon" }, VerticalAlignment = VerticalAlignment.Center } :
+            Symbol(glyph, label, click);
+        Avalonia.Automation.AutomationProperties.SetName(b, label);
+        ToolTip.SetTip(b, label);
+        b.Width = b.Height = size;
+        b.CornerRadius = new(size / 2d);
+        b.Padding = default;
+        b.Content = AgentIcon(glyph, icon, 1.7);
+        b.Bind(Button.BackgroundProperty, new DynamicResourceExtension("Picked"));
+        return b;
+    }
+
+    private static TextBlock IdentityText(string label, double font, int gap, bool bold = false)
+    {
+        var block = SingleLine(label, font, bold);
+        block.TextAlignment = TextAlignment.Center;
+        block.Margin = new Thickness(0, gap, 0, 0);
+        if (!bold) block.Opacity = .85;
+        return block;
+    }
+
+    private static Control PixelHead(Profile? local, MicrosoftSession? account)
+    {
+        var head = new Grid { Width = 84, Height = 84, HorizontalAlignment = HorizontalAlignment.Center };
+        using var stream = account?.OpenSkin();
+        void Layer(CroppedBitmap face, int size)
+        {
+            var image = new Image { Source = face, Width = size, Height = size, Stretch = Stretch.Fill };
+            RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.None);
+            head.Children.Add(image);
+        }
+        if (stream != null || File.Exists(local?.Skin))
+        {
+            try
+            {
+                var skin = stream != null ? new Bitmap(stream) : new Bitmap(local!.Skin!);
+                head.DetachedFromVisualTree += (_, _) => skin.Dispose();
+                Layer(new CroppedBitmap(skin, new PixelRect(8, 8, 8, 8)), 76);
+                Layer(new CroppedBitmap(skin, new PixelRect(40, 8, 8, 8)), 84);
+            }
+            catch (Exception e) { System.Diagnostics.Debug.WriteLine(e.Message); }
+        }
+        if (head.Children.Count == 0)
+        {
+            if (local == null) head.Children.Add(Surface(AgentIcon(Icon(Route.Accounts), 41), "Picked", 18, false));
+            else Layer((CroppedBitmap)Application.Current!.FindResource("Face")!, 80);
+        }
+        return head;
+    }
+
+    private void ChooseKind(AccountKind kind)
+    {
+        accountKind = kind;
+        focusedAccount = null;
+        if (vm.Page == Route.Accounts) vm.Redraw();
+        else Go(Route.Accounts);
+    }
+
+    private GlassPanel AccountPanel()
+    {
+        var layout = new Grid { RowDefinitions = new("Auto,*,38") };
+        var types = Row();
+        foreach (var (label, kind) in new[] { ("正版", AccountKind.Microsoft), ("离线", AccountKind.Offline), ("外置登录", AccountKind.Site) })
+            types.Children.Add(ShapePill(Btn(label, () => ChooseKind(kind)), accountKind == kind));
+        types.SizeChanged += (_, _) => {
+            double pad = Math.Clamp((types.Bounds.Width - 120) / 6, 4, 16);
+            foreach (var b in types.Children) ((Button)b).Padding = new Thickness(pad, 0);
+        };
+        types.Margin = new Thickness(4, 0, 0, 0);
+        var top = Stack(Text("游戏账号", 20, true), types);
+        top.Spacing = 14;
+        layout.Children.Add(top);
+        bool official = accountKind == AccountKind.Microsoft;
+        var local = Data.Profiles.FirstOrDefault(p => p.Name == (vm.Account == null ? vm.Player : Data.ProfileName)) ?? Data.Profiles[0];
+        var name = official ? vm.Account?.Name ?? "未登录" : local.Name;
+        var method = official ? vm.Account == null ? "正版账号 · 未登录" : "正版账号 · Microsoft" : "离线账号";
+        var identity = Stack(PixelHead(official ? null : local, official ? vm.Account : null),
+            IdentityText(name, 19, 14, true), IdentityText(method, 12.5, 4));
+        identity.Spacing = 0;
+        if (!official) ToolTip.SetTip(identity, "此档案用于单人试玩");
+        Control middle = accountKind == AccountKind.Site ? ServerForm() : identity;
+        if (Data.Motion && scene?.Page == Route.Accounts && displayedIdentity != (accountKind, name))
+        {
+            var stage = new Pose(middle);
+            stage.Apply(0, 12, .9);
+            middle.Loaded += (_, _) => new Motion(middle, 0, .42, .86, t =>
+                stage.Apply(t, 12 * (1 - t), .9 + .1 * t)).To(1);
+        }
+        displayedIdentity = (accountKind, name);
+        Grid.SetRow(middle, 1);
+        layout.Children.Add(middle);
+        var actions = new Grid { ColumnDefinitions = new("38,*,38") };
+        var center = Row(RoundAction(Icon(Route.Skins), "皮肤库", () => {
+            skinName = local.Name;
+            Go(Route.Skins);
+        }));
+        center.HorizontalAlignment = HorizontalAlignment.Center;
+        center.Spacing = 10;
+        Grid.SetColumn(center, 1);
+        actions.Children.Add(center);
+        if (official && vm.Account != null)
+        {
+            actions.Children.Add(RoundAction(AccountGrid, "皮肤与披风", () => Visit("https://www.minecraft.net/msaprofile/mygames/editskin")));
+            center.Children.Add(RoundAction(AccountEdit, "修改信息", () => Visit("https://www.minecraft.net/msaprofile/mygames/editprofile")));
+            var exit = RoundAction(AccountExit, "退出登录", () => _ = Guard(async () => {
+                if (vm.Account is not { } current || !await vm.Confirm("退出登录", $"结束 {current.Name} 的 Microsoft 会话？")) return;
+                RequireIdle();
+                signedAccounts.Remove(current);
+                focusedAccount = null;
+                accountKind = AccountKind.Offline;
+                vm.UseProfile(local, true);
+            }));
+            Grid.SetColumn(exit, 2);
+            actions.Children.Add(exit);
+        }
+        Grid.SetRow(actions, 2);
+        layout.Children.Add(actions);
+        return new GlassPanel { Subtle = true, Padding = new Thickness(16, 18, 16, 14), Child = layout };
+    }
+
+    private Control MicrosoftLogin()
+    {
+        var prompt = vm.Prompt;
+        var form = Stack();
+        if (prompt != null)
+        {
+            form.Children.AddRange([Caption("在浏览器中完成 Microsoft 登录", prompt.Url),
+                Text(prompt.Code, 24, true), Row(AsyncBtn("复制代码", () => Copy(prompt.Code)),
+                Btn("打开浏览器", () => Visit(prompt.Url), true), Btn("取消", () => vm.CancelTaskCommand.Execute(null)))]);
+        }
+        else
+        {
+            var signIn = AsyncBtn("使用 Microsoft 登录", SignIn, true);
+            signIn.IsEnabled = MicrosoftSession.Configured && !vm.Working;
+            form.Children.AddRange([Caption("正版登录", MicrosoftSession.Configured ? "将使用浏览器登录。会话仅保留至启动器退出。" :
+                "此构建未配置 Microsoft 应用。请设置 PCL_MS_CLIENT_ID 后重新打开启动器。"), signIn]);
+        }
+        form.Children.Add(Nav("返回切换账号", Route.Accounts));
+        var card = Card(form);
+        card.VerticalAlignment = VerticalAlignment.Center;
+        return card;
+    }
+
+    private Control ServerForm()
+    {
+        var url = Edit("https://");
+        void AddSite()
+        {
+            if (!Uri.TryCreate(url.Text?.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
+                uri.UserInfo != "" || uri.Query != "" || uri.Fragment != "")
+                throw new IOException("请输入不含登录信息和查询参数的 HTTPS 服务器地址。");
+            if (!Data.LoginSites.Contains(uri.AbsoluteUri)) Data.LoginSites.Add(uri.AbsoluteUri);
+            vm.Save();
+            vm.Redraw();
+        }
+        Enter(url, () => { AddSite(); return Task.CompletedTask; });
+        return Stack(Text("添加服务器", 15, true), url, ShapePill(Btn("添加", AddSite), true));
+    }
+
+    private Control LoginServers()
+    {
+        var sites = Stack(Card(Caption("外置登录", "可保存和打开认证服务器地址。此预览版暂不支持使用外置账号启动游戏。")));
+        foreach (var site in Data.LoginSites)
+            sites.Children.Add(Card(Pair(Text(site), Row(Btn("打开", () => Visit(site)),
+                Btn("移除", () => { Data.LoginSites.Remove(site); vm.Save(); vm.Redraw(); })))));
+        return Scroll(sites);
+    }
+
+}

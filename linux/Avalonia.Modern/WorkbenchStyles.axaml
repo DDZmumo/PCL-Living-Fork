@@ -1,0 +1,349 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Border.glass">
+    <Setter Property="CornerRadius" Value="12"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource Rail}"/>
+  </Style>
+  <Style Selector="Path.line">
+    <Setter Property="Stroke" Value="{DynamicResource Ink}"/>
+    <Setter Property="StrokeThickness" Value="1.55"/>
+    <Setter Property="StrokeLineCap" Value="Round"/>
+    <Setter Property="StrokeJoin" Value="Round"/>
+    <Setter Property="Width" Value="24"/>
+    <Setter Property="Height" Value="24"/>
+    <Setter Property="Stretch" Value="None"/>
+    <Setter Property="HorizontalAlignment" Value="Center"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="Button">
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="Background" Value="{DynamicResource Picked}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Padding" Value="16,9"/>
+    <Setter Property="CornerRadius" Value="9"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border CornerRadius="{TemplateBinding CornerRadius}" Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}">
+          <Grid>
+            <Border x:Name="Highlight" CornerRadius="{TemplateBinding CornerRadius}" Background="{DynamicResource Hover}" Opacity="0">
+              <Border.Transitions>
+                <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.13"/></Transitions>
+              </Border.Transitions>
+            </Border>
+            <ContentPresenter Name="ButtonContent" Padding="{TemplateBinding Padding}"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Setter Property="Transitions">
+      <Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.13"/></Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button:pointerover /template/ Border#Highlight">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="Button:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.96)"/>
+  </Style>
+  <Style Selector="Button:disabled"><Setter Property="Opacity" Value="0.48"/></Style>
+  <Style Selector="Button.icon">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Width" Value="38"/>
+    <Setter Property="Height" Value="38"/>
+  </Style>
+  <Style Selector="Button.nav">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    <Setter Property="Height" Value="42"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="CornerRadius" Value="8"/>
+  </Style>
+  <Style Selector="Button.close /template/ Border#Highlight">
+    <Setter Property="Background" Value="#C9D63E50"/>
+  </Style>
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{DynamicResource Action}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Contrast}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="Button.primary:pointerover">
+    <Setter Property="RenderTransform" Value="translateY(-1px)"/>
+  </Style>
+  <Style Selector="Button.primary:pressed"><Setter Property="RenderTransform" Value="scale(0.97)"/></Style>
+  <Style Selector="Button.launch">
+    <Setter Property="CornerRadius" Value="12"/>
+    <Setter Property="Width" Value="190"/>
+    <Setter Property="Height" Value="48"/>
+    <Setter Property="FontSize" Value="17"/>
+    <Setter Property="HorizontalAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="TextBlock.muted">
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+  </Style>
+  <Style Selector="TextBlock.title">
+    <Setter Property="FontSize" Value="21"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="TextBox">
+    <Setter Property="PlaceholderForeground" Value="{DynamicResource Muted}"/>
+    <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/>
+    <Setter Property="SelectionBrush" Value="{DynamicResource Picked}"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="10,5"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource Field}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+  </Style>
+  <Style Selector="ListBox">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="BorderThickness" Value="0"/>
+  </Style>
+  <Style Selector="ListBoxItem">
+    <Setter Property="Padding" Value="14,11"/>
+    <Setter Property="Margin" Value="0,0,0,7"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border CornerRadius="10" Background="{DynamicResource Field}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+          <Grid>
+            <Border x:Name="Tint" CornerRadius="10"/>
+            <Border x:Name="Stripe" Width="3" Height="24" HorizontalAlignment="Left" CornerRadius="2" Margin="3,0"/>
+            <ContentPresenter Name="ItemContent" Padding="{TemplateBinding Padding}" Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="Stretch"/>
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ListBoxItem:pointerover /template/ Border#Tint"><Setter Property="Background" Value="{DynamicResource Hover}"/></Style>
+  <Style Selector="ListBoxItem:selected /template/ Border#Tint"><Setter Property="Background" Value="{DynamicResource Picked}"/></Style>
+  <Style Selector="ListBoxItem:selected /template/ Border#Stripe"><Setter Property="Background" Value="{DynamicResource Ink}"/></Style>
+  <Style Selector="Border.sheet">
+    <Setter Property="Background" Value="{DynamicResource Sheet}"/>
+    <Setter Property="CornerRadius" Value="13"/>
+    <Setter Property="Padding" Value="18"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+  </Style>
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{DynamicResource Field}"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="14,12"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+  </Style>
+  <Style Selector="Button.tab">
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    <Setter Property="Padding" Value="11,0,5,0"/>
+    <Setter Property="Height" Value="33"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Background" Value="Transparent"/>
+  </Style>
+  <Style Selector="Button.slim">
+    <Setter Property="Padding" Value="12,4"/>
+    <Setter Property="Height" Value="34"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+  <Style Selector="Button.slim:not(.primary)">
+    <Setter Property="Background" Value="{DynamicResource Field}"/>
+  </Style>
+  <Style Selector="FlyoutPresenter.priority, ContextMenu.folderMenu">
+    <Setter Property="CornerRadius" Value="9"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource Sheet}"/>
+    <Setter Property="Padding" Value="5"/>
+  </Style>
+  <Style Selector="ContextMenu.folderMenu MenuItem">
+    <Setter Property="MinWidth" Value="144"/>
+    <Setter Property="Height" Value="34"/>
+    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+  </Style>
+  <Style Selector="Button.segment">
+    <Setter Property="Height" Value="28"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="CornerRadius" Value="14"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Padding" Value="0"/>
+  </Style>
+  <Style Selector="Button.segment.activeAgentTab">
+    <Setter Property="Background" Value="{DynamicResource Picked}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="ComboBox">
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource FieldLine}"/>
+    <Setter Property="Background" Value="{DynamicResource Field}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="Height" Value="34"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="Padding" Value="10,4"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="CheckBox">
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid ColumnDefinitions="20,*" ColumnSpacing="10" Background="Transparent">
+          <Border Name="Box" Width="20" Height="20" CornerRadius="6" BorderThickness="1"
+                  BorderBrush="{DynamicResource FieldLine}" Background="{DynamicResource Field}">
+            <Border Name="Tick" Width="14" Height="14" CornerRadius="4" Opacity="0" Background="{DynamicResource Action}">
+              <Path Data="M1,5 L4,8 10,1" Width="11" Height="10" StrokeThickness="1.7" StrokeLineCap="Round"
+                    StrokeJoin="Round" Stroke="{DynamicResource Contrast}"/>
+              <Border.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.12"/></Transitions></Border.Transitions>
+            </Border>
+          </Border>
+          <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" VerticalAlignment="Center"/>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Border#Tick"><Setter Property="Opacity" Value="1"/></Style>
+  <Style Selector="CheckBox:checked /template/ Border#Box, CheckBox:pointerover /template/ Border#Box">
+    <Setter Property="BorderBrush" Value="{DynamicResource Ink}"/>
+  </Style>
+  <Style Selector="CheckBox:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
+  <Style Selector="Button.tab:pointerover, Button.nav:pointerover">
+    <Setter Property="RenderTransform" Value="translateX(1.5px)"/>
+  </Style>
+  <Style Selector="Button.icon:pointerover"><Setter Property="RenderTransform" Value="scale(1.07)"/></Style>
+  <Style Selector="Button.icon:pressed, Button.nav:pressed, Button.tab:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.965)"/>
+  </Style>
+  <Style Selector="Button.launch:pointerover"><Setter Property="RenderTransform" Value="scale(1.025)"/></Style>
+  <Style Selector="Button.launch:pressed"><Setter Property="RenderTransform" Value="scale(0.965)"/></Style>
+  <Style Selector="Button.row">
+    <Setter Property="Padding" Value="10,8"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+  </Style>
+  <Style Selector="Button.row:pressed"><Setter Property="RenderTransform" Value="scale(0.985)"/></Style>
+  <Style Selector="ScrollBar:vertical">
+    <Setter Property="Width" Value="10"/>
+    <Setter Property="MinWidth" Value="0"/>
+  </Style>
+  <Style Selector="ScrollBar:vertical[AllowAutoHide=False]">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Track Name="PART_Track" Margin="0,2" Orientation="Vertical" IsDirectionReversed="True"
+               Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+               ViewportSize="{TemplateBinding ViewportSize}" Value="{TemplateBinding Value, Mode=TwoWay}">
+          <Track.DecreaseButton>
+            <RepeatButton Name="PART_PageUpButton" Focusable="False">
+              <RepeatButton.Template>
+                <ControlTemplate><Border Background="Transparent"/></ControlTemplate>
+              </RepeatButton.Template>
+            </RepeatButton>
+          </Track.DecreaseButton>
+          <Track.Thumb>
+            <Thumb MinHeight="22" Cursor="Hand"/>
+          </Track.Thumb>
+          <Track.IncreaseButton>
+            <RepeatButton Name="PART_PageDownButton" Focusable="False">
+              <RepeatButton.Template>
+                <ControlTemplate><Border Background="Transparent"/></ControlTemplate>
+              </RepeatButton.Template>
+            </RepeatButton>
+          </Track.IncreaseButton>
+        </Track>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ToggleButton.switch">
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Width" Value="44"/>
+    <Setter Property="Height" Value="24"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="HorizontalAlignment" Value="Right"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="Track" CornerRadius="12" BorderBrush="{DynamicResource FieldLine}" BorderThickness="1" Background="{DynamicResource Field}">
+          <Border Name="Knob" Width="16" Height="16" Margin="3,0" Background="{DynamicResource Ink}" CornerRadius="8" HorizontalAlignment="Left">
+            <Border.Transitions>
+              <Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16"/></Transitions>
+            </Border.Transitions>
+          </Border>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ToggleButton.switch:pointerover /template/ Border#Track"><Setter Property="BorderBrush" Value="{DynamicResource Ink}"/></Style>
+  <Style Selector="ToggleButton.switch:checked /template/ Border#Track"><Setter Property="Background" Value="{DynamicResource Action}"/></Style>
+  <Style Selector="ToggleButton.switch:checked /template/ Border#Knob">
+    <Setter Property="RenderTransform" Value="translateX(20px)"/>
+    <Setter Property="Background" Value="{DynamicResource Contrast}"/>
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement, TextBox:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource Field}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Ink}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+  <Style Selector="TextBox.search:focus /template/ Border#PART_BorderElement, TextBox.search:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+  </Style>
+  <Style Selector="ScrollBar:vertical /template/ Thumb">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{DynamicResource Muted}" CornerRadius="4" Opacity="0.65" Width="8"/>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Border.searchFrame:focus-within">
+    <Setter Property="BorderBrush" Value="{DynamicResource Ink}"/>
+  </Style>
+  <Style Selector="ListBox.versions ListBoxItem">
+    <Setter Property="Margin" Value="0"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Height" Value="52"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="Stretch"/>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.slim.emphasis">
+    <Setter Property="Background" Value="{DynamicResource Picked}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="Button.toolWarning">
+    <Setter Property="Foreground" Value="{DynamicResource WarningInk}"/>
+  </Style>
+  <Style Selector="Button.toolDanger">
+    <Setter Property="Foreground" Value="{DynamicResource DangerInk}"/>
+    <Setter Property="BorderBrush" Value="#77FF766A"/>
+  </Style>
+</Styles>

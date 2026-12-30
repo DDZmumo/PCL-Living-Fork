@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: MPL-2.0
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Layout;
+using PCLCS;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using PCLLF.Desktop.Backend;
+using PCLLF.Desktop.Platform;
+
+namespace PCLLF.Modern;
+
+public sealed class TrExtension(string source) : Avalonia.Markup.Xaml.MarkupExtension
+{
+    public override object ProvideValue(IServiceProvider serviceProvider) => LauncherText.Get(source);
+}
+
+// Keep the stage, rail and running tasks alive while replacing the current document.
+public sealed partial class WorkspaceHost : UserControl
+{
+    private Workbench vm = null!;
+    private StackPanel body = null!;
+    private CancellationTokenSource? document;
+    private CancellationToken Token => document!.Token;
+    private Grid? columns;
+    private double sidebarWidth;
+    private void UpdateWidth()
+    {
+        if (columns == null) return;
+        Margin = (Parent as Control)?.Bounds.Width < 800 ? new Thickness(18, 25, 18, 25) : new Thickness(25, 25, 68, 25);
+        double width = Bounds.Width switch { >= 760 => 230, >= 650 => 206, >= 560 => 172, _ => 148 };
+        if (ShellNavigation.IsAccount(vm.Page)) width = Math.Clamp(Bounds.Width - 420, 194, 280);
+        if (width == sidebarWidth) return;
+        sidebarWidth = width;
+        columns.ColumnDefinitions[0].Width = new GridLength(width);
+    }
+
+    private ScrollViewer viewer = null!;
+    private Grid documentHost = null!;
+    private Func<bool>? escapeAction;
+    private Action? cancelSelection;
+    public bool ConsumeBack(bool escape)
+    {
+        if (vm.Living && vm.IsHome && livingView?.Dismiss() == true) return true;
+        if ((escape || vm.Page is Route.Login or Route.Skins) && escapeAction?.Invoke() == true) return true;
+        if (cancelSelection == null) return false;
+        cancelSelection();
+        return true;
+    }
+    public void ToggleHidden()
+    {
+        Data.ShowHidden = !Data.ShowHidden;
+        vm.Save();
+        vm.Redraw();
+    }
+    private WorkspaceData Data => vm.Data;
+    private void Go(Route target) => vm.Go(target);
+    private void Add(params Control[] controls)
+    {
+        foreach (var control in controls)
+        {
+            bool bare = control is GlassPanel or StackPanel { Orientation: Orientation.Vertical };
+            body.Children.Add(bare ? control : new GlassPanel { Child = control, Padding = new Thickness(14, 10) });
+        }
+    }
+
+    public WorkspaceHost()
+    {
+        SizeChanged += (_, _) => UpdateWidth();
+        DataContextChanged += (_, _) =>
+        {
+            if (vm != null) vm.PageUpdated -= RenderPage;
+            if (DataContext is not Workbench model) return;
+            vm = model;
+            RestoreLocalAgent();
+            vm.PageUpdated += RenderPage;
+            RenderPage();
+        };
+    }
+
+    private async Task Guard(Func<Task> action)
+    {
+        var token = document?.Token ?? default;
+        try { await action(); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { if (!token.IsCancellationRequested) vm.Notify(ex.GetBaseException().Message); }
+    }
+
+    public void Refresh() => _ = Guard(async () =>
+    {
+        cached.Remove(vm.Page);
+        if (vm.Page is Route.Instances or Route.Home) await vm.RefreshAsync();
+        else if (vm.Page is Route.Java or Route.GameJava) { await vm.DetectAsync(); vm.Redraw(); }
+        else vm.Redraw();
+    });
+
+    private static TextBlock Text(string? label, double size = 14, bool bold = false) =>
+        new() { Text = label == null ? null : LauncherText.Get(label), TextWrapping = TextWrapping.Wrap, FontSize = size,
+            VerticalAlignment = VerticalAlignment.Center, FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal };
+
+    private static TextBlock Hint(string? label)
+    {
+        var t = Text(label, 12);
+        t.Classes.Add("muted");
+        return t;
+    }
+
+    private static StackPanel Stack(params Control[] children)
+    {
+        var stack = new StackPanel { Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
+        stack.Children.AddRange(children);
+        return stack;
+    }
+
+    private static StackPanel Row(params Control[] children)
+    {
+        var row = Stack(children);
+        row.Orientation = Orientation.Horizontal;
+        row.Spacing = 6;
+        return row;
+    }
+
+    private static Grid Pair(Control left, Control right)
+    {
+        var grid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 10 };
+        Grid.SetColumn(right, 1);
+        grid.Children.Add(left);
+        grid.Children.Add(right);
+        return grid;
+    }
+
+    private static Border Sheet(Control content) => new() { Classes = { "sheet" }, Child = content };
+    private static GlassPanel Card(params Control[] content) => new() { Padding = new Thickness(18, 15), Child = Stack(content) };
+    private static StackPanel Caption(string name, string? description = null) =>
+        string.IsNullOrEmpty(description) ? Stack(Text(name, 15, true)) : Stack(Text(name, 15, true), Hint(description));
+
+    private Button Btn(string label, Action click, bool primary = false) =>
+        AsyncBtn(label, () => { click(); return Task.CompletedTask; }, primary);
+
+    private Button AsyncBtn(string label, Func<Task> click, bool primary = false)
+    {
+        var button = new Button { Content = LauncherText.Get(label), Classes = { "slim" }, VerticalAlignment = VerticalAlignment.Center };
+        if (primary) button.Classes.Add("primary");
+        button.Click += async (_, _) =>
+        {
+            button.IsEnabled = false;
+            try { await Guard(click); }
+            finally { button.IsEnabled = true; }
+        };
+        return button;
+    }
+
+    private Button Nav(string label, Route target) => Btn(label, () => Go(target));
+    private Button Tab(string label, bool chosen, Action action)
+    {
+        var b = Btn(label, action);
+        b.Classes.Remove("slim");
+        b.Classes.Add("tab");
+        if (chosen) b.Classes.Add("chosen");
+        b.Content = SingleLine(label);
+        ToolTip.SetTip(b, label);
+        return b;
+    }
+
+    private static TextBox Edit(string placeholder, string? value = null) =>
+        new() { PlaceholderText = LauncherText.Get(placeholder), Text = value, VerticalContentAlignment = VerticalAlignment.Center };
+    private void Enter(TextBox box, Func<Task> submit) => box.KeyDown += async (_, e) =>
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        await Guard(submit);
+    };
+
+    private CheckBox Check(string label, bool value, Action<bool> set)
+    {
+        var toggle = new CheckBox { Content = LauncherText.Get(label), IsChecked = value };
+        toggle.IsCheckedChanged += (_, _) => { set(toggle.IsChecked == true); vm.Save(); };
+        return toggle;
+    }
+
+    private static ScrollViewer Scroll(Control control) => new()
+    {
+        Content = control,
+        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+    };
+
+    private async Task<string?> Pick(string title, params string[] patterns)
+    {
+        var token = Token;
+        var list = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFilePickerAsync(new()
+        {
+            Title = title, FileTypeFilter = [new FilePickerFileType(title) { Patterns = patterns }]
+        });
+        token.ThrowIfCancellationRequested();
+        return list.FirstOrDefault()?.TryGetLocalPath();
+    }
+
+    private async Task Copy(string value)
+    {
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard ?? throw new IOException("剪贴板不可用。");
+        await clipboard.SetTextAsync(value);
+        vm.Notify("已复制到剪贴板。");
+    }
+
+    private static void Open(string path)
+    {
+        Directory.CreateDirectory(path);
+        DesktopPaths.OpenFolder(path);
+    }
+
+    private static void Visit(string url) => DesktopPaths.Visit(url);
+
+    public static Task<bool> ConfirmAsync(Window owner, string title, string message)
+    {
+        var dialog = new Window { Title = title, Width = 410, SizeToContent = SizeToContent.Height, FontFamily = owner.FontFamily,
+            CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            WindowDecorations = WindowDecorations.None, Background = Brushes.Transparent,
+            TransparencyLevelHint = [WindowTransparencyLevel.Transparent], Foreground = owner.Foreground };
+        var cancel = new Button { Content = LauncherText.Get("取消"), IsCancel = true };
+        var ok = new Button { Content = LauncherText.Get("确定"), IsDefault = true, Classes = { "primary" } };
+        cancel.Click += (_, _) => dialog.Close(false);
+        ok.Click += (_, _) => dialog.Close(true);
+        var actions = Row(ok, cancel);
+        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        dialog.Content = Sheet(Stack(Text(title, 19, true), Text(message), actions));
+        return dialog.ShowDialog<bool>(owner);
+    }
+
+    private void RenderPage()
+    {
+        if (!vm.IsHome) livingView?.Dismiss();
+        document?.Cancel();
+        document?.Dispose();
+        document = CancellationTokenSource.CreateLinkedTokenSource(vm.Lifetime.Token);
+        findVersion = null;
+        columns = null;
+        escapeAction = null;
+        cancelSelection = null;
+        if (vm.IsHome) { Switch(null); return; }
+        var group = vm.CurrentGroup;
+        if (ShellNavigation.IsAccount(vm.Page)) { ShowAccountWorkspace(group); return; }
+        var current = vm.Page == Route.Detail ? vm.DetailOrigin : vm.Page;
+        var heading = vm.Page switch {
+            Route.Detail => vm.Detail?.Title ?? "资源详情",
+            Route.Instances => "版本选择",
+            >= Route.Overview and <= Route.Clone => "版本设置 - " + vm.Selected?.Id,
+            _ => group.Title
+        };
+        var tabs = Stack(Text(group.Title, 20, true));
+        tabs.UseLayoutRounding = false;
+        tabs.VerticalAlignment = VerticalAlignment.Top;
+        tabs.Spacing = 2;
+        tabs.Children[0].Height = 37;
+        tabs.Children[0].Margin = new Thickness(10, 7, 0, 12);
+        if (current == Route.Favorites) FavoriteTabs(tabs);
+        else if (current == Route.Instances) FolderTabs(tabs);
+        else if (current == Route.Tasks)
+        {
+            tabs.Children.Add(SectionLabel("任务"));
+            tabs.Children.Add(SideTab("任务管理", Route.Tasks, true, Refresh));
+            tabs.Children.Add(Tab("返回", false, vm.Back));
+        }
+        else
+        {
+            foreach (var tab in group.Pages)
+            {
+                var label = Section(tab.Page);
+                if (label != null) tabs.Children.Add(SectionLabel(label, tabs.Children.Count == 1));
+                var button = SideTab(tab.Label, tab.Page, current == tab.Page, () => Go(tab.Page));
+                if (tab.Page is Route.Link or Route.Join)
+                {
+                    button.IsEnabled = TerracottaConnection.Installed;
+                    if (!button.IsEnabled) button.Classes.Remove("chosen");
+                }
+                tabs.Children.Add(WithTabAction(tab.Page, button));
+            }
+        }
+        var left = Sidebar(tabs, group);
+        var grid = new Grid { ColumnDefinitions = new("176,*"), ColumnSpacing = 24 };
+        columns = grid;
+        sidebarWidth = 0;
+        UpdateWidth();
+        grid.Children.Add(left);
+        var pane = new Grid { RowDefinitions = new(vm.Page is Route.Install or Route.Tools ? "74,*" : "70,*"), MaxWidth = 920 };
+        var top = Symbol("M5,14 L12,7 19,14 M12,8 V21", "回到顶部", () => viewer.Offset = default);
+        top.IsVisible = false;
+        var back = Symbol("M14,5 L7,12 14,19", "返回", vm.Back);
+        var title = Text(heading, 24, true);
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        title.MaxLines = 1;
+        var shade = new Border { CornerRadius = new(10), IsHitTestVisible = false,
+            Effect = Data.VisualMode == 2 ? null : new BlurEffect { Radius = 6 } };
+        shade.Bind(Border.BackgroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("TitleShade"));
+        title.Margin = new Thickness(12, 6);
+        var backing = new Grid { Margin = new Thickness(-12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            Children = { shade, title } };
+        back.IsVisible = ShellNavigation.HasBack(vm.Page);
+        var headerRow = new Grid { Margin = new Thickness(0, 0, 75, 0), ColumnDefinitions = new("Auto,*,Auto"),
+            HorizontalAlignment = HorizontalAlignment.Left };
+        Grid.SetColumn(backing, 1);
+        Grid.SetColumn(top, 2);
+        headerRow.Children.Add(backing);
+        headerRow.Children.Add(back);
+        headerRow.Children.Add(top);
+        pane.Children.Add(headerRow);
+        body = Stack();
+        body.Spacing = 12;
+        body.VerticalAlignment = VerticalAlignment.Top;
+        body.Margin = new Thickness(0, 0, 0, 4);
+        viewer = Scroll(body);
+        if (Data.VisualMode != 2) FadeScrollEdges(viewer);
+        SmoothScroll(viewer);
+        viewer.ScrollChanged += (_, _) => top.IsVisible = viewer.Offset.Y > 160;
+        documentHost = new Grid { Children = { viewer } };
+        Grid.SetRow(documentHost, 1);
+        pane.Children.Add(documentHost);
+        Grid.SetColumn(pane, 1);
+        grid.Children.Add(pane);
+        Switch(new Scene(grid, left, headerRow, documentHost, group, current));
+        try
+        {
+            switch (vm.Page)
+            {
+                case Route.Instances: InstancesPage(); break;
+                case Route.Install: InstallPage(); break;
+                case Route.Mod or Route.Modpack or Route.Map or Route.ResourcePack or Route.Shader or Route.Datapack: SearchPage(); break;
+                case Route.Favorites: FavoritesPage(); break;
+                case Route.Detail: DetailPage(); break;
+                case Route.Tasks: TasksPage(); break;
+                case Route.Link or Route.Join or Route.Component: RoomPage(); break;
+                case >= Route.Overview and <= Route.Clone: InstancePage(); break;
+                case >= Route.Launch and <= Route.Updates: SettingsPage(); break;
+                case >= Route.Agent and <= Route.About: MorePage(); break;
+            }
+        }
+        catch (Exception e) { Add(Card(Hint(e.GetBaseException().Message))); }
+    }
+}

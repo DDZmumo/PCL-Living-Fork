@@ -1,0 +1,99 @@
+# PCL Living Fork · Avalonia 现代工作台
+
+这里是按上游第三、四阶段方案验证多平台现代界面的独立工程，暂时全部放在 `linux/`。三个宿主使用同一份 Avalonia 12.2.2 界面、.NET 10 后端及仓库的 PCLLF.Core 和 PCLLF.Agent.Core。当前实机测试平台为 Linux x64（glibc）。Windows x64 和 macOS ARM64 为跨编译预览，尚未完成桌面运行验收。上游原有 Windows 入口保持原样。
+
+仓库内的 [进度矩阵](docs/PHASE4-PROGRESS.md) 记录每一端的测试范围。Windows 预览宿主仅供验证共享现代界面，上游 Windows 双界面交付仍需后续接入经典界面。
+
+## 运行
+
+解压自包含的测试包，在 PCLLF 目录下运行。包内不含 Java、Minecraft 或游戏资源。
+
+```sh
+tar -xzf PCLLF-linux-x64.tar.gz
+cd PCLLF
+./PCLLF.Linux
+```
+
+Windows 和 macOS 预览包需要对应架构的 .NET 10 Runtime。分别解压到独立目录，进入对应的 PCLLF 文件夹后运行下列命令中的一条。macOS 包尚未做成签名的 .app。
+
+```sh
+dotnet PCLLF.Desktop.Windows.dll
+dotnet PCLLF.Desktop.MacOS.dll
+```
+
+Windows 预览的配置和数据位于 `%APPDATA%\PCLLF\ModernPreview`，缓存、日志和运行时文件位于 `%LOCALAPPDATA%\PCLLF\ModernPreview`。macOS 以 `~/Library/Application Support`、`~/Library/Caches`、`~/Library/Logs` 下的 `PCLLF/ModernPreview` 为根目录。两端默认都使用预览目录内的 game 文件夹。三端均可通过绝对路径环境变量 `PCLLF_PREVIEW_HOME` 指定独立的配置、数据、缓存、日志、运行时和默认游戏目录。手动选择的游戏目录仍然生效。
+
+## Linux 操作
+
+1. 点击启动卡片左下角的方格，选择含有 `versions`、`assets`、`libraries` 的可信游戏目录。默认扫描 `~/.minecraft`。从 Windows 沿用的实例还需要 Linux 版原生库。
+2. 在「设置 → Java」选择与实例匹配的 x64 Java，或输入可信的 `bin/java` 绝对路径并验证。扫描会执行 JAVA_HOME、PATH 和 /usr/lib/jvm 下的候选 Java。右下角齿轮打开当前实例的设置，可单独指定 Java、内存和全屏。
+3. 回首页点击「启动游戏」或按 Enter。准备阶段按 Esc 取消启动。实机验收基准为 1.20.1 和 Java 17，未登录时按原策略进入单人试玩。点击加号展开检查模组依赖、自动补全依赖和启动日志。正常退出请使用游戏菜单，强制停止可能丢失进度。
+4. 点击头像打开「游戏账号」。用拖动、滚轮、圆点或箭头翻页，点击后排卡片可预览，选择「使用此账号」才会切换。最后一张卡片可添加账号。卡片左上角可选择背景，右键还原。点击 UUID 可复制完整值，离线档案的铅笔可修改或还原 UUID。离线档案沿用单人试玩，默认 UUID 按玩家名生成，变更可能影响存档中的玩家数据。左侧衣服按钮打开皮肤库，可旋转预览和导入本地头像。外置登录目前只能管理服务器地址。
+5. 按 Ctrl+1 至 Ctrl+7 分别打开主页、资源中心、收藏、联机、设置、更多和账号。Esc、Alt+左箭头和两个鼠标侧键可返回，F5 刷新。主栏目返回首页，嵌套页面返回来源页。在原版游戏或实例列表按 Ctrl+F 定位搜索框，实例搜索框内按 Esc 先清空搜索。F11 切换隐藏实例的显示，F12 临时显示隐藏内容。点击侧栏底部箭头展开导航。拖动壁纸或左上角标志移动窗口，双击可最大化或还原。拖动边缘调整大小。「设置 → 个性化」可关闭页面切换动画。
+6. 在「选择实例」单击实例进入首页，齿轮打开实例管理，右键正常实例进入设置，右键异常实例打开目录。心形按钮切换收藏，删除先确认完整路径，再由 `gio trash` 移入桌面回收站。可从概览隐藏实例。文件夹右键菜单支持打开、刷新、改名、复原名称和移出列表。新建文件夹时输入绝对路径并回车。
+7. 「设置 → 启动选项」可调内存、窗口尺寸、进程优先级和可见性。自定义游戏标题依赖 X11 或 XWayland 和 `/usr/bin/xdotool`。系统不允许提高优先级时保留原值并记录日志。勾选「显示启动日志」会打开独立窗口。
+8. 首页切换到「Living」后，点击予生可互动，点击快捷提问会填入草稿。Enter 发送，Shift+Enter 换行。回复时可追加问题或停止回复。完整回复会排版标题、列表、表格和代码块，代码可单独复制。右上角可新建、切换或删除对话。「更多 → LivingAgent」提供服务预设、本地部署和自定义 OpenAI 兼容或 Anthropic 接口。密钥和聊天记录仅保留在当前进程。地址、模型、推理强度、形象开关和附加指令随配置保存。上下文用量是估算值。
+9. 用加号或行首、空格后的 @ 选择附件。每条消息最多四个附件，支持 UTF-8 日志和配置文件（每个 128 KiB 以内）及 PNG、JPEG、WebP 图片（每个 4 MiB 以内）。当前对话中的文字、指令和附件会随请求发给所选服务。默认询问附件发送权限，选择「帮我批准」可直接发送手选文本，「完全访问」可直接发送所有手选附件。批准模式会保存。请先移除文件中的凭据和个人信息。
+
+## 使用范围
+
+- 资源中心列出 Mojang 的版本清单，按正式版、预览版、远古版和愚人节版分组。当前支持安装 1.19 至 1.21.x 正式版，可选原版或 Fabric。其他版本可以查看，悬停查看客户端另存、更新日志和服务端下载操作。下载采用官方清单与文件哈希，默认跳过音乐及唱片资源。新实例默认使用独立游戏目录，可在启动选项调整。整合包始终隔离。补全会检查缺失文件，遇到已有的冲突文件会报错并保留原件。未覆盖所有版本组合、继承式版本、Forge、NeoForge 或 OptiFine。
+- 社区资源使用 Modrinth。地图搜索打开 CurseForge 网页，下载的 ZIP 可从实例存档页导入。支持筛选、翻页、查看文件、另存为、按分类管理收藏和导入导出。加载项目时会请求 Modrinth CDN 的图标。备注保存在本机，取消收藏后保留，导出收藏时会包含对应的备注。支持原版或 Fabric 的 .mrpack 安装，只下载 Modrinth CDN 上声明的客户端必需文件。数据包安装到选定存档。启用自动补全时，会将本机 Mod 的 SHA-512 文件哈希交给 Modrinth 查询依赖。只安装信任的 Mod 和整合包。
+- 游戏目录可切换、搜索和记住实例。实例页的「修改」把新配置安装到单独的实例，原实例不变，存档和模组不会自动复制。「基础设置同步」以当前实例为目标，保存前需确认。实例页还提供备注、收藏、Mod 启停与依赖检查、文件导入、按键、存档、截图、备份、克隆和导出。存档与实例还原会生成副本。共用游戏目录的存档和 Mod 也会共享，备份这种实例时请单独备份存档。资源文件移除会移至同目录下的 `.pcllf-trash`。
+- 联机页可选装 Terracotta 0.4.2 Linux x86_64 组件。下载包和可执行文件都做 SHA-256 校验。创建或加入房间需显式操作。点击网络诊断后会连接公共节点及 STUN 服务。试玩模式不启用多人游戏。光环进场后停止旋转，准备或连接时持续旋转。关闭界面动画可跳过动效。
+- Java 按主版本分组。「启动优先级」中可上移、下移、从列表移除或打开目录，刷新会重新发现已移除的 Java。「检查更新」只读查询 Debian 的本地包索引或 Foojay，下载入口打开 Adoptium 网站，不会自动安装软件。
+- Microsoft 设备码登录需在启动前设置获授权的应用 ID `PCL_MS_CLIENT_ID`。登录时尝试从 Minecraft 官方纹理服务读取当前皮肤。会话和正版头像只保留至退出或到期，未验证的账号不能快速进入指定世界或服务器。
+- Living 输入框的「＋ → 本地检查」可查看当前实例的日志错误摘要、模组依赖或目录计数，无需配置模型。日志检查读取最近崩溃报告开头及 latest.log 末尾各最多 128 KiB，只摘取部分错误行。自动过滤可能遗漏隐私内容，加入草稿前请检查。「＋ → 排错技能」可选内置指南或自定义技能。在「更多 → LivingAgent → 扩展」打开技能目录，每个子目录存放一份 `SKILL.md`，目录名与文件头中的 `name` 一致。手动选择、预览并加入草稿后，文本随对话发送。Linux 版未启用脚本执行、MCP 或自动修改实例。
+- 「工具百宝箱」提供今日人品、启动器内存整理、清理 30 天前的压缩日志和自定义文件下载。清理先确认，然后使用桌面回收站。Windows 专属彩蛋不可用。更多页还提供种子与存档元数据、投影文件、日志和帮助。三维世界和投影编辑器尚未移植。英文沿用 Core 翻译，尚未覆盖所有 Linux 文案。更新页仅查看上游发布信息。
+
+在虚拟机上可用 `./PCLLF.Linux --software` 强制启动器以软件方式渲染，不会改变游戏的渲染方式。桌面需提供 X11 或 XWayland、Fontconfig、libICE、libSM、中文字体和可运行游戏的 OpenGL 环境。文件选择优先使用 XDG Desktop Portal，打开目录和网站使用 xdg-open。实验性的 `./PCLLF.Linux --wayland` 要求可用的 Wayland 会话，游戏本身仍可能需要 XWayland。
+
+## 文件位置
+
+| 内容 | 遵循 XDG 的默认路径 |
+| --- | --- |
+| 游戏目录、Java 路径、试玩名称和主题 | ~/.config/pcllf/settings.json |
+| 实例选项、收藏、账号和界面偏好 | ~/.config/pcllf/workspace.json |
+| 最近一次启动日志 | ~/.local/state/pcllf/logs/latest.log，首次启动前可读取旧位置的日志 |
+| 还原点与导出 | ~/.local/share/pcllf/backups、~/.local/share/pcllf/exports |
+| 皮肤与联机组件 | ~/.local/share/pcllf/skins、~/.local/share/pcllf/Terracotta |
+| 临时原生库和整合包缓存 | ~/.cache/pcllf/ |
+| 联机组件握手文件 | $XDG_RUNTIME_DIR/pcllf/runtime/Terracotta，未设置时使用 ~/.cache/pcllf/runtime/Terracotta |
+
+## 从源码构建
+
+在仓库根目录准备 .NET 10 SDK，初始化 MeloongCore 子模块。首次还原需要 NuGet 网络访问。打包脚本需要 Python 3.10 或以上版本。独立解决方案保留原来的文件名。
+
+```sh
+git submodule update --init MeloongCore
+dotnet build linux/PCLLF.Linux.slnx
+dotnet run --project linux/App
+dotnet test linux/Tests
+bash linux/build.sh
+```
+
+运行 `python3 linux/package.py` 一次发布三个预览宿主，也可传入 `--rid linux-x64`、`--rid win-x64` 或 `--rid osx-arm64` 生成单端包。脚本检查平台后端、运行时类型和各包中的共享程序集哈希，输出预览包及校验清单到 `linux/artifacts/`。已有发布目录可用 `--published 目录` 校验，目录结构为 `<目录>/<rid>/PCLLF/`。
+
+设置 `PCLLF_TEST_JAVA=/绝对路径/bin/java` 可额外实测 Java 17。设置 `PCLLF_CATALOG_TEST=1` 会连接 Mojang、Fabric 和 Modrinth 进行目录测试。打包脚本执行测试并生成 `linux/artifacts/PCLLF-linux-x64.tar.gz`，输出 SHA-256。构建产物用于本地验证，分发前应核对仓库许可和各依赖声明。
+
+## 维护与验收
+
+App、Desktop.Windows、Desktop.MacOS 只负责选择平台与渲染后端。Avalonia.Modern 负责工作台、文件选择器和页面交互，Avalonia.Shared 提供动画。Backend 使用 Core 的 McVersion、OfflineLoginPolicy 和 SkinLibraryStore，Platform 提供系统目录、Java 位置、原生库选择及桌面能力。Linux 的陶瓦组件只在 Linux x64 上开放。账号页的「登录网络诊断」复用 Core 的 MicrosoftLoginNetwork，按需探测 Microsoft、Xbox 和 Minecraft 服务，无需登录。
+
+界面回归需要 xdotool、xprop、ImageMagick 和 Python Pillow。workbench_x11.py 使用临时 XDG 目录和空白实例，不启动游戏、登录或创建房间。普通回归覆盖账号、设置和导航。联网回归按 125% 缩放访问 Mojang 和 Modrinth。外观回归检查人物预览、旋转、应用、重命名及还原。需要额外测试登录网络诊断时，为外观回归添加 `PCLLF_LOGIN_DIAGNOSTICS_UI=1`。
+
+Living 回归使用本机回环地址上的临时模拟接口，不需要模型密钥。它验证空白页、快捷操作、流式回复、排队、取消、历史记录、设置及联机光环进场的连续帧。
+
+在当前 X11 前台运行时，将 `PCLLF_FOREGROUND_VT` 设为该桌面对应的终端名。脚本会移动鼠标并发送按键，窗口失去焦点或活动终端改变时会停止后续输入。未指定该变量时，CI 使用独立的 Xvfb。
+
+```sh
+export PCLLF_FOREGROUND_VT="$(cat /sys/class/tty/tty0/active)"
+python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
+PCLLF_RESOURCE_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
+PCLLF_LIVING_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
+PCLLF_APPEARANCE_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
+```
+
+真实试玩检查使用同一前台终端变量。运行 `python3 linux/Tests/demo_x11.py /path/to/PCLLF/PCLLF.Linux /path/to/.minecraft /path/to/java17/bin/java linux/artifacts/screens`，脚本仅复制原版 1.20.1 的 JSON、JAR、依赖及资产到临时目录，验证游戏进程、试玩参数、主菜单截图和退出。运行前请确认有足够的复制空间。
+
+在 GNOME、KDE Plasma 和 Xfce 上分别检查明暗切换、缩放、中文输入、文件选择和 Java 检测。使用完整的 1.20.1 原版实例，确认进入 Demo 主菜单，正常退出能再次启动。缺少依赖或选择 Java 21 时应显示错误。原生 Wayland 与 XWayland 的结果分开记录。

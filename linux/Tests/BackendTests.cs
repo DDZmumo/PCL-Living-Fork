@@ -1,0 +1,362 @@
+using Newtonsoft.Json.Linq;
+using PCLLF.Desktop.Backend;
+using PCLLF.Desktop.Platform;
+using System.Runtime.InteropServices;
+using Xunit;
+
+namespace PCLLF.Modern.Tests;
+
+public sealed class BackendTests : IDisposable
+{
+    private readonly string root = Directory.CreateTempSubdirectory("pcllf 空 格 ").FullName;
+    private const string Id = "1.20.1";
+    private static readonly DesktopTarget Linux = new(DesktopFamily.Linux, Architecture.X64);
+    private static readonly JavaRuntime Runtime = new("/opt/java 17/bin/java", 17, "amd64");
+    private const string Manifest = """
+    {
+      "id":"1.20.1", "mainClass":"net.minecraft.client.main.Main", "assetIndex":{"id":"5"},
+      "libraries":[
+        {"name":"test","downloads":{"artifact":{"path":"a/natives-linux.jar"}}},
+        {"name":"lwjgl","downloads":{"artifact":{"path":"b/lwjgl-3.3.1-natives-linux.jar"}}},
+        {"name":"arm","downloads":{"artifact":{"path":"b/lwjgl-3.3.1-natives-linux-arm64.jar"}}},
+        {"name":"mac","rules":[{"action":"allow","os":{"name":"osx"}}],"downloads":{"artifact":{"path":"c/mac.jar"}}},
+        {"name":"win","rules":[{"action":"allow","os":{"name":"windows"}}],"downloads":{"artifact":{"path":"c/win.jar"}}}
+      ],
+      "arguments":{
+        "jvm":["-Djava.library.path=${natives_directory}","-cp","${classpath}"],
+        "game":["--versionType","${version_type}","--gameDir","${game_directory}","--username","${auth_player_name}","--uuid","${auth_uuid}",
+          {"rules":[{"action":"allow","features":{"is_demo_user":true}}],"value":"--demo"},
+          {"rules":[{"action":"allow","features":{"has_custom_resolution":true}}],"value":["--width","123"]}]
+      }
+    }
+    """;
+
+    public BackendTests()
+    {
+        Write("versions/1.20.1/1.20.1.json", Manifest);
+        Write("versions/1.20.1/1.20.1.jar");
+        Write("libraries/a/natives-linux.jar");
+        Write("libraries/b/lwjgl-3.3.1-natives-linux.jar");
+        Write("libraries/c/mac.jar");
+        Write("libraries/c/win.jar");
+        Write("assets/indexes/5.json", "{}");
+    }
+
+    private void Write(string name, string text = "sample")
+    {
+        var path = Path.Combine(root, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+    }
+
+    public void Dispose() => Directory.Delete(root, true);
+    Instance Read() => Assert.Single(new InstanceService().Scan(root, default));
+
+    [Fact]
+    public void LocalReviewOnlyIncludesBoundedErrorEvidence()
+    {
+        Write("logs/latest.log", "ERROR very old\n" + new string('x', 140000) +
+            "\nERROR accessToken=example\n[CHAT] error test\nERROR from /home/example/log at 192.168.0.1" +
+            "\nINFO manual\nCaused by: java.lang.IllegalStateException");
+        Write("crash-reports/crash-one.txt", "java.lang.OutOfMemoryError: Java heap space");
+        var text = AgentInspection.Inspect(Read(), InspectionKind.Errors);
+        Assert.Contains("OutOfMemoryError", text);
+        Assert.Contains("IllegalStateException", text);
+        foreach (var hidden in new[] { "example", "192.168", "very old", "CHAT", "manual", "accessToken" })
+            Assert.DoesNotContain(hidden, text);
+    }
+
+    [Fact]
+    public void LocalReviewHonorsIsolationAndListsCountsInsteadOfWorldNames()
+    {
+        Write("logs/latest.log", "ERROR shared");
+        Write("versions/1.20.1/logs/latest.log", "ERROR isolated");
+        Write("versions/1.20.1/saves/Personal World/level.dat");
+        Write("versions/1.20.1/mods/foo.jar.disabled");
+        var game = Read() with { Isolated = true };
+        var errors = AgentInspection.Inspect(game, InspectionKind.Errors);
+        Assert.DoesNotContain("shared", errors);
+        Assert.Contains("isolated", errors);
+        var counts = AgentInspection.Inspect(game, InspectionKind.Folders);
+        Assert.DoesNotContain("Personal World", counts);
+        Assert.Contains("saves · 1", counts);
+        Assert.DoesNotContain(root, counts);
+        Assert.Contains("停用 1", AgentInspection.Inspect(game, InspectionKind.Mods));
+        Assert.Throws<OperationCanceledException>(() => AgentInspection.Inspect(game, InspectionKind.Mods, new(true)));
+    }
+
+    [Fact]
+    public void LaunchUsesLinuxClasspathAndSeparateArguments()
+    {
+        var instance = Read();
+        Assert.Null(instance.Problem);
+        Assert.Equal(Id, instance.Version);
+        var start = LaunchPlan.Create(instance, Runtime, "Steve", root, target: Linux);
+        Assert.False(start.UseShellExecute);
+        Assert.Equal(root, start.WorkingDirectory);
+        Assert.Equal(Runtime.Path, start.FileName);
+        var args = start.ArgumentList;
+        Assert.Equal(root, args[args.IndexOf("--gameDir") + 1]);
+        Assert.Equal(Path.Combine(root, "libraries/a/natives-linux.jar") + ":" +
+            Path.Combine(root, "libraries/b/lwjgl-3.3.1-natives-linux.jar") + ":" +
+            Path.Combine(root, "versions/1.20.1/1.20.1.jar"), args[args.IndexOf("-cp") + 1]);
+        Assert.Single(args, s => s == "--demo");
+        Assert.Contains("--disableMultiplayer", args);
+        Assert.DoesNotContain("--width", args);
+    }
+
+    [Fact]
+    public void NativeSelectionAndArgumentsFollowTheSameTarget()
+    {
+        var json = JObject.Parse(Manifest);
+        var libs = (JArray)json["libraries"]!;
+        var jvm = (JArray)json["arguments"]!["jvm"]!;
+        jvm.Add(JObject.Parse("""{"rules":[{"action":"allow","os":{"name":"osx"}}],"value":"-XstartOnFirstThread"}"""));
+        jvm.Add(JObject.Parse("""{"rules":[{"action":"allow","os":{"name":"windows"}}],"value":"-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump"}"""));
+        string[] names = ["windows", "windows-x86", "macos", "macos-arm64", "linux-arm64"];
+        foreach (var name in names)
+        {
+            var path = $"samples/{name}/lwjgl-3-natives-{name}.jar";
+            libs.Add(JObject.FromObject(new { downloads = new { artifact = new { path } } }));
+            Write("libraries/" + path);
+        }
+        Write("versions/1.20.1/1.20.1.json", json.ToString());
+        foreach (var target in new[] { Linux, new DesktopTarget(DesktopFamily.Windows, Architecture.X64),
+            new DesktopTarget(DesktopFamily.MacOS, Architecture.Arm64), new DesktopTarget(DesktopFamily.MacOS, Architecture.X64) })
+        {
+            var java = Runtime with { Arch = target.JavaArch };
+            var args = LaunchPlan.Create(Read(), java, "Steve", root, target: target).ArgumentList;
+            Assert.Equal(target.Family == DesktopFamily.MacOS, args.Contains("-XstartOnFirstThread"));
+            Assert.Equal(target.Windows, args.Any(a => a.StartsWith("-XX:HeapDumpPath=")));
+            var cp = args[args.IndexOf("-cp") + 1].Split(target.Windows ? ';' : ':');
+            string[] expected = target.Family switch
+            {
+                DesktopFamily.Linux => ["a/natives-linux.jar", "b/lwjgl-3.3.1-natives-linux.jar"],
+                DesktopFamily.Windows => ["c/win.jar", "samples/windows/lwjgl-3-natives-windows.jar"],
+                _ when target.Cpu == Architecture.Arm64 => ["c/mac.jar", "samples/macos-arm64/lwjgl-3-natives-macos-arm64.jar"],
+                _ => ["c/mac.jar", "samples/macos/lwjgl-3-natives-macos.jar"]
+            };
+            Assert.Equal(expected.Select(path => Path.GetFullPath(Path.Combine(root, "libraries", path))), cp[..^1]);
+            Assert.Equal(Path.GetFullPath(Path.Combine(root, "versions/1.20.1/1.20.1.jar")), cp[^1]);
+            Assert.Single(args, arg => arg == "--demo");
+        }
+        Assert.Throws<InvalidDataException>(() => LaunchPlan.Create(Read(), Runtime, "Steve", root,
+            target: new DesktopTarget(DesktopFamily.MacOS, Architecture.Arm64)));
+    }
+
+    [Fact]
+    public void CustomWindowAndBrandUseSeparateArguments()
+    {
+        var game = Read();
+        var settings = new LaunchOptions(Information: "PCL Linux", Width: 900, Height: 550);
+        var args = LaunchPlan.Create(game, Runtime, "Steve", root, options: settings).ArgumentList;
+        Assert.Equal("PCL Linux", args[args.IndexOf("--versionType") + 1]);
+        Assert.Equal("900", args[args.IndexOf("--width") + 1]);
+        Assert.Equal("550", args[args.IndexOf("--height") + 1]);
+        Assert.Single(args, v => v == "--width");
+        Assert.Contains("--demo", args);
+        var full = LaunchPlan.Create(game, Runtime, "Steve", root, options: settings with { Fullscreen = true });
+        Assert.DoesNotContain("--width", full.ArgumentList);
+        Assert.Contains("--fullscreen", full.ArgumentList);
+    }
+
+    [Fact]
+    public void ProfileIdMatchesLaunchAndPreservesTrialMode()
+    {
+        var profile = new Profile("Steve");
+        var id = Guid.NewGuid().ToString("D");
+        foreach (var item in new[] { profile, profile with { Uuid = id }, profile with { Uuid = "invalid" } })
+        {
+            var args = LaunchPlan.Create(Read(), Runtime, item.Name, root,
+                options: new LaunchOptions(OfflineUuid: item.Uuid)).ArgumentList;
+            Assert.Equal(item.PlayerId, args[args.IndexOf("--uuid") + 1]);
+            Assert.Contains("--demo", args);
+        }
+        Assert.Equal(PCLCS.OfflinePlayerUuid.GetDefault("Steve"), profile.PlayerId);
+    }
+
+    [Fact]
+    public void LaunchSettingsRespectDemoAndPerGameData()
+    {
+        var game = Read() with { Isolated = true };
+        var start = LaunchPlan.Create(game, Runtime, "Steve", root,
+            options: new LaunchOptions(Memory: 4096, Fullscreen: true));
+        Assert.Equal(game.Folder, start.WorkingDirectory);
+        Assert.Contains("-Xmx4096M", start.ArgumentList);
+        Assert.Contains("--fullscreen", start.ArgumentList);
+        Assert.Contains("--demo", start.ArgumentList);
+        Assert.Contains("--disableMultiplayer", start.ArgumentList);
+        Assert.Throws<IOException>(() => LaunchPlan.Create(game, Runtime, "Steve", root, options: new LaunchOptions(World: "Demo_World")));
+        Assert.Throws<IOException>(() => LaunchPlan.Create(game, Runtime, "Steve", root, options: new LaunchOptions(Server: "localhost")));
+    }
+
+    [Fact]
+    public async Task SnapshotRestoresAsIndependentVersion()
+    {
+        var game = Read();
+        var archive = await LibraryFiles.Backup(game.Folder, root, default);
+        await GameFiles.RestoreCopy(game, archive, "Restored", default);
+        var other = new InstanceService().Scan(root, default).Single(i => i.Id == "Restored");
+        Assert.Null(other.Problem);
+        Assert.Equal(Id, other.Version);
+        Assert.True(File.Exists(Path.Combine(other.Folder, "Restored.jar")));
+        await Assert.ThrowsAsync<IOException>(() => GameFiles.RestoreCopy(game, archive, Id, default));
+    }
+
+    [Fact]
+    public async Task CloneHonorsCancellationAndDoesNotReplaceExistingInstances()
+    {
+        var game = Read();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => LibraryFiles.Clone(game, "Copy", new CancellationToken(true)));
+        Assert.Single(new InstanceService().Scan(root, default));
+        await LibraryFiles.Clone(game, "Copy", default);
+        await Assert.ThrowsAsync<IOException>(() => LibraryFiles.Clone(game, "Copy", default));
+        Assert.Equal(2, new InstanceService().Scan(root, default).Count);
+    }
+
+    [Fact]
+    public void RebindPreservesOtherSettingsAndRejectsStaleChanges()
+    {
+        var game = Read();
+        const string settings = "version:3465\r\nkey_key.jump:key.keyboard.space\r\nkey_key.sneak:key.keyboard.left.shift\r\n";
+        Write("options.txt", settings);
+        var keys = GameFiles.Bindings(game);
+        Assert.Equal("key.keyboard.space", keys["key.jump"]);
+        GameFiles.Rebind(game, "key.jump", keys["key.jump"], "key.keyboard.j");
+        Assert.Equal(settings.Replace("keyboard.space", "keyboard.j"), File.ReadAllText(Path.Combine(root, "options.txt")));
+        Assert.Equal(settings, File.ReadAllText(Path.Combine(root, "options.txt.pcllf-backup")));
+        Assert.Throws<IOException>(() => GameFiles.Rebind(game, "key.jump", keys["key.jump"], "key.keyboard.a"));
+        Assert.Throws<IOException>(() => GameFiles.Rebind(game, "key.jump", "key.keyboard.j", "key.keyboard.a\nother:1"));
+    }
+
+    [Fact]
+    public void IncompleteOrIncompatibleInstanceIsNotStarted()
+    {
+        var instance = Read();
+        Assert.Throws<InvalidDataException>(() => LaunchPlan.Create(instance, Runtime with { Major = 21 }, "Steve", root));
+        Assert.Throws<InvalidDataException>(() => LaunchPlan.Create(instance, Runtime, "", root));
+        File.Delete(Path.Combine(root, "libraries/a/natives-linux.jar"));
+        Assert.Throws<FileNotFoundException>(() => LaunchPlan.Create(instance, Runtime, "Steve", root, target: Linux));
+    }
+
+    [Fact]
+    public void CancellationAndMissingDemoFlag()
+    {
+        var instance = Read();
+        Assert.Throws<OperationCanceledException>(() =>
+            LaunchPlan.Create(instance, Runtime, "Steve", root, new CancellationToken(true)));
+        Write("versions/1.20.1/1.20.1.json", Manifest.Replace("is_demo_user", "unavailable"));
+        Assert.Contains("--demo", LaunchPlan.Create(Read(), Runtime, "Steve", root).ArgumentList);
+    }
+
+    [Fact]
+    public void WrongFileSizeFailsBeforeLaunch()
+    {
+        Write("versions/1.20.1/1.20.1.json", Manifest.Replace("\"path\":", "\"size\":123,\"path\":"));
+        Assert.Throws<InvalidDataException>(() => LaunchPlan.Create(Read(), Runtime, "Steve", root));
+    }
+
+    [Fact]
+    public void CatalogScanSkipsPendingInstallsAndDoesNotWriteGameFiles()
+    {
+        Write("versions/unfinished/unfinished.json", Manifest);
+        Write("versions/unfinished/.pclignore", "");
+        Write("PCL.ini", "Version:1.20.1\n");
+        string[] Files() => Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal).Select(path => path + ":" + File.GetLastWriteTimeUtc(path).Ticks).ToArray();
+        var before = Files();
+        var service = new InstanceService();
+        var entries = service.Scan(root, default);
+        Assert.Equal(Id, Assert.Single(entries).Id);
+        Assert.Throws<OperationCanceledException>(() => service.Scan(root, new CancellationToken(true)));
+        Assert.Equal(before, Files());
+    }
+
+    [Fact]
+    public void CatalogPrefersDesktopSelectionAndOnlySeedsNewSettings()
+    {
+        var local = new Instance(root, "Local", Id, null);
+        var chosen = new Instance(root, "Core", Id, null) { SelectedByCore = true, StarredByCore = true };
+        var hidden = new Instance(root, "Hidden", Id, null) { HiddenByCore = true };
+        Instance[] list = [hidden, local, chosen];
+        Assert.Same(chosen, InstanceService.InitialSelection(list, null));
+        Assert.Same(local, InstanceService.InitialSelection(list, "Local"));
+        Assert.Same(local, InstanceService.InitialSelection([hidden, local], null));
+        Assert.Null(InstanceService.InitialSelection([hidden], null));
+        var data = new WorkspaceData();
+        Assert.True(data.For(chosen).Pinned);
+        Assert.True(data.For(hidden).Hidden);
+        data.For(chosen).Pinned = false;
+        Assert.False(data.For(chosen).Pinned);
+    }
+
+    [Fact]
+    public void DesktopPreservesTheOrderAndCandidateOfTheUpstreamReader()
+    {
+        Write("versions/Backup/Backup.json", Manifest);
+        Write("versions/Backup/Backup.jar");
+        Write("versions/broken/broken.json", "{");
+        Write("PCL.ini", "Version:Backup\n");
+        var reference = PCLCS.Applications.InstanceCatalogService.Scan(root);
+        var desktop = new InstanceService().Scan(root, default);
+        Assert.Equal(3, desktop.Count);
+        Assert.Equal(reference.Instances.Select(e => e.Id), desktop.Select(e => e.Folder));
+        Assert.Equal(reference.Instances.Select(e => e.Starred), desktop.Select(e => e.StarredByCore));
+        Assert.Equal(reference.SelectedId, Assert.Single(desktop, e => e.SelectedByCore).Folder);
+        Assert.Equal("Backup", InstanceService.InitialSelection(desktop, null)?.Id);
+    }
+
+    [Fact]
+    public void BrokenAndInheritedVersionsDoNotBlockScan()
+    {
+        Write("versions/broken/broken.json", "{");
+        Write("versions/mod/mod.json", Manifest.Replace("\"id\":", "\"inheritsFrom\":\"1.20.1\",\"id\":"));
+        var result = new InstanceService().Scan(root, default);
+        Assert.Equal(3, result.Count);
+        // Core can order a valid inherited instance before vanilla even though
+        // this preview's launch plan cannot start that inherited instance yet.
+        var vanilla = Assert.Single(result, i => i.Problem == null);
+        Assert.Equal(Id, vanilla.Id);
+        Assert.Equal(new[] { "broken", "mod" }, result.Where(i => i.Problem != null).Select(i => i.Id).Order());
+        Assert.Same(vanilla, InstanceService.InitialSelection(result, null));
+    }
+
+    [Theory]
+    [InlineData("a/natives-linux.jar", "../unsafe.jar")]
+    [InlineData("a/natives-linux.jar", "/tmp/unsafe.jar")]
+    [InlineData("${game_directory}", "${undefined}")]
+    [InlineData("-Djava.library.path=", "-javaagent:")]
+    public void InvalidMetadataIsRejected(string from, string to)
+    {
+        Write("versions/1.20.1/1.20.1.json", Manifest.Replace(from, to));
+        Assert.Throws<InvalidDataException>(() => LaunchPlan.Create(Read(), Runtime, "Steve", root));
+    }
+
+    [Theory]
+    [InlineData("17.0.11", "amd64", 17, true)]
+    [InlineData("17.0.2", "aarch64", 17, false)]
+    [InlineData("1.8.0_442", "amd64", 8, false)]
+    [InlineData("21", "amd64", 21, false)]
+    public void JavaMetadata(string version, string arch, int major, bool compatible)
+    {
+        var java = JavaDiscovery.Parse("/bin/java", $"  java.version = {version}\n  os.arch = {arch}\n");
+        Assert.Equal(major, java.Major);
+        Assert.Equal(compatible, java.Supports(17, Linux));
+    }
+
+    [Fact]
+    public void LastMatchingRuleWins()
+    {
+        var rules = JArray.Parse("""[{"action":"allow"},{"action":"disallow","os":{"name":"linux"}}]""");
+        Assert.False(LaunchPlan.Allowed(rules, target: Linux));
+        rules.Add(JObject.Parse("""{"action":"allow","os":{"arch":"x86_64"}}"""));
+        Assert.True(LaunchPlan.Allowed(rules, target: Linux));
+    }
+
+    [Fact]
+    public async Task ProbeRealJavaIfConfigured()
+    {
+        if (Environment.GetEnvironmentVariable("PCLLF_TEST_JAVA") is not { } path) return;
+        Assert.True((await new JavaDiscovery().ProbeAsync(path, default)).Compatible);
+    }
+}

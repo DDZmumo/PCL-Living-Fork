@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: MPL-2.0
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using PCLCS;
+using PCLLF.Desktop.Backend;
+using PCLLF.Desktop.Platform;
+
+namespace PCLLF.Modern;
+
+public sealed partial class WorkspaceHost
+{
+    private static Task MoveToTrash(string path, CancellationToken token) => DesktopPaths.MoveToTrash(path, token);
+
+    private async Task CleanLogs()
+    {
+        RequireIdle();
+        var ct = Token;
+        var roots = vm.Versions.Select(v => v.Data).Prepend(vm.Root)
+            .Where(Directory.Exists).Select(Path.GetFullPath).Distinct().ToArray();
+        var cutoff = DateTime.UtcNow.AddDays(-30);
+        var files = await Task.Run(() =>
+        {
+            var candidates = new List<string>();
+            foreach (var root in roots)
+            {
+                ct.ThrowIfCancellationRequested();
+                var logs = new DirectoryInfo(Path.Combine(root, "logs"));
+                if (!logs.Exists || logs.LinkTarget != null) continue;
+                foreach (var log in logs.EnumerateFiles("*.log.gz"))
+                    if (log.LinkTarget == null && log.LastWriteTimeUtc < cutoff)
+                        candidates.Add(log.FullName);
+            }
+            return candidates;
+        }, ct);
+        ct.ThrowIfCancellationRequested();
+        if (files.Count == 0) { vm.Notify("没有找到超过 30 天的游戏压缩日志。"); return; }
+        if (!await vm.Confirm("清理游戏垃圾", $"将当前游戏目录内 {files.Count} 个超过 30 天的压缩日志移入回收站？存档、模组和资源包会保留。")) return;
+        ct.ThrowIfCancellationRequested();
+        RequireIdle();
+        await vm.Job("清理游戏垃圾", async (progress, token) =>
+        {
+            int done = 0;
+            foreach (var file in files)
+            {
+                token.ThrowIfCancellationRequested();
+                var info = new FileInfo(file);
+                if (!info.Exists || info.Directory?.LinkTarget != null || info.LinkTarget != null || info.LastWriteTimeUtc >= cutoff) continue;
+                await MoveToTrash(file, token);
+                progress.Report(new(++done, files.Count, info.Name));
+            }
+        }, retryable: false);
+    }
+
+    private void ToolboxPage()
+    {
+        var ct = Token;
+        var luck = Btn("今日人品", () =>
+        {
+            var score = LegacyDailyLuck.Score(DateTime.Now, Environment.MachineName + "/" + Environment.UserName);
+            vm.Notify($"你今天的人品值是：{score}" + LegacyDailyLuck.Description(score));
+        });
+        var optimize = AsyncBtn("内存优化", async () =>
+        {
+            thumbnails.Clear();
+            cached.Clear();
+            long before = GC.GetTotalMemory(false);
+            long after = await Task.Run(() => GC.GetTotalMemory(true));
+            vm.Notify($"已清理启动器缓存，释放约 {Math.Max(0, before - after) / 1048576d:0.0} MB 托管内存。");
+        });
+        ToolTip.SetTip(optimize, "清理启动器缓存并回收托管内存");
+        var cleanup = AsyncBtn("清理游戏垃圾", CleanLogs);
+        ToolTip.SetTip(cleanup, "检查超过 30 天的游戏压缩日志，确认后移入回收站");
+        cleanup.Classes.Add("toolWarning");
+        var actions = new Grid { ColumnSpacing = 15, RowSpacing = 8 };
+        foreach (var b in new[] { luck, optimize, cleanup })
+        {
+            b.HorizontalAlignment = HorizontalAlignment.Stretch;
+            b.Padding = new Thickness(4, 0);
+            actions.Children.Add(b);
+        }
+        void ArrangeActions(bool compact)
+        {
+            int count = compact ? 1 : 3;
+            actions.ColumnDefinitions = new(compact ? "*" : "*,*,*");
+            actions.RowDefinitions = new(compact ? "Auto,Auto,Auto" : "Auto");
+            for (int i = 0; i < actions.Children.Count; i++)
+            {
+                Grid.SetColumn(actions.Children[i], i % count);
+                Grid.SetRow(actions.Children[i], i / count);
+            }
+        }
+        ArrangeActions(false);
+        actions.SizeChanged += (_, e) =>
+        {
+            if (e.NewSize.Width != e.PreviousSize.Width) ArrangeActions(e.NewSize.Width < 425);
+        };
+        var tools = Stack(Text("工具百宝箱", 15, true), actions);
+        tools.Spacing = 12;
+        body.Spacing = 16;
+        Add(new GlassPanel { Padding = new Thickness(21, 20), Child = tools });
+
+        var url = Edit("");
+        var folder = Edit("", Path.IsPathFullyQualified(Data.DownloadFolder) ? Data.DownloadFolder : Path.Combine(DesktopPaths.Data, "MyDownload"));
+        var filename = Edit("");
+        var pick = AsyncBtn("选择", async () =>
+        {
+            var selected = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFolderPickerAsync(new() { Title = "保存到" });
+            if (selected.FirstOrDefault()?.TryGetLocalPath() is { } path) folder.Text = path;
+        });
+        pick.Width = 60;
+        var start = new Button { Content = "开始下载", Width = 88, Classes = { "slim" } };
+        var open = Btn("打开文件夹", () => Open(folder.Text!.Trim()));
+        var buttons = Row(start, open);
+        buttons.Spacing = 12;
+        buttons.HorizontalAlignment = HorizontalAlignment.Center;
+        buttons.Margin = new Thickness(0, 4, 0, 0);
+        var form = Stack(Text("下载自定义文件", 15, true),
+            Text("使用 PCL 的多线程下载引擎下载文件。需要登录或不提供直链的网站可能无法下载。", 13));
+        form.Spacing = 12;
+        void Field(string label, TextBox input, Button? button = null)
+        {
+            input.Height = 38;
+            var name = Text(label, 13);
+            name.Width = 65;
+            Avalonia.Automation.AutomationProperties.SetName(input, label);
+            form.Children.Add(Leading(name, button == null ? input : Pair(input, button), 10));
+        }
+        Field("下载地址", url);
+        Field("保存到", folder, pick);
+        Field("文件名", filename);
+        form.Children.Add(buttons);
+        Add(new GlassPanel { Padding = new Thickness(21, 20), Child = form });
+
+        void Validate()
+        {
+            var location = folder.Text?.Trim() ?? "";
+            open.IsEnabled = Path.IsPathFullyQualified(location) && !File.Exists(location) && !location.Any(char.IsControl);
+            start.IsEnabled = false;
+            try
+            {
+                LegacyToolboxDownloadSession.ParseUrl(url.Text);
+                ToolboxDownload.Target(location, filename.Text ?? "");
+                start.IsEnabled = !vm.Working;
+            }
+            catch (Exception e) when (e is ArgumentException or IOException) { }
+        }
+
+        string suggested = "";
+        url.TextChanged += (_, _) =>
+        {
+            if (string.IsNullOrEmpty(filename.Text) || filename.Text == suggested)
+                filename.Text = suggested = LegacyToolboxDownloadSession.SuggestName(url.Text);
+            Validate();
+        };
+        folder.TextChanged += (_, _) => Validate();
+        folder.LostFocus += (_, _) =>
+        {
+            if (!open.IsEnabled) return;
+            Data.DownloadFolder = folder.Text!.Trim();
+            vm.Save();
+        };
+        filename.TextChanged += (_, _) => Validate();
+        void BusyChanged(object? _, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(Workbench.Working)) Validate();
+        }
+        vm.PropertyChanged += BusyChanged;
+        form.DetachedFromVisualTree += (_, _) => vm.PropertyChanged -= BusyChanged;
+        Validate();
+
+        async Task Start()
+        {
+            Validate();
+            if (!start.IsEnabled) return;
+            var address = url.Text!.Trim();
+            var name = filename.Text!;
+            var location = folder.Text!.Trim();
+            var path = ToolboxDownload.Target(location, name);
+            if (File.Exists(path) || Directory.Exists(path)) throw new IOException("已有同名文件，请更换文件名。");
+            int workers = Data.Parallelism;
+            Data.DownloadFolder = location;
+            vm.Save();
+            url.Text = filename.Text = "";
+            await vm.Job("下载 " + name, (p, token) => ToolboxDownload.Shared.Save(address, location, name, workers, p, token));
+            if (!ct.IsCancellationRequested && !File.Exists(path) && string.IsNullOrEmpty(url.Text) && string.IsNullOrEmpty(filename.Text))
+            {
+                url.Text = address;
+                filename.Text = name;
+            }
+        }
+        start.Click += async (_, _) => await Guard(Start);
+        Enter(url, Start);
+        Enter(filename, Start);
+    }
+}

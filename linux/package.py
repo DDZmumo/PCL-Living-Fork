@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+"""Publish or inspect ModernOnly hosts and make local preview archives. Python >=3.10."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parent
+OUT = ROOT / "artifacts"
+HOSTS = {
+    "linux-x64": ("App", "PCLLF.Linux", "Avalonia.X11.dll", "libSkiaSharp.so", "Avalonia.Wayland.dll"),
+    "osx-arm64": ("Desktop.MacOS", "PCLLF.Desktop.MacOS", "Avalonia.Native.dll", "libSkiaSharp.dylib", "libAvaloniaNative.dylib"),
+    "win-x64": ("Desktop.Windows", "PCLLF.Desktop.Windows", "Avalonia.Win32.dll", "libSkiaSharp.dll", "Avalonia.Win32.Automation.dll"),
+}
+COMMON = ("PCLLF.Avalonia.Modern.dll", "PCLLF.Avalonia.Shared.dll", "PCLLF.Desktop.Backend.dll",
+          "PCLLF.Desktop.Platform.dll", "PCLCS.dll", "PCLLF.Agent.Core.dll", "PCLLF.MMCC.Core.dll")
+
+
+def sha(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify(path, rid):
+    _, entry, *specific = HOSTS[rid]
+    files = {f.name for f in path.rglob("*") if f.is_file()}
+    required = {*COMMON, *specific, entry + ".dll", entry + ".deps.json", entry + ".runtimeconfig.json",
+                "Avalonia.Skia.dll", "Markdig.dll", "Markdig.txt"}
+    if rid == "linux-x64":
+        required.update((entry, "libcoreclr.so"))
+    forbidden = {"PresentationFramework.dll", "PresentationCore.dll", "PCLLF.WPF.Core.dll"}
+    for other, (_, host, *native) in HOSTS.items():
+        if other != rid:
+            forbidden.update([host + ".dll", *native])
+    invalid = {name for name in files if name.startswith("PCLLF.") and
+               any(word in name.lower() for word in ("classic", ".wpf."))}
+    if required - files or forbidden & files or invalid:
+        raise ValueError(f"{rid} missing {required - files}, unexpected {forbidden & files | invalid}")
+    deps = json.loads((path / (entry + ".deps.json")).read_text(encoding="utf-8-sig"))
+    if not deps["runtimeTarget"]["name"].endswith("/" + rid):
+        raise ValueError(f"{rid} has a different runtime target")
+    runtime = json.loads((path / (entry + ".runtimeconfig.json")).read_text(encoding="utf-8-sig"))["runtimeOptions"]
+    if runtime["tfm"] != "net10.0" or ("includedFrameworks" in runtime) != (rid == "linux-x64"):
+        raise ValueError(f"{rid} has an unexpected runtime mode")
+    return {name: sha(path / name) for name in COMMON}
+
+
+def payload(path):
+    for base, prefix in ((path, Path("PCLLF")), (ROOT.parent / "licenses", Path("PCLLF/licenses"))):
+        for item in sorted(base.rglob("*")):
+            if not item.is_file() or item.suffix == ".pdb":
+                continue
+            name = (prefix / item.relative_to(base)).as_posix().replace("PCLLF/Licenses/", "PCLLF/licenses/")
+            yield item, name
+    for item in ("LICENCE", "NOTICE.md", "LICENSE-MPL-2.0.txt", "THIRD-PARTY-NOTICES.md"):
+        yield ROOT.parent / item, "PCLLF/" + item
+    yield ROOT / "README.md", "PCLLF/README.md"
+    yield ROOT / "docs/PHASE4-PROGRESS.md", "PCLLF/docs/PHASE4-PROGRESS.md"
+
+
+def archive(path, rid, temp):
+    if rid == "win-x64":
+        dest = temp / f"PCLLF-{rid}-preview.zip"
+        with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as z:
+            for src, name in payload(path):
+                z.write(src, name)
+    else:
+        suffix = "" if rid == "linux-x64" else "-preview"
+        dest = temp / f"PCLLF-{rid}{suffix}.tar.gz"
+        with tarfile.open(dest, "w:gz", compresslevel=5) as t:
+            for src, name in payload(path):
+                info = t.gettarinfo(str(src), name)
+                info.mode = 0o755 if name == "PCLLF/PCLLF.Linux" else 0o644
+                info.uid = info.gid = 0
+                info.uname = info.gname = ""
+                with src.open("rb") as f:
+                    t.addfile(info, f)
+    return dest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--published", type=Path, help="Validate existing <root>/<rid>/PCLLF directories")
+    parser.add_argument("--rid", choices=HOSTS, action="append", help="Default: all three desktop hosts")
+    args = parser.parse_args()
+    OUT.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=OUT) as staging:
+        temp = Path(staging)
+        common, paths = None, {}
+        for rid in dict.fromkeys(args.rid or HOSTS):
+            directory = (args.published or temp) / rid / "PCLLF"
+            if not args.published:
+                options = ["--self-contained", "true"] if rid == "linux-x64" else [
+                    "--self-contained", "false", "-p:UseAppHost=false"]
+                subprocess.run(["dotnet", "publish", str(ROOT / HOSTS[rid][0]), "-r", rid, "-c", "Release",
+                                *options, "-p:PublishTrimmed=false", "-p:DebugType=None", "-o", str(directory)],
+                               check=True)
+            observed = verify(directory, rid)
+            if common is not None and observed != common:
+                raise ValueError(f"Different shared assemblies in {rid}: {observed.items() - common.items()}")
+            common = observed
+            paths[rid] = directory
+            print(rid, "verified", common[COMMON[0]], flush=True)
+        archives = [archive(path, rid, temp) for rid, path in paths.items()]
+        checksums = "".join(f"{sha(a)}  {a.name}\n" for a in archives)
+        for a in archives:
+            a.replace(OUT / a.name)
+        sums = "SHA256SUMS" if len(paths) == len(HOSTS) else "SHA256SUMS-" + "-".join(paths)
+        (OUT / sums).write_text(checksums, encoding="ascii", newline="\n")
+        print(checksums, end="")
+
+
+if __name__ == "__main__":
+    main()
