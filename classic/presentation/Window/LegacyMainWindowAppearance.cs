@@ -47,6 +47,8 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
             if (host.HasBlockingFileOperation()) { Hint("版本文件处理尚未完成，请稍候再退出。", LegacyMainHint.Red); return; }
             if (!Window.IsHitTestVisible) return;
             Window.IsHitTestVisible = false;
+            // ForceExit may terminate synchronously while the entrance animation is still running.
+            Logger.Info("收到关闭指令");
             void Leave() { Window.IsHitTestVisible = false; Window.Top = -10000; Window.ShowInTaskbar = false; }
             if (view.PanBack().RenderTransform is not null) host.ForceExit(); // still showing up: close at once
             else if (view.PlayClose?.Invoke(() => { Leave(); host.ForceExit(); }) == true) { } // the window's own motion
@@ -61,7 +63,6 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
                     AaCode(Leave, 210), AaCode(host.ForceExit, 230)
                 ], "Form Close");
             }
-            Logger.Info("收到关闭指令");
         });
     }
     public void DragMove(object sender) {

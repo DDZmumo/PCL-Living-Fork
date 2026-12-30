@@ -40,6 +40,10 @@ internal static partial class MmcSessionTests {
         MmcSessionRuntimeDirectories.AbandonUnlaunched(lease,sid,mutable.RuntimeBinding);Equal(false,Directory.Exists(mutable.SessionRoot));
         Throws<IOException>(()=>MmcSessionRuntimeDirectories.Prepare(paths,fixture.Id,sid,new string('b',64)));
     }
+    private static void RequireProvenExit(MmcSessionResult result) {
+        if (result.Observation != MmcSessionObservation.ProvenExited)
+            throw new Exception($"Expected ProvenExited, got {result.Observation}: {result.Diagnostic}");
+    }
     private static void ShortMutableExit(){
         string scope=ShortFixtureRoot();try{
             var authority=ShortAuthority(scope);using Fixture fixture=new(DeepSessionScope(),Guid.NewGuid(),true);using var lease=fixture.Lease();FixturePin? pin=null;Guid sid=Guid.NewGuid();
@@ -55,7 +59,7 @@ internal static partial class MmcSessionTests {
             }
             Equal(MmcSessionObservation.Unknown,MmcSessions.Reconcile(lease,sid,new MmcSessionProcessInspector(),_=>pin!.CompleteVerifiedExit()).Observation);Equal(true,File.Exists(fixture.PinFile));
             File.WriteAllText(marker,expected);
-            Equal(MmcSessionObservation.ProvenExited,MmcSessions.Reconcile(lease,sid,new MmcSessionProcessInspector(),_=>pin!.CompleteVerifiedExit(),authority).Observation);
+            RequireProvenExit(MmcSessions.Reconcile(lease,sid,new MmcSessionProcessInspector(),_=>pin!.CompleteVerifiedExit(),authority));
             Equal(false,File.Exists(fixture.PinFile));Equal(false,Directory.Exists(mutable.SessionRoot));MmcSessions.AssertNoActive(lease);
         }finally{DeleteShortFixture(scope);}
     }
@@ -85,7 +89,7 @@ internal static partial class MmcSessionTests {
                     Throws<IOException>(()=>MmcFileTransactions.Execute(lease,fixture.TransactionRequest()));
                 }
                 Equal(true,File.Exists(fixture.PinFile));Equal(true,Directory.Exists(mutable));Throws<IOException>(()=>MmcSessions.AssertNoActive(lease));
-                fixture.StopAndWait();Equal(MmcSessionObservation.ProvenExited,MmcSessions.Reconcile(lease,sid,new MmcSessionProcessInspector(),_=>File.Delete(fixture.PinFile),authority).Observation);
+                fixture.StopAndWait();RequireProvenExit(MmcSessions.Reconcile(lease,sid,new MmcSessionProcessInspector(),_=>File.Delete(fixture.PinFile),authority));
                 Equal(false,File.Exists(fixture.PinFile));Equal(false,Directory.Exists(mutable));
             }finally{if(!host.HasExited){host.Kill(true);host.WaitForExit(5000);}}
         }finally{DeleteShortFixture(scope);}

@@ -4,6 +4,7 @@ extern alias classicPresentation;
 using System.Collections;
 using System.Windows;
 using System.Windows.Controls;
+using MeloongCore;
 using PCL;
 using PCLCS.Applications;
 using Classic = classic::PCL;
@@ -37,6 +38,14 @@ internal static class TaskHandoverChecks {
         });
     }
 
+    private sealed class ExitObserver(BaseLogger original) : BaseLogger {
+        internal int Receipts;
+        public override void Log(Exception? error, string? message, LogLevel level, LogBehavior behavior, string filePath) {
+            if (message == "收到关闭指令") Interlocked.Increment(ref Receipts);
+            original.Log(error, message, level, behavior, filePath);
+        }
+    }
+
     private static void CheckExitDrain(bool fromClassic) {
         var registry = LauncherApplicationServices.Session.Tasks;
         var owner = new System.Windows.Window { ShowInTaskbar = false };
@@ -54,13 +63,16 @@ internal static class TaskHandoverChecks {
         hidden.Track(new object());
         int Confirm() => ++prompts == 1 ? 2 : 1;
         bool Busy() => registry.HasVisibleWork();
-        void Exit() => exits++;
+        var original = Logger.Instance;
+        var observer = new ExitObserver(original);
+        int receiptsAtExit = -1;
+        void Exit() { receiptsAtExit = observer.Receipts; exits++; }
         void Hint() => refusals++;
         int timeout = 750;
         Action close;
         if (fromClassic) {
             var view = new ClassicWindow.LegacyMainWindowView {
-                Window = owner, PanBack = () => new Grid(), PlayClose = done => { done(); return true; }
+                Window = owner, PanBack = () => new Grid { RenderTransform = null }, PlayClose = done => { done(); return true; }
             };
             var controller = new ClassicWindow.LegacyMainWindowController<Classic.FormMain.PageStackData, object, int>(view, new() {
                 HasDownloadingTask = Busy, Message = _ => Confirm(), UiWait = action => owner.Dispatcher.Invoke(action),
@@ -78,6 +90,7 @@ internal static class TaskHandoverChecks {
             close = () => controller.EndProgram(true);
         }
         try {
+            Logger.Instance = observer;
             file.Start("fixture");
             var handle = LauncherApplicationServices.TaskOwner.Track(file);
             VisualAssetChecks.Pump(() => entered.IsSet, "begin a file operation without a native taskbar row");
@@ -86,7 +99,7 @@ internal static class TaskHandoverChecks {
             close();
             close();
             VisualAssetChecks.Pump(() => refusals == 1, "reject a timed-out exit while rollback is still active");
-            Native.Check(prompts == 2 && exits == 0 && owner.IsHitTestVisible && hiddenCancels == 0 &&
+            Native.Check(prompts == 2 && exits == 0 && observer.Receipts == 0 && owner.IsHitTestVisible && hiddenCancels == 0 &&
                 handle.ReadSnapshot() is { State: ApplicationTaskState.CancellationRequested, IsSettled: false },
                 "An exit request closed too early, canceled a hidden launch, or prevented retry.");
             timeout = 5000;
@@ -96,9 +109,11 @@ internal static class TaskHandoverChecks {
             release.Set();
             VisualAssetChecks.Pump(() => exits == 1, "finish one normal exit after the file producer settles");
             close();
+            Native.Check(receiptsAtExit == 1 && observer.Receipts == 1, "The close receipt must precede synchronous termination exactly once.");
             Native.Check(handle.ReadSnapshot().IsSettled && exits == 1 && hiddenCancels == 0 && registry.HasActiveWork,
                 "Exit did not isolate file cleanup from an independently running game.");
         } finally {
+            Logger.Instance = original;
             watching = false;
             release.Set();
             file.Cancel();

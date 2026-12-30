@@ -18,6 +18,7 @@ internal static partial class MmcSessionTests {
             yield return ("MMC wrapper exit registers both identities and proves the whole group gone", WrapperGroup);
             yield return ("MMC wrapper early exit retains live pipes, refuses premature settlement and reconciles managed Java", WrapperEarlyExitAndReconcile);
             yield return ("MMC wrapper writing >16 KB startup output before Java does not deadlock pipe and replays FIFO", WrapperPipePreBufferDrainsLargeStartupBanner);
+            yield return ("MMC verified receipt can retire after a brief non-delete-sharing read", ArchiveAfterReader);
             yield return ("MMC wrapper identity mismatch and early exit without Java clean up without leaking pins", WrapperFailureCleanup);
         } else {
             yield return ("MMC default Windows process-group host refuses non-Windows before creating a child", WindowsProcessGroupHostUnsupported);
@@ -80,7 +81,13 @@ internal static partial class MmcSessionTests {
             }
             if (data[0] == "--mmc-session-child") {
                 if (data.Length < 4 || nonce is null) throw new Exception("Controlled child has no protected nonce.");
-                File.WriteAllText(data[1], Environment.ProcessId + "\n" + nonce);
+                // Existence is the readiness signal. Publish only after both lines
+                // have been written and the writer closed its handle.
+                string staging = data[1] + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try {
+                    File.WriteAllText(staging, Environment.ProcessId + "\n" + nonce);
+                    File.Move(staging, data[1], overwrite: true);
+                } finally { File.Delete(staging); }
                 if (data is [_, _, _, _, "--headless-monitor", var outcome]) {
                     exitCode = HeadlessMonitorChild(outcome, data[2]);
                     return true;
@@ -392,6 +399,27 @@ internal static partial class MmcSessionTests {
         }
         Equal("child-stdout-after-stop", stdout[250]);
         session.CompleteVerifiedExit(lease);
+        MmcSessions.AssertNoActive(lease);
+    }
+
+    private static void ArchiveAfterReader() {
+        using Fixture fixture = new();
+        using var lease = fixture.Lease();
+        using var session = MmcSessions.Launch(lease, fixture.Request(), () => { }, (_, image) => new FixturePin(image, fixture.PinFile));
+        fixture.WaitChild();
+        fixture.Stop();
+        session.WaitForExitAsync().GetAwaiter().GetResult();
+        session.RecordVerifiedExit(lease);
+        string key = session.Receipt.SessionId.ToString("N");
+        string directory = Path.Combine(fixture.Sessions, key);
+        string path = Path.Combine(directory, "Exited.record");
+        byte[] expected = File.ReadAllBytes(path);
+        using var held = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var release = Task.Run(async () => { await Task.Delay(100); held.Dispose(); });
+        try { session.FinalizeVerifiedExit(lease); }
+        finally { release.GetAwaiter().GetResult(); }
+        Equal(false, Directory.Exists(directory));
+        Equal(true, File.ReadAllBytes(Path.Combine(fixture.Root, "PCL", "MmcSessionHistory", key, "Exited.record")).SequenceEqual(expected));
         MmcSessions.AssertNoActive(lease);
     }
 

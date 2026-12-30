@@ -271,7 +271,7 @@ public static class MmcSessions {
                 MmcSessionRuntimeDirectories.CompleteVerifiedExit(paths, receipt,runtimeAuthority);
                 releaseVerifiedJavaPin(receipt);
                 ownerLock.Dispose(); DeleteOwnerLockIfPresent(directory);
-                Archive(paths, directory, sessionId);
+                Archive(paths, directory, receipt, hash);
                 return new(sessionId, MmcSessionObservation.ProvenExited);
             }
             MmcSessionObservation observation = inspector.Inspect(receipt, running);
@@ -293,7 +293,7 @@ public static class MmcSessions {
                 MmcSessionRuntimeDirectories.CompleteVerifiedExit(paths, receipt,runtimeAuthority);
                 releaseVerifiedJavaPin(receipt);
                 ownerLock.Dispose(); DeleteOwnerLockIfPresent(directory);
-                Archive(paths, directory, sessionId);
+                Archive(paths, directory, receipt, hash);
             }
             return new(sessionId, MmcSessionObservation.ProvenExited);
         } catch (Exception ex) when (IsFailure(ex)) { return new(sessionId, MmcSessionObservation.Unknown, ex.Message); }
@@ -366,7 +366,7 @@ public static class MmcSessions {
         ownerLock?.Dispose();
         ownerLock = null;
         DeleteOwnerLockIfPresent(directory);
-        Archive(paths, directory, receipt.SessionId);
+        Archive(paths, directory, receipt, hash);
     }
 
     private static FileStream AcquireOwnerLock(string directory) {
@@ -469,10 +469,30 @@ public static class MmcSessions {
         if (id == Guid.Empty) throw new IOException("会话 ID 不能为空。");
         return paths.ResolveRelative(MmcPathRole.Instance, "PCL/MmcSessions/" + id.ToString("N"));
     }
-    private static void Archive(MmcInstancePaths paths, string directory, Guid id) {
-        string destination = paths.ResolveRelative(MmcPathRole.Instance, "PCL/MmcSessionHistory/" + id.ToString("N"));
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!); MmcInstancePaths.EnsureNoLinks(directory); MmcInstancePaths.EnsureNoLinks(destination);
-        Directory.Move(directory, destination);
+    private static void Archive(MmcInstancePaths paths, string directory, MmcSessionReceipt receipt, string hash) {
+        string destination = paths.ResolveRelative(MmcPathRole.Instance, "PCL/MmcSessionHistory/" + receipt.SessionId.ToString("N"));
+        string history = Directory.CreateDirectory(Path.GetDirectoryName(destination)!).FullName;
+        var sourceBinding = OperatingSystem.IsWindows() ? Applications.DirectoryBinding.Capture(directory) : null;
+        var historyBinding = OperatingSystem.IsWindows() ? Applications.DirectoryBinding.Capture(history) : null;
+        for (int attempt = 0; ; attempt++) {
+            MmcInstancePaths.EnsureNoLinks(directory);
+            MmcInstancePaths.EnsureNoLinks(destination);
+            if (attempt != 0) {
+                sourceBinding!.Validate();
+                historyBinding!.Validate();
+                ValidateExit(directory, receipt, hash);
+            }
+            try {
+                Directory.Move(directory, destination);
+                return;
+            } catch (Exception e) when (OperatingSystem.IsWindows() && attempt < 4 &&
+                e is IOException or UnauthorizedAccessException && (e.HResult & 0xffff) is 5 or 32 or 33) {
+                // A reader without FILE_SHARE_DELETE can briefly pin the receipt.
+                // Retry only the move, never the already-committed exit or pin release.
+                if (MmcInstancePaths.Attributes(destination) != null) throw;
+                Thread.Sleep(25 << attempt);
+            }
+        }
     }
     private static bool IsFailure(Exception ex) => ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or
         NotSupportedException or Win32Exception or JsonException or DecoderFallbackException;
