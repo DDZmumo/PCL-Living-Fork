@@ -117,7 +117,11 @@ public static partial class MmcRuntimeLaunchBuilder {
         }
         void AddProperty(string property) => logicalJvm.Add(new(property, property));
         string temporaryDirectory = MmcRuntimeFiles.JavaPath(mutable.TemporaryDirectory);
-        AddProperty("-Duser.dir=" + currentPaths.GameRoot);
+        // An unrepresentable -Duser.dir breaks relative class loading before the
+        // bridge starts. In that case the JVM inherits the same directory from Windows.
+        if (JavaArgumentEncoding.LosesText(currentPaths.GameRoot))
+            logicalJvm.RemoveAll(t => t.Actual.StartsWith("-Duser.dir=", StringComparison.Ordinal));
+        else AddProperty("-Duser.dir=" + currentPaths.GameRoot);
         AddProperty("-Djava.library.path=" + MmcRuntimeFiles.JavaPath(request.Directories.NativeDirectory));
         AddProperty("-Djava.io.tmpdir=" + temporaryDirectory);
         if (useJavaWrapper) AddProperty("-Doolloo.jlw.tmpdir=" + temporaryDirectory);

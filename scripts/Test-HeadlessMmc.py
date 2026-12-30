@@ -131,7 +131,7 @@ def test(dll, migration, home):
             pack.unlink()
             return identity
 
-        name = "离线 MMC"
+        name = "离线 한 MMC"
         identity = publish(name)
         args = ["--instance", name]
         root = workspace / "versions" / name
