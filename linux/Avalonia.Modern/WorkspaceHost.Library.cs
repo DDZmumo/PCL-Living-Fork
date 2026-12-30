@@ -232,6 +232,7 @@ public sealed partial class WorkspaceHost
                             access: JobAccess.Copy(game, id));
                     }, true))));
                 else Add(Card(Caption("实例目录备份", "整个实例目录将存为 ZIP，可能包含账号信息、配置和私人存档。请勿直接分享此备份。"),
+                    Hint(BackupLimits),
                     Row(AsyncBtn("创建压缩包", () => {
                         RequireIdle();
                         return vm.Job("导出 " + game.Id, (_, ct) => Backup(game.Folder, exports, ct), access: JobAccess.Snapshot(game));
@@ -289,6 +290,7 @@ public sealed partial class WorkspaceHost
         {
             var snapshots = GameFiles.Snapshots(game);
             Add(Card(Caption("实例还原点", game.Isolated ? "备份整个实例目录，还原时创建新实例。" : "共用游戏目录的存档请单独备份。"),
+                Hint(BackupLimits),
                 Row(AsyncBtn("创建还原点", () =>
                 {
                     RequireIdle();

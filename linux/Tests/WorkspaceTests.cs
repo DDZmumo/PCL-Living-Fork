@@ -75,6 +75,30 @@ public sealed class WorkspaceTests : IDisposable
     }
 
     [Fact]
+    public void BackupAndRestoreUseTheSameInclusiveBudget()
+    {
+        long remaining = LibraryFiles.ReserveEntry(49_999, 4L << 30, (4L << 30) - 1);
+        Assert.Equal(0L, LibraryFiles.ReserveEntry(50_000, remaining, 1));
+        Assert.Throws<IOException>(() => LibraryFiles.ReserveEntry(50_001, remaining, 0));
+        Assert.Throws<IOException>(() => LibraryFiles.ReserveEntry(50_000, remaining, 2));
+    }
+
+    [Fact]
+    public async Task BackupDoesNotPublishOrLeavePartialsOnPreflightFailure()
+    {
+        var source = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
+        var destination = Path.Combine(root, "snapshots");
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => LibraryFiles.Backup(source, destination, cancel.Token));
+        Assert.False(Directory.Exists(destination));
+        if (OperatingSystem.IsWindows()) return;
+        File.WriteAllText(Path.Combine(source, "a:b"), "not portable");
+        await Assert.ThrowsAnyAsync<IOException>(() => LibraryFiles.Backup(source, destination, default));
+        Assert.False(Directory.Exists(destination));
+    }
+
+    [Fact]
     public async Task NewRestoreDoesNotOverwrite()
     {
         var folder = Directory.CreateDirectory(Path.Combine(root, "世界")).FullName;

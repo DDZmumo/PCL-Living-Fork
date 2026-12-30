@@ -72,3 +72,13 @@ Win32 夹具模拟 en-US 和 zh-CN 两组区域，先验证「返回」不会创
 [GlassHelpPage](../modern/Main/Glass/GlassHelpPage.cs) 对应 [Help](../linux/Avalonia.Modern/WorkspaceHost.Help.cs) 和 [HelpDetail](../linux/Avalonia.Modern/WorkspaceHost.HelpDetail.cs)。内置教程的图形、按钮图标、文字对齐和提示标记使用受限控件绘制，不执行任意 XAML。友链和关于页的内容宽度上限分别为 1050 和 800。
 
 Kali 前台设置 `PCLLF_INFORMATION_UI=1`，依次验证帮助、详情、返回、Ctrl+F 搜索、Esc 清空、日志、友链、分类切换、关于、展开、离线许可。11 个截图点通过，保留原有 F5 刷新与日志导出流程。
+
+## A3 备份与还原
+
+[实例管理](../linux/Avalonia.Modern/WorkspaceHost.Library.cs) 在导出压缩包和创建还原点前显示还原限制。[LibraryFiles](../linux/Backend/WorkspaceData.cs) 对备份和还原使用相同的上限，最多 50,000 项，解压后合计不超过 4 GiB。预检遍历文件，超限或路径不符合要求时不创建压缩包。写入期间再次检查长度，取消或失败只清理本次创建的暂存文件。还原仍写入新目录，同名目标保留原件。
+
+[WorkspaceTests](../linux/Tests/WorkspaceTests.cs) 覆盖刚好达到上限、多一项、多一字节、预检取消、非法名称和同名还原。容量边界使用长度参数验证，未在磁盘生成 4 GiB 文件。这里验证的是实例目录备份，尚未接入完整工作区的恢复流程。
+
+## 本轮复核
+
+2026-12-31，Kali x64 启用 Java 17 和网络目录测试后 142 项通过。Windows Release 的 `avalonia-desktop` 通过，千行模组页首次布局绑定 13 行，实例页绑定 19 行。三端预览包通过宿主与共享程序集一致性检查。macOS 仅交叉构建。以上结果包含 `37e25604` 的图标、`56057359` 的启动选择、`ebed52be` 的下载和 `c9303f9c` 的帮助与信息改动。

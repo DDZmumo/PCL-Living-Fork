@@ -20,7 +20,7 @@
 | `LaunchRequest`、`LaunchLifetime`、`GameProcessRunner.RunAsync` | Core 持有进程并读取输出，桌面按流拼行、限制长度、隐藏登录令牌，保留试玩和窗口选项 | 提前退出、就绪、按会话停止、释放占用、跨片段日志脱敏 |
 | `DependencyReview`、`LauncherContentDownload` | 复用模组依赖检查及目录和图标的限长读取，桌面端继续限制来源和重定向 | 目录联网测试，下载及安装仍有独立流程 |
 | `TaskApplicationService`、`LauncherTaskRegistry`、`Instances` | `DesktopJob` 将任务进度、取消和目录占用接回同一会话 | 安装收尾时保持占用，复制失败释放源和目标，旧句柄不能取消重试 |
-| `AboutContent`、`LauncherLinks` | 页面直接读取共享说明和分类，使用已有图片和图标 | 三端编译通过，新分类界面待人工验收 |
+| `AboutContent`、`LauncherLinks` | 页面直接读取共享说明和分类，使用已有图片和图标 | 三端编译通过，Kali 前台分类切换通过 |
 
 桌面和 Headless 各自提供入口，直接引用同一套 C# 服务。Headless 的完整启动流程需要专门初始化的 `LauncherWorkspace`。桌面保留普通目录和离线账号的启动适配，不创建验证标记。工作区备份恢复、MMC 受管启动尚未接入桌面预览。下载、账号、配置迁移和联机等流程仍有预览实现。
 
@@ -32,9 +32,9 @@
 
 ## 验收矩阵
 
-下表中导航、资源、外观和 Living 的界面回归记录来自本分支较早的 `f06e076a`。本轮在 `39e70ddb` 上验证了桌面后端和「帮助与信息」。
+2026-12-31 在合入 `39e70ddb` 后复测了桌面后端、普通导航、资源中心、原版安装和「帮助与信息」。资源回归包含 19 个截图点，帮助与信息包含 11 个。外观和 Living 仍沿用较早的 `f06e076a` 记录。
 
-- Kali 上执行 `dotnet test linux/Tests -c Release`，启用 Java 17 和网络目录测试，A3 实例图标与启动选择回归后 134 项通过。用 `demo_x11.py` 在前台 Xfce 验证原版 1.20.1 试玩、返回启动器及正常退出。
+- Kali 上执行 `dotnet test linux/Tests -c Release`，启用 Java 17 和网络目录测试，A3 下载与备份回归后 142 项通过。用 `demo_x11.py` 在前台 Xfce 验证原版 1.20.1 试玩、返回启动器及正常退出。
 - Windows 在临时控制台复测 7 个 `InformationTests` 用例，覆盖帮助索引、许可正文、对应源码、日志轮转、状态判断和压缩包脱敏。
 - 本轮 Windows 迁移测试首次出现一次 Java 接力进程状态为 Unknown 的失败，单独重跑完整六组后 313/313 通过。原因未确定。
 - Windows 上执行 `scripts/Check-SharedArchitecture.py` 和 `Test-Headless`、`Test-HeadlessInstall`、`Test-HeadlessData`、`Test-HeadlessGame`、`Test-HeadlessMmc` 五组脚本，全部通过。Headless 验证使用独立工作区。
@@ -51,7 +51,7 @@
 | 实例与 Java | Core、InstanceService、JavaDiscovery | 通过，原版 1.20.1、Java 17 | 未测 | 受限，JDK 21 和临时实例 | 支持手选 Java，保留异常实例 | BackendTests、DesktopTests，目录写入与取消检查 |
 | 真实进程 | GameProcessRunner、LaunchPlan、GameLaunchService | 通过，试玩菜单和正常退出 | 未测 | 受限，JVM 夹具验证离线、试玩、退出、崩溃和取消 | 按桌面策略选择离线登录或提示试玩 | Tests/demo_x11.py 检查 Java 子进程、参数、菜单截图与退出日志 |
 | 账号与外观 | 离线 UUID、SkinLibraryStore、MicrosoftLoginNetwork | 受限，切换、二次确认、皮肤及连通性已测，真实正版登录未测 | 未测 | 未测 | 无凭据时提供诊断，账号令牌只在内存 | 外观与网络诊断测试，未使用账号凭据 |
-| 资源与文件操作 | 共享目录和文件服务 | 受限，已测浏览、筛选和部分本地操作 | 未测 | 受限，千行模组及筛选 | 校验失败保留已有文件，macOS 废纸篓未接入时停止 | 资源测试及 BackendTests |
+| 资源与文件操作 | 共享目录和文件服务 | 受限，已测筛选、改名安装原版 1.20.1、首页选中和部分本地操作 | 未测 | 受限，千行模组及筛选 | 校验失败保留已有文件，macOS 废纸篓未接入时停止 | PCLLF_RESOURCE_UI、PCLLF_INSTALL_CACHE、BackendTests 及 WorkspaceTests |
 | Living 与联机 | Agent.Core、共享工作台及动效 | 受限，模拟流式回复和联机光环已测 | 未测 | 未测 | 手动检查本地文件，缺少联机组件时仅提供诊断 | Tests/living_fixture.py 回环服务和 9 帧采样 |
 | 安装、升级、崩溃恢复 | 独立预览目录 | 受限，手动解压 | 未测 | 未测 | 关闭预览后使用原入口 | 未做签名、自动替换或覆盖迁移 |
 

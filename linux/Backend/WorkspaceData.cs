@@ -191,27 +191,61 @@ public static class LibraryFiles
         }
     }
 
+    private const int ArchiveFiles = 50_000;
+    private const long ArchiveBytes = 4L << 30;
+    public const string BackupLimits = "备份及还原上限为 50,000 项，解压后共 4 GiB。";
+
+    internal static long ReserveEntry(int count, long remaining, long bytes)
+    {
+        if (count > ArchiveFiles || bytes < 0 || bytes > remaining) throw new IOException(BackupLimits);
+        return remaining - bytes;
+    }
+
+    private static List<(string Relative, long Length)> PlanBackup(string source, CancellationToken token)
+    {
+        var files = new List<(string, long)>();
+        long left = ArchiveBytes;
+        foreach (var path in Walk(source))
+        {
+            token.ThrowIfCancellationRequested();
+            var relative = Path.GetRelativePath(source, path).Replace(Path.DirectorySeparatorChar, '/');
+            var file = new FileInfo(Child(source, relative));
+            left = ReserveEntry(files.Count + 1, left, file.Length);
+            files.Add((relative, file.Length));
+        }
+        return files;
+    }
+
     public static async Task<string> Backup(string source, string destination, CancellationToken token)
     {
+        var entries = await Task.Run(() => PlanBackup(source, token), token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
         Directory.CreateDirectory(destination);
         var zip = Child(destination, $"{Leaf(Path.GetFileName(source))}-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..5]}.zip");
+        bool ownsPartial = false;
         try
         {
-            using (var archive = ZipFile.Open(zip + ".partial", ZipArchiveMode.Create))
+            using (var outputFile = new FileStream(zip + ".partial", FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                foreach (var file in Walk(source))
+                ownsPartial = true;
+                using var archive = new ZipArchive(outputFile, ZipArchiveMode.Create);
+                foreach (var (relative, length) in entries)
                 {
                     token.ThrowIfCancellationRequested();
-                    var relative = Path.GetRelativePath(source, file).Replace(Path.DirectorySeparatorChar, '/');
-                    using var input = File.OpenRead(file);
+                    using var input = File.OpenRead(Child(source, relative));
+                    if (input.Length != length) throw new IOException("文件大小已改变，请重新备份。");
                     using var output = archive.CreateEntry(relative, CompressionLevel.Fastest).Open();
                     await input.CopyToAsync(output, token);
+                    if (input.Position != length || input.Length != length)
+                        throw new IOException("备份期间文件大小已改变，请重试。");
                 }
             }
+            token.ThrowIfCancellationRequested();
             File.Move(zip + ".partial", zip);
+            ownsPartial = false;
             return zip;
         }
-        finally { File.Delete(zip + ".partial"); }
+        finally { if (ownsPartial) File.Delete(zip + ".partial"); }
     }
 
     // Restore to a new directory. A failed or cancelled import cannot overwrite an existing save.
@@ -223,13 +257,12 @@ public static class LibraryFiles
         try
         {
             using var zip = ZipFile.OpenRead(archive);
-            if (zip.Entries.Count > 50000) throw new IOException("压缩包内文件过多。");
-            long left = 4L << 30;
+            if (zip.Entries.Count > ArchiveFiles) throw new IOException(BackupLimits);
+            long left = ArchiveBytes;
             foreach (var entry in zip.Entries)
             {
                 token.ThrowIfCancellationRequested();
-                if (entry.Length > left) throw new IOException("解压后大小超过 4 GiB。");
-                left -= entry.Length;
+                left = ReserveEntry(zip.Entries.Count, left, entry.Length);
                 var path = Child(temp, entry.FullName.TrimEnd('/'));
                 if (entry.Name == "") { Directory.CreateDirectory(path); continue; }
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -237,6 +270,7 @@ public static class LibraryFiles
                 using var write = new FileStream(path, FileMode.CreateNew);
                 await read.CopyToAsync(write, token);
             }
+            token.ThrowIfCancellationRequested();
             Directory.Move(temp, target);
         }
         finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }

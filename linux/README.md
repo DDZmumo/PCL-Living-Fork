@@ -109,6 +109,12 @@ PCLLF_APPEARANCE_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.
 
 `PCLLF_INFORMATION_UI=1` 检查帮助详情和返回、搜索及清空、日志空状态、友链分类和离线许可展开。
 
+要在资源回归里实际下载并安装原版 1.20.1，可执行以下命令。请将 `/path/to/game` 替换为可信的本地缓存目录。脚本把该目录的 `assets` 和 `libraries` 复制到临时目录，再联网补齐文件。它会检查重名提示、改名安装、暂存文件清理和首页自动选中，结束后清理临时副本。该测试不启动游戏。
+
+```bash
+PCLLF_INSTALL_CACHE=/path/to/game PCLLF_RESOURCE_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
+```
+
 真实试玩检查使用同一前台终端变量。运行 `python3 linux/Tests/demo_x11.py /path/to/PCLLF/PCLLF.Linux /path/to/.minecraft /path/to/java17/bin/java linux/artifacts/screens`，脚本仅复制原版 1.20.1 的 JSON、JAR、依赖及资产到临时目录，验证游戏进程、试玩参数、主菜单截图和退出。退出后核对运行记录中的进程、版本、结果及退出码，再截取日志页。运行前请确认有足够的复制空间。
 
-在 GNOME、KDE Plasma 和 Xfce 上分别检查明暗切换、缩放、中文输入、文件选择和 Java 检测。使用完整的 1.20.1 原版实例，确认进入 Demo 主菜单，正常退出能再次启动。缺少依赖或选择 Java 21 时应显示错误。原生 Wayland 与 XWayland 的结果分开记录。
+在 GNOME、KDE Plasma 和 Xfce 上分别检查明暗切换、缩放、中文输入、文件选择和 Java 检测。使用完整的 1.20.1 原版实例，分别检查符合离线条件的启动和选择试玩后的主菜单，正常退出后应能再次启动。缺少依赖或选择 Java 21 时应显示错误。原生 Wayland 与 XWayland 的结果分开记录。
