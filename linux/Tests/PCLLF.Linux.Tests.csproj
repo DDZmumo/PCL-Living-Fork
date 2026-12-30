@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="../Avalonia.Modern/ShellNavigation.cs" Link="ShellNavigation.cs" />
+    <Compile Include="../Avalonia.Modern/AccountCarousel.cs" Link="AccountCarousel.cs" />
+    <ProjectReference Include="../Backend/PCLLF.Desktop.Backend.csproj" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

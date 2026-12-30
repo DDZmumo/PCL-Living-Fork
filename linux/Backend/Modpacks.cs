@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: MPL-2.0
+using Newtonsoft.Json.Linq;
+using static PCLLF.Desktop.Backend.LibraryFiles;
+
+namespace PCLLF.Desktop.Backend;
+
+public static class Modpacks
+{
+    public static async Task Install(string archive, string root, string name, int workers,
+        IProgress<Transfer> progress, CancellationToken token)
+    {
+        var temp = Child(root, ".pack-" + Guid.NewGuid().ToString("N"));
+        progress.Report(new(0, 0, "读取整合包…"));
+        await ExtractNew(archive, temp, token);
+        try
+        {
+            var manifest = await Read(temp, token);
+            var dependencies = (JObject)manifest["dependencies"]!;
+            var version = (string)dependencies["minecraft"]!;
+            var loader = (string?)dependencies["fabric-loader"];
+            progress.Report(new(0, 0, "准备 Minecraft " + version));
+            await Downloads.Install(root, Leaf(name), version, loader, workers, progress, token, pack: temp);
+        }
+        finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+    }
+
+    private static async Task<JObject> Read(string temp, CancellationToken ct)
+    {
+        var file = new FileInfo(Child(temp, "modrinth.index.json"));
+        if (!file.Exists || file.Length > 16 << 20) throw new IOException("无效的 Modrinth 整合包。");
+        var manifest = JObject.Parse(await File.ReadAllTextAsync(file.FullName, ct));
+        if ((int?)manifest["formatVersion"] != 1 || (string?)manifest["game"] != "minecraft" ||
+            manifest["dependencies"] is not JObject deps || !InstanceService.IsModern((string?)deps["minecraft"] ?? "") ||
+            deps.Properties().Any(p => p.Name is not ("minecraft" or "fabric-loader")) ||
+            manifest["files"] is not JArray { Count: <= 5000 })
+            throw new InvalidDataException("仅支持 1.19 至 1.21.x 的原版与 Fabric 整合包。");
+        return manifest;
+    }
+
+    internal static async Task Populate(string temp, string stage, string name, int workers,
+        IProgress<Transfer> progress, CancellationToken ct)
+    {
+        var manifest = await Read(temp, ct);
+        var downloads = new List<Fetch>();
+        string Target(string path)
+        {
+            if (path == name + ".jar" || path == name + ".json" || path.StartsWith('.'))
+                throw new IOException("整合包试图替换实例配置。");
+            return Child(stage, path);
+        }
+        long remaining = 8L << 30;
+        foreach (var row in manifest["files"]!)
+        {
+            if ((string?)row["env"]?["client"] is "unsupported" or "optional") continue;
+            var path = Target((string?)row["path"] ?? "");
+            var hash = (string?)row["hashes"]?["sha512"] ?? "";
+            var size = (long?)row["fileSize"] ?? -1;
+            if (size <= 0 || (remaining -= size) < 0 || hash.Length != 128 || row["downloads"] is not JArray urls)
+                throw new IOException("整合包缺少校验信息或尺寸异常。");
+            var url = urls.Values<string>().FirstOrDefault(u => u != null && u.StartsWith("https://cdn.modrinth.com/", StringComparison.Ordinal));
+            if (url == null) throw new IOException("整合包包含 Modrinth 以外的下载来源。");
+            downloads.Add(new(url, path, hash, size));
+        }
+        await Downloads.Batch(downloads, workers, progress, ct);
+        foreach (var prefix in new[] { "overrides", "client-overrides" })
+        {
+            var folder = Child(temp, prefix);
+            if (!Directory.Exists(folder)) continue;
+            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                ct.ThrowIfCancellationRequested();
+                var target = Target(Path.GetRelativePath(folder, file).Replace(Path.DirectorySeparatorChar, '/'));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Move(file, target, true);
+            }
+        }
+    }
+}

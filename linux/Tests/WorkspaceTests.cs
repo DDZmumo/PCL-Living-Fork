@@ -1,0 +1,95 @@
+using PCLLF.Desktop.Backend;
+using Xunit;
+using System.IO.Compression;
+
+namespace PCLLF.Modern.Tests;
+
+public sealed class WorkspaceTests : IDisposable
+{
+    private readonly string root = Directory.CreateTempSubdirectory("workbench-").FullName;
+    public void Dispose() => Directory.Delete(root, true);
+
+    [Theory]
+    [InlineData("a/../b")]
+    [InlineData("../outside")]
+    [InlineData("a//b")]
+    [InlineData("/absolute")]
+    [InlineData("C:/escape")]
+    public void RejectsTraversal(string relative) => Assert.Throws<IOException>(() => LibraryFiles.Child(root, relative));
+
+    [Fact]
+    public async Task NewRestoreDoesNotOverwrite()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(root, "世界")).FullName;
+        var destination = Path.Combine(root,"recovered");
+        File.WriteAllText(Path.Combine(folder, "level.dat"), "test");
+        var zip = await LibraryFiles.Backup(folder, root, default);
+        await LibraryFiles.ExtractNew(zip, destination, default);
+        Assert.Equal("test", File.ReadAllText(Path.Combine(destination,"level.dat")));
+        await Assert.ThrowsAsync<IOException>(() => LibraryFiles.ExtractNew(zip, destination, default));
+    }
+
+    [Fact]
+    public async Task BadZipCannotEscape()
+    {
+        var file = Path.Combine(root, "bad.zip");
+        using (var zip = ZipFile.Open(file, ZipArchiveMode.Create)) zip.CreateEntry("../breach");
+        await Assert.ThrowsAsync<IOException>(() => LibraryFiles.ExtractNew(file,Path.Combine(root,"data"),default));
+        Assert.False(File.Exists(Path.Combine(root,"breach")));
+        Assert.False(Directory.Exists(Path.Combine(root,"data")));
+    }
+
+    [Theory]
+    [InlineData("http://cdn.modrinth.com/test")]
+    [InlineData("https://localhost:440/test")]
+    [InlineData("https://maven.fabricmc.net@localhost/")]
+    public void DownloadOriginsRestricted(string url) => Assert.Throws<IOException>(() => Downloads.Trusted(url));
+
+    [Fact]
+    public void CatalogPrimaryFileAndDependencies()
+    {
+        var file = Catalog.Parse(Newtonsoft.Json.Linq.JObject.Parse("""
+        {"id":"v","version_number":"1","files":[{"filename":"ignored.jar"},{"primary":true,"filename":"main.jar",
+        "url":"https://cdn.modrinth.com/sample","hashes":{"sha512":"a"},"size":21}],"dependencies":[
+        {"dependency_type":"required","project_id":"x"},{"dependency_type":"optional","project_id":"y"}]}
+        """));
+        Assert.Equal("main.jar",file.Name);
+        Assert.Equal("x",Assert.Single(file.Required));
+    }
+
+    [Fact]
+    public async Task UnsupportedPackLeavesNoInstanceOrStagingDirectory()
+    {
+        var source = Path.Combine(root, "example.mrpack");
+        using (var zip = ZipFile.Open(source, ZipArchiveMode.Create))
+        {
+            using var file = new StreamWriter(zip.CreateEntry("modrinth.index.json").Open());
+            file.Write("""{"formatVersion":1,"game":"minecraft","files":[],"dependencies":{"minecraft":"1.20.1","forge":"1"}}""");
+        }
+        await Assert.ThrowsAsync<InvalidDataException>(() => Modpacks.Install(source, root, "Example", 2, new Progress<Transfer>(), default));
+        Assert.Empty(Directory.GetDirectories(root));
+    }
+
+    [Fact]
+    public async Task DatapacksRequireAnExistingWorld()
+    {
+        var game = new Instance(root, "A", "1.20.1", null);
+        var project = new Favorite("Example", "datapack", "Example", "");
+        var file = new CatalogFile("id", "1", "pack.zip", "", "", 0, []);
+        await Assert.ThrowsAsync<IOException>(() => Catalog.Install(project, file, game, false, new Progress<Transfer>(), default, "missing"));
+        await Assert.ThrowsAsync<IOException>(() => Catalog.Install(project, file, game, false, new Progress<Transfer>(), default, "../escape"));
+    }
+
+    [Fact]
+    public async Task ExternalCatalogSmoke()
+    {
+        if (Environment.GetEnvironmentVariable("PCLLF_CATALOG_TEST") != "1") return;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        var result = await Catalog.Search("mod","sodium","1.20.1",0,ct);
+        Assert.NotEmpty(result.Hits);
+        Assert.NotEmpty(await Catalog.Files(result.Hits[0].Id,"1.20.1",true,ct));
+        Assert.Contains(await Downloads.Versions(ct), j => j["id"]?.ToString()=="1.20.1");
+        Assert.Contains("0.16.10", await Downloads.Loaders("1.20.1",ct));
+    }
+}

@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: MPL-2.0
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
+using PCLLF.Desktop.Backend;
+
+namespace PCLLF.Modern;
+
+public sealed partial class WorkspaceHost
+{
+    private static Border Surface(Control content, string shade = "Field", int radius = 8, bool edge = true)
+    {
+        var border = new Border { Child = content, CornerRadius = new(radius), BorderThickness = new(edge ? 1 : 0) };
+        border.Bind(Border.BackgroundProperty, new DynamicResourceExtension(shade));
+        border.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("LineBrush"));
+        return border;
+    }
+
+    private static Border Divider() => Surface(new Border { Height = 1 }, "LineBrush", 0, false);
+
+    private static Border Badge(string title)
+    {
+        var label = Surface(Text(title, 15, true), "TitleShade", 8, false);
+        label.Padding = new Thickness(10, 0);
+        label.Height = 28;
+        label.HorizontalAlignment = HorizontalAlignment.Left;
+        return label;
+    }
+
+    private static StackPanel SectionBox(string name, params Control[] rows)
+    {
+        var stack = Stack();
+        stack.Spacing = 0;
+        foreach (var row in rows)
+        {
+            if (stack.Children.Count > 0) stack.Children.Add(Divider());
+            stack.Children.Add(row);
+        }
+        var section = Stack(Badge(name), new GlassPanel { Child = stack, Padding = new Thickness(17, 4) });
+        section.Spacing = 8;
+        section.Margin = new Thickness(0, 5, 12, 5);
+        return section;
+    }
+
+    private static Grid Setting(string text, string tip, Control control)
+    {
+        var labels = Stack(Text(text), Hint(tip));
+        labels.Spacing = 2;
+        var row = Pair(labels, control);
+        row.MinHeight = 79;
+        row.ColumnDefinitions[0].Width = new GridLength(1.68, GridUnitType.Star);
+        row.ColumnDefinitions[1].Width = new GridLength(1, GridUnitType.Star);
+        labels.VerticalAlignment = VerticalAlignment.Top;
+        labels.Margin = new Thickness(0, 9, 0, 10);
+        control.MaxWidth = 220;
+        if (control is ToggleButton) control.Margin = new Thickness(0, 0, 0, 18);
+        else
+        {
+            control.VerticalAlignment = VerticalAlignment.Top;
+            control.Margin = new Thickness(0, 12, 0, 0);
+        }
+        return row;
+    }
+
+    private ToggleButton Toggle(string label, bool value, Action<bool> changed)
+    {
+        var toggle = new ToggleButton { IsChecked = value, Classes = { "switch" } };
+        Avalonia.Automation.AutomationProperties.SetName(toggle, label);
+        toggle.IsCheckedChanged += (_, _) => { changed(toggle.IsChecked == true); vm.Save(); };
+        return toggle;
+    }
+
+    private ComboBox Choice(string[] values, int index, Action<int> changed)
+    {
+        var combo = Combo(values, values[Math.Clamp(index, 0, values.Length - 1)]);
+        combo.SelectionChanged += (_, _) => { if (combo.SelectedIndex >= 0) { changed(combo.SelectedIndex); vm.Save(); } };
+        return combo;
+    }
+
+    private TextBox SettingField(string placeholder, string value, Action<string> save)
+    {
+        var field = Edit(placeholder, value);
+        field.MaxLength = 100;
+        field.TextChanged += (_, _) =>
+        {
+            if ((field.Text ?? "") == value) return;
+            save(value = field.Text ?? "");
+            vm.Save();
+        };
+        return field;
+    }
+
+    private static Control Banner(Route icon, string name, string? description = null, Control? extra = null)
+    {
+        var glyph = Glyph(Icon(icon));
+        glyph.Width = glyph.Height = 24;
+        glyph.Margin = default;
+        glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        var circle = Surface(glyph, "Picked", 26);
+        circle.Width = circle.Height = 52;
+        var caption = Stack(Text(name, 20, true));
+        if (description != null) caption.Children.Add(Hint(description));
+        if (extra != null) { caption.Spacing = 4; caption.Children.Add(extra); }
+        var grid = new Grid { ColumnDefinitions = new("52,*"), ColumnSpacing = 16 };
+        Grid.SetColumn(caption, 1);
+        grid.Children.Add(circle);
+        grid.Children.Add(caption);
+        return new GlassPanel { Child = grid, CornerRadius = new(16), Padding = new Thickness(23, 20), Margin = new Thickness(0, 0, 0, 8) };
+    }
+
+    private Control SearchBar(TextBox field, Func<Task> submit, Control? extra = null, bool live = false)
+    {
+        var glass = Glyph("M15,9 A6,6 0 1 1 3,9 A6,6 0 1 1 15,9 M13,13 L21,21");
+        glass.Margin = new Thickness(9,0,0,0);
+        glass.Width = glass.Height = 12;
+        glass.StrokeThickness = 1.45;
+        Enter(field, submit);
+        field.Classes.Add("search");
+        field.Background = Brushes.Transparent;
+        field.BorderThickness = new Thickness(0);
+        field.Height = 30;
+        field.MinHeight = 0;
+        field.Padding = new Thickness(8, 2);
+        var placeholder = SingleLine(field.PlaceholderText ?? "", 13);
+        placeholder.Classes.Add("muted");
+        placeholder.IsHitTestVisible = false;
+        placeholder.Margin = new Thickness(8, 0);
+        placeholder.IsVisible = string.IsNullOrEmpty(field.Text);
+        Avalonia.Automation.AutomationProperties.SetName(field, placeholder.Text);
+        field.PlaceholderText = null;
+        var search = AsyncBtn("搜索", submit);
+        search.Classes.Clear();
+        search.Classes.Add("segment");
+        search.Width = 54;
+        search.IsVisible = !live;
+        var clear = Symbol("M4,4 L20,20 M4,20 L20,4", "清空搜索", () =>
+        {
+            field.Text = "";
+            field.Focus();
+            if (!live) _ = Guard(submit);
+        });
+        clear.Width = clear.Height = 26;
+        if (clear.Content is Control cross) cross.Width = cross.Height = 11;
+        clear.IsVisible = !string.IsNullOrEmpty(field.Text);
+        field.TextChanged += (_, _) =>
+        {
+            clear.IsVisible = !string.IsNullOrEmpty(field.Text);
+            placeholder.IsVisible = !clear.IsVisible;
+        };
+        var grid = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto") };
+        Grid.SetColumn(field, 1);
+        Grid.SetColumn(placeholder, 1);
+        Grid.SetColumn(clear, 2);
+        Grid.SetColumn(search, 3);
+        grid.Children.Add(clear);
+        grid.Children.Add(glass);
+        grid.Children.Add(field);
+        grid.Children.Add(placeholder);
+        grid.Children.Add(search);
+        var bar = Surface(grid, vm.Page is Route.Java or Route.GameJava ? "Field" : "Sheet");
+        bar.Classes.Add("searchFrame");
+        if (extra == null) return bar;
+        var row = Pair(bar, extra);
+        row.ColumnSpacing = 12;
+        return row;
+    }
+
+    private Control FoldSection(string name, int count, Control content, bool expanded)
+    {
+        var arrow = Glyph("M7,4 L15,12 7,20");
+        arrow.Width = arrow.Height = 9;
+        arrow.Margin = default;
+        var rotation = new RotateTransform();
+        arrow.RenderTransform = rotation;
+        var circle = Surface(arrow, "Picked", 13, false);
+        circle.Width = circle.Height = 26;
+        var clip = new Border { Child = content, ClipToBounds = true };
+        double height = 0;
+        var slide = new Motion(clip, expanded ? 1 : 0, .31, .96, v =>
+        {
+            var t = Motion.Unit(v);
+            rotation.Angle = 90 * t;
+            clip.MaxHeight = t == 1 ? double.PositiveInfinity : t * height;
+            clip.Opacity = t;
+            clip.IsVisible = t > 0;
+        });
+        var header = Btn(name, () =>
+        {
+            expanded = !expanded;
+            content.Measure(new Size(clip.Parent is Control parent ? parent.Bounds.Width : Bounds.Width, double.PositiveInfinity));
+            height = content.DesiredSize.Height;
+            slide.To(expanded ? 1 : 0, !Data.Motion);
+        });
+        header.Classes.Clear();
+        header.Classes.Add("row");
+        header.Height = 50;
+        header.Padding = new Thickness(18, 0);
+        header.Content = Pair(Row(Text(name, 15, true), Chip(count.ToString())), circle);
+        Avalonia.Automation.AutomationProperties.SetName(header, $"{name} ({count})");
+        var group = Stack(header, clip);
+        group.Spacing = 0;
+        slide.To(expanded ? 1 : 0, true);
+        return new GlassPanel { Child = group, Padding = default };
+    }
+
+    private async Task ResetPage(Route page)
+    {
+        var label = Group.For(page).Pages.First(p => p.Page == page).Label;
+        if (!await vm.Confirm("初始化本页设置", $"将「{label}」中的设置恢复为默认值？")) return;
+        var defaults = new WorkspaceData();
+        switch (page)
+        {
+            case Route.GameOptions when vm.Selected != null:
+                var instance = Data.For(vm.Selected);
+                instance.Memory = 0; instance.Fullscreen = null; instance.Wallpaper = null;
+                vm.ApplyGamePreferences();
+                break;
+            case Route.Launch:
+                Data.Isolation = defaults.Isolation; Data.Priority = defaults.Priority;
+                Data.WindowTitle = ""; Data.Information = defaults.Information;
+                Data.Visibility = null; Data.Minimize = false; Data.Memory = defaults.Memory;
+                Data.Fullscreen = false; Data.WindowMode = 1; Data.AutomaticMemory = false;
+                Data.WindowWidth = defaults.WindowWidth; Data.WindowHeight = defaults.WindowHeight;
+                vm.AutoFill = vm.ShowLog = false; vm.CheckMods = Data.ConfirmStop = true;
+                break;
+            case Route.Appearance:
+                vm.Expanded = false; Data.Motion = true; Data.VisualMode = 1;
+                Data.Wallpaper = ""; vm.PanelOpacity = Data.Opacity = defaults.Opacity;
+                vm.ApplyGamePreferences();
+                break;
+            case Route.DownloadSettings: Data.Parallelism = defaults.Parallelism; break;
+            case Route.Experiments: Data.Timing = false; break;
+        }
+        vm.Save();
+        vm.Redraw();
+        vm.Notify("已初始化" + label + "设置！");
+    }
+}

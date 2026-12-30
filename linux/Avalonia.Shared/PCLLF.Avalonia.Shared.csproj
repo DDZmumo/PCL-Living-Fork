@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <InternalsVisibleTo Include="PCLLF.Avalonia.Modern" />
+  </ItemGroup>
+</Project>

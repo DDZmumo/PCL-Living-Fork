@@ -1,0 +1,249 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:PCLLF.Modern" x:Class="PCLLF.Modern.MainWindow" x:DataType="local:Workbench"
+        Title="PCL Living Fork" Icon="avares://PCLLF.Avalonia.Modern/Assets/PCLLF.png" Width="1080" Height="660"
+        WindowDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent"
+        MinWidth="760" MinHeight="540" WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI, PingFang SC, Noto Sans, Noto Sans CJK SC, Droid Sans Fallback"
+        Foreground="{DynamicResource Ink}" FontSize="14" TextOptions.TextRenderingMode="Antialias" TextOptions.TextHintingMode="Light">
+  <Window.KeyBindings>
+    <KeyBinding Gesture="Ctrl+1" Command="{Binding HomeCommand}"/>
+    <KeyBinding Gesture="Ctrl+2" Command="{Binding DownloadCommand}"/>
+    <KeyBinding Gesture="Ctrl+3" Command="{Binding FavoritesCommand}"/>
+    <KeyBinding Gesture="Ctrl+4" Command="{Binding LinkCommand}"/>
+    <KeyBinding Gesture="Ctrl+5" Command="{Binding SettingsCommand}"/>
+    <KeyBinding Gesture="Ctrl+6" Command="{Binding MoreCommand}"/>
+    <KeyBinding Gesture="Ctrl+7" Command="{Binding AccountsCommand}"/>
+  </Window.KeyBindings>
+  <Grid Background="Transparent">
+    <Grid x:Name="WindowBody" ColumnDefinitions="Auto,*" Margin="0,10,10,10" ColumnSpacing="12">
+      <Grid RowDefinitions="*,64" RowSpacing="10" Width="64" x:Name="Rail" ClipToBounds="True">
+
+        <Border Classes="glass" Padding="8,0" ClipToBounds="True">
+          <Grid RowDefinitions="64,*,52">
+            <Grid Background="Transparent" PointerPressed="Drag" ColumnDefinitions="46,*">
+              <local:BrandMark Width="32" Height="32" IsHitTestVisible="False"/>
+              <TextBlock Grid.Column="1" Classes="railLabel" Opacity="0" Text="PCL LF" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+            </Grid>
+            <Border x:Name="RailIndicator" Grid.Row="1" IsHitTestVisible="False" Height="42" VerticalAlignment="Top" Margin="0,15,0,0"
+                    CornerRadius="8" Background="{DynamicResource Picked}">
+              <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
+            </Border>
+            <StackPanel x:Name="NavigationRows" Grid.Row="1" Margin="0,15,0,0" Spacing="10">
+              <Button Classes="nav" Command="{Binding HomeCommand}" ToolTip.Tip="{local:Tr 主页}" AutomationProperties.Name="{local:Tr 主页}">
+                <StackPanel Orientation="Horizontal">
+                  <Grid Width="46"><Path Classes="line" Data="{StaticResource Play}"/></Grid>
+                  <TextBlock Text="{local:Tr 主页}" VerticalAlignment="Center" Classes="railLabel" Opacity="0"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="nav" Command="{Binding DownloadCommand}" ToolTip.Tip="{local:Tr 资源中心}" AutomationProperties.Name="{local:Tr 资源中心}">
+                <StackPanel Orientation="Horizontal">
+                  <Grid Width="46"><Path Classes="line" Data="{StaticResource Download}"/></Grid>
+                  <TextBlock Text="{local:Tr 资源中心}" VerticalAlignment="Center" Classes="railLabel" Opacity="0"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="nav" Command="{Binding FavoritesCommand}" ToolTip.Tip="{local:Tr 收藏}" AutomationProperties.Name="{local:Tr 收藏}">
+                <StackPanel Orientation="Horizontal">
+                  <Grid Width="46"><Path Classes="line" Data="{StaticResource Heart}"/></Grid>
+                  <TextBlock Text="{local:Tr 收藏}" VerticalAlignment="Center" Classes="railLabel" Opacity="0"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="nav" Command="{Binding LinkCommand}" ToolTip.Tip="{local:Tr 联机}" AutomationProperties.Name="{local:Tr 联机}">
+                <StackPanel Orientation="Horizontal">
+                  <Grid Width="46"><Path Classes="line" RenderTransform="scale(0.85)" Data="{StaticResource Link}"/></Grid>
+                  <TextBlock Text="{local:Tr 联机}" VerticalAlignment="Center" Classes="railLabel" Opacity="0"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="nav" Command="{Binding SettingsCommand}" ToolTip.Tip="{local:Tr 设置}" AutomationProperties.Name="{local:Tr 设置}">
+                <StackPanel Orientation="Horizontal">
+                  <Grid Width="46"><Path Classes="line" Data="{StaticResource Gear}"/></Grid>
+                  <TextBlock Text="{local:Tr 设置}" VerticalAlignment="Center" Classes="railLabel" Opacity="0"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="nav" Command="{Binding MoreCommand}" ToolTip.Tip="{local:Tr 更多}" AutomationProperties.Name="{local:Tr 更多}">
+                <StackPanel Orientation="Horizontal">
+                  <Grid Width="46"><Path Classes="line" Data="{StaticResource More}"/></Grid>
+                  <TextBlock Text="{local:Tr 更多}" VerticalAlignment="Center" Classes="railLabel" Opacity="0"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+            <Button Grid.Row="2" Classes="nav" Command="{Binding ExpandCommand}" ToolTip.Tip="{local:Tr 展开或收起导航}" AutomationProperties.Name="{local:Tr 切换导航}">
+              <StackPanel Orientation="Horizontal">
+                <Grid Width="46">
+                  <Path Classes="line" x:Name="RailChevron" Data="M14,7 L9,12 14,17"/>
+                </Grid>
+                <TextBlock Text="{local:Tr 收起}" Classes="railLabel" Opacity="0" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+          </Grid>
+        </Border>
+        <Border Grid.Row="1" Classes="glass" Padding="8">
+          <Button Classes="nav" Height="46" x:Name="AccountSwitch" Command="{Binding AccountsCommand}" ToolTip.Tip="{local:Tr 账号与皮肤库}" AutomationProperties.Name="{local:Tr 账号与皮肤库}">
+            <StackPanel Orientation="Horizontal">
+              <Grid Width="46">
+                <Border Width="32" Height="32" CornerRadius="5" ClipToBounds="True">
+                  <Grid>
+                          <Border IsVisible="{Binding !HasAvatar}" Background="Transparent" CornerRadius="8"><TextBlock Text="?" Opacity="0.84" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="18"/></Border>
+                          <Image Source="{Binding Avatar}" IsVisible="{Binding HasAvatar}" RenderOptions.BitmapInterpolationMode="None"/>
+                        </Grid>
+                </Border>
+              </Grid>
+              <TextBlock Text="{Binding Player}" Classes="railLabel" Opacity="0" MaxWidth="88" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+        </Border>
+      </Grid>
+
+      <Border Grid.Column="1" CornerRadius="11" ClipToBounds="True">
+        <Grid x:Name="Stage">
+          <Grid Background="Transparent" PointerPressed="Drag">
+            <local:Wallpaper CustomPath="{Binding BackgroundPath}"/>
+            <local:Wallpaper CustomPath="{Binding BackgroundPath}" Night="True" Classes.shown="{Binding Dark}">
+              <local:Wallpaper.Styles>
+                <Style Selector="local|Wallpaper"><Setter Property="Opacity" Value="0"/></Style>
+                <Style Selector="local|Wallpaper.shown"><Setter Property="Opacity" Value="1"/></Style>
+              </local:Wallpaper.Styles>
+              <local:Wallpaper.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.32"/></Transitions></local:Wallpaper.Transitions>
+            </local:Wallpaper>
+          </Grid>
+          <Border Background="#40201C1F" IsVisible="{Binding Dark}" IsHitTestVisible="False"/>
+          <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,15,11" Spacing="1" IsHitTestVisible="False">
+            <TextBlock Text="DevEdition" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+            <TextBlock Text="基线版本 1.8.4" FontSize="9" HorizontalAlignment="Right"/>
+            <TextBlock Text="{Binding BuildLabel}" FontSize="9" Opacity="0.84" HorizontalAlignment="Right"/>
+          </StackPanel>
+          <Grid x:Name="HomeRight" Margin="327,65,65,35" RowDefinitions="36,*" RowSpacing="12">
+            <local:GlassPanel x:Name="ModeSwitcher" ZIndex="1" Width="164" CornerRadius="18" Padding="4" HorizontalAlignment="Center">
+              <Grid ColumnDefinitions="*,*">
+                <Border x:Name="ModeMarker" Background="{DynamicResource Picked}" CornerRadius="14">
+                  <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
+                </Border>
+                <Button Classes="segment" Click="ShowStart" Content="{local:Tr 主页}"/>
+                <Button Grid.Column="1" Classes="segment" Click="ShowLiving" Content="Living"/>
+              </Grid>
+            </local:GlassPanel>
+            <ContentControl x:Name="Conversation" Grid.RowSpan="2" IsVisible="False"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+          </Grid>
+          <Border x:Name="HomeCard" Width="280" HorizontalAlignment="Left" Margin="25,25,0,25" CornerRadius="12" ClipToBounds="True">
+            <Grid>
+              <local:GlassPanel SourcePath="{Binding BackgroundPath}" Untinted="True" IsHitTestVisible="False"/>
+              <Border CornerRadius="12" Background="{DynamicResource HomeShade}" Opacity="{Binding PanelOpacity}"/>
+              <Border Classes="glass" Background="Transparent" Padding="12,0">
+                <Grid RowDefinitions="70,*,52">
+                  <Grid ColumnDefinitions="*,36">
+                    <Button Classes="nav" Height="52" Margin="0,4,0,0" IsEnabled="{Binding !Launching}" Padding="8,0" Command="{Binding AccountsCommand}" ToolTip.Tip="{local:Tr 切换账号}">
+                      <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Grid Width="38" Height="38">
+                          <Border IsVisible="{Binding !HasAvatar}" Background="{DynamicResource Picked}" CornerRadius="8"><TextBlock Text="?" Opacity="0.84" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="18"/></Border>
+                          <Image Source="{Binding Avatar}" IsVisible="{Binding HasAvatar}" RenderOptions.BitmapInterpolationMode="None"/>
+                        </Grid>
+                        <StackPanel VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Player}" FontWeight="SemiBold" FontSize="17" MaxWidth="145" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding AccountMethod}" FontSize="12"/>
+                        </StackPanel>
+                      </StackPanel>
+                    </Button>
+                    <Button x:Name="OptionsButton" IsVisible="{Binding !Running}" Grid.Column="1" Classes="icon" Command="{Binding OptionsCommand}" ToolTip.Tip="{local:Tr 启动选项}" AutomationProperties.Name="{local:Tr 启动选项}">
+                      <Grid>
+                        <Path Classes="line" x:Name="PlusGlyph" Data="M5,12 H19 M12,5 V19"/>
+                      </Grid>
+                    </Button>
+                  </Grid>
+                  <Grid x:Name="LaunchSlot" Grid.Row="1" ClipToBounds="True" IsVisible="{Binding !Launching}">
+                    <StackPanel x:Name="PrimaryCard" VerticalAlignment="Center" RenderTransformOrigin="50%,100%">
+                      <Image Source="avares://PCLLF.Avalonia.Modern/Assets/Grass.png" Width="64" Height="64" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                      <TextBlock Text="{Binding GameName}" MaxWidth="245" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="Medium" TextAlignment="Center" Margin="0,14,0,0"/>
+                      <TextBlock IsVisible="{Binding !Launching}" Text="{Binding GameDetail}" MaxWidth="245" ToolTip.Tip="{Binding GameDetail}" Classes="muted" TextAlignment="Center" Margin="0,4,0,0"/>
+                      <Button Classes="primary launch" Command="{Binding PlayCommand}" IsEnabled="{Binding !Scanning}" IsVisible="{Binding !Running}" Margin="0,21,0,0" ToolTip.Tip="{Binding AccountMethod}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                          <PathIcon Width="13" Height="14" Foreground="{DynamicResource Contrast}" Data="{StaticResource Play}"/>
+                          <TextBlock Text="{Binding LaunchLabel}" Foreground="{DynamicResource Contrast}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                      <Button Classes="primary launch" Command="{Binding StopCommand}" IsVisible="{Binding ProcessActive}" Margin="0,21,0,0"
+                              Content="{local:Tr 停止游戏}"/>
+                      <Button IsVisible="{Binding ProcessActive}" Classes="nav" Command="{Binding LogsCommand}" HorizontalAlignment="Center" Content="{local:Tr 查看启动日志}"/>
+                      <Button Classes="nav" IsVisible="{Binding CanResume}" Command="{Binding ResumeCommand}" Margin="0,10,0,0" Padding="12,0" Background="{DynamicResource Hover}">
+                        <TextBlock Text="{Binding RecentLabel}" TextTrimming="CharacterEllipsis" MaxWidth="214"/>
+                      </Button>
+                      <TextBlock Classes="muted" IsVisible="{Binding ShowMessage}" Text="{Binding Status}" TextAlignment="Center"
+                                 Margin="0,10,0,0" MaxLines="2" TextWrapping="Wrap" ToolTip.Tip="{Binding Status}"/>
+                    </StackPanel>
+                    <Border x:Name="OptionsFlyout" Margin="0,2,0,0" MinHeight="128" IsVisible="False" VerticalAlignment="Top" Background="{DynamicResource Picked}" Padding="15,13,15,12" CornerRadius="12">
+                      <StackPanel Spacing="0">
+                        <TextBlock Text="{local:Tr 启动前检查}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,9"/>
+                        <CheckBox Content="{local:Tr 检查模组依赖}" IsChecked="{Binding CheckMods}"/>
+                        <CheckBox Content="{local:Tr 自动补全依赖}" IsVisible="{Binding CheckMods}" IsChecked="{Binding AutoFill}"
+                                  ToolTip.Tip="对 Fabric 实例，通过 Modrinth 文件指纹获取并安装必需依赖。"/>
+                        <CheckBox Content="{local:Tr 显示启动日志}" IsChecked="{Binding ShowLog}"/>
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+                  <Grid Grid.Row="2">
+                    <Button Classes="icon" HorizontalAlignment="Left" IsEnabled="{Binding !Launching}" Command="{Binding InstancesCommand}" ToolTip.Tip="{local:Tr 选择实例}" AutomationProperties.Name="{local:Tr 选择实例}">
+                      <Path Classes="line" Data="{StaticResource GridIcon}"/>
+                    </Button>
+                    <Button Classes="icon" HorizontalAlignment="Right" IsEnabled="{Binding CanConfigure}" Command="{Binding GameSettingsCommand}" ToolTip.Tip="{local:Tr 实例设置}" AutomationProperties.Name="{local:Tr 实例设置}">
+                      <Path Classes="line" Data="{StaticResource Gear}"/>
+                    </Button>
+                  </Grid>
+                </Grid>
+              </Border>
+              <Grid x:Name="LaunchProgress" IsVisible="False">
+                <local:LaunchTide Level="{Binding LaunchLevel}" Fill="{DynamicResource Ink}" Opacity="0.2"/>
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
+                  <TextBlock Text="{Binding LaunchPercent}" FontSize="46" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  <TextBlock Text="{Binding Status}" FontSize="13" MaxWidth="242" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2"/>
+                  <Button HorizontalAlignment="Center" Content="{local:Tr 终止启动}" Command="{Binding StopCommand}" Margin="0,12,0,0" CornerRadius="18"/>
+                </StackPanel>
+              </Grid>
+            </Grid>
+          </Border>
+          <local:WorkspaceHost x:Name="Host" Margin="25,25,68,25"/>
+          <Button IsVisible="{Binding ShowTaskButton}" Command="{Binding TasksCommand}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                  Margin="20" Background="{DynamicResource Sheet}" Padding="14">
+            <StackPanel Spacing="6" Width="208">
+              <TextBlock Text="{Binding JobTitle}" TextTrimming="CharacterEllipsis"/>
+              <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding Indeterminate}" Height="4"/>
+            </StackPanel>
+          </Button>
+          <Border x:Name="LogLayer" IsVisible="False" Background="#68050915" Padding="48,50,48,36">
+            <Border Classes="glass" Background="{DynamicResource Sheet}" Padding="20">
+              <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+                <TextBlock Classes="title" Text="{local:Tr 启动日志}"/>
+                <TextBox Grid.Row="1" x:Name="LiveLog" Text="{Binding Log, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                         AcceptsReturn="True" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="muted" Text="{Binding Status}" VerticalAlignment="Center"/>
+                  <Button Grid.Column="1" IsVisible="{Binding Running}" Content="{local:Tr 停止}" Command="{Binding StopCommand}"/>
+                  <Button Grid.Column="2" Classes="primary" Content="{local:Tr 收起日志}" Command="{Binding HideLogCommand}"/>
+                </Grid>
+              </Grid>
+            </Border>
+          </Border>
+          <Border x:Name="ToastPanel" Classes="glass" Background="{DynamicResource Sheet}" IsVisible="False" HorizontalAlignment="Center"
+                  IsHitTestVisible="False" VerticalAlignment="Bottom" Margin="20,0,20,30" Padding="18,12" MaxWidth="520">
+            <TextBlock Text="{Binding Toast}" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"/>
+          </Border>
+          <Border CornerRadius="11" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" IsHitTestVisible="False"/>
+        </Grid>
+      </Border>
+    </Grid>
+    <Border x:Name="WindowTools" Classes="glass" Background="{DynamicResource WindowControlShade}" HorizontalAlignment="Right" VerticalAlignment="Top" Height="48" Width="128" Padding="5">
+      <StackPanel Orientation="Horizontal" Spacing="4">
+        <Button Classes="icon" Width="36" Height="36" Command="{Binding ThemeCommand}" ToolTip.Tip="{local:Tr 切换日夜外观}" AutomationProperties.Name="{local:Tr 切换外观}">
+          <Grid>
+            <Path Classes="line" Width="24" Height="24" RenderTransform="scale(0.8)" Data="{StaticResource Sun}" IsVisible="{Binding Dark}"/>
+            <Path Classes="line" RenderTransform="scale(0.86)" Data="{StaticResource Moon}" IsVisible="{Binding !Dark}"/>
+          </Grid>
+        </Button>
+        <Button Classes="icon" Width="36" Height="36" Click="Minimize" ToolTip.Tip="{local:Tr 最小化}" AutomationProperties.Name="{local:Tr 最小化}">
+          <Path Classes="line" Data="M5,12 H19"/>
+        </Button>
+        <Button Classes="icon close" Width="36" Height="36" Click="ExitWindow" ToolTip.Tip="{local:Tr 关闭}" AutomationProperties.Name="{local:Tr 关闭}">
+          <Path Classes="line" Data="M5,5 L19,19 M19,5 L5,19"/>
+        </Button>
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>
