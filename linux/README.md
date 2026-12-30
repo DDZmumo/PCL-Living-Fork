@@ -1,8 +1,16 @@
 # PCL Living Fork · Avalonia 现代工作台
 
-这里是按上游第三、四阶段方案验证多平台现代界面的独立工程，暂时全部放在 `linux/`。三个宿主使用同一份 Avalonia 12.2.2 界面、.NET 10 后端及仓库的 PCLLF.Core 和 PCLLF.Agent.Core。当前实机测试平台为 Linux x64（glibc）。Windows x64 和 macOS ARM64 为跨编译预览，尚未完成桌面运行验收。上游原有 Windows 入口保持原样。
+这份预览以 `feature/shared-runtime-and-wpf-shells` 的 C# 应用层为基础。Linux、Windows 和 macOS 宿主共用 Avalonia 12.2.2 现代界面、.NET 10 和仓库里的 PCLLF.Core 与 PCLLF.Agent.Core。预览工程暂放在 `linux/`。当前实机测试平台为 Linux x64（glibc）。Windows x64 和 macOS ARM64 为跨编译预览，尚未完成桌面运行验收。上游原有 Windows 入口保持原样。
 
 仓库内的 [进度矩阵](docs/PHASE4-PROGRESS.md) 记录每一端的测试范围。Windows 预览宿主仅供验证共享现代界面，上游 Windows 双界面交付仍需后续接入经典界面。
+
+## 运行时边界
+
+- 三个入口负责选择窗口系统和渲染后端。Avalonia.Modern 创建一个 `DesktopRuntime`，页面从它读取当前目录和实例，提交选择、启动及取消操作。Avalonia.Shared 提供动画。
+- `Backend/DesktopRuntime.cs` 将桌面模型绑定到上游 `LauncherSession`。实例列表来自 `InstanceCatalogService`，目录切换、选择和过期扫描由 `InstanceSelectionApplicationService` 与 `LauncherSelection` 仲裁。每次启动绑定已选实例、有效游戏目录和本次启动设置。
+- `JavaCatalog` 执行 Java 探测，`LauncherTaskRegistry` 记录任务和取消状态。路径占用、启动及进程状态由同一会话管理。桌面适配层保留启动参数、试玩限制、日志脱敏、窗口标题和优先级处理。
+- 普通游戏目录遵循原有目录结构。上游 `InstalledGameService` 需要 `LauncherWorkspace` 创建的验证目录，预览不会给现有游戏目录补写 `.pcllf-headless` 标记。
+- `linux/Tests` 可在无图形环境运行。发布时 `package.py` 遍历每个宿主的运行时依赖，发现业务层间接引用 Avalonia 或宿主时会中止打包。
 
 ## 运行
 
@@ -74,11 +82,11 @@ bash linux/build.sh
 
 运行 `python3 linux/package.py` 一次发布三个预览宿主，也可传入 `--rid linux-x64`、`--rid win-x64` 或 `--rid osx-arm64` 生成单端包。脚本检查平台后端、运行时类型和各包中的共享程序集哈希，输出预览包及校验清单到 `linux/artifacts/`。已有发布目录可用 `--published 目录` 校验，目录结构为 `<目录>/<rid>/PCLLF/`。
 
-设置 `PCLLF_TEST_JAVA=/绝对路径/bin/java` 可额外实测 Java 17。设置 `PCLLF_CATALOG_TEST=1` 会连接 Mojang、Fabric 和 Modrinth 进行目录测试。打包脚本执行测试并生成 `linux/artifacts/PCLLF-linux-x64.tar.gz`，输出 SHA-256。构建产物用于本地验证，分发前应核对仓库许可和各依赖声明。
+设置 `PCLLF_TEST_JAVA=/绝对路径/bin/java` 可额外实测 Java 17。设置 `PCLLF_CATALOG_TEST=1` 会连接 Mojang、Fabric 和 Modrinth 进行目录测试。`bash linux/build.sh` 执行测试并生成 `linux/artifacts/PCLLF-linux-x64.tar.gz`，输出 SHA-256。构建产物用于本地验证，分发前应核对仓库许可和各依赖声明。
 
 ## 维护与验收
 
-App、Desktop.Windows、Desktop.MacOS 只负责选择平台与渲染后端。Avalonia.Modern 负责工作台、文件选择器和页面交互，Avalonia.Shared 提供动画。Backend 使用 Core 的 McVersion、OfflineLoginPolicy 和 SkinLibraryStore，Platform 提供系统目录、Java 位置、原生库选择及桌面能力。Linux 的陶瓦组件只在 Linux x64 上开放。账号页的「登录网络诊断」复用 Core 的 MicrosoftLoginNetwork，按需探测 Microsoft、Xbox 和 Minecraft 服务，无需登录。
+Backend 还使用 Core 的 McVersion、OfflineLoginPolicy 和 SkinLibraryStore。Platform 提供系统目录、Java 位置、原生库选择及桌面能力。Linux 的陶瓦组件只在 Linux x64 上开放。账号页的「登录网络诊断」复用 Core 的 MicrosoftLoginNetwork，按需探测 Microsoft、Xbox 和 Minecraft 服务，无需登录。
 
 界面回归需要 xdotool、xprop、ImageMagick 和 Python Pillow。workbench_x11.py 使用临时 XDG 目录和空白实例，不启动游戏、登录或创建房间。普通回归覆盖账号、设置和导航。联网回归按 125% 缩放访问 Mojang 和 Modrinth。外观回归检查人物预览、旋转、应用、重命名及还原。需要额外测试登录网络诊断时，为外观回归添加 `PCLLF_LOGIN_DIAGNOSTICS_UI=1`。
 

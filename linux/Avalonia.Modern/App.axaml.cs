@@ -3,7 +3,6 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using PCLLF.Desktop.Backend;
-using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Modern;
 
@@ -15,17 +14,13 @@ public sealed partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var data = WorkspaceData.Load();
-            PCLCS.LauncherText.Initialize(data.Language);
+            var runtime = DesktopRuntime.Load();
             var window = new MainWindow();
-            var java = new JavaDiscovery();
-            var session = new PCLCS.Applications.LauncherSession();
-            var vm = new Workbench(session, new InstanceService(), java, new GameLaunchService(session, java),
-                new Desktop(window), Preferences.Load(), data);
+            var vm = new Workbench(runtime, new Desktop(window));
             window.Bind(vm);
             window.Opened += async (_, _) => await vm.InitializeAsync();
             window.Closing += (_, e) => {
-                if (vm.Running || vm.Working || session.HasRunningGames || session.Tasks.HasActiveWork || session.Tasks.HasBlockingCommit)
+                if (vm.Running || vm.Working || runtime.HasActiveWork)
                 {
                     e.Cancel = true;
                     vm.Go(vm.Running ? Route.Home : Route.Tasks);

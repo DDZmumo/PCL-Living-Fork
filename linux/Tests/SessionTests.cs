@@ -105,6 +105,99 @@ public sealed class SessionTests : IDisposable
         Assert.False(session.IsCleaning);
     }
 
+    private sealed class Catalog(Func<string, CancellationToken, IReadOnlyList<Instance>> scan) : IInstanceService
+    {
+        public IReadOnlyList<Instance> Scan(string root, CancellationToken token) => scan(root, token);
+    }
+
+    [Fact]
+    public async Task DesktopSelectionBelongsToCoreAndSurvivesRebinding()
+    {
+        var other = new Instance(root, "alternate", "1.20.1", null);
+        Directory.CreateDirectory(other.Folder);
+        var catalog = new Catalog((_, _) => [game, other]);
+        var data = new WorkspaceData();
+        var runtime = new DesktopRuntime(new(root, "", true), data, session, catalog);
+        Assert.True(await runtime.RefreshAsync(default));
+        Assert.Equal(game.Folder, session.Selection.ReadSnapshot().InstancePath);
+        Assert.True(runtime.Select(other));
+        Assert.Equal(other.Folder, session.Selection.ReadSnapshot().InstancePath);
+        Assert.False(runtime.Select(other with { }));
+        using (var lease = session.Instances.TryReserve(PCLCS.InstanceOperation.Delete, other.Folder))
+        {
+            Assert.NotNull(lease);
+            Assert.False(runtime.Select(game));
+            Assert.False(runtime.ChangeRoot(Path.Combine(root, "different")));
+        }
+        // Recreating a view adapter must respect the shared selection even with new preferences.
+        var rebound = new DesktopRuntime(new(Path.Combine(root, "unused"), "", true), new(), session, catalog);
+        Assert.Equal(root, rebound.Root);
+        Assert.True(await rebound.RefreshAsync(default));
+        Assert.Same(other, rebound.Selected);
+        session.InitializeShell(ShellKind.Classic);
+        Assert.False(rebound.Select(game));
+        Assert.False(await rebound.RefreshAsync(default));
+        Assert.Equal(other.Folder, session.Selection.ReadSnapshot().InstancePath);
+    }
+
+    [Fact]
+    public async Task LateScanCannotReplaceNewerFolderOrSelection()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        string destination = Directory.CreateDirectory(Path.Combine(root, "new-root")).FullName;
+        var next = game with { Root = destination };
+        Directory.CreateDirectory(next.Folder);
+        var runtime = new DesktopRuntime(new(root, "", true), new(), session, new Catalog((folder, token) =>
+        {
+            if (folder == destination) return [next];
+            entered.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(10), token)) throw new TimeoutException();
+            return [game];
+        }));
+        var pending = runtime.RefreshAsync(default);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(runtime.ChangeRoot(destination));
+            Assert.True(await runtime.RefreshAsync(default));
+        }
+        finally { release.Set(); }
+        Assert.False(await pending);
+        Assert.Same(next, runtime.Selected);
+        Assert.Equal(next.Folder, session.Selection.ReadSnapshot().InstancePath);
+        Assert.False(runtime.Select(game));
+        Assert.DoesNotContain(root, runtime.Data.Folders);
+    }
+
+    [Fact]
+    public async Task DesktopLaunchReadsCommittedSelectionAndSnapshotsOverridesInCore()
+    {
+        var data = new WorkspaceData { WindowMode = 2 };
+        var local = data.For(game);
+        local.Memory = 3072;
+        local.Java = "/local/bin/java";
+        var runtime = new DesktopRuntime(new(root, "", true), data, session, new Catalog((_, _) => [game]),
+            new Probe(token =>
+            {
+                var lifetime = Assert.IsType<LaunchLifetime>(session.Launching);
+                var request = Assert.IsType<LaunchRequest>(lifetime.Request);
+                Assert.Equal("/local/bin/java", request.Java.Executable);
+                Assert.Equal(3072, request.MemoryMiB);
+                Assert.Equal((1040, 650), request.Window.Pixels());
+                Assert.Equal(game.Folder, request.Version.LogicalPath);
+                Assert.True(lifetime.RequestCancellation());
+                token.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("cancellation was lost");
+            }));
+        Assert.True(await runtime.RefreshAsync(default));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runtime.LaunchAsync("/other/bin/java", "Steve",
+            null, null, null, (1040, 650), new Progress<string>(), new Progress<LaunchProgress>(), default));
+        Assert.False(runtime.HasActiveWork);
+        Assert.False(session.Instances.IsAnyLocked);
+        Assert.False(File.Exists(Path.Combine(root, ".pcllf-headless")));
+    }
+
     private sealed class Probe(Func<CancellationToken, Task<JavaRuntime>> probe) : IJavaDiscoveryService
     {
         public Task<JavaRuntime> ProbeAsync(string path, CancellationToken token) => probe(token);

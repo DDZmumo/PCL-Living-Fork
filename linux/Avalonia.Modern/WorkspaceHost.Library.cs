@@ -20,10 +20,8 @@ public sealed partial class WorkspaceHost
 
     private async Task ChangeRoot(string path)
     {
-        if (!Path.IsPathFullyQualified(path)) { vm.Notify("请填写绝对路径。"); return; }
-        vm.Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         instanceFilter = "";
-        await vm.RefreshAsync();
+        await vm.ChangeFolderAsync(path);
     }
 
     private MenuItem Menu(string title, string path, Func<Task> action)

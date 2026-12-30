@@ -29,6 +29,32 @@ def sha(path):
     return h.hexdigest()
 
 
+def verify_dependencies(deps):
+    """Check the actual transitive runtime graph, including indirect references."""
+    target = deps["targets"][deps["runtimeTarget"]["name"]]
+    edges = {key.split("/", 1)[0]: set(row.get("dependencies", {})) for key, row in target.items()}
+    hosts = {entry for _, entry, *_ in HOSTS.values()}
+    native_ui = {"Avalonia.Win32", "Avalonia.Native", "Avalonia.Wayland", "Avalonia.X11"}
+    for root in ("PCLCS", "PCLLF.Agent.Core", "PCLLF.MMCC.Core", "PCLLF.Desktop.Platform",
+                 "PCLLF.Desktop.Backend", "PCLLF.Avalonia.Shared", "PCLLF.Avalonia.Modern"):
+        if root not in edges:
+            raise ValueError(f"Missing shared project in runtime graph: {root}")
+        seen, pending = set(), [root]
+        while pending:
+            current = pending.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            if current in hosts | native_ui or current.startswith(("PresentationFramework", "PresentationCore",
+                                                                    "PCLLF.WPF", "Microsoft.WindowsDesktop.App")):
+                raise ValueError(f"{root} depends on a desktop host or platform UI: {current}")
+            if not root.startswith("PCLLF.Avalonia.") and current.startswith(("Avalonia", "PCLLF.Avalonia.")):
+                raise ValueError(f"{root} has an unexpected frontend dependency: {current}")
+            if root in {"PCLCS", "PCLLF.Agent.Core", "PCLLF.MMCC.Core"} and current.startswith("PCLLF.Desktop."):
+                raise ValueError(f"{root} depends on a desktop adapter: {current}")
+            pending.extend(edges.get(current, set()) - seen)
+
+
 def verify(path, rid):
     _, entry, *specific = HOSTS[rid]
     files = {f.name for f in path.rglob("*") if f.is_file()}
@@ -47,6 +73,7 @@ def verify(path, rid):
     deps = json.loads((path / (entry + ".deps.json")).read_text(encoding="utf-8-sig"))
     if not deps["runtimeTarget"]["name"].endswith("/" + rid):
         raise ValueError(f"{rid} has a different runtime target")
+    verify_dependencies(deps)
     runtime = json.loads((path / (entry + ".runtimeconfig.json")).read_text(encoding="utf-8-sig"))["runtimeOptions"]
     if runtime["tfm"] != "net10.0" or ("includedFrameworks" in runtime) != (rid == "linux-x64"):
         raise ValueError(f"{rid} has an unexpected runtime mode")

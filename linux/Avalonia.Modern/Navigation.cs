@@ -95,7 +95,8 @@ public partial class Workbench
     public void Redraw() => PageUpdated?.Invoke();
     public void PickGame(Instance game, bool settings)
     {
-        Selected = game;
+        if (!runtime.Select(game)) { Notify("实例正忙或已失效，请稍后重新选择。"); return; }
+        CatalogChanged();
         Save();
         if (settings) Go(Route.Overview);
         else if (navigation.Previous is Route.Detail or Route.Install or Route.Link or Route.Join) Back();
@@ -166,14 +167,8 @@ public partial class Workbench
     {
         Data.Selections[root] = id;
         if (Root != root) { Save(); return; }
-        await RefreshAsync();
-        if (Root != root) return;
-        if (Versions.FirstOrDefault(g => g.Id == id) is { } instance)
-        {
-            Selected = instance;
-            Save();
-            if (Page is Route.Install or Route.Clone or Route.Tasks or Route.Detail) Home();
-        }
+        await RefreshCatalogAsync(id);
+        if (Root == root && Selected?.Id == id && Page is Route.Install or Route.Clone or Route.Tasks or Route.Detail) Home();
     }
 
     private Bitmap? skin;
@@ -220,7 +215,7 @@ public partial class Workbench
         if (Working) { Notify("请先等待当前任务结束。"); return; }
         lastFailure?.DismissFailure();
         lastFailure = null;
-        var current = job = new DesktopJob(session, title);
+        var current = job = runtime.CreateJob(title);
         JobTitle = title;
         JobDetail = "准备中…";
         Indeterminate = true;

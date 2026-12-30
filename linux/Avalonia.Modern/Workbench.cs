@@ -12,15 +12,14 @@ public partial class Workbench : ObservableObject
     public Func<(int Width, int Height)> LauncherSize { get; set; } = () => (1080, 660);
     public event Action<bool, int>? VisibilityRequested;
     public event Action? GameLogRequested;
-    private readonly PCLCS.Applications.LauncherSession session;
-    private readonly IInstanceService instances;
-    private readonly IJavaDiscoveryService discovery;
-    private readonly IGameLaunchService launcher;
+    private readonly DesktopRuntime runtime;
     private readonly IDesktopService desktop;
     private readonly Queue<string> lines = new();
     private CancellationTokenSource? launch;
 
-    [ObservableProperty] private string root;
+    public string Root => runtime.Root;
+    public Instance? Selected => runtime.Selected;
+    public IReadOnlyList<Instance> Versions => runtime.Versions;
     [ObservableProperty] private string javaPath;
     [ObservableProperty] private string player = "Steve";
     [ObservableProperty] private bool expanded;
@@ -34,22 +33,15 @@ public partial class Workbench : ObservableObject
     public string LaunchPercent => LaunchLevel.ToString("0%");
     [ObservableProperty] private string status = "正在检查本机环境…";
     [ObservableProperty] private string log = "";
-    [ObservableProperty] private IReadOnlyList<Instance> versions = [];
     [ObservableProperty] private IReadOnlyList<JavaRuntime> runtimes = [];
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanConfigure), nameof(GameName), nameof(GameDetail), nameof(LaunchLabel))]
-    private Instance? selected;
     [ObservableProperty] private JavaRuntime? selectedJava;
 
-    public Workbench(PCLCS.Applications.LauncherSession session, IInstanceService instances, IJavaDiscoveryService discovery, IGameLaunchService launcher,
-        IDesktopService desktop, Preferences settings, WorkspaceData data)
+    public Workbench(DesktopRuntime runtime, IDesktopService desktop)
     {
-        Data = data;
-        this.session = session;
-        this.instances = instances;
-        this.discovery = discovery;
-        this.launcher = launcher;
+        this.runtime = runtime;
         this.desktop = desktop;
-        root = settings.GameRoot;
+        Data = runtime.Data;
+        var settings = runtime.Settings;
         javaPath = settings.JavaPath;
         dark = settings.Dark;
         if (!string.IsNullOrWhiteSpace(settings.Player)) Player = settings.Player;
@@ -68,14 +60,7 @@ public partial class Workbench : ObservableObject
     void ApplyTheme() => Application.Current!.RequestedThemeVariant = Dark ? ThemeVariant.Dark : ThemeVariant.Light;
     public void Save()
     {
-        try
-        {
-            Data.ProfileName ??= Player;
-            Data.Expanded = Expanded;
-            if (Selected is { } current) Data.Selections[current.Root] = current.Id;
-            Data.Save();
-            new Preferences(Root, JavaPath, Dark, Data.ProfileName ?? "Steve").Save();
-        }
+        try { runtime.Save(JavaPath, Player, Dark, Expanded); }
         catch (Exception e) { Report("设置未保存 · " + e.Message); }
     }
 
@@ -105,8 +90,16 @@ public partial class Workbench : ObservableObject
         JavaPath = value.Path;
     }
 
-    partial void OnSelectedChanged(Instance? value)
+    private void CatalogChanged()
     {
+        OnPropertyChanged(nameof(Root));
+        OnPropertyChanged(nameof(Versions));
+        OnPropertyChanged(nameof(Selected));
+        OnPropertyChanged(nameof(CanConfigure));
+        OnPropertyChanged(nameof(GameName));
+        OnPropertyChanged(nameof(GameDetail));
+        OnPropertyChanged(nameof(LaunchLabel));
+        var value = Selected;
         if (value != null && Data.JavaPriority is { Count: > 0 } && Runtimes.FirstOrDefault(j => j.Supports(value.Java)) is { } preferred)
             SelectedJava = preferred;
         ApplyGamePreferences();
@@ -125,10 +118,11 @@ public partial class Workbench : ObservableObject
         LoadAvatar(profile.Skin);
     }
 
-    partial void OnRootChanged(string value)
+    public async Task ChangeFolderAsync(string path)
     {
-        Selected = null;
-        Versions = [];
+        if (!runtime.ChangeRoot(path)) { Notify("请先等待当前实例操作结束。"); return; }
+        CatalogChanged();
+        await RefreshAsync();
     }
 
     [RelayCommand]
@@ -137,8 +131,7 @@ public partial class Workbench : ObservableObject
         try
         {
             if (await desktop.PickFolderAsync() is not { } path) return;
-            Root = path;
-            await RefreshAsync();
+            await ChangeFolderAsync(path);
         }
         catch (Exception e) { Report("请手动输入目录 · " + e.Message); }
     }
@@ -150,40 +143,33 @@ public partial class Workbench : ObservableObject
         catch (Exception e) { Report(e.Message); }
     }
 
-    private int scanRevision;
     private CancellationTokenSource? scanningRoot;
     [RelayCommand]
-    public async Task RefreshAsync()
+    public Task RefreshAsync() => RefreshCatalogAsync();
+
+    private async Task RefreshCatalogAsync(string? preferred = null)
     {
-        var folder = Root;
-        var request = ++scanRevision;
         scanningRoot?.Cancel();
         using var scan = CancellationTokenSource.CreateLinkedTokenSource(Lifetime.Token);
         scanningRoot = scan;
         Scanning = true;
         try
         {
-            var result = await Task.Run(() => instances.Scan(folder, scan.Token), scan.Token);
-            scan.Token.ThrowIfCancellationRequested();
-            if (Root != folder || request != scanRevision) return;
-            var last = Selected?.Id ?? Data.Selections.GetValueOrDefault(folder);
-            Versions = result;
-            if (!Data.Folders.Contains(folder)) Data.Folders.Add(folder);
-            Selected = InstanceService.InitialSelection(result, last);
+            if (!await runtime.RefreshAsync(scan.Token, preferred)) return;
+            CatalogChanged();
             Report(Selected?.Problem ?? (Selected == null ? "未找到实例，请检查游戏目录。" : "已识别游戏实例。"), Selected?.Problem != null);
             Save();
         }
         catch (OperationCanceledException) when (scan.IsCancellationRequested) { }
         catch (Exception e)
         {
-            if (request != scanRevision || Root != folder) return;
-            Versions = [];
-            Selected = null;
+            if (scanningRoot != scan) return;
+            CatalogChanged();
             Report(e.Message);
         }
         finally
         {
-            if (request == scanRevision)
+            if (scanningRoot == scan)
             {
                 scanningRoot = null;
                 Scanning = false;
@@ -206,9 +192,7 @@ public partial class Workbench : ObservableObject
     {
         try
         {
-            var detected = await Task.Run(() => discovery.DiscoverAsync(Lifetime.Token));
-            Data.JavaPriority ??= [];
-            Runtimes = detected.OrderBy(j => Data.JavaPriority.IndexOf(j.Path) is var rank && rank >= 0 ? rank : int.MaxValue).ToArray();
+            Runtimes = await runtime.DiscoverJavaAsync(Lifetime.Token);
             SelectedJava = Runtimes.FirstOrDefault(j => j.Path == JavaPath) ??
                 (JavaPath.Length == 0 ? Runtimes.FirstOrDefault(j => j.Supports(Selected?.Java ?? 17)) : null);
             if (JavaPath.Length == 0) Report($"需要 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}，请在 Java 设置中指定。");
@@ -236,7 +220,7 @@ public partial class Workbench : ObservableObject
         try
         {
             var path = JavaPath;
-            var java = await discovery.ProbeAsync(path, CancellationToken.None);
+            var java = await runtime.ProbeJavaAsync(path, Lifetime.Token);
             if (path != JavaPath) return;
             if (!java.Supports(Selected?.Java ?? 17)) { Report($"检测到 Java {java.Major} {java.Arch}，需要 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}。"); return; }
             Report($"Java {java.Major} {DesktopTarget.Current.JavaArch} 验证通过。", false);
@@ -252,21 +236,9 @@ public partial class Workbench : ObservableObject
         if (Running || Working) { Notify("请等待当前任务结束。"); return; }
         if (Scanning) return;
         if (Selected == null) { Go(Route.Install); return; }
-        if (Selected is not { Problem: null } game) { Instances(); return; }
-        var local = Data.For(game);
-        var path = string.IsNullOrWhiteSpace(local.Java) ? JavaPath : local.Java;
-        if (string.IsNullOrWhiteSpace(path)) { Go(Route.Java); return; }
-        var playerName = Player;
-        var (width, height) = Data.WindowMode switch
-        {
-            2 => LauncherSize(), 3 => (Data.WindowWidth, Data.WindowHeight), _ => (0, 0)
-        };
-        int memory = local.Memory != 0 ? local.Memory : !Data.AutomaticMemory ? Data.Memory :
-            (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (2 * 1024 * 1024), 768, 8192);
+        if (Selected.Problem != null) { Instances(); return; }
+        if (string.IsNullOrWhiteSpace(runtime.JavaPath(JavaPath))) { Go(Route.Java); return; }
         var visibility = Data.Visibility ?? (Data.Minimize ? 3 : 4);
-        var options = new LaunchOptions(memory, local.Fullscreen ?? Data.Fullscreen, Account, world, server,
-            Data.Information, Data.WindowTitle, Data.Priority, width, height,
-            Data.Profiles.FirstOrDefault(p => p.Name == playerName)?.Uuid, CheckMods, AutoFill);
         Living = false;
         Home();
         LaunchStep = 0;
@@ -334,7 +306,8 @@ public partial class Workbench : ObservableObject
                 try { writer.WriteLine(line); }
                 catch (IOException e) { Status = e.Message; }
             });
-            var code = await launcher.RunAsync(game, path, playerName, progress, stop.Token, options, stages);
+            var code = await runtime.LaunchAsync(JavaPath, Player, Account, world, server, LauncherSize(),
+                progress, stages, stop.Token);
             Report(code == 0 ? "游戏已退出。" : $"游戏异常退出（{code}），请查看日志。", code != 0);
             if (code != 0) LogVisible = true;
         }
