@@ -11,6 +11,7 @@ public sealed record Instance(string Root, string Id, string Version, string? Pr
     public Guid? ManagedId { get; init; }
     public string Folder => Path.Combine(Root, "versions", Id);
     public string? Fabric { get; init; }
+    public string? Logo { get; init; }
     public bool Isolated { get; init; }
     public int Java { get; init; } = 17;
     public bool HasDataDirectory => Problem == null && ManagedId == null;
@@ -56,7 +57,7 @@ public sealed class InstanceService : IInstanceService
                 : Inspect(root, entry.Id);
             found.Add(inspected with {
                 SelectedByCore = entry.Id == snapshot.SelectedId, StarredByCore = entry.Starred,
-                HiddenByCore = entry.Card == 1, ManagedId = entry.ManagedId
+                HiddenByCore = entry.Card == 1, ManagedId = entry.ManagedId, Logo = entry.Logo
             });
         }
         return found;

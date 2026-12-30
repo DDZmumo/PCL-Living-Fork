@@ -45,44 +45,23 @@ public sealed partial class WorkspaceHost
         var image = new Image { Source = Asset("NoIcon"), Width = size, Height = size, Stretch = Stretch.Uniform,
             Clip = new RectangleGeometry(new Rect(0, 0, size, size), size * .22, size * .22) };
         if (string.IsNullOrWhiteSpace(project.IconUrl)) return image;
-        Bitmap? owned = null;
-        CancellationTokenSource? pending = null;
-        image.DetachedFromVisualTree += (_, _) =>
+        ViewportImage.Load(image, token, async ct =>
         {
-            pending?.Cancel();
-            image.Source = Asset("NoIcon");
-            owned?.Dispose();
-            owned = null;
-        };
-        image.AttachedToVisualTree += async (_, _) =>
-        {
-            using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
-            pending = request;
-            var ct = request.Token;
             var url = project.IconUrl;
+            if (thumbnails.TryGetValue(url, out var cached)) return cached;
+            await iconSlots.WaitAsync(ct);
             try
             {
-                if (!thumbnails.TryGetValue(url, out var bytes))
-                {
-                    await iconSlots.WaitAsync(ct);
-                    try
-                    {
-                        var raw = await Downloads.ReadIcon(url, ct);
-                        bytes = await Task.Run(() => DecodeThumbnail(raw), ct);
-                        ct.ThrowIfCancellationRequested();
-                        if (thumbnails.Count >= 128) thumbnails.Remove(thumbnails.Keys.First());
-                        thumbnails[url] = bytes;
-                    }
-                    finally { iconSlots.Release(); }
-                }
+                if (thumbnails.TryGetValue(url, out cached)) return cached;
+                var raw = await Downloads.ReadIcon(url, ct);
+                var bytes = await Task.Run(() => DecodeThumbnail(raw), ct);
                 ct.ThrowIfCancellationRequested();
-                using var stream = new MemoryStream(bytes);
-                image.Source = owned = new Bitmap(stream);
+                if (thumbnails.Count >= 128) thumbnails.Remove(thumbnails.Keys.First());
+                thumbnails[url] = bytes;
+                return bytes;
             }
-            catch (OperationCanceledException) { }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
-            finally { if (pending == request) pending = null; }
-        };
+            finally { iconSlots.Release(); }
+        });
         return image;
     }
 

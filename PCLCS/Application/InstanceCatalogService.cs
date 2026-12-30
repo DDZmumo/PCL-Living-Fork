@@ -6,7 +6,11 @@ namespace PCLCS.Applications;
 
 /// <summary>Logical version-directory identity, independent of localized titles or the game directory.</summary>
 public sealed record InstanceCatalogEntry(string Id, string Name, int Card, int State, string? MinecraftVersion,
-    bool Starred, bool Managed, Guid? ManagedId);
+    bool Starred, bool Managed, Guid? ManagedId) {
+    // Resource metadata for local consumers. Keep the headless scan protocol free of private paths.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Logo { get; init; }
+}
 
 public sealed record InstanceCatalogSnapshot(string Root, string? SelectedId, IReadOnlyList<InstanceCatalogEntry> Instances);
 
@@ -28,11 +32,21 @@ public static partial class InstanceCatalogService {
                 var stamp = item.Config.ContextStamp;
                 entries.Add(new(Identity(item.PathVersion), item.Name, (int)card, item.StateCode,
                     item.StateCode == 0 ? null : item.Version.VanillaName, item.IsStar, item.UsesMmcBackend,
-                    item.UsesMmcBackend && stamp.InstanceId != Guid.Empty ? stamp.InstanceId : null));
+                    item.UsesMmcBackend && stamp.InstanceId != Guid.Empty ? stamp.InstanceId : null) { Logo = item.Logo });
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
         return new(selection.Folder, selection.Instance == null ? null : Identity(selection.Instance.PathVersion), entries.AsReadOnly());
+    }
+
+    /// <summary>Only the standard instance-owned logo is read, never a path supplied by Setup.ini.</summary>
+    public static byte[]? ReadLocalLogo(string version, CancellationToken token = default) {
+        token.ThrowIfCancellationRequested();
+        string path = Path.Combine(Identity(version), "PCL", "Logo.png");
+        MmcInstancePaths.EnsureNoLinks(path);
+        if (!File.Exists(path)) return null;
+        using var stream = LauncherWorkspace.OpenRegularFile(path);
+        return LauncherContentDownload.ReadImage(stream, token);
     }
 
     private static string Identity(string path) =>

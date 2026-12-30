@@ -35,6 +35,7 @@ public sealed partial class MainWindow : Window
     public void Bind(Workbench vm)
     {
         DataContext = vm;
+        PrimaryIcon.Child = Host.InstanceIcon(vm.Selected, 64);
         ConfigureMotion(vm);
         vm.Confirm = (title, message) => WorkspaceHost.ConfirmAsync(this, title, message);
         Window? output = null;
@@ -247,6 +248,7 @@ public sealed partial class MainWindow : Window
             switch (e.PropertyName)
             {
                 case nameof(vm.Expanded): rail.To(vm.Expanded ? 1 : 0, snap); break;
+                case nameof(vm.Selected): PrimaryIcon.Child = Host.InstanceIcon(vm.Selected, 64); break;
                 case nameof(vm.RailOffset): marker.To(vm.RailOffset, snap); break;
                 case nameof(vm.IsHome): home.To(vm.IsHome ? 1 : 0, snap); break;
                 case nameof(vm.Living):

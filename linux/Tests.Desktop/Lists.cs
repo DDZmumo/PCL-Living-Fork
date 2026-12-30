@@ -2,6 +2,8 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PCLLF.Modern;
@@ -66,7 +68,8 @@ internal static partial class Program
             }
         });
         await vm.RefreshAsync();
-        Check(vm.Versions.Count == 1000 && vm.Selected?.Id == game.Id, "catalog retained selection");
+        Check(vm.Versions.Count == 1000 && vm.Selected?.Id == game.Id,
+            $"catalog retained selection ({vm.Versions.Count}, {vm.Selected?.Id}, {vm.Status})");
         vm.Go(Route.Instances);
         await Task.Delay(450);
         var catalogs = window.GetVisualDescendants().OfType<ViewportList<Backend.Instance[]>>().ToArray();
@@ -75,6 +78,28 @@ internal static partial class Program
         Snapshot(window, "windows-instances");
         Console.WriteLine($"PASS 1000 instances, {created} initial row bindings");
         vm.Home();
+        var config = Directory.CreateDirectory(Path.Combine(game.Folder, "PCL")).FullName;
+        File.WriteAllText(Path.Combine(config, "Setup.ini"), "Logo:PCL\\Logo.png\nLogoCustom:True\n");
+        File.WriteAllBytes(Path.Combine(config, "Logo.png"), TestIcon());
+        await vm.RefreshAsync();
+        var custom = vm.Versions.Single(x => x.Id == game.Id);
+        Check(custom.Logo == @"PCL\Logo.png", "catalog local icon: " + custom.Logo);
+        var slot = window.FindControl<Border>("PrimaryIcon")!;
+        static bool HasIcon(Image image) => image.Source is Bitmap { PixelSize.Width: 48 };
+        await Until(() => slot.Child is Image image && HasIcon(image), "custom home icon");
+        Snapshot(window, "windows-home-custom");
+        vm.Go(Route.Instances);
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        var filter = window.GetVisualDescendants().OfType<TextBox>()
+            .Single(box => Avalonia.Automation.AutomationProperties.GetName(box) == PCLCS.LauncherText.Get("搜索实例、版本或加载器"));
+        filter.Text = custom.Label;
+        await Until(() => window.GetVisualDescendants().OfType<ViewportList<Backend.Instance[]>>()
+            .Any(c => c.GetVisualDescendants().OfType<Image>().Any(HasIcon)), "custom list icon");
+        vm.PickGame(custom, false);
+        vm.PickGame(vm.Versions.First(x => x.Id != game.Id), false);
+        await Task.Delay(350);
+        Check(slot.Child is Image current && !HasIcon(current), "home icon after switching instances");
+        Console.WriteLine("PASS custom instance logo in home and list, fallback after selection change");
 
         void Verify()
         {
@@ -87,5 +112,13 @@ internal static partial class Program
                 Check(row.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == name), "wrong row " + name);
             }
         }
+    }
+
+    private static byte[] TestIcon()
+    {
+        using var input = AssetLoader.Open(new Uri("avares://PCLLF.Avalonia.Modern/Assets/Egg.png"));
+        using var buffer = new MemoryStream();
+        input.CopyTo(buffer);
+        return buffer.ToArray();
     }
 }

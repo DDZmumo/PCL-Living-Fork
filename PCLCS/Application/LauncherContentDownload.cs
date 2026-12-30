@@ -72,15 +72,21 @@ public sealed class LauncherContentDownload
         try {
             DateTime written = File.GetLastWriteTimeUtc(path);
             using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            long length = file.Length;
-            if (length is <= 0 or > ImageBytes) return null;
-            var bytes = new byte[(int)length];
-            file.ReadExactly(bytes);
-            cancellation.ThrowIfCancellationRequested();
-            return (bytes, DateTime.UtcNow - written < TimeSpan.FromDays(7));
+            var bytes = ReadImage(file, cancellation);
+            return bytes == null ? null : (bytes, DateTime.UtcNow - written < TimeSpan.FromDays(7));
         } catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
             return null;
         }
+    }
+
+    internal static byte[]? ReadImage(FileStream file, CancellationToken cancellation)
+    {
+        long length = file.Length;
+        if (length is <= 0 or > ImageBytes) return null;
+        var bytes = new byte[(int)length];
+        file.ReadExactly(bytes);
+        cancellation.ThrowIfCancellationRequested();
+        return bytes;
     }
 
     public static void ValidateImageSize(int width, int height)

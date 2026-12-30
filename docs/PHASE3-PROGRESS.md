@@ -39,9 +39,16 @@ JDK 21 在目录名含表情时曾报告 URL 解码错误。目录改为中韩�
 
 ## A2 控件与列表
 
+对应提交 `5452f112`。
+
 沿用上面的 `avalonia-desktop` 命令。需要截图时先设置 `$env:PCLLF_AVA_EVIDENCE = "$PWD/linux/artifacts/ava36-shots"`。目录中包含 windows-home、windows-logs、windows-about、windows-mods、windows-instances 和 controls-light、controls-dark 七张 PNG。测试日志见 `artifacts/local-ci/Release-avalonia-desktop.log`。
 
 - [控件样例](../linux/Tests.Desktop/Gallery.cs) 使用实际工作台样式与 Shared 按钮、输入框和卡片。测试覆盖明暗主题热切换、焦点、键盘、校验、忙碌禁用、通知、动画反向及窗口关闭后停止回调。
 - [列表回归](../linux/Tests.Desktop/Lists.cs) 在隔离目录创建 4 个 fixture 和 996 个 sample 空 jar。Win32 在 200% 系统缩放下把请求的 1360 × 840 限制到 1295 × 815 逻辑像素。一次 Release 实测从进入模组页至首批布局为 416 ms，绑定 13 / 1000 行。输入 `sample-0` 后 55 ms，实际生成 13 / 996 行。这是本地桌面单次观测，不与离屏夹具换算速度比。
 - 滚动八次至末页，再连续输入三个筛选词，核对每个已生成行的文件名和原选实例。共 17 个容器、172 次绑定。另建 1000 个实例目录，经实际扫描，列表首屏共绑定 19 行。断言限制容器和绑定数，不以这台机器的毫秒数作为通过条件。
 - [ViewportList](../linux/Avalonia.Shared/ViewportList.cs) 复用外层容器，换行时重建其内容并释放上一行的控件。文件详情按需创建。通用弹窗、所有页面的键盘顺序和持续滚动时的帧耗时仍待验收。
+
+## A3 主页与实例图标
+
+- [实例目录](../PCLCS/Application/InstanceCatalogService.cs) 在本地快照附带已有的 Logo 元数据，不改变 Headless 的 JSON 输出。保留内置方块图标和实例自己的 `PCL/Logo.png`，不跟随任意绝对路径或外部网址。自定义图标经过链接、文件类型、长度、像素尺寸检查并在后台缩小。
+- [工作台](../linux/Avalonia.Modern/WorkspaceHost.Instances.cs) 在首页和列表复用同一控件。实例和项目缩略图仅在挂载时请求，脱离时释放，迟到结果不得覆盖新一行。Win32 已测试切换、延迟返回和重新挂载，新增 windows-home-custom.png。Kali 测试 133 项通过。未接入历史版本自定义路径和完整的资源图标库。

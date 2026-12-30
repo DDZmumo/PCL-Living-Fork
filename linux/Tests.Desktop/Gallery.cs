@@ -80,6 +80,7 @@ internal static partial class Program
             Check(popup.IsVisible, "confirmation panel");
             host.UpdateLayout();
             Snapshot(host, "controls-light");
+            await CheckRecycledImage(page);
             tabs.SelectedIndex = 1;
             motion.To(1);
             await Task.Delay(50);
@@ -93,5 +94,31 @@ internal static partial class Program
         await Task.Delay(200);
         Check(ticks == finished, "animation after detach");
         Console.WriteLine("PASS shared controls, live theme, keyboard, focus, validation, busy, notification, reverse and detach");
+    }
+
+    private static async Task CheckRecycledImage(StackPanel page)
+    {
+        var old = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var image = new Image { Width = 24, Height = 24 };
+        CancellationToken first = default;
+        int requests = 0;
+        ViewportImage.Load(image, default, ct =>
+        {
+            if (++requests != 1) return Task.FromResult<byte[]?>(TestIcon());
+            first = ct;
+            return old.Task;
+        });
+        Check(requests == 0, "unattached image requested");
+        page.Children.Add(image);
+        page.Children.Remove(image);
+        Check(first.IsCancellationRequested, "cancel image on detach");
+        page.Children.Add(image);
+        var current = image.Source;
+        Check(requests == 2 && current != null, "reattach loads new image");
+        old.SetResult(TestIcon());
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Check(ReferenceEquals(current, image.Source), "late icon must not overwrite a recycled row");
+        page.Children.Remove(image);
+        Check(image.Source == null, "clear image reference");
     }
 }

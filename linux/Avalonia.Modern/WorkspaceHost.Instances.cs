@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using PCLLF.UI.Shared;
@@ -34,6 +35,34 @@ public sealed partial class WorkspaceHost
             }, retryable: false, access: JobAccess.Delete(game));
     }
 
+    internal Image InstanceIcon(Instance? game, int size, CancellationToken lifetime = default)
+    {
+        var logo = game?.Logo?.Replace('\\', '/');
+        var fallback = game?.Problem != null ? "RedstoneBlock" : game?.Fabric != null ? "Fabric" : "Grass";
+        if (game?.Problem == null && logo?.StartsWith("Blocks/", StringComparison.Ordinal) == true &&
+            logo.EndsWith(".png", StringComparison.Ordinal) && logo[7..^4] is
+                "Anvil" or "CobbleStone" or "CommandBlock" or "Egg" or "Fabric" or "GoldBlock" or "Grass" or
+                "GrassPath" or "NeoForge" or "OptiFabric" or "RedstoneBlock" or "RedstoneLampOff" or "RedstoneLampOn")
+            fallback = logo[7..^4];
+        var image = new Image { Source = Asset(fallback), Width = size, Height = size };
+        RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.HighQuality);
+        if (game?.HasDataDirectory == true && string.Equals(logo, "PCL/Logo.png", StringComparison.OrdinalIgnoreCase))
+            ViewportImage.Load(image, lifetime, async ct =>
+            {
+                await iconSlots.WaitAsync(ct);
+                try
+                {
+                    return await Task.Run(() =>
+                    {
+                        var bytes = PCLCS.Applications.InstanceCatalogService.ReadLocalLogo(game.Folder, ct);
+                        return bytes == null ? null : DecodeThumbnail(bytes);
+                    }, ct);
+                }
+                finally { iconSlots.Release(); }
+            });
+        return image;
+    }
+
     private Control InstanceRow(Instance game, Action refresh)
     {
         var options = Data.For(game);
@@ -55,8 +84,8 @@ public sealed partial class WorkspaceHost
         foreach (var action in actions.Children) action.Width = action.Height = 30;
 
         var iconSize = tiles ? 42 : 34;
-        var image = new Image { Source = Asset(broken ? "RedstoneBlock" : game.Fabric != null ? "Fabric" : "Grass"),
-            Width = iconSize, Height = iconSize, Clip = new RectangleGeometry(new Rect(0, 0, iconSize, iconSize), 8, 8) };
+        var image = InstanceIcon(game, iconSize, Token);
+        image.Clip = new RectangleGeometry(new Rect(0, 0, iconSize, iconSize), 8, 8);
         var title = SingleLine(game.Id, tiles ? 16 : 14, true);
         var info = Hint(game.Problem ?? options.Notes);
         info.MaxLines = 1;

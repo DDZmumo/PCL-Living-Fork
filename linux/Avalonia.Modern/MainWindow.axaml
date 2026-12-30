@@ -151,7 +151,7 @@
                   </Grid>
                   <Grid x:Name="LaunchSlot" Grid.Row="1" ClipToBounds="True" IsVisible="{Binding !Launching}">
                     <StackPanel x:Name="PrimaryCard" VerticalAlignment="Center" RenderTransformOrigin="50%,100%">
-                      <Image Source="avares://PCLLF.Avalonia.Modern/Assets/Grass.png" Width="64" Height="64" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                      <Border x:Name="PrimaryIcon" HorizontalAlignment="Center" Width="64" Height="64"/>
                       <TextBlock Text="{Binding GameName}" MaxWidth="245" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="Medium" TextAlignment="Center" Margin="0,14,0,0"/>
                       <TextBlock IsVisible="{Binding !Launching}" Text="{Binding GameDetail}" MaxWidth="245" ToolTip.Tip="{Binding GameDetail}" Classes="muted" TextAlignment="Center" Margin="0,4,0,0"/>
                       <Button Classes="primary launch" Command="{Binding PlayCommand}" IsEnabled="{Binding !Scanning}" IsVisible="{Binding !Running}" Margin="0,21,0,0" ToolTip.Tip="{Binding AccountMethod}">

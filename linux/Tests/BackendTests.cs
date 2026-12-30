@@ -478,6 +478,23 @@ public sealed class BackendTests : IDisposable
     }
 
     [Fact]
+    public void CatalogExposesOnlyLocalLogoMetadataToDesktopAndBoundsThePayload()
+    {
+        Write("versions/1.20.1/PCL/Setup.ini", "Logo:PCL\\Logo.png\nLogoCustom:True\n");
+        var entry = Assert.Single(InstanceCatalogService.Scan(root).Instances);
+        Assert.Equal(@"PCL\Logo.png", entry.Logo);
+        Assert.DoesNotContain("Logo", System.Text.Json.JsonSerializer.Serialize(entry));
+        Assert.Equal(entry.Logo, Read().Logo);
+        Assert.Null(InstanceCatalogService.ReadLocalLogo(entry.Id));
+        Write("versions/1.20.1/PCL/Logo.png", "abc");
+        Assert.Equal("abc"u8.ToArray(), InstanceCatalogService.ReadLocalLogo(entry.Id));
+        using (var output = File.OpenWrite(Path.Combine(entry.Id, "PCL", "Logo.png")))
+            output.SetLength(LauncherContentDownload.ImageBytes + 1);
+        Assert.Null(InstanceCatalogService.ReadLocalLogo(entry.Id));
+        Assert.Throws<OperationCanceledException>(() => InstanceCatalogService.ReadLocalLogo(entry.Id, new(true)));
+    }
+
+    [Fact]
     public void BrokenAndInheritedVersionsDoNotBlockScan()
     {
         Write("versions/broken/broken.json", "{");
