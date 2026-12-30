@@ -10,12 +10,12 @@
                 <StackPanel x:Name="PanMain" Margin="25,10,25,10" Grid.IsSharedSizeScope="True"> <!-- 若显示多选模块则为 92 -->
                     <local:MySearchBox Margin="0,15" HintText="{lang:Tr '搜索 Mod 名称 / 描述 / 标签'}" x:Name="SearchBox" />
                     <local:MyCard Grid.Row="0" Margin="0,0,0,15" x:Name="PanManage">
-                        <WrapPanel Margin="15,15,0,0">
-                            <local:MyButton x:Name="BtnManageOpen" Height="35" MinWidth="110" Text="{lang:Tr '打开文件夹'}" Padding="13,0" Margin="0,0,15,15" ColorType="Highlight" />
-                            <local:MyButton x:Name="BtnManageInstall" Height="35" MinWidth="110" Text="{lang:Tr '从文件安装'}" Padding="13,0" Margin="0,0,15,15" />
-                            <local:MyButton x:Name="BtnManageDownload" Height="35" MinWidth="110" Text="{lang:Tr '下载新 Mod'}" Padding="13,0" Margin="0,0,15,15" />
-                            <local:MyButton x:Name="BtnManageSelectAll" Height="35" MinWidth="110" Text="{lang:Tr '全选'}" Padding="13,0" Margin="0,0,15,15" />
-                            <local:MyButton x:Name="BtnManageIndex" Height="35" MinWidth="110" Text="{lang:Tr '更新依赖索引'}" Padding="13,0" Margin="0,0,15,15" ToolTip="{lang:Tr '重新读取全部模组，并从下载平台获取依赖声明，一并保存到依赖树索引。'}" />
+                        <WrapPanel Margin="15,15,7,7">
+                            <local:MyButton x:Name="BtnManageOpen" Height="35" MinWidth="56" Text="{lang:Tr '打开文件夹'}" Padding="14,0" Margin="0,0,8,8" ColorType="Highlight" />
+                            <local:MyButton x:Name="BtnManageInstall" Height="35" MinWidth="56" Text="{lang:Tr '从文件安装'}" Padding="14,0" Margin="0,0,8,8" />
+                            <local:MyButton x:Name="BtnManageDownload" Height="35" MinWidth="56" Text="{lang:Tr '下载新 Mod'}" Padding="14,0" Margin="0,0,8,8" />
+                            <local:MyButton x:Name="BtnManageSelectAll" Height="35" MinWidth="56" Text="{lang:Tr '全选'}" Padding="14,0" Margin="0,0,8,8" />
+                            <local:MyButton x:Name="BtnManageIndex" Height="35" MinWidth="56" Text="{lang:Tr '更新依赖索引'}" Padding="14,0" Margin="0,0,8,8" ToolTip="{lang:Tr '重新读取全部模组，并从下载平台获取依赖声明，一并保存到依赖树索引。'}" />
                         </WrapPanel>
                     </local:MyCard>
                     <local:MyCard x:Name="PanListBack" VerticalAlignment="Top" Opacity="0" Margin="0,0,0,14" Title=" " MinHeight="55">

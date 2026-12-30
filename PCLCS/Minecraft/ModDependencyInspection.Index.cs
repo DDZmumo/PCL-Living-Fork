@@ -63,11 +63,30 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             public global::System.String DiskStamp;
             public global::System.Boolean Persisted;
         }
+        private enum Verification { Listing, Impact, Update }
         private class Inventory
         {
             public global::System.String Signature;
             public global::System.Collections.Generic.HashSet<global::System.String> Files = new global::System.Collections.Generic.HashSet<global::System.String>(global::System.StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, ArchiveStamp> Stamps = new(StringComparer.OrdinalIgnoreCase);
+            public bool HasChangeStamps;
+
+            public bool Matches(Document saved, Verification mode) {
+                // Old graph-only documents can still serve a list. A mutation
+                // preview must have per-file evidence before it reuses the graph.
+                if (mode == Verification.Listing && (!HasChangeStamps || saved.Archives is null)) return true;
+                return saved.Archives?.Count == Stamps.Count &&
+                    saved.Archives.All(archive => archive?.File?.Path is { } path &&
+                        Stamps.TryGetValue(path, out var stamp) && stamp.SameContent(archive.File));
+            }
+
+            public bool Unchanged(Inventory current) {
+                if (Signature != current.Signature) return false;
+                if (!HasChangeStamps && !current.HasChangeStamps) return true;
+                foreach (var (path, stamp) in Stamps)
+                    if (!current.Stamps.TryGetValue(path, out var latest) || !stamp.SameIdentity(latest)) return false;
+                return true;
+            }
         }
 
         private static global::System.String RootKey(global::System.String Root)
@@ -131,40 +150,54 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             }
         }
 
-        private static Index.Inventory Capture(global::System.String Root, TContext Context, global::System.Threading.CancellationToken Token)
+        private static Index.Inventory Capture(string Root, TContext Context, CancellationToken Token,
+            Verification mode = Verification.Listing)
         {
             var Result = new Index.Inventory();
             var Lines = new global::System.Collections.Generic.List<global::System.String>();
-            var Folders = new global::System.Collections.Generic.List<global::System.String>() { Index.RootKey(Root) };
-            if (((!(global::System.String.IsNullOrEmpty(Context.LegacyForgeVersionFolder))) && (global::System.Text.RegularExpressions.Regex.IsMatch(Context.LegacyForgeVersionFolder, "^[0-9.]+$"))))
-            {
-                Folders.Add(global::System.IO.Path.Combine(Index.RootKey(Root), Context.LegacyForgeVersionFolder));
-            }
-            foreach (var Folder in Folders)
+            foreach (var folder in ModFileDiscovery.Enumerate(Root, LegacyModFolder(Context), Token.ThrowIfCancellationRequested))
             {
                 Token.ThrowIfCancellationRequested();
-                if (!(global::System.IO.Directory.Exists(Folder)))
+                string folderKey = RootKey(folder.Path).ToUpperInvariant();
+                if (!folder.Exists)
                 {
-                    Lines.Add("missing|" + Folder.ToUpperInvariant());
+                    Lines.Add("missing|" + folderKey);
                     continue;
                 }
-                var Attributes = global::System.IO.File.GetAttributes(Folder);
-                Lines.Add((("directory|" + Folder.ToUpperInvariant()) + "|") + ((global::System.Int32)(Attributes & global::System.IO.FileAttributes.ReparsePoint)));
-                if (((global::System.Int32)(((Attributes & global::System.IO.FileAttributes.ReparsePoint))) != (0)))
-                    continue;
-                // Directory enumeration already returns size, timestamps and attributes on Windows.
-                foreach (var Info in new DirectoryInfo(Folder).EnumerateFiles()
-                    .Where(file => IsModFile(file.FullName)).OrderBy(file => file.FullName, StringComparer.OrdinalIgnoreCase))
+                Lines.Add("directory|" + folderKey + "|" + (folder.IsLink ? (int)FileAttributes.ReparsePoint : 0));
+                // A new link invalidates an old clean report, but must never reach the
+                // change-stamp reader or the archive reuse map.
+                foreach (string name in folder.LinkedFiles)
+                {
+                    Token.ThrowIfCancellationRequested();
+                    Lines.Add("link|" + name.ToUpperInvariant());
+                }
+                foreach (var Info in folder.Files)
                 {
                     Token.ThrowIfCancellationRequested();
                     global::System.String Key = FilePathKey(Info.FullName);
                     Result.Files.Add(Key);
-                    Result.Stamps.Add(Key, new ArchiveStamp { Path = Key, Length = Info.Length,
-                        LastWrite = Info.LastWriteTimeUtc.Ticks, Created = Info.CreationTimeUtc.Ticks,
-                        Reparse = (int)(Info.Attributes & FileAttributes.ReparsePoint) });
-                    Lines.Add((((((((Key.ToUpperInvariant() + "|") + Info.Length) + "|") + Info.LastWriteTimeUtc.Ticks) + "|") + Info.CreationTimeUtc.Ticks) + "|") + ((global::System.Int32)(Info.Attributes & global::System.IO.FileAttributes.ReparsePoint)));
+                    var stamp = new ArchiveStamp { Path = Key, Length = Info.Length,
+                        LastWrite = Info.LastWriteTimeUtc.Ticks, Created = Info.CreationTimeUtc.Ticks, Reparse = 0 };
+                    Result.Stamps.Add(Key, stamp);
+                    // Keep the persisted inventory signature compatible. A writer
+                    // can restore mtime and length without restoring NTFS ChangeTime.
+                    Lines.Add($"{Key.ToUpperInvariant()}|{stamp.Length}|{stamp.LastWrite}|{stamp.Created}|0");
+                    if (LocalResourceFileIdentity.TryReadByName(Info.FullName, out var identity)) {
+                        stamp.Change = identity.ChangeTime;
+                        stamp.Volume = identity.Volume;
+                        stamp.IdLow = identity.IdLow;
+                        stamp.IdHigh = identity.IdHigh;
+                    } else if (mode != Verification.Listing) {
+                        // Older Windows requires an attributes-only handle. Reserve
+                        // it for mutation previews rather than polling every list row.
+                        stamp.Change = ModArchiveChangeStamp.Read(Info.FullName);
+                    }
+                    Result.HasChangeStamps |= stamp.Change.HasValue;
+                    stamp.VerifyChange = mode == Verification.Update || mode == Verification.Impact && ArchiveEnabled(Key);
                 }
             }
+            Token.ThrowIfCancellationRequested();
             Result.Signature = Index.Digest(global::System.String.Join(global::Microsoft.VisualBasic.Constants.vbLf, Lines));
             return Result;
         }
@@ -371,7 +404,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             {
                 using (var Lease = new Index.IndexLease(Index.Digest(FileName.ToUpperInvariant()), Token))
                 {
-                    return InspectCore(Root, Context, Token, Force, FileName, false, out _);
+                    return InspectCore(Root, Context, Token, Force, FileName, Verification.Listing, out _);
                 }
             }
             finally
@@ -386,11 +419,11 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
         public static TReport InspectForImpact(string Root, TContext Context, CancellationToken Token = default)
         {
             Token.ThrowIfCancellationRequested();
-            return InspectCore(Root, Context, Token, false, IndexPath(Root, Context), true, out _);
+            return InspectCore(Root, Context, Token, false, IndexPath(Root, Context), Verification.Impact, out _);
         }
 
         internal static TReport InspectForUpdate(string root, TContext context, CancellationToken token) =>
-            InspectCore(root, context, token, false, IndexPath(root, context), true, out _, verifyChanges: true);
+            InspectCore(root, context, token, false, IndexPath(root, context), Verification.Update, out _);
 
         private static void Commit(string fileName, Document value, CancellationToken token, bool forImpact, string observedStamp)
         {
@@ -407,10 +440,12 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             recentPreview = fileName;
         }
 
-        private static TReport InspectCore(string Root, TContext Context, CancellationToken Token, bool Force, string FileName, bool ForImpact, out Document snapshot, bool verifyChanges = false)
+        private static TReport InspectCore(string Root, TContext Context, CancellationToken Token, bool Force, string FileName,
+            Verification mode, out Document snapshot)
         {
             using var access = new CacheAccess();
             snapshot = null;
+            bool readOnly = mode != Verification.Listing;
             string overridesFingerprint = FabricOverridesFingerprint(Context);
             for (global::System.Int32 Attempt = 0; Attempt <= 1; Attempt++)
             {
@@ -419,41 +454,32 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 Index.Inventory Before;
                 try
                 {
-                    Before = Index.Capture(Root, Context, Token);
+                    Before = Index.Capture(Root, Context, Token, mode);
                 }
                 catch (global::System.Exception ex) when (((ex is global::System.IO.IOException) || (ex is global::System.UnauthorizedAccessException)))
                 {
-                    return ScanRaw(Root, Context, Token, Force);
+                    return ScanRaw(Root, Context, Token, Force || readOnly);
                 }
                 Document Saved = null;
                 if (!Force)
                 {
-                    if (ForImpact && ImpactMemory.TryGetValue(FileName, out var Cached) && Cached.DiskStamp == ObservedStamp) {
+                    if (readOnly && ImpactMemory.TryGetValue(FileName, out var Cached) && Cached.DiskStamp == ObservedStamp) {
                         recentPreview = FileName;
                         Saved = JsonConvert.DeserializeObject<Document>(Cached.Json, JsonOptions);
                     }
                     else Saved = ReadDocument(FileName);
                 }
-                if (verifyChanges) {
-                    foreach (var stamp in Before.Stamps.Values) {
-                        Token.ThrowIfCancellationRequested();
-                        stamp.VerifyChange = true;
-                        stamp.Change = ModArchiveChangeStamp.Read(stamp.Path);
-                    }
-                }
-                if (Index.Valid(Saved, Root, Index.ParseScope(Context), Before) &&
-                    (!verifyChanges || Saved.Archives?.Count == Before.Stamps.Count &&
-                        Saved.Archives.All(archive => archive?.File?.Path is { } path &&
-                            Before.Stamps.TryGetValue(path, out var stamp) && stamp.SameContent(archive.File))))
+                if (Index.Valid(Saved, Root, Index.ParseScope(Context), Before) && Before.Matches(Saved, mode))
                 {
                     var Result = Saved.Tree;
                     Result.IndexHit = true;
                     Result.IndexArchivesReused = Before.Stamps.Count;
                     // Older snapshots still contain all declarations. Rebuild their derived
                     // graph once without reopening any JAR or changing the impact read-only policy.
-                    if (Result.SelectionRevision != CurrentSelectionRevision ||
+                    bool refresh = Result.SelectionRevision != CurrentSelectionRevision ||
                         Saved.FabricOverridesFingerprint != overridesFingerprint ||
-                        !JToken.DeepEquals(JObject.FromObject(Context), JObject.FromObject(Result.Context)))
+                        !JToken.DeepEquals(JObject.FromObject(Context), JObject.FromObject(Result.Context));
+                    if (refresh)
                     {
                         // Older online hints were resolved against Forge even for Fabric
                         // owners. Discard only those stale mappings, not the parsed jars.
@@ -466,15 +492,15 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                         Reevaluate(Result, Context, Token);
                         Result.IndexReevaluated = true;
                         Saved.FabricOverridesFingerprint = overridesFingerprint;
-                        Commit(FileName, Saved, Token, ForImpact, ObservedStamp);
                     }
                     else if (Saved.HasDerivedRequirements) {
                         Reevaluate(Result, Context, Token);
                         Result.IndexReevaluated = true;
                     }
                     else Result.Context = Context;
-                    if (((Index.Capture(Root, Context, Token).Signature ?? "") != (Before.Signature ?? "")))
+                    if (!Before.Unchanged(Index.Capture(Root, Context, Token, mode)))
                         continue;
+                    if (refresh) Commit(FileName, Saved, Token, readOnly, ObservedStamp);
                     Index.Bind(Result, Saved, FileName);
                     snapshot = Saved;
                     return Result;
@@ -483,7 +509,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 List<ArchiveSnapshot> Archives;
                 try { Tree = ScanIncremental(Root, Context, Token, Force, Before, Saved, out Archives); }
                 catch (InventoryChangedException) { continue; }
-                if (((Index.Capture(Root, Context, Token).Signature ?? "") != (Before.Signature ?? "")))
+                if (!Before.Unchanged(Index.Capture(Root, Context, Token, mode)))
                     continue;
                 if (Tree.IndexReadFailed)
                     return Tree;
@@ -497,7 +523,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                     Tree = Tree,
                     Archives = Archives
                 };
-                Commit(FileName, Value, Token, ForImpact, ObservedStamp);
+                Commit(FileName, Value, Token, readOnly, ObservedStamp);
                 Index.Bind(Tree, Value, FileName);
                 snapshot = Value;
                 return Tree;
@@ -520,7 +546,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 {
                     var Files = Index.Capture(Root, Tree.Context, Token);
                     var Current = Index.ReadDocument(Tree.IndexFile);
-                    if (!Index.Valid(Current, Root, Index.ParseScope(Tree.Context), Files) ||
+                    if (!Index.Valid(Current, Root, Index.ParseScope(Tree.Context), Files) || !Files.Matches(Current, Verification.Listing) ||
                         Current.Generation != Tree.IndexGeneration || Files.Signature != Tree.IndexFingerprint ||
                         Current.FabricOverridesFingerprint != FabricOverridesFingerprint(Tree.Context))
                         return;

@@ -8,6 +8,20 @@
 | M2 | 共用实例目录读取、分类、排序与候选选择。两个 Main 的发布和缓存与独立入口对照通过。同一份 DLL 已在 Windows 和 Linux 验证 | 继续核对不同文件系统上的运行结果 |
 | M3–M10 | 未实施。现有启动、登录、取消、安装与退出路径保留 | 先统一任务的取消请求、工作线程收尾与锁释放 |
 
+## Mac 开发机交接
+
+此分支在 [#263](https://github.com/DDZmumo/PCL-Living-Fork/pull/263) 的基础上包含开发机原有的 224 项改动。主线和本分支的代码归属有所不同。下文基线清单中的经典启动与工具箱历史链接指向 `3ee790ff`，当前分支由[经典 Main](../classic/modern/Main/PCLLF.Classic.csproj)链接[共享启动源码](../modern/Main/Modules/Minecraft/ModLaunch.cs)，两边保留各自的 `ModLaunch.Shell.cs`。经典 Presentation 也链接了[工具箱实现](../presentation/Pages/Auxiliary/LegacyToolboxPageRuntime.cs)。
+
+在 Mac 上使用 .NET 10 SDK、Git 和 Python 3，从仓库根目录验证无窗口入口。
+
+```sh
+git submodule update --init --recursive
+python3 scripts/Test-LocalCi.py --suite headless
+python3 scripts/Test-LocalCi.py --group foundation
+```
+
+接下来按[第一阶段](../PHASE1-WPF-DECOUPLING.md)的 M3 统一任务、取消和实例锁，按 M4–M10 继续迁移其他业务。[第二阶段](../PHASE2-WPF-SHELL-ISOLATION.md)再实现双 WPF 前端独立构建。Windows 的三种构建组合、窗口切换和资源验证仍需在 Windows 上运行。Mac 本机尚未验收。
+
 ## 工作区与基线
 
 - 在仓库指定的共享 `main` 工作区实施。开始时本地和远端为 `3ee790ff3d450f2a259200593214abf8a4e140b0`，已有 224 条工作区变更。下文的本地统计和历史回归保留当时的测量结果。PR 以该提交为父提交，只包含本轮文件和审查修复，不带入先前的工作区变更。干净检出的编译归属与本地统计的差异见[程序集清单](phase1/assemblies.md)。没有创建额外工作树或操作用户游戏目录。

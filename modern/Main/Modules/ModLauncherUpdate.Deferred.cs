@@ -41,9 +41,8 @@ public static partial class ModLauncherUpdate {
         LauncherDeferredUpdateSession.Invalidate();
         RefreshDeferredUpdateIndicator();
     }
-    private static void RefreshDeferredUpdateIndicator() => ModBase.RunInUi(() => {
-        ModMain.FrmMain?.RefreshGlassShell();
-    });
+    private static void RefreshDeferredUpdateIndicator() => ModBase.RunInUi(RefreshDeferredUpdateButton);
+
     internal static void ReopenDeferredUpdate() {
         var pending = ReadDeferredUpdate();
         if (pending is not null)

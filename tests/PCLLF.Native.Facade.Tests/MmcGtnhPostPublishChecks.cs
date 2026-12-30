@@ -53,7 +53,7 @@ internal static class MmcGtnhPostPublishChecks {
         string fixture = Path.Combine(Path.GetTempPath(), "PclNativeFacade-" + Guid.NewGuid().ToString("N")), nonce = Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(fixture); Program.ValidateRoot(fixture);
         File.WriteAllText(Path.Combine(proof, "owner.json"), JsonSerializer.Serialize(new { Kind="PCLLF.GtnhPostPublish", Root=proof, OriginalCase=original, Fixture=fixture, Nonce=nonce, Keep=true }));
-        string output = Path.Combine(fixture, "output"); Native.Call(typeof(Program), "CopyOutput", null, AppContext.BaseDirectory, output);
+        string output = Path.Combine(fixture, "output"); Program.CopyOutput(AppContext.BaseDirectory, output);
         var start = new ProcessStartInfo(Path.Combine(output, Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location) + ".exe")) { UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=fixture, RedirectStandardOutput=true, RedirectStandardError=true };
         foreach (string arg in new[] {Child,"--proof-root",proof,"--case-root",original,"--nonce",nonce,"--isolated","--fixture",fixture}) start.ArgumentList.Add(arg);
         using var child = Process.Start(start) ?? throw new IOException("Owned post-check child did not start.");

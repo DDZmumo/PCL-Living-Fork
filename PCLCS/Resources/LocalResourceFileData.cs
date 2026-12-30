@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
-using System.Linq;
+using System.Threading;
 using Microsoft.VisualBasic;
 using MeloongCore;
 using MeloongCore.Extensions;
@@ -16,6 +17,7 @@ public sealed class LocalResourceFileServices<TProject, TVersion>
     public Func<bool> HideUpdates = null!, DisableInstanceUpdates = null!;
     public Func<string, string> ReadHashCache = null!;
     public Action<string, string> WriteHashCache = null!;
+    public Action<IReadOnlyDictionary<string, string>, CancellationToken>? WriteHashCacheBatch;
     public Func<string, byte[]> ReadBytes = null!;
     public Func<string, Stream>? OpenFingerprintStream;
     public Func<string, string> Sha1 = null!;
@@ -24,7 +26,7 @@ public sealed class LocalResourceFileServices<TProject, TVersion>
 // Original LF LocalResourceFile.vb, LF f4aa0fae62c3ee8af24c81e61844c8fdd13c8983,
 // identical PCL 5ef81e490ae46b1100d61e33d0183094c7a80ca8; LF LICENCE.
 // Fixed CE 1a7653127d578efdb2a9388999a3fdc67d9e49d5 ModLocalComp.cs reviewed;
-// LF's FileInfo/cache key, mutable metadata and event timing remain authoritative.
+// LF's FileInfo, mutable metadata and event timing remain authoritative.
 public class LocalResourceFileData<TProject, TVersion>
     where TProject : ResourceProjectModelData where TVersion : ResourceVersionModelData {
     private readonly LocalResourceFileServices<TProject, TVersion> services;
@@ -40,8 +42,8 @@ public class LocalResourceFileData<TProject, TVersion>
                 extension.Equals(".litemod", StringComparison.OrdinalIgnoreCase);
         }
     }
-    public string EnabledName => File.Name.Replace(".disabled", "").Replace(".old", "");
-    public string EnabledFullName => $"{File.DirectoryName}\\{EnabledName}";
+    public string EnabledName => ModFileNames.EnabledPath(File.Name);
+    public string EnabledFullName => ModFileNames.EnabledPath(File.FullName);
     protected virtual void NotifyUpdated() { }
     private string? _Display, _Description;
     public string Display {
@@ -97,28 +99,123 @@ public class LocalResourceFileData<TProject, TVersion>
         if (json.ContainsKey("UpdateFile")) UpdateFile = services.ReadVersion((JObject)json["UpdateFile"]!);
     }
     public bool UpdateLocked => ResourceUpdateLocks.IsLocked(StorageKey);
-    public bool HasUpdate => UpdateFile is not null && !UpdateLocked && !services.HideUpdates() && !services.DisableInstanceUpdates();
+    public bool HasUpdate => UpdateFile is not null && !UpdateLocked && CanOfferUpdates();
+    public (bool Locked, bool HasUpdate) ReadUpdateStatus() {
+        bool locked = UpdateLocked;
+        return (locked, !locked && UpdateFile is not null && CanOfferUpdates());
+    }
+    private bool CanOfferUpdates() => !services.HideUpdates() && !services.DisableInstanceUpdates();
+    // Update preferences follow enable/disable renames. Fingerprints identify the
+    // actual file instead, including the case where both variants coexist.
+    private readonly object hashGate = new();
+    private LocalResourceFileIdentity? hashIdentity;
     private uint? _CurseForgeHash;
-    public uint CurseForgeHash => GetCurseForgeHash(null);
-    public uint GetCurseForgeHash(Func<bool>? canceled) {
-        if (canceled?.Invoke() == true) throw new OperationCanceledException();
-        if (_CurseForgeHash is uint known) return known;
-        string cacheKey = $"{EnabledFullName}-{File.LastWriteTime.ToLongTimeString()}-{File.Length}-C".GetStableHashCode().ToString();
-        if (uint.TryParse(services.ReadHashCache(cacheKey), out uint cached)) {
-            _CurseForgeHash = cached;
-            return cached;
-        }
-        uint hash = ReadFingerprint(canceled);
-        if (canceled?.Invoke() == true) throw new OperationCanceledException();
-        _CurseForgeHash = hash;
-        services.WriteHashCache(cacheKey, hash.ToString());
+    private string? _ModrinthHash;
+    private string? lookupHash;
+
+    private static bool ValidSha1(string? hash) {
+        if (hash is not { Length: 40 }) return false;
+        foreach (char digit in hash) if (!char.IsAsciiHexDigit(digit)) return false;
+        return true;
+    }
+
+    // An update belongs to the bytes used for online discovery, even if the file
+    // on disk has since been replaced. Never recompute this value on the UI thread.
+    public string UpdateSourceSha1(TVersion update) {
+        string? hash = lookupHash ?? ProjectVersion?.Hash;
+        if (hash is null || !ValidSha1(hash) || !ReferenceEquals(update, UpdateFile))
+            throw new IOException(LauncherText.Format("更新信息已变化，请重新检查更新：{0}", File.Name));
         return hash;
     }
-    private uint ReadFingerprint(Func<bool>? canceled) {
+
+    // A controlled enable/disable rename preserves display and lookup provenance,
+    // but the destination must establish its own file identity and hash caches.
+    public void CopyMetadataFrom(LocalResourceFileData<TProject, TVersion> source) {
+        lookupHash = source.lookupHash;
+        _Project = source._Project;
+        ProjectVersion = source.ProjectVersion;
+        _UpdateFile = source._UpdateFile;
+        OnlineDataLoaded = source.OnlineDataLoaded;
+        ChangelogUrls = [.. source.ChangelogUrls];
+        DeclaredModIds = source.DeclaredModIds;
+        _Display = source._Display;
+        _Description = source._Description;
+        _Version = source._Version;
+    }
+
+    // Both platform workers share a mutable FileInfo. Serialize its metadata refresh
+    // and the corresponding memory cache, never the content reads or INI operations.
+    private LocalResourceFileIdentity RefreshIdentity() {
+        var current = LocalResourceFileIdentity.Read(File);
+        if (!current.CanCache || hashIdentity is { } previous && previous != current) {
+            _CurseForgeHash = null;
+            _ModrinthHash = null;
+        }
+        hashIdentity = current;
+        return current;
+    }
+    private void VerifyIdentity(LocalResourceFileIdentity expected) {
+        if (RefreshIdentity() != expected) throw new IOException(LauncherText.Get("计算指纹时资源已变化。"));
+    }
+    internal string BeginOnlineLookup(LocalResourceHashBatch? batch = null) {
+        string hash = ReadModrinthHash(batch);
+        if (lookupHash is not null && lookupHash != hash) ClearOnlineMetadata();
+        lookupHash = hash;
+        return hash;
+    }
+    internal void ClearOnlineMetadata(string? currentHash = null) {
+        lookupHash = currentHash;
+        OnlineDataLoaded = false;
+        if (_Display == ProjectVersion?.Display) _Display = null;
+        if (_Version == ProjectVersion?.Version) _Version = null;
+        ProjectVersion = null;
+        ChangelogUrls = new();
+        _UpdateFile = null;
+        _Project = null;
+        NotifyUpdated();
+    }
+    // A network response belongs to the original lookup. A changed file is for
+    // the next scan, not a reason to rehash it and re-key an old response.
+    internal void VerifyModrinthHash(string expected) {
+        bool rehash;
+        string? actual;
+        lock (hashGate) {
+            rehash = !RefreshIdentity().CanCache;
+            actual = _ModrinthHash;
+        }
+        if (rehash) actual = ModrinthHash;
+        if (actual != expected) throw new IOException(LauncherText.Get("查询资源信息时文件已变化。"));
+    }
+    private void SaveHash(LocalResourceHashBatch? batch, string key, string value) {
+        if (batch is not null && services.WriteHashCacheBatch is { } write) batch.Add(write, key, value);
+        else services.WriteHashCache(key, value);
+    }
+    public uint CurseForgeHash => GetCurseForgeHash(null);
+    public uint GetCurseForgeHash(Func<bool>? canceled) => ReadCurseForgeHash(canceled, null);
+    internal uint ReadCurseForgeHash(Func<bool>? canceled, LocalResourceHashBatch? batch) {
+        if (canceled?.Invoke() == true) throw new OperationCanceledException();
+        LocalResourceFileIdentity identity;
+        lock (hashGate) {
+            identity = RefreshIdentity();
+            if (_CurseForgeHash is uint known) return known;
+        }
+        string? cacheKey = identity.CanCache ? identity.CacheKey('C') : null;
+        bool hit = uint.TryParse(cacheKey is null ? null : services.ReadHashCache(cacheKey),
+            NumberStyles.None, CultureInfo.InvariantCulture, out uint hash);
+        if (!hit) hash = ReadFingerprint(identity.Path, canceled);
+        if (canceled?.Invoke() == true) throw new OperationCanceledException();
+        lock (hashGate) {
+            VerifyIdentity(identity);
+            if (identity.CanCache) _CurseForgeHash = hash;
+        }
+        if (!hit && cacheKey is not null) SaveHash(batch, cacheKey, hash.ToString(CultureInfo.InvariantCulture));
+        return hash;
+    }
+    private uint ReadFingerprint(string path, Func<bool>? canceled) {
         // MurmurHash2 needs the filtered length before its first word. Rewind the
         // same handle when possible, keeping only the unfinished word across reads.
-        Stream Open() => services.OpenFingerprintStream?.Invoke(File.FullName) ??
-            new MemoryStream(services.ReadBytes(File.FullName), writable: false);
+        Stream Open() => services.OpenFingerprintStream?.Invoke(path) ??
+            new MemoryStream(services.ReadBytes(path), writable: false);
         using Stream source = Open();
         long start = source.CanSeek ? source.Position : 0;
         long? expected = source.CanSeek ? source.Length - start : null;
@@ -135,7 +232,7 @@ public class LocalResourceFileData<TProject, TVersion>
                 for (int i = 0; i < count; i++)
                     if (buffer[i] is not (9 or 10 or 13 or 32)) filtered++;
             }
-            if (expected.HasValue && length != expected.Value) throw new IOException("读取资源时文件长度发生变化。");
+            if (expected.HasValue && length != expected.Value) throw new IOException(LauncherText.Get("读取资源时文件长度发生变化。"));
             uint hash = 1U ^ checked((uint)filtered), word = 0;
             int shift = 0;
             if (source.CanSeek) source.Position = start;
@@ -155,7 +252,7 @@ public class LocalResourceFileData<TProject, TVersion>
                     shift = 0;
                 }
             }
-            if (length != 0 || filtered != 0) throw new IOException("计算指纹时资源已变化。");
+            if (length != 0 || filtered != 0) throw new IOException(LauncherText.Get("计算指纹时资源已变化。"));
             if (shift != 0) hash = unchecked((hash ^ word) * 0x5BD1E995U);
             return Finish(hash);
         } finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer); }
@@ -187,18 +284,23 @@ public class LocalResourceFileData<TProject, TVersion>
             return Finish(h);
         }
     }
-    private string? _ModrinthHash;
-    public string ModrinthHash {
-        get {
-            if (_ModrinthHash is null) {
-                string cacheKey = $"{EnabledFullName}-{File.LastWriteTime.ToLongTimeString()}-{File.Length}-M".GetStableHashCode().ToString();
-                string cached = services.ReadHashCache(cacheKey);
-                if (cached != "") { _ModrinthHash = cached; return _ModrinthHash; }
-                _ModrinthHash = services.Sha1(File.FullName);
-                services.WriteHashCache(cacheKey, _ModrinthHash);
-            }
-            return _ModrinthHash;
+    public string ModrinthHash => ReadModrinthHash(null);
+    private string ReadModrinthHash(LocalResourceHashBatch? batch) {
+        LocalResourceFileIdentity identity;
+        lock (hashGate) {
+            identity = RefreshIdentity();
+            if (_ModrinthHash is { } known) return known;
         }
+        string? cacheKey = identity.CanCache ? identity.CacheKey('M') : null;
+        string hash = cacheKey is null ? "" : services.ReadHashCache(cacheKey);
+        bool hit = ValidSha1(hash);
+        if (!hit) hash = services.Sha1(identity.Path);
+        lock (hashGate) {
+            VerifyIdentity(identity);
+            if (identity.CanCache) _ModrinthHash = hash;
+        }
+        if (!hit && cacheKey is not null) SaveHash(batch, cacheKey, hash);
+        return hash;
     }
     public override string ToString() => File.FullName;
     public override bool Equals(object? obj) => obj is LocalResourceFileData<TProject, TVersion> target && PathUtils.IsSame(File.FullName, target.File.FullName);

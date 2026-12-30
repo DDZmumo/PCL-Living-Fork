@@ -70,8 +70,6 @@ public sealed class LegacyToolboxPageRuntime<TFile, TDownload, TSave, TCombo>
             Common.InUi(() =>
             {
                 if (Host.HasMain())
-                    Host.RefreshTaskButton(false);
-                if (Host.HasMain())
                     Host.RefreshTaskButton(true);
             });
             return true;

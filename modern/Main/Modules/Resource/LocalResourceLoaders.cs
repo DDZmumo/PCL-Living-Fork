@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net.Http;
-using System.Threading;
 using MeloongCore;
-using MeloongCore.Extensions;
 using Newtonsoft.Json.Linq;
 using PCLCS;
 using FileEngine = PCLCS.LocalResourceLoaderEngine<PCL.LocalResourceFile, PCL.ResourceProject, PCL.ResourceVersion>;
@@ -18,12 +15,38 @@ namespace PCL
         private readonly static FileEngine Engine = CreateResourceEngine();
         private static FileEngine CreateResourceEngine()
         {
-            return new FileEngine(new LocalResourceLoaderHost<PCL.LocalResourceFile, PCL.ResourceProject, PCL.ResourceVersion>() { ReadCompatibility = ReadCompatibility, CreateLocal = new Func<string, PCL.LocalResourceFile>(Path => new PCL.LocalResourceFile(Path)), CreateProject = new Func<JObject, PCL.ResourceProject>(Data => new PCL.ResourceProject(Data)), ReadVersion = PCL.ResourceVersion.FromPlatformJson, ProjectCache = new Func<Dictionary<string, PCL.ResourceProject>>(() => PCL.ResourceProject.Cache), Request = new Func<string, HttpMethod, string, string, JToken>((Url, Method, Body, ContentType) => PCL.ModDownload.DlModRequest(Url, Method, Body, ContentType)), StartThread = new Func<Action, string, Thread>((Work, Name) => PCL.ModBase.RunInNewThread(() => Work(), Name)), TempPath = new Func<string>(() => PCL.ModBase.PathTemp), DebugMode = new Func<bool>(() => PCL.ModBase.ModeDebug), CacheVersion = new Func<int>(() => Versions.LocalModCacheVersion), CurrentVersion = new Func<McVersion>(() => PCL.LauncherInstanceContext.Instance?.Version), IsUpdatingFolder = new Func<string, bool>(Path => PCL.PageInstanceMod.UpdatingInstanceModFolders.Contains(Path)), SetShowProgress = SetShowProgress, SetLoadText = SetLoadText, ReloadFolder = new Action(() => PCL.ModMain.FrmInstanceMod?.LoaderRun(PCL.ModLoader.LoaderFolderRunType.UpdateOnly)), StartOnline = new Action<List<PCL.LocalResourceFile>, JObject, McVersion>((Mods, Cache, Target) => LocalResourceOnlineLoader.Start((Mods, Cache, Target), IsForceRestart: true)), IsUpdateFilter = new Func<bool>(() => ((PCL.ModMain.FrmInstanceMod?.Filter)is { } arg1 ? arg1 == PCL.PageInstanceMod.FilterType.CanUpdate || arg1 == PCL.PageInstanceMod.FilterType.Duplicate : (bool? )null) ?? false), RefreshUi = new Action(() => PCL.ModBase.RunInUi(() => PCL.ModMain.FrmInstanceMod?.RefreshUI())), RefreshBars = new Action(() => PCL.ModBase.RunInUi(() => PCL.ModMain.FrmInstanceMod?.RefreshBars())), Info = new Action<string>(Message => Logger.Info(Message)), Warning = new Action<string>(Message => Logger.Warn(Message)), WarnQuiet = new Action<string>(Message => Logger.Warn(Message, LogBehavior.None)), Trace = new Action<Func<string>>(Message => Logger.Trace(Message)), Warn = new Action<Exception, string>((ErrorValue, Message) => Logger.Warn(ErrorValue, Message)) });
+            return new FileEngine(new LocalResourceLoaderHost<LocalResourceFile, ResourceProject, ResourceVersion>
+            {
+                ReadCompatibility = ReadCompatibility,
+                CreateLocal = path => new LocalResourceFile(path),
+                CreateProject = data => new ResourceProject(data),
+                ReadVersion = ResourceVersion.FromPlatformJson,
+                ProjectCache = () => ResourceProject.Cache,
+                Request = (url, method, body, contentType) => ModDownload.DlModRequest(url, method, body, contentType),
+                StartThread = (work, name) => ModBase.RunInNewThread(() => work(), name),
+                TempPath = () => ModBase.PathTemp,
+                DebugMode = () => ModBase.ModeDebug,
+                CacheVersion = () => Versions.LocalModCacheVersion,
+                CurrentVersion = () => LocalModPageRuntime.CurrentInstance?.Version,
+                IsUpdatingFolder = path => PageInstanceMod.UpdatingInstanceModFolders.Contains(path),
+                SetShowProgress = SetShowProgress,
+                SetLoadText = SetLoadText,
+                ReloadFolder = () => ModMain.FrmInstanceMod?.LoaderRun(ModLoader.LoaderFolderRunType.UpdateOnly),
+                StartOnline = (mods, cache, target) => LocalResourceOnlineLoader.Start((mods, cache, target), IsForceRestart: true),
+                IsUpdateFilter = () => ModMain.FrmInstanceMod?.Filter is PageInstanceMod.FilterType.CanUpdate or PageInstanceMod.FilterType.Duplicate,
+                RefreshUi = () => ModBase.RunInUi(() => ModMain.FrmInstanceMod?.RefreshUI()),
+                RefreshBars = () => ModBase.RunInUi(() => ModMain.FrmInstanceMod?.RefreshBars()),
+                Info = message => Logger.Info(message),
+                Warning = message => Logger.Warn(message),
+                WarnQuiet = message => Logger.Warn(message, LogBehavior.None),
+                Trace = message => Logger.Trace(message),
+                Warn = (error, message) => Logger.Warn(error, message)
+            });
         }
 
         private static LocalResourceCompatibilityContext ReadCompatibility()
         {
-            var Target = PCL.LauncherInstanceContext.Instance;
+            var Target = LocalModPageRuntime.CurrentInstance;
             if (Target is null) return null;
             return new LocalResourceCompatibilityContext {
                 Folder = System.IO.Path.Combine(Target.PathIndie, "mods"),
@@ -60,13 +83,19 @@ namespace PCL
 
         private static void LocalResourceFileLoad(PCL.ModLoader.LoaderTask<string, List<PCL.LocalResourceFile>> Loader)
         {
-            Engine.LoadFiles(new LocalResourceFileTask<PCL.LocalResourceFile>() { CreateCancellationToken = Loader.CreateCancellationToken, Input = new Func<string>(() => Loader.Input), IsCanceled = new Func<bool>(() => Loader.IsCanceled), SetOutput = new Action<List<PCL.LocalResourceFile>>(Value => Loader.Output = Value) });
+            Engine.LoadFiles(new LocalResourceFileTask<LocalResourceFile>
+            {
+                CreateCancellationToken = Loader.CreateCancellationToken,
+                Input = () => Loader.Input,
+                IsCanceled = () => Loader.IsCanceled,
+                SetOutput = value => Loader.Output = value
+            });
         }
 
         private static void LocalResourceOnlineLoad(PCL.ModLoader.LoaderTask<(List<PCL.LocalResourceFile> ModList, JObject Cache, McVersion Target), int> Loader)
         {
             Engine.LoadOnline(new LocalResourceOnlineTask<PCL.LocalResourceFile> {
-                Input = () => Loader.Input, OwnsSnapshot = true,
+                Input = () => Loader.Input, OwnsSnapshot = true, Cancellation = Loader.CreateCancellationToken(),
                 IsCanceled = () => Loader.IsCanceled, IsCanceledWithThread = Loader.IsCanceledWithThread
             });
         }

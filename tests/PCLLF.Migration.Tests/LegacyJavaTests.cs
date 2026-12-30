@@ -17,6 +17,7 @@ internal static class LegacyJavaTests {
         yield return ("java old settings migration restores UI on success malformed JSON and cancellation", () => RunChild("migration"));
         yield return ("java forced and automatic selection preserve checked cache order without fallback", () => RunChild("selection"));
         yield return ("java refresh uses the real worker wait cancellation and manual invalidation boundaries", () => RunChild("worker"));
+        yield return ("java concurrent misses reuse a refresh and cancel only the waiting selection", () => RunChild("concurrent"));
         yield return ("java Mojang parsing download plans and canceled waits retain cleanup semantics", () => RunChild("download"));
         yield return ("java auto-install verifies the exact downloaded runtime even if global discovery misses it", () => RunChild("installed"));
         yield return ("java cache reads historical Version objects without changing current JSON or failure recovery", () => RunChild("cache-format"));
@@ -38,6 +39,7 @@ internal static class LegacyJavaTests {
                     case "migration": Migration(fixture); break;
                     case "selection": Selection(fixture); break;
                     case "worker": Worker(fixture); break;
+                    case "concurrent": ConcurrentSelection(fixture); break;
                     case "download": Download(fixture); break;
                     case "installed": Installed(fixture); break;
                     case "cache-format": CacheFormat(fixture); break;
@@ -57,13 +59,7 @@ internal static class LegacyJavaTests {
 
     private static void RunChild(string key) => RunChildAsync(key).GetAwaiter().GetResult();
     private static async Task RunChildAsync(string key) {
-        string executable = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate the actual migration test executable.");
-        ProcessStartInfo start = new(executable) {
-            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true
-        };
-        if (string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase))
-            start.ArgumentList.Add(typeof(LegacyJavaTests).Assembly.Location);
-        start.ArgumentList.Add(ChildFlag); start.ArgumentList.Add(key);
+        var start = Program.CreateChildStartInfo([ChildFlag, key], redirectOutput: true);
         using Process child = new() { StartInfo = start };
         Require(child.Start(), "The Java compatibility child did not start.");
         Task<string> output = child.StandardOutput.ReadToEndAsync(), errors = child.StandardError.ReadToEndAsync();
@@ -300,6 +296,83 @@ internal static class LegacyJavaTests {
         Configs.JavaMigrated.Set(true, f.Owner.Config); f.Mode = 2;
         using CancellationTokenSource direct = new(); direct.Cancel();
         Throws<OperationCanceledException>(() => f.Engine.SelectOrDownloadJava(f.Owner, false, direct.Token));
+    }
+
+    private static void ConcurrentSelection(Fixture f) {
+        var range = ValueRange<Version>.ClosedOpen(new Version(17, 0), new Version(18, 0));
+        var found = f.CheckedJava("found", "17.0.2");
+        // Hold a stale read across another request's entire refresh, even if the
+        // second request is scheduled after the first has released the gate.
+        void ConcurrentMiss(Java? expectedFirst, Java? expectedSecond, int expectedScans = 1) {
+            using ManualResetEventSlim read = new(), resume = new();
+            int reads = 0, before = f.Starts;
+            void HoldOldList(PreviewGetEventArgs<ConcurrentList<Java>> _, IConfigProvider provider) {
+                if (Interlocked.Increment(ref reads) != 1) return;
+                read.Set();
+                Require(resume.Wait(5000), "Stale Java read timed out.");
+            }
+            Configs.JavaList.PreviewGet += HoldOldList;
+            Task<Java?> stale = Task.Run(() => f.Engine.SelectOrDownloadJava(range, false));
+            try {
+                Require(read.Wait(3000), "The concurrent selection did not read the old list.");
+                Equal(expectedFirst, f.Engine.SelectOrDownloadJava(range, false));
+            } finally {
+                Configs.JavaList.PreviewGet -= HoldOldList;
+                resume.Set();
+            }
+            Equal(expectedSecond, stale.GetAwaiter().GetResult());
+            Equal(expectedScans, f.Starts - before);
+        }
+        f.ReplaceWorker(() => Configs.JavaList.Set([found]));
+        ConcurrentMiss(found, found);
+
+        Configs.JavaList.Set([]);
+        f.ReplaceWorker(() => { });
+        ConcurrentMiss(null, null);
+        bool fail = true;
+        f.ReplaceWorker(() => {
+            if (fail) { fail = false; throw new IOException("Synthetic Java scan failure."); }
+            Configs.JavaList.Set([found]);
+        });
+        ConcurrentMiss(null, found, expectedScans: 2);
+
+        // The path can stay the same while the verified entry changes in place.
+        var old = new Java(found.Folder);
+        Require(old.CheckForDiscoveryAsync(default, (_, _) =>
+            Task.FromResult("openjdk version \"8.0.1\"\nos.arch = amd64")).Run(), "Cannot prepare old Java entry.");
+        old.available = true;
+        Configs.JavaList.Set([old]);
+        f.ReplaceWorker(() => Configs.JavaList.Get()![0] = found);
+        Require(ReferenceEquals(found, f.Engine.SelectOrDownloadJava(range, false)),
+            "Java path equality hid a replacement in the same catalogue.");
+
+        Configs.JavaList.Set([]);
+        f.ReplaceWorker(() => { });
+        int beforeRequest = f.Starts;
+        using ManualResetEventSlim requesting = new(), release = new(), queued = new();
+        using CancellationTokenSource canceled = new();
+        f.Host.RequestJson = _ => {
+            requesting.Set();
+            Require(release.Wait(5000), "Java index request timed out.");
+            return """{"windows-x64":{}}""";
+        };
+        Task<Java?> owner = Task.Run(() => f.Engine.SelectOrDownloadJava(range, true));
+        void ObserveRead(PreviewGetEventArgs<ConcurrentList<Java>> _, IConfigProvider provider) => queued.Set();
+        try {
+            Require(requesting.Wait(3000), "The first request did not reach the Java index.");
+            Configs.JavaList.PreviewGet += ObserveRead;
+            var waiting = Task.Run(() => f.Engine.SelectOrDownloadJava(range, true, canceled.Token));
+            Require(queued.Wait(3000), "The second request did not read the empty list.");
+            canceled.Cancel();
+            Throws<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult());
+            Require(!owner.IsCompleted, "Canceling the waiter interrupted the active Java request.");
+        } finally {
+            Configs.JavaList.PreviewGet -= ObserveRead;
+            release.Set();
+            owner.GetAwaiter().GetResult();
+        }
+        Equal(1, f.Starts - beforeRequest);
+        Equal("需要手动安装 Java", f.Messages.Single().Title);
     }
 
     private static void Download(Fixture f) {

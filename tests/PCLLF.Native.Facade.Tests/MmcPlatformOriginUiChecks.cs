@@ -1,7 +1,3 @@
-using System.Collections;
-using System.Collections.Immutable;
-using System.Reflection;
-using System.Windows;
 using System.Windows.Controls;
 using PCL;
 using PCLCS;
@@ -17,36 +13,42 @@ internal static class MmcPlatformOriginUiChecks {
         var first = new MmcPlatformReleaseDescriptor(ResourcePlatforms.Modrinth, "2:ProjectA", "ProjectA", "VersionA",
             new("sha512:" + new string('a', 128), "first.zip", "https://cdn.modrinth.com/first.zip", 12, new string('b', 40), new string('a', 128)), new string('c', 64));
         var second = first with { VersionId = "VersionB", File = first.File with { FileName = "second.zip", DownloadUrl = "https://cdn.modrinth.com/second.zip" } };
-        object selector = New("PCL.MmcPlatformReleaseSelectView", ImmutableArray.Create(first, second), "选择原包对应的发布文件", "");
-        var controls = (IList)Native.Get(selector, "Selections")!;
-        static RadioButton Choice(object? row) => (RadioButton)((Border)((Panel)row!).Children[0]).Child;
-        Native.Check(controls.Count == 2 && controls.Cast<object>().All(item => Choice(item).IsChecked == false) && Property(selector, "Selected") is null && !(bool)Property(selector, "CanConfirm")!,
+        var selector = new MmcPlatformReleaseSelectView([first, second], "选择原包对应的发布文件", "");
+        var controls = selector.Selections;
+        static RadioButton Choice(GlassDialogChoiceRow row) => (RadioButton)((Border)row.Children[0]).Child;
+        Native.Check(controls.Count == 2 && controls.All(item => Choice(item).IsChecked == false) && selector.Selected is null && !selector.CanConfirm,
             "The real platform selector preselected an ambiguous/equal-digest release file.");
-        var releasePort = Native.Static("PCL.MessageDialogPlatform", "VersionSelection", selector) ?? throw new IOException("Missing real release-dialog selection port.");
-        Native.Check(!((Func<bool>)Native.Get(releasePort, "HasSelection")!)(), "The actual modal accepted an unselected release.");
+        using var releaseDialog = Native.Dialog(new ModMain.MyMsgBoxConverter {
+            Title = "选择原包对应的发布文件", Button1 = "选择此发布文件", Button2 = "取消", ContentFactory = () => selector
+        });
+        var releaseConfirm = ((Button[])Native.Get(releaseDialog, "_buttons")!)[0];
+        Native.Check(!releaseConfirm.IsEnabled, "The actual modal accepted an unselected release.");
         Choice(controls[1]).IsChecked = true;
-        Native.Check(Equals(Property(selector, "Selected"), second) && (bool)Property(selector, "CanConfirm")!, "An explicit complete release file did not enable confirmation.");
-        Native.Check(((Func<bool>)Native.Get(releasePort, "HasSelection")!)(), "The actual modal ignored the explicit release selection.");
-        object single = New("PCL.MmcPlatformReleaseSelectView", ImmutableArray.Create(first), "选择文件", "");
-        Native.Check(Property(single, "Selected") is null && !(bool)Property(single, "CanConfirm")!, "A single hash candidate bypassed explicit selection.");
+        Native.Check(selector.Selected == second && selector.CanConfirm, "An explicit complete release file did not enable confirmation.");
+        Native.Check(releaseConfirm.IsEnabled, "The actual modal ignored the explicit release selection.");
+        var single = new MmcPlatformReleaseSelectView([first], "选择文件", "");
+        Native.Check(single.Selected is null && !single.CanConfirm, "A single hash candidate bypassed explicit selection.");
         string original = Path.Combine(files.Root, "original.zip"); File.WriteAllText(original, "Input form only; backend never consumes this inert file.");
-        object input = New("PCL.MmcPlatformOriginInputView", new MmcInstanceOrigin(new string('d', 64), "old-name.zip"));
-        Native.Check(!(bool)Property(input, "CanConfirm")!, "The real origin form began with implicit platform/project/version authority.");
-        var inputPort = Native.Static("PCL.MessageDialogPlatform", "VersionSelection", input) ?? throw new IOException("Missing real origin-form selection port.");
-        Native.Check(!((Func<bool>)Native.Get(inputPort, "HasSelection")!)(), "The actual modal accepted an incomplete origin form.");
-        ((TextBox)Native.Get(input, "OriginalZip")!).Text = original;
-        ((ComboBox)Native.Get(input, "Platform")!).SelectedIndex = 0;
-        ((TextBox)Native.Get(input, "ProjectId")!).Text = "ProjectA";
-        ((TextBox)Native.Get(input, "VersionId")!).Text = "VersionA";
-        Native.Check((bool)Property(input, "CanConfirm")!, "Complete explicit original/project/version fields did not enable reading release files.");
-        Native.Check(((Func<bool>)Native.Get(inputPort, "HasSelection")!)(), "The actual modal ignored the complete origin form.");
-        ((TextBox)Native.Get(input, "ProjectId")!).Text = "net.minecraftforge";
-        Native.Check(!(bool)Property(input, "CanConfirm")!, "An MMC UID was accepted as a stable platform project ID.");
-        ((TextBox)Native.Get(input, "ProjectId")!).Text = "123"; ((ComboBox)Native.Get(input, "Platform")!).SelectedIndex = 1;
-        ((TextBox)Native.Get(input, "VersionId")!).Text = "000456";
-        Native.Check(!(bool)Property(input, "CanConfirm")!, "A noncanonical CurseForge file ID was accepted.");
-        ((TextBox)Native.Get(input, "VersionId")!).Text = "456";
-        Native.Check((bool)Property(input, "CanConfirm")!, "The explicit CurseForge project/file fields did not enable selection.");
+        var input = new MmcPlatformOriginInputView(new MmcInstanceOrigin(new string('d', 64), "old-name.zip"));
+        Native.Check(!input.CanConfirm, "The real origin form began with implicit platform/project/version authority.");
+        using var inputDialog = Native.Dialog(new ModMain.MyMsgBoxConverter {
+            Title = "核实 MMC 平台来源", Button1 = "读取发布文件", Button2 = "取消", ContentFactory = () => input
+        });
+        var inputConfirm = ((Button[])Native.Get(inputDialog, "_buttons")!)[0];
+        Native.Check(!inputConfirm.IsEnabled, "The actual modal accepted an incomplete origin form.");
+        input.OriginalZip.Text = original;
+        input.Platform.SelectedIndex = 0;
+        input.ProjectId.Text = "ProjectA";
+        input.VersionId.Text = "VersionA";
+        Native.Check(input.CanConfirm, "Complete explicit original/project/version fields did not enable reading release files.");
+        Native.Check(inputConfirm.IsEnabled, "The actual modal ignored the complete origin form.");
+        input.ProjectId.Text = "net.minecraftforge";
+        Native.Check(!input.CanConfirm && !inputConfirm.IsEnabled, "An MMC UID was accepted as a stable platform project ID.");
+        input.ProjectId.Text = "123"; input.Platform.SelectedIndex = 1;
+        input.VersionId.Text = "000456";
+        Native.Check(!input.CanConfirm && !inputConfirm.IsEnabled, "A noncanonical CurseForge file ID was accepted.");
+        input.VersionId.Text = "456";
+        Native.Check(input.CanConfirm && inputConfirm.IsEnabled, "The explicit CurseForge project/file fields did not enable selection.");
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS mmc-platform-origin-views: genuine LF form and release controls require explicit project/version/file, including one or equal-digest candidates; no network or JVM.");
     }
@@ -81,6 +83,4 @@ internal static class MmcPlatformOriginUiChecks {
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS mmc-platform-origin-cancel-unstarted: actual Main Loader cancellation and late Start keep zero producers/requests and preserve source authority; no JVM or game.");
     }
-    private static object New(string name, params object?[] arguments) => Activator.CreateInstance(Native.Type(name), Native.Flags & ~BindingFlags.Static, null, arguments, null)!;
-    private static object? Property(object target, string name) => Native.Property(target.GetType(), name).GetValue(target);
 }

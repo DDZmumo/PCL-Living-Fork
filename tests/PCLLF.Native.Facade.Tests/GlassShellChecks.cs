@@ -22,6 +22,127 @@ namespace PCLLF.Native.Facade.Tests;
 // are deliberately covered by their separate integration/material checks.
 internal static class GlassShellChecks
 {
+    internal static void RefreshSchedule(FixtureEnvironment environment) =>
+        GlassWindowIntegrationChecks.Run(environment, instanceCheck: CheckRefreshSchedule);
+
+    private static void CheckRefreshSchedule(PCL.FormMain window, GlassLauncherView view, string root, Action<int> preview)
+    {
+        var shell = (PCL.GlassShellIntegration)Native.Get(window, "glassShell")!;
+        var timer = (System.Windows.Threading.DispatcherTimer)Native.Get(shell, "_refreshTimer")!;
+        bool wasEnabled = timer.IsEnabled;
+        var state = window.GlassPreviewState;
+        bool reveal = PCL.LauncherAppearanceSettings.HiddenForceShow;
+        object service = Native.Field(typeof(PCL.ModModpackMode), "Service").GetValue(null)!;
+        object host = Native.Get(service, "host")!;
+        var baseFolder = Native.Get(host, "BaseFolder");
+        int stateReads = 0, policyReads = 0;
+        bool requestDuringRefresh = false;
+        try {
+            // Drive real refresh passes deterministically, with the dispatcher still available to deliver events.
+            timer.Stop();
+            Native.Set(host, "BaseFolder", new Func<string>(() => { policyReads++; return root; }));
+            Native.Cache(PCL.ModModpackMode.SettingKey, false);
+            window.GlassPreviewState = () => {
+                stateReads++;
+                if (requestDuringRefresh) {
+                    requestDuringRefresh = false;
+                    shell.RequestPageRefresh();
+                }
+                return state();
+            };
+            shell.Refresh();
+            VisualAssetChecks.Drain();
+            int headers = shell.HeaderRefreshCount;
+            stateReads = 0;
+            for (int i = 0; i < 128; ++i) shell.Refresh();
+            Native.Check(stateReads == 128 && shell.HeaderRefreshCount == headers,
+                "Stable visibility must skip the header pass without suppressing page and progress updates.");
+
+            stateReads = 0;
+            for (int i = 0; i < 128; ++i) shell.RequestPageRefresh();
+            shell.Refresh();
+            VisualAssetChecks.Drain();
+            Native.Check(stateReads == 1, "A synchronous refresh replayed the already serviced notifications.");
+            stateReads = 0;
+            shell.RequestPageRefresh();
+            shell.Refresh();
+            int beforeNextRequest = -1;
+            window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Normal,
+                new Action(() => beforeNextRequest = stateReads));
+            shell.RequestPageRefresh();
+            VisualAssetChecks.Drain();
+            Native.Check(beforeNextRequest == 1 && stateReads == 2,
+                "The superseded callback consumed a newer request out of dispatcher order.");
+            stateReads = 0;
+            requestDuringRefresh = true;
+            shell.RequestPageRefresh();
+            VisualAssetChecks.Drain();
+            Native.Check(stateReads == 2, "A request made while reading page state did not get its own refresh.");
+
+            // The same wall-clock interval can contain multiple explicit refreshes.
+            // Only the readers participating in one pass may share a file check.
+            var fileExists = Native.Method(shell.GetType(), "WallpaperFileExists")
+                .CreateDelegate<Func<string, bool, bool>>(shell);
+            string probe = Path.Combine(root, "wallpaper-existence-probe");
+            bool shared = false;
+            window.GlassPreviewState = () => {
+                bool missing = !fileExists(probe, false);
+                File.WriteAllText(probe, "available");
+                shared = missing && !fileExists(probe, false);
+                return state();
+            };
+            shell.Refresh();
+            window.GlassPreviewState = state;
+            Native.Check(shared && fileExists(probe, false),
+                "Wallpaper status either repeated a file check or retained it beyond the current pass.");
+
+            var link = Part<Button>(view, "NavLink");
+            var favorites = Part<Button>(view, "NavFavorites");
+            Native.Cache("UiHiddenPageLink", true);
+            PCL.LauncherAppearanceSettings.HiddenForceShow = false;
+            PCL.LauncherAppearanceSettings.HiddenRefresh();
+            shell.Refresh();
+            Native.Check(link.Visibility == Visibility.Collapsed && shell.HeaderRefreshCount == headers + 1,
+                "The visibility revision did not refresh the header exactly once.");
+            PCL.LauncherAppearanceSettings.HiddenForceShow = true;
+            shell.Refresh();
+            Native.Check(link.Visibility == Visibility.Visible, "The temporary reveal did not invalidate the header.");
+
+            string path = PCLCS.ModpackPolicy.PathIn(root);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var policy = new PCLCS.ModpackPolicy { [PCLCS.PackFeature.Link] = PCLCS.PackAccess.Allow };
+            File.WriteAllText(path, policy.Serialize());
+            DateTime modified = File.GetLastWriteTimeUtc(path);
+            long length = new FileInfo(path).Length;
+            Native.Cache(PCL.ModModpackMode.ExportMarkerKey, true);
+            Native.Cache(PCL.ModModpackMode.SettingKey, true);
+            var refreshNavigation = Native.Method(shell.GetType(), "RefreshNavigation").CreateDelegate<Action>(shell);
+            refreshNavigation();
+            Native.Check(link.Visibility == Visibility.Visible && favorites.Visibility == Visibility.Collapsed,
+                "Pack restrictions were lost during a temporary reveal.");
+            headers = shell.HeaderRefreshCount;
+            policyReads = 0;
+            for (int i = 0; i < 32; ++i) refreshNavigation();
+            Native.Check(policyReads == 32 && shell.HeaderRefreshCount == headers,
+                $"32 unchanged navigation passes read the policy {policyReads} times and rebuilt {shell.HeaderRefreshCount - headers} headers.");
+            policy[PCLCS.PackFeature.Link] = PCLCS.PackAccess.Hidden;
+            policy[PCLCS.PackFeature.Favorites] = PCLCS.PackAccess.Allow;
+            File.WriteAllText(path, policy.Serialize());
+            File.SetLastWriteTimeUtc(path, modified);
+            refreshNavigation();
+            Native.Check(new FileInfo(path).Length == length && link.Visibility == Visibility.Collapsed &&
+                favorites.Visibility == Visibility.Visible && shell.HeaderRefreshCount == headers + 1,
+                "Navigation missed a same-size pack policy replacement with an unchanged file timestamp.");
+            Console.WriteLine("PASS 128 stable shell passes without header rebuilds, request coalescing and live pack policy changes.");
+        } finally {
+            window.GlassPreviewState = state;
+            PCL.LauncherAppearanceSettings.HiddenForceShow = reveal;
+            Native.Cache(PCL.ModModpackMode.SettingKey, false);
+            Native.Set(host, "BaseFolder", baseFolder);
+            if (wasEnabled) timer.Start();
+        }
+    }
+
     internal static void SystemWallpaperPoll(FixtureEnvironment environment)
     {
         var schedule = new PCL.GlassSystemWallpaper.PollSchedule();
@@ -1479,6 +1600,40 @@ internal static class GlassShellChecks
         motion.Snap(4);
         static Point Mid(Rect rect) => new(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2);
         static StackPanel Profile(FrameworkElement card) => (StackPanel)((Grid)((Grid)card.Tag).Children[0]).Tag;
+        Rect UuidBounds(int index, int front)
+        {
+            bool active = index == front;
+            var card = cards[index];
+            var copy = Descendants(card).OfType<Button>()
+                .Single(button => AutomationProperties.GetAutomationId(button) == "Account.CopyUuid");
+            var text = (TextBlock)copy.Content;
+            var footer = ((Grid)((Grid)card.Tag).Children[0]).Children.OfType<Decorator>()
+                .Single(item => item.IsAncestorOf(copy));
+            var edit = Descendants(card).OfType<Button>()
+                .SingleOrDefault(button => AutomationProperties.GetAutomationId(button) == "Account.EditUuid");
+            var label = Bounds(text, view);
+            var face = Bounds(card, view);
+            var row = Bounds(copy, view);
+            bool Visible(Button button) => button.IsVisible && button.Opacity > .01 &&
+                button.IsEnabled == active && button.IsHitTestVisible == active && button.ActualWidth > 0 && button.ActualHeight > 0;
+            Native.Check(Visible(copy) && text.IsVisible && text.Opacity > .99 && text.Text == "UUID  0000....0123"
+                && footer.Opacity > .99 && label.Width > 0 && label.Height > 0 && Contains(row, label)
+                && (!active || label.Left < face.Left + 24),
+                $"UUID text or copy command was clipped, hidden or incorrectly enabled on card {index}: {label} in {row}.");
+            Native.Check((edit == null) == (index == 3), "Only offline cards should have an edit command.");
+            if (edit != null)
+            {
+                var pencil = (FrameworkElement)edit.Content;
+                var icon = Bounds(pencil, view);
+                var button = Bounds(edit, view);
+                Native.Check(Visible(edit) && pencil.IsVisible && pencil.Opacity > .99 && icon.Width > 0 &&
+                    icon.Height > 0 && Contains(button, icon), $"Missing or disabled UUID edit command on card {index}.");
+                NoOverlap(row, button, "The UUID copy and edit targets overlap.");
+                row.Union(button);
+            }
+            Native.Check(Contains(face, row), $"UUID controls escaped their account card: {row} in {face}.");
+            return row;
+        }
         void CheckGeometry()
         {
             var size = cards[4].RenderSize;
@@ -1522,6 +1677,9 @@ internal static class GlassShellChecks
             }
             Native.Check(Bounds((FrameworkElement)Profile(cards[4]).Children[3], view).Bottom < center.Bottom - 22,
                 "The account action overlapped the UUID footer.");
+            Rect front = UuidBounds(4, 4);
+            NoOverlap(front, Bounds((FrameworkElement)Profile(cards[4]).Children[3], view),
+                "The account action covered a UUID command.");
             if (width < 1120) continue;
             double previousStrip = center.Width;
             Rect inner = center;
@@ -1543,17 +1701,21 @@ internal static class GlassShellChecks
                     foreach (int neighbor in new[] { 3, 5 })
                         NoOverlap(center, Bounds((FrameworkElement)Profile(cards[neighbor]).Children[0], view),
                             "The front card covered a neighbouring portrait.");
-                    // Each nearest neighbour shows its UUID on the edge the front card leaves exposed.
-                    static TextBlock Uuid(FrameworkElement card) => ((Grid)((Grid)card.Tag).Children[0]).Children
-                        .OfType<Decorator>().Select(footer => footer.Child).OfType<TextBlock>().Single(text => text.Text.StartsWith("UUID"));
-                    Rect front = Bounds(Uuid(cards[4]), view), before = Bounds(Uuid(cards[3]), view), after = Bounds(Uuid(cards[5]), view);
-                    Native.Check(front.Left < center.Left + 24 && before.Right <= center.Left && after.Left >= center.Right &&
-                        new[] { 3, 4, 5 }.All(index => ((FrameworkElement)Uuid(cards[index]).Parent).Opacity > .99),
-                        $"UUID footers must show on the front and nearest cards: {before} | {front} | {after}.");
+                    Rect before = UuidBounds(3, 4), after = UuidBounds(5, 4);
+                    Native.Check(before.Right <= center.Left && after.Left >= center.Right,
+                        $"The front card covered a UUID command: {before} | {center} | {after}.");
                 }
                 previousStrip = strip;
                 inner = b;
             }
+            // The left neighbour above was a read-only Microsoft card. Check the pencil on that side too.
+            motion.Snap(5);
+            Flush(window);
+            var leftOffline = UuidBounds(4, 5);
+            Native.Check(leftOffline.Right <= Bounds(cards[5], view).Left,
+                "The front card covered the left neighbour's UUID edit command.");
+            motion.Snap(4);
+            Flush(window);
         }
         motion.Snap(4.5);
         Flush(window);

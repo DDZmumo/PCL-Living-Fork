@@ -17,7 +17,8 @@ namespace PCL;
 /// </summary>
 internal sealed class GlassUpdateBanner : ContentControl
 {
-    private readonly TextBlock _title = new() { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _title = new() { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+        TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
 
     internal GlassUpdateBanner(Action updateAll, Action review, Action dismiss)
     {
@@ -35,15 +36,17 @@ internal sealed class GlassUpdateBanner : ContentControl
         badge.Children.Add(arrow);
 
         _title.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationText");
-        var reviewButton = GlassControls.Command("查看", review, size: GlassControls.Size.Compact);
-        reviewButton.Margin = new Thickness(0, 0, 6, 0);
-        var updateButton = GlassControls.Command("全部更新", updateAll, GlassControls.Tone.Primary, GlassControls.Size.Compact);
-        var dismissButton = GlassControls.Close("关闭模组更新提醒", reviewButton.Height, 12, dismiss);
+        var reviewButton = GlassControls.Command(LauncherText.Get("查看"), review, size: GlassControls.Size.Compact);
+        reviewButton.Margin = new Thickness(0, 0, GlassResourceToolbar.Gap, 0);
+        var updateButton = GlassControls.Command(LauncherText.Get("全部更新"), updateAll, GlassControls.Tone.Primary, GlassControls.Size.Compact);
+        var dismissButton = GlassControls.Close(LauncherText.Get("关闭模组更新提醒"), reviewButton.Height, 12, dismiss);
         dismissButton.Margin = new Thickness(4, 0, 0, 0);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 0, 0), Children = { reviewButton, updateButton, dismissButton } };
 
         var row = new Grid();
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -52,6 +55,18 @@ internal sealed class GlassUpdateBanner : ContentControl
         row.Children.Add(badge);
         row.Children.Add(_title);
         row.Children.Add(actions);
+        // Keep the heading readable instead of squeezing it between the badge and three controls.
+        row.SizeChanged += (_, args) => {
+            if (!args.WidthChanged) return;
+            bool stacked = args.NewSize.Width < actions.DesiredSize.Width + 156;
+            if (stacked == (Grid.GetRow(actions) == 1)) return;
+            Grid.SetColumnSpan(_title, stacked ? 2 : 1);
+            Grid.SetColumn(actions, stacked ? 0 : 2);
+            Grid.SetColumnSpan(actions, stacked ? 3 : 1);
+            Grid.SetRow(actions, stacked ? 1 : 0);
+            actions.HorizontalAlignment = HorizontalAlignment.Right;
+            actions.Margin = new Thickness(8, stacked ? 6 : 0, 0, 0);
+        };
 
         // The accent may change while this page stays loaded. Only the opacity ramp is fixed.
         var mask = new LinearGradientBrush { StartPoint = new Point(0, .5), EndPoint = new Point(1, .5) };
@@ -73,7 +88,9 @@ internal sealed class GlassUpdateBanner : ContentControl
     {
         Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (count <= 0) return;
-        _title.Text = $"{count} 个{subject}有可用更新";
+        _title.Text = count == 1
+            ? LauncherText.Format("1 个{0}有可用更新", subject)
+            : LauncherText.Format("{0} 个{1}有可用更新", count, subject);
         _title.ToolTip = _title.Text;
     }
 }

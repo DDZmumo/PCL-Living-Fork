@@ -28,26 +28,26 @@ internal static class ClassicAccountOps
     /// <summary>Reads the current account from the original login pages.</summary>
     internal static AccountIdentity ReadIdentity(PageLaunchLeft source)
     {
-        SkinSiteCharacter? siteCharacter = GlassSkinSites.Current(GlassSkinSites.Load());
+        var siteCharacter = GlassSkinSites.CurrentForDisplay();
         bool siteMode = siteCharacter is not null || InstanceLogin.Active.Method == ModLaunch.McLoginType.Auth;
         bool microsoft = !siteMode && (InstanceLogin.Active.Method == ModLaunch.McLoginType.Ms ||
             InstanceLogin.Active.Method == null && source.RadioLoginType5.Checked);
         bool microsoftSignedIn = MicrosoftSignedIn(source);
         string kind = siteMode ? "Auth" : microsoft ? "Ms" : "Legacy";
-        var skinRequest = siteCharacter is null ? LaunchPageRuntime.Skins.Input(kind) : LaunchPageRuntime.SkinSiteRequest(siteCharacter);
+        var skinRequest = siteCharacter?.Request ?? (siteMode ? new("", "") : LaunchPageRuntime.Skins.Input(kind));
         string name = kind == "Legacy" ? LaunchPageRuntime.Skins.OfflineAccountName() :
             siteCharacter != null || microsoft && microsoftSignedIn ? skinRequest.Name : "";
         ImageSource? avatar = string.IsNullOrWhiteSpace(name) ? null : LaunchPageRuntime.Avatar(kind, skinRequest);
-        string siteName = siteCharacter?.Site.Name ?? "";
+        string siteName = siteCharacter?.SiteName ?? "";
         string method = siteMode
             ? (siteName.Length > 0 ? siteName + " · " + LauncherText.Get("外置登录") : LauncherText.Get("外置登录账号"))
             : microsoft ? (microsoftSignedIn ? LauncherText.Get("正版账号 · Microsoft") : LauncherText.Get("正版账号 · 未登录")) : LauncherText.Get("离线账号");
         string shownName = string.IsNullOrWhiteSpace(name) ? "未登录" : name;
         string key = siteCharacter?.Key ?? string.Join("|", kind, shownName, method, skinRequest.Server, skinRequest.Id);
-        return new AccountIdentity(shownName, avatar, method, !string.IsNullOrWhiteSpace(name), key, microsoft, siteCharacter, name);
+        return new AccountIdentity(shownName, avatar, method, !string.IsNullOrWhiteSpace(name), key, microsoft, siteCharacter?.ToCharacter(), name);
     }
 
-    internal static bool SiteMode => InstanceLogin.Active.Method == ModLaunch.McLoginType.Auth || GlassSkinSites.CurrentForLaunch() is not null;
+    internal static bool SiteMode => InstanceLogin.Active.Method == ModLaunch.McLoginType.Auth || GlassSkinSites.CurrentForDisplay() is not null;
 
     internal static bool MicrosoftSignedIn(PageLaunchLeft source) =>
         ModMain.FrmLoginMsSkin is { } skin && source.PanLogin.Children.Contains(skin);

@@ -16,7 +16,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline> {
     private void ApplyResourceLayout() {
         View.CardList.Title = " ";
         if (View.SortHeader is not null) {
-            View.SortHeader.Margin = View.ToolbarWrapsContent ? new Thickness(4, 0, 4, 3) : new Thickness(15, 13, 15, 0);
+            View.SortHeader.Margin = View.ToolbarWrapsContent ? new Thickness(0, 0, 0, 3) : new Thickness(15, 13, 15, 0);
             View.PanFilter.Margin = new Thickness(0);
             View.PanResourceList.Margin = View.ToolbarWrapsContent ? new Thickness(4, 0, 4, 0) : new Thickness(20, 7, 18, 22);
         } else {
@@ -25,9 +25,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline> {
         }
         if (View.SortControl is not null) {
             View.SortControl.IsEnabled = true;
-            View.SortControl.ToolTip = Kind == 0
-                ? "选择排序方式：最后游玩时间（取 level.dat 的 LastPlayed，未知时间排在最后）或文件名。"
-                : "选择排序方式：添加时间（取本地创建时间，复制、解压和迁移可能改变它）或文件名。";
+            View.SortControl.ToolTip = SortToolTip;
         }
         RefreshResourceToolbar();
     }
@@ -42,12 +40,15 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline> {
             List<FrameworkElement> buttons = new[] { View.BtnOpenFolder.Element, View.BtnImportFile.Element,
                 View.BtnDownload.Element, View.BtnSelectAll.Element, View.BtnBackupAll.Element }
                 .Where(button => button.Visibility == Visibility.Visible).ToList();
+            // Measure the translated captions before assigning columns. A short label like
+            // Select all should not take as much space as a long installation command.
+            foreach (var button in buttons) button.Measure(new Size(double.PositiveInfinity, 35));
             int columns = 1;
             for (int candidate = Math.Min(buttons.Count, grid.ColumnDefinitions.Count); candidate >= 1; candidate--) {
                 double[] widths = new double[candidate];
                 for (int index = 0; index < buttons.Count; index++) {
                     FrameworkElement button = buttons[index];
-                    widths[index % candidate] = Math.Max(widths[index % candidate], button.MinWidth + button.Margin.Left + button.Margin.Right);
+                    widths[index % candidate] = Math.Max(widths[index % candidate], button.DesiredSize.Width);
                 }
                 if (widths.Sum() <= grid.ActualWidth) { columns = candidate; break; }
             }

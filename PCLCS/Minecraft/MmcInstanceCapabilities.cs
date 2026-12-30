@@ -30,6 +30,31 @@ public static class MmcInstanceCapabilities {
         if (!capability.Allowed) throw new InvalidOperationException(capability.RefusalReason);
     }
 
+    /// <summary>
+    /// Run a synchronous loose-mod operation for the instance selected by the caller.
+    /// On MMC the path alone is not sufficient. A different publication may now occupy it.
+    /// The callback must not dispatch to the UI, await work or change instance settings.
+    /// </summary>
+    public static void WithModWriteAccess(string versionRoot, IInstanceConfigProvider owner, Action<MmcInstancePaths?> write) {
+        owner.AssertAttached();
+        var observed = MmcInstanceInspector.Read(versionRoot);
+        var context = owner.ContextStamp;
+        if (observed.Management.CanUseLegacyBackend && context.Kind == MmcConfigurationContextKind.Unmanaged) {
+            write(null);
+            return;
+        }
+        if (!observed.IsConsistent || observed.Paths is not { } paths || observed.Definition is not { } definition ||
+            observed.PrimarySha256 is not { } sha || context.Kind != MmcConfigurationContextKind.Managed ||
+            context.InstanceId != definition.InstanceId)
+            throw new IOException(observed.Error ?? LauncherText.Get("实例管理信息已变化，请刷新实例后重试。"));
+
+        using var quiet = MmcConfigurationCoordinator.Quiesce(paths.InstanceRoot);
+        using var lease = MmcAdmissionGate.Acquire(paths.InstanceRoot, context.InstanceId, TimeSpan.Zero);
+        MmcInstanceHistoryStore.AssertCurrent(lease, context.InstanceId, definition.Generation, sha);
+        owner.AssertAttached();
+        write(MmcInstancePaths.Resolve(paths.InstanceRoot, paths.GameRootLeaf));
+    }
+
     /// <summary>Protect direct old file helpers when the destination is below a versions instance.</summary>
     public static void RequireLegacyContainingInstance(string path, string operation) {
         string absolute = Path.GetFullPath(path);

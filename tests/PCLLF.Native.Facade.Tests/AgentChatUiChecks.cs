@@ -11,6 +11,7 @@ using PCLLF.Wpf.Motion;
 using Microsoft.Extensions.AI;
 using PCLLF.Agent.Core.Bridges;
 using PCLLF.Agent.Core.Security;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -34,6 +35,7 @@ internal static class AgentChatUiChecks
             CheckCrashButton(field);
             CheckPreflightReview(field);
             CheckLiveText();
+            WithDispatcherContext(() => CheckPagedHistory(environment));
             Check(environment, false, 790, 524);
             Check(environment, true, 475, 394);
             Check(environment, true, 810, 560, wallpaper: true);
@@ -176,8 +178,9 @@ internal static class AgentChatUiChecks
         } catch (InvalidDataException) { }
     }
 
-    private sealed class PausedModel : IChatClient
+    private sealed class PausedModel(bool probeTool = false, bool ignoreCancellation = false) : IChatClient
     {
+        public readonly TaskCompletionSource Paused = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource First = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Second = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly System.Collections.Concurrent.ConcurrentQueue<string[]> Calls = new();
@@ -186,10 +189,24 @@ internal static class AgentChatUiChecks
         {
             Calls.Enqueue(messages.Where(m => m.Role == ChatRole.User).Select(m => m.Text).ToArray());
             int turn = Calls.Count;
+            if (probeTool) {
+                if (turn == 1) {
+                    yield return new ChatResponseUpdate(ChatRole.Assistant, "<think>private-reasoning</think>正在检查记录。");
+                    yield return new ChatResponseUpdate(ChatRole.Assistant, [new FunctionCallContent("private-call", "fixture_probe",
+                        new Dictionary<string, object?> { ["path"] = "private-argument" })]) { FinishReason = ChatFinishReason.ToolCalls };
+                } else {
+                    yield return new ChatResponseUpdate(ChatRole.Assistant, "<draft>private-draft");
+                    await First.Task.WaitAsync(cancellationToken);
+                    yield return new ChatResponseUpdate(ChatRole.Assistant, "</draft>检查完成。") { FinishReason = ChatFinishReason.Stop };
+                }
+                yield break;
+            }
             yield return new ChatResponseUpdate(ChatRole.Assistant, turn switch {
                 1 => "已检查实例目录。", 2 => "我会保留原来的配置。", _ => "已处理。" });
             if (turn == 1) {
-                await First.Task.WaitAsync(cancellationToken);
+                Paused.TrySetResult();
+                if (ignoreCancellation) await First.Task;
+                else await First.Task.WaitAsync(cancellationToken);
                 yield return new ChatResponseUpdate(ChatRole.Assistant, "共 2 个实例。");
             }
             if (turn == 2) await Second.Task.WaitAsync(cancellationToken);
@@ -200,6 +217,243 @@ internal static class AgentChatUiChecks
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
         public void Dispose() { }
+    }
+
+    private static void WithDispatcherContext(Action check)
+    {
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        try { check(); }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+    }
+
+    private static void CheckPagedHistory(FixtureEnvironment environment)
+    {
+        var history = new LauncherAgentChatHistoryStore(Path.Combine(environment.Root, "chat-paging"));
+        var medium = new AgentChatThreadRecord { Messages = Enumerable.Range(1, 59)
+            .Select(i => new AgentChatMessageRecord { Text = $"line {i}" }).ToList() };
+        medium.Messages.Insert(12, new() { Role = "assistant", ToolSummaries = ["mod_inspect"] });
+        medium.Messages.Insert(31, new() { Role = "assistant" });
+        history.SaveThread(medium);
+        var large = new AgentChatThreadRecord { Messages = Enumerable.Range(1, 1000)
+            .Select(i => new AgentChatMessageRecord { Text = $"message {i}" }).ToList() };
+        history.SaveThread(large);
+
+        using var view = new GlassAgentChatView(history);
+        var window = new Window { Width = 775, Height = 540, Content = view, Left = -24000, Top = -24000,
+            WindowStyle = WindowStyle.None, ShowActivated = false, ShowInTaskbar = false };
+        var rows = ((StackPanel)Native.Get(view, "_messagesPanel")!).Children;
+        var input = (TextBox)Native.Get(view, "_inputBox")!;
+        var scroll = view.Scroll;
+        double maxSubmitMs = 0;
+        bool AtBottom() => scroll.ScrollableHeight > 0 && Math.Abs(scroll.ScrollableHeight - scroll.VerticalOffset) < 2;
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Task Send(PausedModel model, string text) {
+            Native.Set(view, "_runtime", LauncherAgentRuntimeHost.CreateRuntime(model, new SessionScopedApprovalGate()));
+            Native.Set(view, "_runtimeConfig", LauncherAgentConfigStore.Current);
+            input.Text = text;
+            long start = Stopwatch.GetTimestamp();
+            var pending = (Task)Native.Call(view.GetType(), "SubmitInputAsync", view)!;
+            maxSubmitMs = Math.Max(maxSubmitMs, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            return pending;
+        }
+        try {
+            long started = Stopwatch.GetTimestamp();
+            window.Show();
+            VisualAssetChecks.Pump(() => view.IsHistoryReady && AtBottom(), "open recent messages only");
+            double initialMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            var threads = (List<AgentChatThreadRecord>)Native.Get(view, "_threads")!;
+            var original = threads.Single(t => t.Id == large.Id);
+            var next = threads.Single(t => t.Id == medium.Id);
+            int page = rows.Count - 1;
+            Native.Check(original.Messages.Count == 1000 && page is > 0 and <= 32 && rows[0] is Button &&
+                ((TextBox)((Border)rows[^1]).Child).Text == "message 1000", "The first page lost the newest bubble or replayed all history.");
+
+            scroll.ScrollToVerticalOffset(18);
+            VisualAssetChecks.Pump(() => Math.Abs(scroll.VerticalOffset - 18) < 1, "position history reader");
+            var anchor = (FrameworkElement)rows[1];
+            double top = anchor.TranslatePoint(default, scroll).Y;
+            Click((Button)rows[0]);
+            ((FrameworkElement)rows[^1]).MinHeight = 180; // Simultaneous output below the anchor.
+            VisualAssetChecks.Pump(() => rows.Count == 2 * page + 1 &&
+                Math.Abs(anchor.TranslatePoint(default, scroll).Y - top) < 1 &&
+                scroll.VerticalOffset > 180, "prepend a page without including output growth in the anchor");
+            scroll.ScrollToTop();
+            VisualAssetChecks.Pump(() => rows.Count == 3 * page + 1 && scroll.VerticalOffset > 1, "page automatically at the top");
+            Click((Button)rows[0]);
+            Native.Call(view.GetType(), "SelectThread", view, next);
+            VisualAssetChecks.Pump(AtBottom, "ignore pending anchor from another thread");
+            Native.Check(rows.Count == page + 1 && ((TextBox)((Border)rows[^1]).Child).Text == "line 59",
+                "Switching threads retained an old page or scroll operation.");
+
+            var model = new PausedModel();
+            var turn = Send(model, "continue here");
+            VisualAssetChecks.Pump(() => model.Calls.Count == 1 && AtBottom(), "start a live reply on a paged transcript");
+            Native.Check(next.Messages[^1].Text.Length == 0 && history.LoadAll().First().Messages[^1].Text == "（已停止生成）",
+                "The interrupted-turn status was absent on disk or appeared in the live reply.");
+            var live = rows[^1];
+            var request = new AgentApprovalRequest("mod_toggle", AgentApprovalTier.L1ScopedWrite, "fixture");
+            var decision = (Task<AgentApprovalDecision>)Native.Call(view.GetType(), "RequestApprovalOnUiAsync", view,
+                request, CancellationToken.None)!;
+            var approval = (FrameworkElement)Native.Get(view, "_approvalCard")!;
+            VisualAssetChecks.Pump(() => approval.IsVisible, "display approval while paging");
+            while (rows[0] is Button more) {
+                int previous = rows.Count;
+                Click(more);
+                VisualAssetChecks.Drain();
+                Native.Check(rows.Count > previous && rows.Count <= previous + page && ReferenceEquals(rows[^1], live) &&
+                    approval.IsVisible && !decision.IsCompleted, "Paging replaced a live bubble or its approval.");
+            }
+            Click((Button)Native.Get(view, "_denyApprovalBtn")!);
+            Native.Check(decision.IsCompletedSuccessfully && decision.Result.Outcome == AgentApprovalOutcome.Denied,
+                "Paged approval did not reach the waiting tool.");
+            model.First.SetResult();
+            VisualAssetChecks.Pump(() => turn.IsCompleted, "finish the live reply and its archive write");
+            turn.GetAwaiter().GetResult();
+            var users = rows.OfType<Border>().Select(row => row.Child).OfType<TextBox>().Select(box => box.Text);
+            Native.Check(rows.Count == 62 && users.SequenceEqual(next.Messages.Where(m => m.Role == "user").Select(m => m.Text)) &&
+                ReferenceEquals(live, rows[^1]) && next.Messages[^1].Text == "已检查实例目录。共 2 个实例。",
+                "Paging lost a tool-only message, exposed placeholders, or duplicated a reply.");
+            string file = (string)Native.Get(history, "HistoryFilePath")!;
+            Native.Check(LauncherAgentChatHistoryStore.ReadHistory(file, migrate: false)!.First().Messages
+                .Select(m => m.Text).SequenceEqual(next.Messages.Select(m => m.Text)), "A turn completed before its full archive was committed.");
+
+            void DeleteCurrent() {
+                var delete = (Task)Native.Call(view.GetType(), "DeleteConfirmedThreadAsync", view, next)!;
+                VisualAssetChecks.Pump(() => delete.IsCompleted, "delete a selected conversation");
+                delete.GetAwaiter().GetResult();
+            }
+            input.Text = "unsent draft";
+            using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                DeleteCurrent();
+                Native.Check(Native.Get(view, "_activeThread") == next && threads.Contains(next) &&
+                    input.IsEnabled && input.Text == "unsent draft" && ReferenceEquals(live, rows[^1]),
+                    "A rejected archive replacement removed a draft, thread or visible messages.");
+            }
+            DeleteCurrent();
+            Native.Call(view.GetType(), "SelectThread", view, next);
+            Native.Check(threads.Single() == original && Native.Get(view, "_activeThread") == original &&
+                history.LoadAll().Single().Id == original.Id, "A stale drawer entry reopened a deleted conversation.");
+
+            var closingModel = new PausedModel();
+            var closing = Send(closingModel, "close during this turn");
+            VisualAssetChecks.Pump(() => closingModel.Calls.Count == 1, "start interrupted turn");
+            // Hold the real writer behind an unrelated operation while the shell switches.
+            // Dispose must return before it can drain. The replacement view reads in order.
+            using var releaseWriter = new ManualResetEventSlim();
+            var blocker = (Task<bool>)Native.Method(history.GetType(), "Enqueue").MakeGenericMethod(typeof(bool))
+                .Invoke(null, [new Func<bool>(() => releaseWriter.Wait(TimeSpan.FromSeconds(4)))])!;
+            Task<List<AgentChatThreadRecord>> reopened;
+            try {
+                view.Dispose();
+                reopened = new LauncherAgentChatHistoryStore(Path.GetDirectoryName(file)!).LoadAllAsync();
+                Native.Check(!blocker.IsCompleted && !reopened.IsCompleted, "Switching shells waited for or bypassed the chat queue.");
+            } finally { releaseWriter.Set(); }
+            var interrupted = reopened.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Single().Messages;
+            Native.Check(interrupted.Count == 1002 && interrupted[^2].Text == "close during this turn" &&
+                interrupted[^1].Text == "（已停止生成）" && interrupted[^1].ElapsedMs != null,
+                "Closing during streaming left only an in-flight placeholder.");
+            history.ClearAll();
+            VisualAssetChecks.Pump(() => closing.IsCompleted, "drain a turn after the view closed");
+            closing.GetAwaiter().GetResult();
+            Native.Check(history.LoadAll().Count == 0, "A late completion recreated the closed conversation.");
+            Console.WriteLine($"CHAT messages=1000 firstPage={page} showToBottomMs={initialMs:F2} " +
+                $"maxSynchronousSubmitMs={maxSubmitMs:F2} samples=2");
+        } finally { window.Content = null; window.Close(); }
+    }
+
+    private static void CheckToolExit(GlassAgentChatView view, LauncherAgentChatHistoryStore history, string file)
+    {
+        int calls = 0;
+        async Task<string> Probe(string path, CancellationToken token) {
+            if (path != "private-argument") throw new InvalidOperationException("Missing synthetic tool argument.");
+            Interlocked.Increment(ref calls);
+            await Task.Delay(60, token);
+            return """{"emittedLines":5,"details":"private-result"}""";
+        }
+        var model = new PausedModel(probeTool: true);
+        var options = new PCLLF.Agent.Core.Runtime.PclAgentOptions {
+            EnableAgentSkills = false,
+            ExtraTools = [AIFunctionFactory.Create(Probe, "fixture_probe")]
+        };
+        Native.Set(view, "_runtime", LauncherAgentRuntimeHost.CreateRuntime(model, new SessionScopedApprovalGate(), options));
+        Native.Set(view, "_runtimeConfig", LauncherAgentConfigStore.Current);
+        ((TextBox)Native.Get(view, "_inputBox")!).Text = "check records";
+        var turn = (Task)Native.Call(view.GetType(), "SubmitInputAsync", view)!;
+        var current = (AgentChatThreadRecord)Native.Get(view, "_activeThread")!;
+        VisualAssetChecks.Pump(() => turn.IsCompleted || (model.Calls.Count == 2 &&
+            current.Messages[^1].Actions is [{ State: AgentActionState.Completed }] &&
+            Native.Get(view, "_activeActions") is AgentActionLog { Answer.Length: > 0 }), "pause after the first tool result");
+        Native.Check(!turn.IsCompleted && calls == 1, "The offline tool did not run exactly once before the simulated exit.");
+
+        // The normal termination host kills the process without raising Window.Closed.
+        // Run that path on a worker with the dispatcher deliberately not pumping.
+        string? atExit = null;
+        bool flushed = false;
+        Task.Run(() => PCLCS.Startup.LegacyMainTermination.EndProgramForce(0, new PCLCS.Startup.LegacyMainTerminationHost {
+            MarkEnding = () => { }, DisableAnimations = () => { }, SaveAll = () => { }, DescribeCode = _ => "fixture",
+            FlushLog = () => flushed = true, Kill = () => atExit = File.ReadAllText(file)
+        })).WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult();
+        var saved = history.LoadAll().Single();
+        var reply = saved.Messages[^1];
+        Native.Check(flushed && atExit != null && atExit == File.ReadAllText(file) && view.IsBusy &&
+            saved.Id == current.Id && reply.Text == "（已停止生成）" && reply.ElapsedMs is > 0 &&
+            reply.Actions is [{ Tool: "fixture_probe", State: AgentActionState.Completed, Progress: "正在检查记录。", Summary: "5 行" }] &&
+            reply.Actions[0].DurationMs == current.Messages[^1].Actions[0].DurationMs &&
+            reply.ElapsedMs >= reply.Actions[0].DurationMs && !System.Text.Json.JsonSerializer.Serialize(saved).Contains("private-"),
+            "Force exit lost public tool progress or disclosed a raw draft, argument, call identifier or result.");
+
+        model.First.SetResult();
+        VisualAssetChecks.Pump(() => turn.IsCompleted, "finish the interrupted-turn fixture");
+        turn.GetAwaiter().GetResult();
+        Native.Check(history.LoadAll().Single().Messages[^1].Text == "检查完成。", "The recovery snapshot replaced a final answer.");
+        var clear = view.ClearAllHistoryAsync();
+        VisualAssetChecks.Pump(() => clear.IsCompleted, "erase the tool fixture");
+        clear.GetAwaiter().GetResult();
+    }
+
+    private static void CheckUnresponsiveClear(GlassAgentChatView view, LauncherAgentChatHistoryStore history, string file)
+    {
+        var model = new PausedModel(ignoreCancellation: true);
+        Native.Set(view, "_runtime", LauncherAgentRuntimeHost.CreateRuntime(model, new SessionScopedApprovalGate()));
+        Native.Set(view, "_runtimeConfig", LauncherAgentConfigStore.Current);
+        var input = (TextBox)Native.Get(view, "_inputBox")!;
+        var send = (Button)Native.Get(view, "_actionCircleButton")!;
+        var queue = (Panel)Native.Get(view, "_queuePanel")!;
+        var rows = (Panel)Native.Get(view, "_messagesPanel")!;
+        var previous = Native.Get(view, "_activeThread");
+        Task Submit() => (Task)Native.Call(view.GetType(), "SubmitInputAsync", view)!;
+        input.Text = "unresponsive model";
+        var turn = Submit();
+        try {
+            VisualAssetChecks.Pump(() => model.Paused.Task.IsCompleted, "wait for provider ignoring cancellation");
+            input.Text = "queued, never sent";
+            Native.Check(Submit().IsCompletedSuccessfully, "Queue submission did not return immediately.");
+            input.Text = "preserve my draft";
+            history.FlushAsync().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                var blocked = view.ClearAllHistoryAsync();
+                VisualAssetChecks.Pump(() => blocked.IsCompleted, "report failed clear before the provider returns");
+                Native.Check(blocked.Exception?.GetBaseException() is IOException && !turn.IsCompleted &&
+                    Native.Get(view, "_activeThread") == previous && queue.Children.Count == 1 &&
+                    rows.Children.Count == 2 && input.Text == "preserve my draft", "A failed clear lost the live conversation or draft.");
+            }
+            var clear = view.ClearAllHistoryAsync();
+            VisualAssetChecks.Pump(() => clear.IsCompleted, "erase visible history before the provider returns");
+            clear.GetAwaiter().GetResult();
+            Native.Check(!File.Exists(file) && Native.Get(view, "_activeThread") != previous && !turn.IsCompleted &&
+                queue.Children.Count == 0 && rows.Children.Count == 0 && input.Text == "preserve my draft" && !send.IsEnabled,
+                "The canceled provider held cleared messages on screen, lost a draft or re-enabled submission.");
+            input.Text = "draft for the next thread";
+            Native.Check(Submit().IsCompletedSuccessfully && input.Text == "draft for the next thread" &&
+                model.Calls.Count == 1 && queue.Children.Count == 0, "A replacement draft was delivered to an obsolete session.");
+        } finally { model.First.TrySetResult(); }
+        VisualAssetChecks.Pump(() => turn.IsCompleted, "release the request slot after delayed cancellation");
+        turn.GetAwaiter().GetResult();
+        Native.Check(!view.IsBusy && send.IsEnabled && model.Calls.Count == 1 && !File.Exists(file) &&
+            rows.Children.Count == 0 && queue.Children.Count == 0 && input.Text == "draft for the next thread",
+            "The delayed response revived a cleared conversation or consumed new input.");
+        input.Clear();
     }
 
     private static void CheckQueue(GlassAgentChatView view, Action<string> capture)
@@ -286,10 +540,13 @@ internal static class AgentChatUiChecks
         var clear = view.ClearAllHistoryAsync();
         VisualAssetChecks.Pump(() => clear.IsCompleted, "cancel and erase chat archive");
         clear.GetAwaiter().GetResult();
+        VisualAssetChecks.Pump(() => blocked.IsCompleted, "release the canceled request");
         Native.Check(blocked.IsCompleted && model.Calls.Count == 5 && queue.Children.Count == 0 &&
             ((Panel)Native.Get(view, "_messagesPanel")!).Children.Count == 0 &&
             !File.Exists(file) && !File.Exists(temp) && File.Exists(unrelated) &&
             Native.Get(view, "_session") == null && !view.IsBusy, "Clearing while busy retained messages or removed unrelated files.");
+        CheckToolExit(view, history, file);
+        CheckUnresponsiveClear(view, history, file);
     }
 
     private static void Check(FixtureEnvironment environment, bool dark, int width, int height, bool wallpaper = false)
@@ -574,10 +831,7 @@ internal static class AgentChatUiChecks
                 ((Panel)Native.Get(view, "_historyListPanel")!).Children.Count == 2, "Drawer failed with reduced motion.");
             if (wallpaper) {
                 view.CloseHistoryDrawer();
-                var context = SynchronizationContext.Current;
-                SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(view.Dispatcher));
-                try { CheckQueue(view, Capture); }
-                finally { SynchronizationContext.SetSynchronizationContext(context); }
+                WithDispatcherContext(() => CheckQueue(view, Capture));
                 // Simulate returning to a long authored preset with LivingAgent enabled.
                 home.SetActiveMode(false);
                 string preset = string.Concat(Enumerable.Repeat(
@@ -754,7 +1008,7 @@ internal static class AgentChatUiChecks
             var composer = (SpringMotion)Native.Get(view, "_composerStateSpring")!;
             VisualAssetChecks.Pump(() => !composer.IsRunning && suggestions.IsVisible, "return composer to center");
             MotionPreferences.Suppressed = true;
-            CheckRepair(view, Capture);
+            WithDispatcherContext(() => CheckRepair(view, Capture));
             home.SetActiveMode(false);
             Native.Check(!view.IsVisible && !view.IsHistoryDrawerOpen, "Hidden chat retained its overlay.");
         } finally { window.Content = null; window.Close(); }
@@ -875,7 +1129,9 @@ internal static class AgentChatUiChecks
         view.StartCrashDiagnosis("canceled preview", canceled);
         Click((Button)Native.Get(view, "_diagnosticCancelBtn")!);
         Native.Check(canceled.Disposals == 1 && fixture.Disposals == 0, "Canceling a preview released the wrong session.");
-        view.ClearAllHistoryAsync().GetAwaiter().GetResult();
+        var clear = view.ClearAllHistoryAsync();
+        VisualAssetChecks.Pump(() => clear.IsCompleted, "release repair records after clearing history");
+        clear.GetAwaiter().GetResult();
         Native.Check(fixture.Disposals == 1 && view.CurrentRepair == null, "History deletion kept a live repair.");
     }
 }

@@ -18,6 +18,7 @@ internal static class ModDependencyIndexCompatibilityTests {
     internal static IEnumerable<(string Name, Action Run)> LocalCases() {
         yield return ("dependency index reuses unchanged archives after a disable rename", RenameReusesArchives);
         yield return ("dependency index reads only added or modified archives and drops deleted providers", IncrementalChanges);
+        yield return ("dependency index checks same-size rewrites with restored timestamps before removal and listing", RestoredTimestamps);
         yield return ("dependency removal preview avoids index locks and preserves immutable cold and warm snapshots", ImpactWithoutIndexLocks);
         yield return ("game idle trim releases cold dependency snapshots but preserves active, recent and memory-only indexes", TrimIdleIndexes);
         yield return ("dependency inventory reuse preserves nested providers and rejects ambiguous renames", NestedRenames);
@@ -112,6 +113,65 @@ internal static class ModDependencyIndexCompatibilityTests {
         Report renamed = Local.Inspect(folder, context);
         Check(renamed.IndexArchivesRead == 1 && renamed.IndexArchivesReused == 1 && !renamed.HasErrors,
             "An arbitrary rename must revalidate only the new archive, not guess its identity or rescan other files.");
+    }
+    private static void RestoredTimestamps() {
+        using Fixture fixture = new(); string folder = fixture.Folder("restored"); Context context = EnvironmentFor();
+        string providerA = Mod(folder, "api-a.jar", "api_a"), providerB = Mod(folder, "api-b.jar", "api_b");
+        string Owner(string root, string suffix) => Mod(root, "owner.jar", "owner_" + suffix,
+            new JObject { ["depends"] = new JObject { ["api_" + suffix] = "*" } });
+        string owner = Owner(folder, "a"), replacement = Owner(fixture.Folder("replacement"), "b");
+        byte[] firstBytes = File.ReadAllBytes(owner);
+        var previous = new FileInfo(owner);
+        DateTime written = previous.LastWriteTimeUtc, created = previous.CreationTimeUtc;
+        Check(previous.Length == new FileInfo(replacement).Length, "The rewrite fixture changed length.");
+        var initial = Local.Inspect(folder, context);
+        var original = File.ReadAllBytes(initial.IndexFile!);
+        var files = JObject.Parse(Encoding.UTF8.GetString(original).TrimStart('\uFEFF'))["Archives"]!;
+        var stamp = files.Single(item => (string?)item["File"]?["Path"] == owner)["File"]!;
+        // On platforms without a readable ChangeTime the ordinary index still
+        // supports its existing metadata-based and forced-rebuild paths.
+        if (stamp["Change"]?.Type != JTokenType.Integer) return;
+        bool fastIdentity = stamp["IdLow"] is not null || stamp["IdHigh"] is not null;
+        void CheckGraph(Report report, string id, string required, string unrelated) {
+            Check(report.Mods.Single(mod => mod.RootPath == owner).Id == id &&
+                Local.GetImpacts(report, [required]).Single().Mod.Id == id &&
+                Local.GetImpacts(report, [unrelated]).Count == 0,
+                "Removal preview or declared ID reused the old file after an in-place rewrite.");
+        }
+        CheckGraph(initial, "owner_a", providerA, providerB);
+        Local.Index.ClearMemory();
+        File.WriteAllBytes(owner, File.ReadAllBytes(replacement));
+        File.SetLastWriteTimeUtc(owner, written);
+        Check(File.GetCreationTimeUtc(owner) == created && File.GetLastWriteTimeUtc(owner) == written,
+            "The rewrite fixture did not preserve both timestamps.");
+        using var locked = File.Open(providerA, FileMode.Open, FileAccess.Read, FileShare.None);
+        var preview = Local.InspectForImpact(folder, context);
+        CheckGraph(preview, "owner_b", providerB, providerA);
+        Check(!preview.IndexHit && preview.IndexArchivesRead == 1 && preview.IndexArchivesReused == 2 &&
+            original.SequenceEqual(File.ReadAllBytes(initial.IndexFile!)), "Removal inspection reopened peers or wrote the disk index.");
+        var next = Local.InspectForImpact(folder, context);
+        Check(next.IndexHit && next.IndexArchivesRead == 0, "A current impact snapshot reopened an archive.");
+        if (fastIdentity) {
+            var ordinary = Local.Inspect(folder, context);
+            CheckGraph(ordinary, "owner_b", providerB, providerA);
+            Check(!ordinary.IndexHit && ordinary.IndexArchivesRead == 1 && ordinary.IndexArchivesReused == 2,
+                "Ordinary inspection retained a stale ID or reread unchanged providers.");
+            Local.Index.ClearMemory();
+            Check(Local.Inspect(folder, context).IndexHit, "The corrected disk index was not reusable.");
+
+            // Rename-only reuse in the list must not vouch for a file edited
+            // while it was disabled and re-enabled between two directory scans.
+            string disabled = owner + ".disabled";
+            File.Move(owner, disabled);
+            Local.Inspect(folder, context);
+            File.WriteAllBytes(disabled, firstBytes);
+            File.SetLastWriteTimeUtc(disabled, written);
+            File.Move(disabled, owner);
+            Local.Inspect(folder, context);
+            CheckGraph(Local.InspectForImpact(folder, context), "owner_a", providerA, providerB);
+            Local.Index.ClearMemory();
+            CheckGraph(Local.InspectForUpdate(folder, context, default), "owner_a", providerA, providerB);
+        }
     }
     private static void ImpactWithoutIndexLocks() {
         using Fixture fixture = new(); string folder = fixture.Folder("impact"); Context context = EnvironmentFor();

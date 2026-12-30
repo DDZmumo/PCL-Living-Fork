@@ -54,6 +54,7 @@ namespace PCL
             GlassPageLayout.ConfigureResourceToolbarAction(BtnManageDownload, ModBase.Logo.IconButtonArrowDown);
             GlassPageLayout.ConfigureResourceToolbarAction(BtnManageSelectAll, ModBase.Logo.IconButtonCheck);
             GlassPageLayout.ConfigureResourceToolbarAction(BtnManageIndex, ModBase.Logo.IconButtonRefresh);
+            LocalResourceUi.AttachSortLayout(PanSortHeader, BtnSort);
             SetIndexCaption((string)BtnManageIndex.Content);
             ToolTipService.SetShowOnDisabled(BtnManageIndex, true);
             var pager = new GlassPagination(Theme, () => Native.GoToPage(0), () => Native.MovePage(-1), () => Native.MovePage(1), size =>
@@ -144,8 +145,8 @@ namespace PCL
         private void SetIndexCaption(string caption)
         {
             BtnManageIndex.Content = caption;
-            BtnManageIndex.ToolTip = caption == "更新依赖索引"
-                ? caption + "\n重新读取模组及平台依赖声明，并保存到依赖树索引。"
+            BtnManageIndex.ToolTip = caption == LauncherText.Get("更新依赖索引")
+                ? caption + "\n" + LauncherText.Get("重新读取模组及平台依赖声明，并保存到依赖树索引。")
                 : caption;
         }
 

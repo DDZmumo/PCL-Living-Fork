@@ -67,7 +67,7 @@ internal static class MmcGtnhLaunchAcceptance {
         string fixture=Path.Combine(Path.GetTempPath(),"PclNativeFacade-"+Guid.NewGuid().ToString("N")),nonce=Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(report);Directory.CreateDirectory(fixture);Program.ValidateRoot(fixture);
         Write(report,"owner.json",new{SchemaVersion=1,Kind="PCLLF.GtnhLaunchAcceptance",Root=report,OriginalCase=original,Fixture=fixture,Nonce=nonce,Java=java,MaximumMiB=maximum,MinimumMiB=minimum,Keep=true});
-        string output=Path.Combine(fixture,"output");Native.Call(typeof(Program),"CopyOutput",null,AppContext.BaseDirectory,output);
+        string output=Path.Combine(fixture,"output");Program.CopyOutput(AppContext.BaseDirectory,output);
         var start=new ProcessStartInfo(Path.Combine(output,Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location)+".exe")) {
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=fixture,RedirectStandardOutput=true,RedirectStandardError=true
         };

@@ -10,14 +10,17 @@ using MeloongCore.Extensions;
 using NAudio;
 using NAudio.Wave;
 using PCLCS;
-using PCLLF.Presentation.Controls;
 
 namespace PCLLF.Presentation.Shell;
 
 public enum MusicPlaybackState { Stop, Play, Pause }
 
+/// <summary>One coherent view of the folder order and selection. Only a change to the ordered paths advances Revision.</summary>
+public readonly record struct MusicPlaylistSnapshot(
+    IReadOnlyList<string> Tracks, long Revision, string CurrentPath, int CurrentIndex, MusicPlaybackState State);
+
 /// <summary>LF's public fields remain the single authoritative state, read at their original call sites.</summary>
-public sealed class MusicHost {
+public sealed partial class MusicHost {
     public Func<List<string>?> All = null!, Waiting = null!;
     public Action<List<string>?> SetAll = null!, SetWaiting = null!;
     public Func<object?> Playback = null!;
@@ -35,7 +38,7 @@ public sealed class MusicHost {
 // LF ModMusic.vb a3d54c9a898f79609b8715c0c4e4e06937ab974b (LF LICENCE).
 // CE 1a7653127d578efdb2a9388999a3fdc67d9e49d5 ModMusic.cs was compared;
 // LF's MediaFoundation fallback, volume timing, long device-failure wait and queue rules remain LF.
-public sealed class MusicRuntime {
+public sealed partial class MusicRuntime {
     private readonly MusicHost host;
     private string current = "";
     public MusicRuntime(MusicHost host) { this.host = host; }
@@ -46,9 +49,46 @@ public sealed class MusicRuntime {
     /// <summary>Number of tracks found in PCL\Musics.</summary>
     public int Count => host.All()?.Count ?? 0;
     /// <summary>All tracks (full paths) in their folder order; empty before the list has been read.</summary>
-    public IReadOnlyList<string> Tracks { get { lock (startGate) return host.All()?.ToArray() ?? Array.Empty<string>(); } }
+    public IReadOnlyList<string> Tracks { get { lock (startGate) return ReadTracks(); } }
+    public MusicPlaylistSnapshot Playlist {
+        get {
+            lock (startGate) {
+                var tracks = ReadTracks();
+                int index = trackIndices.TryGetValue(current, out int found) ? found : -1;
+                return new(tracks, playlistRevision, current, index, State);
+            }
+        }
+    }
     /// <summary>Full path of the track in use (empty before anything has played).</summary>
     public string CurrentPath => current;
+
+    // The legacy settings pages can replace the entire list directly. In-place edits by this runtime
+    // publish under startGate as well. Shuffling the playback queue does not reorder the folder.
+    private List<string>? playlistSource;
+    private IReadOnlyList<string> playlistTracks = Array.Empty<string>();
+    private readonly Dictionary<string, int> trackIndices = new(StringComparer.Ordinal);
+    private long playlistRevision;
+
+    private IReadOnlyList<string> ReadTracks() {
+        var source = host.All();
+        if (!ReferenceEquals(source, playlistSource) || (source?.Count ?? 0) != playlistTracks.Count)
+            PublishTracks(source);
+        return playlistTracks;
+    }
+
+    private void ReplaceTracks(List<string> tracks) {
+        host.SetAll(tracks);
+        PublishTracks(tracks);
+    }
+
+    private void PublishTracks(List<string>? tracks) {
+        playlistSource = tracks;
+        if ((tracks?.Count ?? 0) == playlistTracks.Count && (tracks is null || tracks.SequenceEqual(playlistTracks))) return;
+        playlistTracks = tracks is { Count: > 0 } ? Array.AsReadOnly(tracks.ToArray()) : Array.Empty<string>();
+        trackIndices.Clear();
+        for (int i = playlistTracks.Count - 1; i >= 0; --i) trackIndices[playlistTracks[i]] = i;
+        playlistRevision++;
+    }
 
     // The reader of the track in use, kept as object so no member touched before playback starts imports NAudio.
     private object? activeReader;
@@ -59,7 +99,7 @@ public sealed class MusicRuntime {
     private Task deviceReleased = Task.CompletedTask;
     private bool startHeld, startPending;
 
-    private sealed class PlaybackRequest(string path, TimeSpan position, TimeSpan duration,
+    private sealed partial class PlaybackRequest(string path, TimeSpan position, TimeSpan duration,
         MusicPlaybackState state, Task previousDevice, Task sourceDevice) {
         internal readonly string Path = path;
         internal readonly TimeSpan Position = position;
@@ -73,7 +113,7 @@ public sealed class MusicRuntime {
     public ShellMusicSnapshot CaptureShellAudio() {
         lock (startGate) {
             return new ShellMusicSnapshot(current, Position, Duration, (ShellMusicState)State,
-                host.All()?.ToArray() ?? Array.Empty<string>(), host.Waiting()?.ToArray() ?? Array.Empty<string>(),
+                ReadTracks(), host.Waiting()?.ToArray() ?? Array.Empty<string>(),
                 history.ToArray(), deviceReleased);
         }
     }
@@ -84,7 +124,7 @@ public sealed class MusicRuntime {
             RetirePlayback();
             current = snapshot.Path;
             Progress = 0;
-            host.SetAll(snapshot.Tracks.ToList());
+            ReplaceTracks(snapshot.Tracks.ToList());
             host.SetWaiting(snapshot.Queue.ToList());
             history.Clear();
             history.AddRange(snapshot.History);
@@ -220,7 +260,7 @@ public sealed class MusicRuntime {
                     tracks.Add(file);
                 }
                 // UI refreshes must see the previous collection or a complete new one.
-                host.SetAll(tracks);
+                ReplaceTracks(tracks);
             }
             var queue = host.BooleanSetting("UiMusicRandom")
                 ? LegacyBaseOperations.Shuffle(new List<string>(All), host.RandomInteger).ToList()
@@ -230,7 +270,7 @@ public sealed class MusicRuntime {
             }
             host.SetWaiting(queue);
         } catch (Exception ex) {
-            if (host.All() is null) host.SetAll(new List<string>());
+            if (host.All() is null) ReplaceTracks(new List<string>());
             host.SetWaiting(new List<string>());
             Logger.Error(ex, "初始化音乐列表失败");
         }
@@ -243,9 +283,13 @@ public sealed class MusicRuntime {
         if (waiting.Count == 0) ListInit(false, result);
         return result;
     }
+    // The classic shell has a separate music button. Modern builds omit both callbacks.
+    partial void RefreshClassicButton();
+    partial void ReportClassicProgress(PlaybackRequest request, double progress);
     private void RefreshUi() => host.Ui(() => {
         if (!shellAudioActive) return;
         try {
+            RefreshClassicButton();
             host.RefreshSettings();
         } catch (Exception ex) { Logger.Error(ex, "刷新背景音乐 UI 失败"); }
     });
@@ -436,6 +480,7 @@ public sealed class MusicRuntime {
                     progress = Fraction(reader.CurrentTime, reader.TotalTime);
                     Progress = progress;
                 }
+                ReportClassicProgress(request, progress);
                 Thread.Sleep(100);
             }
         } catch (Exception ex) { failure = ex; }
@@ -475,12 +520,13 @@ public sealed class MusicRuntime {
 
     private void HandlePlaybackFailure(PlaybackRequest request, Exception error, string? format) {
         Logger.Warn(error, $"播放音乐出现内部错误（{request.Path}）");
-        RefreshUi();
         if (error is MmException && error.Message.Contains("AlreadyAllocated")) {
+            RefreshUi();
             Hint("你的音频设备正被其他程序占用。请在关闭占用的程序后重启 PCL，才能恢复音乐播放功能！", 2);
             return;
         }
         if (error is MmException && (error.Message.Contains("NoDriver") || error.Message.Contains("BadDeviceId"))) {
+            RefreshUi();
             Hint("由于音频设备变更，音乐播放功能在重启 PCL 后才能恢复！", 2);
             return;
         }
@@ -488,16 +534,23 @@ public sealed class MusicRuntime {
             Hint(MusicFileReader.FailureHint(request.Path, format), 2);
         else Logger.Error(error, $"播放音乐失败（{PathUtils.GetLastPart(request.Path)}）", LogBehavior.Toast);
 
-        lock (startGate) {
-            if (!ReferenceEquals(playbackRequest, request)) return;
-            All.Remove(request.Path);
-            Waiting.Remove(request.Path);
-        }
+        if (!RemoveFailedTrack(request)) return;
+        RefreshUi();
         Thread.Sleep(2000);
         lock (startGate) {
             if (!ReferenceEquals(playbackRequest, request)) return;
             if (error is FileNotFoundException) RefreshPlay(true);
             else StartPlay(Dequeue());
+        }
+    }
+
+    private bool RemoveFailedTrack(PlaybackRequest request) {
+        lock (startGate) {
+            if (!ReferenceEquals(playbackRequest, request)) return false;
+            var tracks = All;
+            if (tracks.Remove(request.Path)) PublishTracks(tracks);
+            Waiting.Remove(request.Path);
+            return true;
         }
     }
 }

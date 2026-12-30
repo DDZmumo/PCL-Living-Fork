@@ -28,6 +28,9 @@ public sealed class LegacyMainTerminationHost {
 }
 
 public static class LegacyMainTermination {
+    // Normal exit kills the process directly, bypassing ProcessExit and window disposal.
+    public static event Action? BeforeLogFlush;
+
     // Each failed statement resumes at the next one, matching the original On Error Resume Next;
     // a broad catch around the method would incorrectly skip later saves/flush/exit/kill actions.
     private static void ResumeNext(Action action) { try { action(); } catch (Exception ex) { ProjectData.SetProjectError(ex); } }
@@ -42,7 +45,10 @@ public static class LegacyMainTermination {
             }
             ResumeNext(() => System.Threading.Thread.Sleep(500));
         }
-        ResumeNext(() => Logger.Info($"程序已退出，返回值：{host.DescribeCode(returnCode)}")); ResumeNext(host.SaveAll); ResumeNext(host.FlushLog);
+        ResumeNext(() => Logger.Info($"程序已退出，返回值：{host.DescribeCode(returnCode)}")); ResumeNext(host.SaveAll);
+        if (BeforeLogFlush is { } handlers)
+            foreach (Action callback in handlers.GetInvocationList()) ResumeNext(callback);
+        ResumeNext(host.FlushLog);
         if (returnCode != 0) ResumeNext(() => host.Exit(returnCode)); ResumeNext(host.Kill);
     }
 }

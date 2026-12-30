@@ -51,6 +51,7 @@ internal static class AccountUiChecks
             Native.Call(type, "Open", workspace);
             var methods = (Panel)Native.Get(workspace, "_types")!;
             Native.Check(methods.Children.Count == (pinned ? 1 : 3), "The account page offered a disallowed method.");
+            CheckIdleWorkspace(accountPage);
             CheckNoLegacyLoginControls();
 
             if (pinned) {
@@ -251,6 +252,11 @@ internal static class AccountUiChecks
                 var selection = Native.State(typeof(ModMinecraft), "_McInstanceSelected");
                 selection.SetValue(null, offline);
                 try {
+                    // Force the delayed refresh to run while the picker is closed and
+                    // the unconfirmed login still belongs to a previous instance.
+                    Native.Check(!view.IsAccountWorkspaceOpen, "The background login unexpectedly opened the picker.");
+                    Native.Call(type, "ScheduleSettle", workspace);
+                    VisualAssetChecks.Observe(250);
                     scope.ReleaseRequest();
                     scope.AwaitCompletion(ModBase.LoadState.Canceled, () => late.IsCompleted);
                     Native.Check(!late.Result.Success && scope.Store.EqualsSnapshot(keepSession),
@@ -550,6 +556,24 @@ internal static class AccountUiChecks
         }
     }
 
+    private static void CheckIdleWorkspace(GlassAccountWorkspace page) {
+        var names = Native.Get(page, "_savedNames");
+        var cards = (List<FrameworkElement>)Native.Get(page, "_cards")!;
+        var original = cards.ToArray();
+        var updates = (Dictionary<FrameworkElement, (string Key, Action<bool, ImageSource?> Update)>)Native.Get(page, "_inUse")!;
+        var card = cards.Single(item => AutomationProperties.GetName(item) == "FixtureB");
+        var entry = updates[card];
+        int visits = 0;
+        updates[card] = (entry.Key, (current, image) => { visits++; entry.Update(current, image); });
+        try {
+            // Include a backing-store recheck with equal content but freshly decrypted strings.
+            Native.Set(page, "_nextNamesCheck", 0L);
+            for (int tick = 0; tick < 16; tick++) page.Refresh();
+            Native.Check(visits == 0 && cards.SequenceEqual(original) && ReferenceEquals(names, Native.Get(page, "_savedNames")),
+                "An idle account refresh re-enumerated saved names, replaced cards or updated an unchanged avatar.");
+        } finally { updates[card] = entry; }
+    }
+
     private static void SiteFormTransitions(GlassLauncherView view, Type workspaceType, object workspace) {
         var window = new System.Windows.Window { Content = view, Width = 1080, Height = 680,
             Left = -30000, Top = -30000, ShowActivated = false, ShowInTaskbar = false };
@@ -622,7 +646,8 @@ internal static class AccountUiChecks
             roles.Add(new JObject { ["Id"] = id, ["Name"] = "Player" });
         }
         var site = new JObject { ["Name"] = "Fixture Site", ["Server"] = server,
-            ["Accounts"] = new JArray(new JObject { ["Username"] = "Fixture", ["SelectedId"] = "profile-one", ["Profiles"] = roles }) };
+            ["Accounts"] = new JArray(new JObject { ["Username"] = "Fixture", ["SelectedId"] = "profile-one", ["Profiles"] = roles,
+                ["Password"] = "fixture-password", ["AccessToken"] = "fixture-access", ["ClientToken"] = "fixture-client" }) };
         Native.Cache("LfSkinSiteActive", 0);
         Native.Cache("LfSkinSites", new JArray(site).ToString(Newtonsoft.Json.Formatting.None));
         var sites = (System.Collections.IList)Native.Static("PCL.GlassSkinSites", "Load")!;
@@ -631,6 +656,14 @@ internal static class AccountUiChecks
         Native.Check(Native.Get(workspace, "_choosing") is not null && ContainsQuestionMark((FrameworkElement)Native.Get(workspace, "_stageCurrent")!) &&
             cards.Count == 2 && Settings.Get<int>("LfSkinSiteActive") == 0 && Settings.Get<ModLaunch.McLoginType>("LoginType") == ModLaunch.McLoginType.Ms,
             "Opening a saved site assigned a stored role or hid a role with the same display name.");
+        var choosing = ((SkinSite Site, SkinSiteAccount? Account))Native.Get(workspace, "_choosing")!;
+        Native.Check(choosing.Site.Accounts.Single() is { Password: "", AccessToken: "", ClientToken: "" },
+            "The pending role picker retained saved credentials.");
+        var heads = Native.Get(workspace, "_choosingHeads");
+        var initial = cards.ToArray();
+        for (int tick = 0; tick < 16; tick++) ((GlassAccountWorkspace)workspace).Refresh();
+        Native.Check(ReferenceEquals(heads, Native.Get(workspace, "_choosingHeads")) && initial.SequenceEqual(cards),
+            "An idle role picker replaced the cards or restarted their avatar requests.");
         VisualAssetChecks.Pump(() => files.All(File.Exists), "distinct role avatars are stored before teardown");
         foreach (FrameworkElement card in cards) {
             var content = (Grid)card.Tag;

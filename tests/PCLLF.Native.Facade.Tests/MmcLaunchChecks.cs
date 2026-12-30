@@ -313,7 +313,7 @@ internal static partial class MmcLaunchChecks {
         Process? child = null; Task<string>? stdout = null, stderr = null; bool stopped = false, success = false;
         try {
             string output = Path.Combine(root, "output");
-            Native.Call(typeof(Program), "CopyOutput", null, AppContext.BaseDirectory, output, true);
+            Program.CopyOutput(AppContext.BaseDirectory, output);
             var start = new ProcessStartInfo(Path.Combine(output, Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location) + ".exe")) {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = root
             };

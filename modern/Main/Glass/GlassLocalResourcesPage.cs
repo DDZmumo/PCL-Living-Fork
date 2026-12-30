@@ -86,10 +86,8 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
         view.CommitBackupSettings = () => _backupSettings?.Commit() ?? true;
 
         var commands = new StackPanel();
-        var controls = new UniformGrid { Rows = 1, MaxWidth = 550, HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(0, 10, 0, 0) };
+        var controls = new GlassResourceToolbar { Margin = new Thickness(0, 10, 0, 0) };
         view.PanManageButtons = new Grid { Children = { controls } };
-        controls.SetBinding(WidthProperty, new Binding(nameof(ActualWidth)) { Source = view.PanManageButtons });
         view.ToolbarWrapsContent = true;
         view.BtnOpenFolder = Action("打开文件夹", () => _controller.OpenFolder());
         view.BtnImportFile = Action("从文件安装", () => _controller.ImportFiles());
@@ -141,12 +139,13 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
         operation.Children.Add(view.BtnCancel.Element);
         commands.Children.Add(operation);
         var toolbar = GlassPageResources.Card(commands, GlassPageLayout.CardRole.Toolbar);
-        toolbar.Padding = new Thickness(12, 10, 12, 10);
+        toolbar.SetResourceReference(Border.PaddingProperty, "GlassLocalResourceListPadding");
+        toolbar.SetResourceReference(Border.CornerRadiusProperty, "GlassPresentationCardRadius");
         toolbar.Margin = new Thickness(0, 0, 0, 12);
         sections.Children.Add(toolbar);
 
         var listBody = new StackPanel();
-        var header = new Grid { Margin = new Thickness(4, 0, 4, 3) };
+        var header = new Grid { Margin = new Thickness(0, 0, 0, 3) };
         GlassPageLayout.PreserveRowSize(header);
         header.ColumnDefinitions.Add(new ColumnDefinition());
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -174,6 +173,7 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
         sortHandle = sort;
         view.SortHeader = header;
         view.SortControl = sort.Element;
+        LocalResourceUi.AttachSortLayout(header, (Button)sort.Element);
         sort.Element.Margin = new Thickness(8, 0, 0, 0);
         Grid.SetColumn(sort.Element, 1);
         header.Children.Add(sort.Element);
@@ -514,7 +514,10 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
             // Same list card as the mod page.
             var plate = GlassPageResources.Card(body, showHeader ? GlassPageLayout.CardRole.Expander : GlassPageLayout.CardRole.SettingsSection,
                 GlassPageLayout.Mode.Settings);
-            if (!showHeader) plate.SetResourceReference(Border.PaddingProperty, "GlassLocalResourceListPadding");
+            if (!showHeader) {
+                plate.SetResourceReference(Border.PaddingProperty, "GlassLocalResourceListPadding");
+                plate.SetResourceReference(Border.CornerRadiusProperty, "GlassPresentationCardRadius");
+            }
             Element = plate;
         }
         public void InitializeHeader() { }

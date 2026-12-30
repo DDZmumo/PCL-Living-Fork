@@ -103,11 +103,7 @@ internal static partial class GlassSkinSites
 
     internal static List<SkinSite> Load()
     {
-        try
-        {
-            string json = Settings.Get<string>("LfSkinSites");
-            return string.IsNullOrWhiteSpace(json) ? new() : JsonConvert.DeserializeObject<List<SkinSite>>(json) ?? new();
-        }
+        try { return ParseSites(Settings.Get<string>("LfSkinSites")); }
         catch (Exception error) { Logger.Warn(error, "读取外置登录账号失败"); return new(); }
     }
 
@@ -134,11 +130,8 @@ internal static partial class GlassSkinSites
 
     internal static SkinSiteCharacter? ForMethod(List<SkinSite> sites, InstanceLogin choice)
     {
-        try {
-            string saved = Settings.Get<string>("LfSkinSiteSelection");
-            var selected = saved.Length == 0 ? null : JsonConvert.DeserializeObject<Selection>(saved);
-            return choice.ResolveSite(sites, selected == null ? null : Find(sites, selected));
-        } catch (JsonException) { return null; }
+        try { return ResolveSelected(sites, choice, Settings.Get<string>("LfSkinSiteSelection")); }
+        catch (JsonException) { return null; }
     }
 
     internal static SkinSiteCharacter? CurrentForLaunch() => IsActive ? Current(Load()) : null;

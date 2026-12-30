@@ -35,11 +35,11 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
     where TEnable : DependencyActivationItemData<TMod>
     where TPlan : ModDependencyAutoFillPlanData<TReport, TDownload, TEnable>, new()
     where TCard : FrameworkElement {
-    public const double PreferredWidth = 900;
+    public const double PreferredWidth = ModDependencyDialogStyle.CheckWidth;
 
     public static TCard? Build(Grid view, StackPanel groups, TReport report, TPlan? plan,
         ModDependencyCheckViewHost<TVersion, TIssue, TCard> host) {
-        view.Height = 580;
+        view.Height = ModDependencyDialogStyle.CheckMaxHeight;
         view.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         view.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         view.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -65,15 +65,9 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
             if (environmentCount > 0) actions.Add(environmentCount + " 项运行环境要求未满足");
             if (modCount > 0 || environmentCount == 0) actions.Add(modCount + " 项模组问题需要处理");
         }
-        // Lead: one headline for the whole check and each finding as a chip. Problems that can be fixed automatically
-        // (enable or download a prerequisite) read as caution; anything that needs the user's own fix reads as danger.
         bool fixable = plan.Items.Count > 0 || plan.Enables.Count > 0 || plan.Restores.Count > 0 || plan.DisableOptions.Count > 0;
-        ModDependencyTone tone = fixable ? ModDependencyTone.Caution : ModDependencyTone.Danger;
-        Border summary = ModDependencyVisuals.Lead("!", tone, "已检查 " + files + " 个启用文件",
-            actions.Select(action => ModDependencyVisuals.Chip(action, tone)),
-            plan.DisableOptions.Count > 0 ? "只列出模拟检查后未发现新增依赖问题的方案，确认后将再次检查。" :
-            fixable ? "可补全、可启用的前置能由启动器处理，其余问题需要手动调整。" : null);
-        view.Children.Add(summary);
+        view.Children.Add(ModDependencyDialogStyle.CheckSummary("已检查 " + files + " 个启用文件",
+            actions, fixable, plan.DisableOptions.Count > 0));
         ScrollViewer scroll = host.CreateScroll(groups);
         scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
@@ -82,7 +76,7 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
             Text = LauncherText.Get("「仍然启动」只对相同的检查结果生效，重启启动器后需重新确认。"),
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(3, 8, 5, 0)
         };
-        scope.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
+        scope.SetResourceReference(TextBlock.ForegroundProperty, ModDependencyDialogStyle.SecondaryText);
         Grid.SetRow(scope, 2);
         view.Children.Add(scope);
         if (plan.DisableOptions.Count > 0) {
@@ -90,16 +84,16 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
             TCard card = host.CreateCard(plan.DisableOptions.Count > 1 ? "选择保留的模组" : "可禁用的模组", new Thickness(3, 3, 7, 10));
             var info = new TextBlock { Text = plan.DisableReason + " 禁用后保留原文件，可在模组管理中重新启用。",
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) };
-            info.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
+            info.SetResourceReference(TextBlock.ForegroundProperty, ModDependencyDialogStyle.SecondaryText);
             choices.Children.Add(info);
             for (int i = 0; i < plan.DisableOptions.Count; i++) {
                 int index = i;
                 var label = new TextBlock { Text = plan.DisableOptions[index].Description, TextWrapping = TextWrapping.Wrap };
-                label.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationText");
+                label.SetResourceReference(TextBlock.ForegroundProperty, ModDependencyDialogStyle.PrimaryText);
                 if (plan.DisableOptions.Count == 1) { choices.Children.Add(label); break; }
                 var radio = new RadioButton { Content = label, IsChecked = plan.SelectedDisableIndex == index,
                     Margin = new Thickness(0, 3, 0, 3), HorizontalContentAlignment = HorizontalAlignment.Stretch };
-                radio.SetResourceReference(FrameworkElement.StyleProperty, "GlassPresentationRadioBox");
+                ModDependencyDialogStyle.StyleChoice(radio);
                 radio.Checked += (_, _) => plan.Choose(index);
                 choices.Children.Add(radio);
             }
@@ -190,14 +184,15 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
             if (report.MetadataIncomplete) notes.Insert(0, "部分模组声明未读完整，无法确认的项目不会自动安装。");
             details = host.CreateCard("检查说明（" + notes.Count + "）", new Thickness(3, 3, 7, 8));
             TextBlock text = new() { Text = string.Join("\r\n\r\n", notes), Margin = new Thickness(15, 40, 15, 15), TextWrapping = TextWrapping.Wrap, FontSize = 12 };
-            text.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
+            text.SetResourceReference(TextBlock.ForegroundProperty, ModDependencyDialogStyle.SecondaryText);
             host.CollapseDetails(details, text);
             host.EnsureCaption(details);
             groups.Children.Add(details);
         }
         groups.Measure(new Size(PreferredWidth - 70, double.PositiveInfinity));
         scope.Measure(new Size(PreferredWidth - 70, double.PositiveInfinity));
-        view.Height = Math.Min(580, Math.Max(260, groups.DesiredSize.Height + scope.DesiredSize.Height + 120));
+        view.Height = Math.Clamp(groups.DesiredSize.Height + ModDependencyDialogStyle.CheckHeaderHeight + scope.DesiredSize.Height,
+            ModDependencyDialogStyle.CheckMinHeight, ModDependencyDialogStyle.CheckMaxHeight);
         return details;
     }
 
@@ -235,11 +230,10 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
         TCard card = host.CreateCard(title, new Thickness(3, 3, 7, 10));
         UniformGrid rows = new() { Columns = wide ? 1 : 2, Margin = new Thickness(9, 38, 9, 10) };
         rows.SizeChanged += (_, _) => rows.Columns = wide || rows.ActualWidth < 510 ? 1 : 2;
-        // Each finding is a card: a tone bar (red = needs your fix, accent = will be handled), name, and the reason.
         foreach (Tuple<string?, string?, TMod?> entry in entries) {
             ImageSource? picture = entry.Item3 is null ? null : ModDependencyIconFiles.Read(entry.Item3.RootPath, entry.Item3.IconPath);
-            rows.Children.Add(ModDependencyVisuals.Card(picture ?? host.DefaultIcon(), entry.Item1, entry.Item2,
-                warning ? ModDependencyTone.Danger : ModDependencyTone.Accent, null, entry.Item3?.RootPath));
+            rows.Children.Add(ModDependencyDialogStyle.FindingCard(picture ?? host.DefaultIcon(), entry.Item1,
+                entry.Item2, warning, entry.Item3?.RootPath));
         }
         host.AddCardChild(card, rows);
         host.EnsureCaption(card);

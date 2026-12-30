@@ -19,11 +19,25 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             public string Path;
             public long Length, LastWrite, Created;
             public long? Change;
+            [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+            public long Volume, IdLow, IdHigh;
+            [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+            public bool UnverifiedRename;
             [Newtonsoft.Json.JsonIgnore] public bool VerifyChange;
             public int Reparse;
-            public bool SameContent(ArchiveStamp other) => other is not null && Reparse == 0 && other.Reparse == 0 &&
-                (!VerifyChange || Change.HasValue && Change == other.Change) &&
-                Length == other.Length && LastWrite == other.LastWrite && Created == other.Created;
+            public ArchiveStamp Copy() => (ArchiveStamp)MemberwiseClone();
+            public bool SameIdentity(ArchiveStamp other) => Change == other.Change &&
+                Volume == other.Volume && IdLow == other.IdLow && IdHigh == other.IdHigh;
+            public bool SameContent(ArchiveStamp other, bool stateRename = false) {
+                if (other is null || Reparse != 0 || other.Reparse != 0 ||
+                    Length != other.Length || LastWrite != other.LastWrite || Created != other.Created) return false;
+                if ((IdLow != 0 || IdHigh != 0) && (other.IdLow != 0 || other.IdHigh != 0) &&
+                    (Volume != other.Volume || IdLow != other.IdLow || IdHigh != other.IdHigh)) return false;
+                // A suffix rename itself changes ChangeTime. A display-only reuse
+                // must not certify that the bytes were inspected under the new stamp.
+                if (VerifyChange) return !other.UnverifiedRename && Change.HasValue && Change == other.Change;
+                return !Change.HasValue || Change == other.Change || stateRename;
+            }
         }
         private sealed class ArchiveSnapshot {
             public ArchiveStamp File;
@@ -83,7 +97,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
         internal static TReport ProjectUpdate(string root, TContext context, CancellationToken token,
             out TReport before, Func<string, TReport> replacement) {
             token.ThrowIfCancellationRequested();
-            before = InspectCore(root, context, token, false, IndexPath(root, context), true, out var snapshot, verifyChanges: true);
+            before = InspectCore(root, context, token, false, IndexPath(root, context), Verification.Update, out var snapshot);
             if (!CanReuse(snapshot, root, context))
                 return ScanRawCore(root, context, token, true, path =>
                     replacement(path) ?? ReadFileMetadata(path, context, token, true));
@@ -123,7 +137,9 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             int read = 0, reused = 0;
             var tree = ScanRawCore(root, context, token, force, path => {
                 token.ThrowIfCancellationRequested();
-                if (!before.Stamps.TryGetValue(FilePathKey(path), out var stamp)) throw new InventoryChangedException();
+                if (!before.Stamps.TryGetValue(FilePathKey(path), out var observed)) throw new InventoryChangedException();
+                // The final inventory comparison needs the untouched observations.
+                var stamp = observed.Copy();
                 byPath.TryGetValue(stamp.Path, out var prior);
                 if (prior is null && unambiguous.Contains(EnabledPath(stamp.Path)) &&
                     renamed.TryGetValue(EnabledPath(stamp.Path), out var candidates) && candidates.Length == 1)
@@ -131,8 +147,10 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 bool changedState = prior is not null && ArchiveEnabled(prior.File.Path) != ArchiveEnabled(stamp.Path);
                 TReport metadata;
                 bool completeEnabledMetadata;
-                if (prior is not null && !consumed.Contains(prior) && stamp.SameContent(prior.File) && (!changedState || prior.CompleteEnabledMetadata)) {
+                if (prior is not null && !consumed.Contains(prior) && stamp.SameContent(prior.File, changedState) && (!changedState || prior.CompleteEnabledMetadata)) {
                     consumed.Add(prior);
+                    stamp.UnverifiedRename = prior.File.UnverifiedRename || changedState && stamp.Change != prior.File.Change;
+                    if (!changedState) stamp.Change ??= prior.File.Change;
                     metadata = new TReport { Context = context, Mods = prior.Mods, Notices = prior.Notices, MetadataIncomplete = prior.MetadataIncomplete };
                     completeEnabledMetadata = prior.CompleteEnabledMetadata;
                     foreach (var mod in metadata.Mods) {
@@ -149,7 +167,9 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                     reused++;
                 } else {
                     stamp.Change ??= ModArchiveChangeStamp.Read(path);
-                    metadata = ReadFileMetadata(path, context, token, force || stamp.VerifyChange);
+                    // The legacy class cache is keyed by size and file times alone.
+                    // An invalidated archive must not recover its old declarations there.
+                    metadata = ReadFileMetadata(path, context, token, force || stamp.VerifyChange || stamp.Change.HasValue);
                     completeEnabledMetadata = ArchiveEnabled(path) && !metadata.MetadataIncomplete && !metadata.IndexReadFailed;
                     read++;
                 }

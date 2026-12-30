@@ -7,7 +7,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -23,6 +22,11 @@ using PCLCS.Applications;
 using PCLLF.Wpf.Glass;
 using PCLLF.Wpf.Motion;
 using static PCL.GlassAccountWorkspace;
+#if PCLLF_CLASSIC
+using SkinLoaders = PCL.PageLaunchLeft;
+#else
+using SkinLoaders = PCL.LauncherSkinLoaders;
+#endif
 
 namespace PCL;
 
@@ -56,19 +60,21 @@ internal sealed class GlassSkinLibrary : IDisposable
     private readonly StackPanel _empty = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     // The empty-library message sits on a frosted card so it reads clearly over any wallpaper.
     private Border _emptyCard = null!;
-    private readonly Dictionary<string, (uint[] Pixels, BitmapSource Texture, SkinModel Model)> _skins = new();
-    private readonly Dictionary<string, BitmapSource> _capes = new();
+    private readonly SkinGallery _gallery;
     private (string Source, uint[] Pixels, SkinModel Model)? _wornSkin;
     private SkinTextureKind _kind = SkinTextureKind.Skin;
     private string? _selectedSkin, _selectedCape;
+    // Keep only file choices and identity fields across visits, never the account snapshot or its images.
+    private readonly record struct PreviewOwner(AccountProvider? Provider, string? Name, string? ProfileId, string? Server);
+    private PreviewOwner CurrentOwner => new(_account.Target?.Provider, _account.Target?.Name, _account.Target?.ProfileId, _account.Target?.Server);
+    private (PreviewOwner Owner, string? Skin, string? Cape)? _savedPreview;
     private SkinLibraryEntry[] _entries = [];
     private IReadOnlyList<MicrosoftCape>? _microsoftCapes;
     private SkinLibraryAccount _account = new(null, null, false, new(), null);
-    private string _accountKey = "";
+    private bool _closed;
     private string? _offlinePlayer;
     private CancellationTokenSource? _work;
     private long _selectionRevision;
-    private int _modelVersion;
     private bool _busy;
 
     internal FrameworkElement Side { get; }
@@ -79,6 +85,7 @@ internal sealed class GlassSkinLibrary : IDisposable
         SkinLibraryApplicationService? library = null)
     {
         _darkText = darkText; _back = back;
+        _gallery = new(_grid, RefreshViewer);
         _library = library ?? LauncherApplicationServices.SkinLibrary;
         _readMicrosoftCapes = readMicrosoftCapes ?? _library.GetMicrosoftCapesAsync;
         _apply = Pill(LauncherText.Get("应用到账号"), PillKind.Primary, () => _ = ApplyAsync());
@@ -91,6 +98,14 @@ internal sealed class GlassSkinLibrary : IDisposable
         _resetOfflineSkin.Margin = new Thickness(0, 6, 0, 0);
         Side = BuildSide();
         Scene = BuildScene();
+#if PCLLF_CLASSIC
+        // The classic glass host collapses the scene at the end of its exit animation.
+        Scene.IsVisibleChanged += (_, _) =>
+        {
+            if (!Scene.IsVisible)
+                Scene.Dispatcher.InvokeAsync(() => { if (Scene.Visibility == Visibility.Collapsed) Close(); });
+        };
+#endif
     }
 
     // ---------- Layout ----------
@@ -177,7 +192,7 @@ internal sealed class GlassSkinLibrary : IDisposable
     private static FrameworkElement Frosted(Panel row)
     {
         var capsule = Card(new Thickness(4));
-        capsule.CornerRadius = new CornerRadius(21);
+        capsule.CornerRadius = new CornerRadius(CapsuleRadius);
         capsule.VerticalAlignment = VerticalAlignment.Center;
         if (row.Parent is Panel owner) owner.Children.Remove(row);
         capsule.Child = row;
@@ -190,39 +205,65 @@ internal sealed class GlassSkinLibrary : IDisposable
     /// <summary>Called when the page opens: re-reads the account and the library.</summary>
     internal void Open()
     {
+        _closed = false;
         _offlinePlayer = null;
-        _accountKey = "";
         RefreshAccount(updateContent: false);
+        if (_savedPreview is { } saved && saved.Owner == CurrentOwner)
+        {
+            _selectedSkin = saved.Skin ?? _selectedSkin;
+            _selectedCape = saved.Cape ?? _selectedCape;
+        }
+        _savedPreview = null;
         Reload();
     }
 
     /// <summary>Periodic refresh while the page is open: follows account switches.</summary>
-    internal void Refresh() => RefreshAccount();
+    internal void Refresh() { if (!_closed) RefreshAccount(); }
+
+    internal void Close()
+    {
+        if (_closed) return;
+        _closed = true;
+        _selectionRevision++;
+        _work?.Cancel();
+        _work?.Dispose();
+        _work = null;
+        _gallery.Close();
+        _grid.Children.Clear();
+        _viewer.Show(null, SkinModel.Classic, null);
+        _wornSkin = null;
+        _entries = [];
+        _offlinePlayer = null;
+        _microsoftCapes = null;
+        // Worn files follow the latest binding when we reopen. Only manual previews should override it.
+        var worn = _account.OfflineAppearance;
+        string? skin = _selectedSkin == worn.SkinId ? null : _selectedSkin;
+        string? cape = _selectedCape == worn.CapeId ? null : _selectedCape;
+        _savedPreview = skin is null && cape is null ? null : (CurrentOwner, skin, cape);
+        _selectedSkin = _selectedCape = null;
+        _account = new(null, null, false, new(), null);
+    }
 
     private void RefreshAccount(bool updateContent = true)
     {
-        var previous = _account.Target;
+        var previous = _account;
         try { _account = _library.ReadAccount(_offlinePlayer); }
         catch (Exception error) { Logger.Warn(error, "读取皮肤库账号失败"); return; }
         if (_account.Target is not { Provider: AccountProvider.Offline } role || role.Name != _offlinePlayer)
             _offlinePlayer = null;
-        bool offlineChanged = previous != _account.Target &&
-            (previous?.Provider == AccountProvider.Offline || _account.Target?.Provider == AccountProvider.Offline);
-        if (offlineChanged)
-        {
+        if (previous == _account) return;
+
+        bool targetChanged = previous.Target != _account.Target;
+        bool bindingsChanged = previous.OfflineAppearance != _account.OfflineAppearance;
+        // Follow external changes to the worn item without replacing a different manual preview.
+        if (targetChanged || bindingsChanged && (_selectedSkin is null || _selectedSkin == previous.OfflineAppearance.SkinId))
             _selectedSkin = _account.OfflineAppearance.SkinId;
+        if (targetChanged || bindingsChanged && (_selectedCape is null || _selectedCape == previous.OfflineAppearance.CapeId))
             _selectedCape = _account.OfflineAppearance.CapeId;
-        }
-        string key = _account.Target is { } t ? t.Provider + "|" + t.Name + "|" + t.ProfileId : "";
-        if (key == _accountKey) return;
-        _accountKey = key;
-        _selectionRevision++;
         _wornSkin = null;
-        _microsoftCapes = null; _capesRequested = false;
-        if (updateContent)
-        {
-            if (offlineChanged || _kind == SkinTextureKind.Cape) Reload(); else RefreshSide();
-        }
+        if (targetChanged) _microsoftCapes = null;
+        if (!updateContent) return;
+        if (targetChanged || bindingsChanged) Reload(); else RefreshSide();
     }
 
     private GlassActionMenu BuildOfflineRoleMenu()
@@ -268,23 +309,33 @@ internal sealed class GlassSkinLibrary : IDisposable
 
     private void RefreshGallery(bool refreshMicrosoftCapes)
     {
+        if (_closed) return;
         RefreshTabs();
         _work?.Cancel();
+        _work?.Dispose();
         _work = new CancellationTokenSource();
         CancellationToken token = _work.Token;
-        if (MicrosoftCapes) { _ = LoadMicrosoftCapes(token, refreshMicrosoftCapes); return; }
+        _gallery.Begin(_library, token, refreshMicrosoftCapes);
+        _capesRequested = false;
+        if (refreshMicrosoftCapes) _wornSkin = null;
+        if (MicrosoftCapes)
+        {
+            _entries = [];
+            _ = LoadMicrosoftCapes(token, refreshMicrosoftCapes);
+            return;
+        }
         try { _entries = _library.List(_kind).ToArray(); }
         catch (Exception error) { Logger.Warn(error, "读取皮肤库失败"); _entries = Array.Empty<SkinLibraryEntry>(); }
         if (_kind == SkinTextureKind.Skin && (_selectedSkin is null || _entries.All(entry => entry.Id != _selectedSkin)))
             _selectedSkin = _account.OfflineAppearance.SkinId is { } used && _entries.Any(entry => entry.Id == used) ? used : _entries.FirstOrDefault()?.Id;
         if (_kind == SkinTextureKind.Cape && _selectedCape is not null && _entries.All(entry => entry.Id != _selectedCape)) _selectedCape = null;
-        BuildCards(token);
+        BuildCards();
         RefreshSide();
     }
 
     // ---------- Cards ----------
 
-    private void BuildCards(CancellationToken token)
+    private void BuildCards()
     {
         _grid.Children.Clear();
         bool empty = _entries.Length == 0;
@@ -302,11 +353,11 @@ internal sealed class GlassSkinLibrary : IDisposable
         }
         if (_kind == SkinTextureKind.Cape && _account.Target?.Provider == AccountProvider.Offline)
             _grid.Children.Add(NoCapeCard(_account.OfflineAppearance.CapeId is null, () => ApplyOfflineCape(null)));
-        foreach (SkinLibraryEntry entry in _entries) _grid.Children.Add(EntryCard(entry, token));
+        foreach (SkinLibraryEntry entry in _entries) _grid.Children.Add(EntryCard(entry));
         StaggeredEntrance.Play(_grid.Children.OfType<UIElement>().Take(18));
     }
 
-    private FrameworkElement EntryCard(SkinLibraryEntry entry, CancellationToken token, uint[]? cachedPixels = null)
+    private FrameworkElement EntryCard(SkinLibraryEntry entry)
     {
         bool skin = entry.Kind == SkinTextureKind.Skin;
         bool inUse = skin ? _account.OfflineAppearance.SkinId == entry.Id : _account.OfflineAppearance.CapeId == entry.Id;
@@ -321,10 +372,7 @@ internal sealed class GlassSkinLibrary : IDisposable
         var card = CardShell(stack, selected, entry.Name, () => Select(entry));
         card.Tag = entry.Id;
         AttachTools(card, entry, name, meta);
-        _ = SkinGallery.LoadAsync(_library, entry, card, picture, token, _skins, _capes, () =>
-        {
-            if (entry.Id == (skin ? _selectedSkin : _selectedCape)) RefreshViewer();
-        }, cachedPixels);
+        _gallery.Track(card, picture, entry);
         return card;
     }
 
@@ -403,10 +451,7 @@ internal sealed class GlassSkinLibrary : IDisposable
     {
         if (name.Parent is not StackPanel stack) return;
         int index = stack.Children.IndexOf(name);
-        var box = new TextBox {
-            Text = entry.Name, Style = GlassDialogControls.Style("GlassInlineTextBox"),
-            TextAlignment = TextAlignment.Center, Margin = name.Margin
-        };
+        var box = RenameBox(entry.Name, name.Margin);
         AutomationProperties.SetName(box, entry.Kind == SkinTextureKind.Skin ? LauncherText.Get("皮肤名称") : LauncherText.Get("披风名称"));
         stack.Children.RemoveAt(index); stack.Children.Insert(index, box);
         bool done = false;
@@ -422,14 +467,12 @@ internal sealed class GlassSkinLibrary : IDisposable
                 if (entry.Kind == SkinTextureKind.Skin)
                 {
                     if (_selectedSkin == entry.Id) _selectedSkin = renamed.Id;
-                    lock (_skins) _skins.Remove(entry.Id);
                 }
                 else
                 {
                     if (_selectedCape == entry.Id) _selectedCape = renamed.Id;
-                    _capes.Remove(entry.Id);
                 }
-                RefreshAccount(); Reload();
+                RefreshAccount(updateContent: false); Reload();
             }
             catch (Exception error) { ModMain.Hint(LauncherText.Format("重命名失败：{0}", error.Message), ModMain.HintType.Red); }
         }
@@ -448,12 +491,10 @@ internal sealed class GlassSkinLibrary : IDisposable
         if (entry.Kind == SkinTextureKind.Skin)
         {
             if (_selectedSkin == entry.Id) _selectedSkin = null;
-            lock (_skins) _skins.Remove(entry.Id);
         }
         else
         {
             if (_selectedCape == entry.Id) _selectedCape = null;
-            _capes.Remove(entry.Id);
         }
         // The card lifts away and fades, then the grid settles.
         var lift = card.RenderTransform as TranslateTransform ?? new TranslateTransform();
@@ -461,7 +502,14 @@ internal sealed class GlassSkinLibrary : IDisposable
         var leave = new SpringMotion(card, 0, value => { lift.Y = -40 * value; card.Opacity = 1 - Math.Clamp(value, 0, 1); }, new SpringParameters(.32, 1));
         leave.Retarget(1, !MotionPreferences.AllowsAnimation);
         var later = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(MotionPreferences.AllowsAnimation ? 260 : 0) };
-        later.Tick += (_, _) => { later.Stop(); RefreshAccount(); Reload(); };
+        var work = _work;
+        later.Tick += (_, _) =>
+        {
+            later.Stop();
+            if (work != _work || _closed) return;
+            RefreshAccount(updateContent: false);
+            Reload();
+        };
         later.Start();
     }
 
@@ -482,6 +530,7 @@ internal sealed class GlassSkinLibrary : IDisposable
     {
         if (_microsoftCapes is null) _grid.Children.Clear();
         _emptyCard.Visibility = Visibility.Collapsed;
+        RefreshSide();
         if (_account.Target is not { } target) return;
         try
         {
@@ -489,18 +538,22 @@ internal sealed class GlassSkinLibrary : IDisposable
             if (refresh || capes is null) capes = await _readMicrosoftCapes(target, token);
             if (token.IsCancellationRequested || _account.Target != target) return;
             _microsoftCapes = capes;
-            ShowMicrosoftCapes(target, token);
+            ShowMicrosoftCapes(target);
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
         {
             if (!token.IsCancellationRequested && _account.Target == target)
+            {
+                if (_microsoftCapes is not null) ShowMicrosoftCapes(target);
                 ModMain.Hint(LauncherText.Format("读取正版披风失败：{0}", error.Message), ModMain.HintType.Red);
+            }
         }
     }
 
-    private void ShowMicrosoftCapes(SkinLibraryTarget target, CancellationToken token)
+    private void ShowMicrosoftCapes(SkinLibraryTarget target)
     {
+        _gallery.ClearTiles();
         _grid.Children.Clear();
         IReadOnlyList<MicrosoftCape> capes = _microsoftCapes ?? Array.Empty<MicrosoftCape>();
         _grid.Children.Add(NoCapeCard(capes.All(cape => !cape.Active), () => _ = ApplyMicrosoftCape(target, null)));
@@ -508,34 +561,16 @@ internal sealed class GlassSkinLibrary : IDisposable
         {
             var picture = new Image { Width = 60, Height = 96, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
             RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.NearestNeighbor);
-            if (cape.Texture is { } uri) _ = LoadRemoteCape(uri, picture, token);
             var title = Text(cape.Name, 13.5, FontWeights.SemiBold); title.HorizontalAlignment = HorizontalAlignment.Center; title.TextTrimming = TextTrimming.CharacterEllipsis; title.Margin = new Thickness(0, 10, 0, 0);
             var meta = Text(cape.Active ? LauncherText.Get("使用中") : LauncherText.Get("正版披风"), 11.5, FontWeights.Normal, secondary: true); meta.HorizontalAlignment = HorizontalAlignment.Center; meta.Margin = new Thickness(0, 2, 0, 0);
             var stack = new StackPanel(); stack.Children.Add(picture); stack.Children.Add(title); stack.Children.Add(meta);
             MicrosoftCape chosen = cape;
-            _grid.Children.Add(CardShell(stack, cape.Active, cape.Name, () => _ = ApplyMicrosoftCape(target, chosen.Id)));
+            var card = CardShell(stack, cape.Active, cape.Name, () => _ = ApplyMicrosoftCape(target, chosen.Id));
+            _grid.Children.Add(card);
+            if (cape.Texture is { } uri) _gallery.Track(card, picture, remote: uri);
         }
         StaggeredEntrance.Play(_grid.Children.OfType<UIElement>().Take(18));
         RefreshSide();
-    }
-
-    private static readonly HttpClient CapeHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
-    private static readonly Dictionary<Uri, BitmapSource> RemoteCapes = new();
-    private async Task LoadRemoteCape(Uri uri, Image? picture, CancellationToken token)
-    {
-        try
-        {
-            if (!RemoteCapes.TryGetValue(uri, out BitmapSource? image))
-            {
-                byte[] bytes = await CapeHttp.GetByteArrayAsync(uri, token);
-                var bitmap = new BitmapImage();
-                bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad; bitmap.StreamSource = new System.IO.MemoryStream(bytes); bitmap.EndInit(); bitmap.Freeze();
-                RemoteCapes[uri] = image = bitmap;
-            }
-            if (picture is not null) picture.Source = GlassSkinTexture.CapeFront(image);
-            RefreshViewer();
-        }
-        catch (Exception error) { Logger.Info(error, "读取正版披风图片失败"); }
     }
 
     // ---------- Side card ----------
@@ -560,6 +595,7 @@ internal sealed class GlassSkinLibrary : IDisposable
 
     private void RefreshSide()
     {
+        if (_closed) return;
         SkinLibraryEntry? entry = SelectedEntry;
         RefreshViewer();
         _models.Children.Clear();
@@ -613,33 +649,15 @@ internal sealed class GlassSkinLibrary : IDisposable
 
     private void RefreshViewer()
     {
+        if (_closed) return;
         string? skinId = _selectedSkin ?? _account.OfflineAppearance.SkinId;
-        (uint[] Pixels, BitmapSource Texture, SkinModel Model) skin = default;
-        bool has;
-        lock (_skins)
-        {
-            has = skinId is not null && _skins.TryGetValue(skinId, out skin);
-            if (has && _kind == SkinTextureKind.Skin &&
-                _entries.FirstOrDefault(entry => entry.Kind == SkinTextureKind.Skin && entry.Id == skinId) is { } current &&
-                current.Model != skin.Model)
-            {
-                skin = (skin.Pixels, skin.Texture, current.Model);
-                _skins[skinId!] = skin;
-            }
-        }
-        if (has)
-        {
-            _viewer.Show(skin.Pixels, skin.Model, ViewerCape());
-            return;
-        }
-        if (skinId is not null && (_kind != SkinTextureKind.Skin || !_entries.Any(entry => entry.Id == skinId)))
-            _ = PreloadSkin(skinId);
-        if (_kind == SkinTextureKind.Cape && ReadWornSkin() is { } worn)
-        {
-            _viewer.Show(worn.Pixels, worn.Model, ViewerCape());
-            return;
-        }
-        _viewer.Show(null, SkinModel.Classic, null);
+        var skin = _gallery.Skin(skinId, _kind == SkinTextureKind.Skin ? SelectedEntry?.Model : null);
+        var cape = ViewerCape();
+        if (skin is { } shown)
+            _viewer.Show(shown.Pixels, shown.Model, cape);
+        else if (_kind == SkinTextureKind.Cape && ReadWornSkin() is { } worn)
+            _viewer.Show(worn.Pixels, worn.Model, cape);
+        else _viewer.Show(null, SkinModel.Classic, null);
     }
 
     private (string Source, uint[] Pixels, SkinModel Model)? ReadWornSkin()
@@ -649,7 +667,7 @@ internal sealed class GlassSkinLibrary : IDisposable
             string source = _library.WornSkinSource(_account.Target);
             if (_wornSkin?.Source != source)
             {
-                var (pixels, model) = _library.ReadWornSkin(_account.Target, source);
+                var (pixels, model) = WornSkinPixels(source);
                 _wornSkin = (source, pixels, model);
             }
             return _wornSkin;
@@ -660,74 +678,30 @@ internal sealed class GlassSkinLibrary : IDisposable
     // The cape shown on the model: the one picked in the cape tab, else the cape the account currently wears.
     private BitmapSource? ViewerCape()
     {
-        if (_kind == SkinTextureKind.Cape && _selectedCape is { } picked && _capes.TryGetValue(picked, out BitmapSource? chosen)) return chosen;
-        if (_account.Target?.Provider == AccountProvider.Microsoft)
+        if (_account.Target is { Provider: AccountProvider.Microsoft } target)
         {
-            if (_microsoftCapes is null) {
-                if (!MicrosoftCapes && _account.Target is { } target) _ = PreloadMicrosoftCapes(target);
-                return null;
-            }
-            if (_microsoftCapes.FirstOrDefault(cape => cape.Active)?.Texture is not { } uri) return null;
-            if (RemoteCapes.TryGetValue(uri, out BitmapSource? active)) return active;
-            _ = LoadRemoteCape(uri, null, CancellationToken.None);
-            return null;
+            if (_microsoftCapes is null && !MicrosoftCapes && _work is not null)
+                _ = PreloadMicrosoftCapes(target, _work.Token);
+            return _gallery.Cape(remote: _microsoftCapes?.FirstOrDefault(cape => cape.Active)?.Texture);
         }
-        if (_account.OfflineAppearance.CapeId is { } worn)
-        {
-            if (_capes.TryGetValue(worn, out BitmapSource? cape)) return cape;
-            _ = PreloadCape(worn);
-        }
-        return null;
+        return _gallery.Cape(_kind == SkinTextureKind.Cape && _selectedCape is { } picked
+            ? picked : _account.OfflineAppearance.CapeId);
     }
 
     private bool _capesRequested;
-    private async Task PreloadMicrosoftCapes(SkinLibraryTarget target)
+    private async Task PreloadMicrosoftCapes(SkinLibraryTarget target, CancellationToken token)
     {
         if (_capesRequested) return;
         _capesRequested = true;
         try
         {
-            var capes = await _readMicrosoftCapes(target, CancellationToken.None);
-            if (_account.Target != target || _microsoftCapes is not null) return;
+            var capes = await _readMicrosoftCapes(target, token);
+            if (token.IsCancellationRequested || _account.Target != target || _microsoftCapes is not null) return;
             _microsoftCapes = capes;
             RefreshViewer();
         }
+        catch (OperationCanceledException) { }
         catch (Exception error) { Logger.Info(error, "读取正版披风失败"); }
-    }
-
-    private async Task PreloadCape(string id)
-    {
-        if (!_preloading.Add("cape:" + id)) return;
-        try
-        {
-            _capes[id] = await Task.Run(() => _library.LoadPreview(id, SkinTextureKind.Cape).Texture);
-            RefreshViewer();
-        }
-        catch (Exception) { }
-        finally { _preloading.Remove("cape:" + id); }
-    }
-
-    private readonly HashSet<string> _preloading = new();
-    private async Task PreloadSkin(string id)
-    {
-        if (!_preloading.Add(id)) return;
-        int version;
-        lock (_skins) version = _modelVersion;
-        try
-        {
-            await Task.Run(() =>
-            {
-                SkinLibraryPreview preview = _library.LoadPreview(id, SkinTextureKind.Skin);
-                uint[] pixels = GlassSkinTexture.Normalise(preview.Texture);
-                lock (_skins)
-                    if (version == _modelVersion)
-                        _skins[id] = (pixels, preview.Texture, preview.Model);
-            });
-            _preloading.Remove(id);
-            RefreshViewer();
-        }
-        catch (Exception) { }
-        finally { _preloading.Remove(id); }
     }
 
     private void SetModel(SkinLibraryEntry entry, SkinModel model)
@@ -741,17 +715,8 @@ internal sealed class GlassSkinLibrary : IDisposable
 
         _selectionRevision++;
         _entries[index] = updated;
-        uint[]? pixels = null;
-        lock (_skins)
-        {
-            _modelVersion++;
-            if (_skins.TryGetValue(entry.Id, out var cached))
-            {
-                pixels = cached.Pixels;
-                _skins[entry.Id] = (pixels, cached.Texture, model);
-            }
-        }
-        var replacement = EntryCard(updated, _work?.Token ?? CancellationToken.None, pixels);
+        _gallery.Remove((FrameworkElement)_grid.Children[index]);
+        var replacement = EntryCard(updated);
         _grid.Children.RemoveAt(index);
         _grid.Children.Insert(index, replacement);
         if (_selectedSkin == entry.Id) RefreshSide();
@@ -771,7 +736,7 @@ internal sealed class GlassSkinLibrary : IDisposable
         long revision = ++_selectionRevision;
         return SkinGallery.ImportAsync(_library, files, kind, id =>
         {
-            if (_kind != kind || _work?.IsCancellationRequested == true) return;
+            if (_closed || _kind != kind) return;
             // Keep completed imports visible, but only the most recent user action may select.
             if (_selectionRevision == revision)
             {
@@ -845,7 +810,8 @@ internal sealed class GlassSkinLibrary : IDisposable
         catch (OperationCanceledException) { ModMain.Hint(LauncherText.Get("应用超时，请稍后再试"), ModMain.HintType.Red); }
         catch (Exception error) { ModMain.Hint(LauncherText.Format("应用失败：{0}", error.Message), ModMain.HintType.Red); }
         finally { SetBusy(false); }
-        _accountKey = ""; RefreshAccount(updateContent: false); Reload();
+        if (_closed || _account.Target != target) return;
+        RefreshAccount(updateContent: false); Reload();
     }
 
     private void ResetOfflineSkin()
@@ -858,7 +824,6 @@ internal sealed class GlassSkinLibrary : IDisposable
             ModMain.Hint(LauncherText.Format("已恢复 {0} 的默认皮肤", target.Name), ModMain.HintType.Green);
         }
         catch (Exception error) { ModMain.Hint(LauncherText.Format("恢复失败：{0}", error.Message), ModMain.HintType.Red); }
-        _accountKey = "";
         RefreshAccount(updateContent: false);
         Reload();
     }
@@ -873,7 +838,7 @@ internal sealed class GlassSkinLibrary : IDisposable
             ModMain.Hint(id is null ? LauncherText.Format("已隐藏 {0} 的披风", target.Name) : LauncherText.Get("已应用披风，启动游戏后生效"), ModMain.HintType.Green);
         }
         catch (Exception error) { ModMain.Hint(LauncherText.Format("应用失败：{0}", error.Message), ModMain.HintType.Red); }
-        _accountKey = ""; RefreshAccount(updateContent: false); Reload();
+        RefreshAccount(updateContent: false); Reload();
     }
 
     private async Task ApplyMicrosoftCape(SkinLibraryTarget target, string? capeId)
@@ -883,16 +848,52 @@ internal sealed class GlassSkinLibrary : IDisposable
         try
         {
             using var cancel = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-            _microsoftCapes = await _library.ApplyMicrosoftCapeAsync(target, capeId, cancel.Token);
+            var capes = await _library.ApplyMicrosoftCapeAsync(target, capeId, cancel.Token);
             RefreshAccountSkin(target.Provider);
             ModMain.Hint(capeId is null ? LauncherText.Get("已隐藏正版披风") : LauncherText.Get("已更换正版披风"), ModMain.HintType.Green);
-            ShowMicrosoftCapes(target, CancellationToken.None);
+            if (_closed || _account.Target != target) return;
+            _microsoftCapes = capes;
+            if (MicrosoftCapes) ShowMicrosoftCapes(target);
         }
         catch (Exception error) { ModMain.Hint(LauncherText.Format("更换披风失败：{0}", error.Message), ModMain.HintType.Red); }
         finally { SetBusy(false); }
     }
 
     private void SetBusy(bool busy) { _busy = busy; RefreshSide(); }
+
+    // The two glass hosts expose different theme resources and player texture formats.
+#if PCLLF_CLASSIC
+    private static double CapsuleRadius => PCLLF.Presentation.Controls.ClassicTheme.CardRadius;
+
+    private static TextBox RenameBox(string text, Thickness margin)
+    {
+        var box = new TextBox
+        {
+            Text = text, FontSize = 13.5, HorizontalContentAlignment = HorizontalAlignment.Center, Margin = margin,
+            Padding = new Thickness(4, 2, 4, 2), BorderThickness = new Thickness(1), Background = Brushes.Transparent
+        };
+        box.SetResourceReference(Control.ForegroundProperty, "GlassTextBrush");
+        box.SetResourceReference(Control.BorderBrushProperty, "GlassOutlineBrush");
+        box.SetResourceReference(TextBoxBase.CaretBrushProperty, "GlassTextBrush");
+        return box;
+    }
+
+    private (uint[] Pixels, SkinModel Model) WornSkinPixels(string source)
+    {
+        var preview = _library.ReadWornSkin(_account.Target, source);
+        return (GlassSkinTexture.Normalise(preview.Texture), preview.Model);
+    }
+#else
+    private const double CapsuleRadius = 21;
+    private static TextBox RenameBox(string text, Thickness margin) => new()
+    {
+        Text = text, Style = GlassDialogControls.Style("GlassInlineTextBox"),
+        TextAlignment = TextAlignment.Center, Margin = margin
+    };
+
+    private (uint[] Pixels, SkinModel Model) WornSkinPixels(string source) =>
+        _library.ReadWornSkin(_account.Target, source);
+#endif
 
     // The account head (side card, rail avatar) reloads from the changed skin right away.
     private static void RefreshAccountSkin(AccountProvider provider)
@@ -901,12 +902,12 @@ internal sealed class GlassSkinLibrary : IDisposable
         {
             switch (provider)
             {
-                case AccountProvider.Offline: LauncherSkinLoaders.SkinLegacy.Start(IsForceRestart: true); break;
-                case AccountProvider.Microsoft: LauncherSkinLoaders.SkinMs.Start(IsForceRestart: true); break;
+                case AccountProvider.Offline: SkinLoaders.SkinLegacy.Start(IsForceRestart: true); break;
+                case AccountProvider.Microsoft: SkinLoaders.SkinMs.Start(IsForceRestart: true); break;
             }
         }
         catch (Exception error) { Logger.Info(error, "刷新账号皮肤失败"); }
     }
 
-    public void Dispose() { _work?.Cancel(); }
+    public void Dispose() => Close();
 }

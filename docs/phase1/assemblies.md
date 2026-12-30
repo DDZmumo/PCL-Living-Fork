@@ -6,7 +6,7 @@
 
 本次 PR 在 `3ee790ff` 上增加 [Headless 工程](../../PCLLF.Headless/PCLLF.Headless.csproj)，保留原有七个主体工程的编译规则。按 Git 树核对，[Core](../../modern/Core/PCLLF.Core.csproj) 的 `PCLCS/**/*.cs` 通配范围由 422 个文件增加到 424 个。具体编译归属可按下方命令复查。
 
-本页的 MSBuild、PE 和 PDB 统计来自已有 224 项变更的本地工作区及其 M2 增量。该工作区包含额外的源码拆分和链接调整。本次 PR 的两套 Main 仍分别编译[现代 ModLaunch.cs](../../modern/Main/Modules/Minecraft/ModLaunch.cs) 与[经典 ModLaunch.cs](../../classic/modern/Main/Modules/Minecraft/ModLaunch.cs)。经典端通过 [Main 工程](../../classic/modern/Main/PCLLF.Classic.csproj)链接现代的 `MmcLaunch*.cs`、`JavaRuntimeChoices.cs` 和 `LaunchDependencyCheck.cs`。[经典 WPF.Core](../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) 仍编译自己的资源页与依赖检查控制器。
+本页的 MSBuild、PE 和 PDB 统计来自已有 224 项变更的本地工作区及其 M2 增量。该工作区包含额外的源码拆分和链接调整。本次 PR 的两套 Main 仍分别编译[现代 ModLaunch.cs](../../modern/Main/Modules/Minecraft/ModLaunch.cs) 与[经典 ModLaunch.cs](https://github.com/DDZmumo/PCL-Living-Fork/blob/3ee790ff3d450f2a259200593214abf8a4e140b0/classic/modern/Main/Modules/Minecraft/ModLaunch.cs)。经典端通过 [Main 工程](../../classic/modern/Main/PCLLF.Classic.csproj)链接现代的 `MmcLaunch*.cs`、`JavaRuntimeChoices.cs` 和 `LaunchDependencyCheck.cs`。[经典 WPF.Core](../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) 仍编译自己的资源页与依赖检查控制器。
 
 ## 复查办法
 

@@ -92,10 +92,19 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
                     int gcOverride = instance is null ? 0 : host.ReadInteger("VersionAdvanceGC", instance);
                     bool preferHotSpot = instance is not null &&
                         (gcOverride > 0 ? gcOverride != 4 : host.ReadInteger("LaunchAdvanceGC", instance) != 3);
+                    ConcurrentList<Java>? checkedList = null;
+                    List<Java>? checkedEntries = null;
                     Java? SelectJavaFromJavaList() {
-                        host.RefreshWorker().WaitIfRunning(cancellationToken: instance is null ? default : c);
+                        var list = Configs.JavaList.Get()!;
+                        // ConcurrentList copies under its own lock. Imports can mutate the list
+                        // in place, and Java.Equals compares paths, not the verified objects.
+                        List<Java> entries = list;
+                        if (ReferenceEquals(list, checkedList) &&
+                            entries.SequenceEqual(checkedEntries!, ReferenceEqualityComparer.Instance)) return null;
+                        checkedList = list;
+                        checkedEntries = entries;
                         Java? openJ9Fallback = null, x86Fallback = null, x86OpenJ9Fallback = null;
-                        foreach (Java candidate in Configs.JavaList.Get()!) {
+                        foreach (Java candidate in entries) {
                             if (instance is not null) {
                                 c.ThrowIfCancellationRequested();
                                 if (candidate.Version is { } known && !range.Contains(known) && candidate.MatchesDiscoveredVersion(known)) continue;
@@ -122,14 +131,40 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
                         return fallback;
                     }
                     p?.Set(0.25);
+                    int previousSearches = Volatile.Read(ref completedJavaSearches);
+                    var worker = host.RefreshWorker();
+                    bool joining = worker.Running;
+                    // LF's first range-only wait ignores cancellation and an empty lookup returns null.
+                    worker.WaitIfRunning(cancellationToken: instance is null ? default : c);
+                    bool canceledDuringWait = instance is null && !tryFixOrHint && c.IsCancellationRequested;
+                    bool joinedSearch = joining && worker.LastSucceeded;
                     Java? result = SelectJavaFromJavaList();
                     if (result != null) { p?.Skip(); return result; }
+                    if (canceledDuringWait) return null;
 
-                    lock (javaLock) {
-                        Logger.Warn("既有列表中没有合适的 Java，重新触发搜索");
-                        host.RefreshWorker().Start(c, p?.SplitTo(0.3));
+                    javaLock.Wait(c);
+                    try {
+                        c.ThrowIfCancellationRequested();
                         result = SelectJavaFromJavaList();
                         if (result != null) { p?.Skip(); return result; }
+                        // A successful global refresh covers concurrent misses, even for
+                        // different ranges. A later, independent request can still rescan.
+                        if (!joinedSearch && previousSearches == completedJavaSearches) {
+                            worker = host.RefreshWorker();
+                            // RedoableWorker.Start cancels an active scan. Check and start
+                            // under its state lock, then wait outside the lock.
+                            lock (worker) {
+                                c.ThrowIfCancellationRequested();
+                                if (!worker.Running) {
+                                    Logger.Warn("既有列表中没有合适的 Java，重新触发搜索");
+                                    worker.Start(c, p?.SplitTo(0.3));
+                                }
+                            }
+                            worker.WaitIfRunning(cancellationToken: c);
+                            if (worker.LastSucceeded) Interlocked.Increment(ref completedJavaSearches);
+                            result = SelectJavaFromJavaList();
+                            if (result != null) { p?.Skip(); return result; }
+                        }
                         if (!tryFixOrHint) return null;
 
                         Logger.Warn("电脑中没有合适的 Java，开始获取 Mojang 提供的 Java 下载列表");
@@ -190,6 +225,8 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
                         Logger.Info($"已选定下载的 Java：{installed}");
                         p?.Finish();
                         return installed;
+                    } finally {
+                        javaLock.Release();
                     }
             }
         } catch (Exception ex) {

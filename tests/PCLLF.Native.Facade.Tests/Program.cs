@@ -1,235 +1,11 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
+using static PCLLF.Native.Facade.Tests.FacadeTestRegistry;
 
 namespace PCLLF.Native.Facade.Tests;
 internal static class Program
 {
-    private static readonly Dictionary<string, Action<FixtureEnvironment>> Cases = new(StringComparer.Ordinal)
-    {
-        ["map-details"] = MapResourceChecks.MapDetails,
-        ["application-services"] = ApplicationServiceChecks.Run,
-        ["glass-context-navigation"] = GlassContextNavigationChecks.Run,
-        ["glass-shell"] = GlassShellChecks.Run,
-        ["glass-startup-rail"] = GlassShellChecks.StartupRail,
-        ["glass-rail-layout"] = GlassShellChecks.RailLayout,
-        ["glass-system-wallpaper-poll"] = GlassShellChecks.SystemWallpaperPoll,
-        ["glass-low-opacity-contrast"] = GlassShellChecks.LowOpacityForegroundContrast,
-        ["glass-download-scroll"] = GlassMotionChecks.DownloadProgressDuringScroll,
-        ["legacy-animation-scheduler"] = GlassMotionChecks.LegacyScheduler,
-        ["glass-toast-reading"] = GlassFeedbackChecks.Toast,
-        ["glass-favorite-note-motion"] = GlassFeedbackChecks.Note,
-        ["glass-choice-menu"] = GlassFeedbackChecks.ChoiceMenu,
-        ["glass-onboarding-contrast"] = GlassFeedbackChecks.OnboardingContrast,
-        ["shell-personalization"] = ShellPersonalizationChecks.Run,
-        ["shell-language"] = LanguageChecks.Run,
-        ["classic-frost"] = _ => ShellPersonalizationChecks.ClassicFrostSamplesWallpaper(),
-        ["shell-style-chooser"] = ShellPersonalizationChecks.ChooserSavesBothStyles,
-        ["glass-window"] = environment => GlassWindowIntegrationChecks.Run(environment),
-        ["instance-folder-menu"] = environment => GlassWindowIntegrationChecks.Run(environment, instanceCheck: InstanceFolderMenuChecks.Run),
-        ["instance-loading"] = environment => GlassWindowIntegrationChecks.Run(environment, instanceCheck: InstanceLoadingChecks.Run),
-        ["glass-sidebar-refresh"] = environment => GlassWindowIntegrationChecks.Run(environment, sidebarRefreshOnly: true),
-        ["classic-report-dialog"] = GlassModalLifecycleChecks.ClassicReportDialog,
-        ["classic-shell"] = OriginalClassicFrontendChecks.Run,
-        ["glass-tooltip-hover"] = _ => GlassWindowIntegrationChecks.CheckScrollingToolTip(),
-        ["terracotta-lobby"] = TerracottaLobbyChecks.Run,
-        ["glass-portals"] = GlassPortalChecks.Run,
-        ["glass-presentation"] = GlassPresentationChecks.Run,
-        ["latest-download-tiles"] = GlassPresentationChecks.LatestDownloadTiles,
-        ["freetype-security"] = FreeTypeSecurityChecks.Run,
-        ["glass-projection-regressions"] = GlassProjectionRegressionChecks.Run,
-        ["glass-reported-regressions"] = GlassProjectionRegressionChecks.ReportedRegressions,
-        ["resource-filter-defaults"] = GlassProjectionRegressionChecks.ResourceFilterDefaults,
-        ["resource-detail-loader-filters"] = ResourceDetailLoaderFilterChecks.Run,
-        ["resource-shell-sync"] = ResourceShellSyncChecks.Run,
-        ["glass-modal-lifecycle"] = GlassModalLifecycleChecks.Run,
-        ["glass-wallpaper-fit"] = GlassModalLifecycleChecks.WallpaperFit,
-        ["custom-content-security"] = CustomContentSecurityChecks.Run,
-        ["agent-privacy"] = AgentPrivacyChecks.Run,
-        ["agent-skin-cancellation"] = AgentPrivacyChecks.CheckSkinSiteCancellation,
-        ["agent-settings"] = AgentPrivacyChecks.CheckSettings,
-        ["agent-chat-ui"] = AgentChatUiChecks.Run,
-        ["agent-repair"] = LauncherRepairChecks.Run,
-        ["workbench-commands"] = WorkbenchCommandChecks.Run,
-        ["instance-delete"] = InstanceDeletionChecks.Run,
-        ["launcher-update-page"] = LauncherUpdatePageChecks.Run,
-        ["title-theme-toggle"] = TitleThemeToggleChecks.Run,
-        ["theme-transition"] = ThemeTransitionChecks.Run,
-        ["java-local-management"] = JavaLocalManagementChecks.Run,
-        ["java-runtime-download"] = JavaRuntimeDownloadChecks.Run,
-        ["deferred-update"] = DeferredUpdateButtonChecks.Run,
-        ["window-chrome"] = WindowChromeChecks.Run,
-        ["resource-entry"] = MapResourceChecks.ResourceEntries,
-        ["world-details"] = WorldChecks.Run,
-        ["registry-names"] = RegistryChecks.Run,
-        ["registry-data"] = RegistryDataChecks.Run,
-        ["onboarding-backend"] = OnboardingBackendChecks.Run,
-        ["credential-persistence"] = CredentialPersistenceChecks.Run,
-        ["theme"] = environment => { ThemeColdSettingsChecks.Run(environment); TooltipThemeChecks.Run(environment); ThemeScenarios.Run(Application.Current, Path.Combine(AppContext.BaseDirectory, "assets")); },
-        ["file-tasks"] = FileTaskScenarios.Run,
-        ["mod-dependencies"] = NativeDependencyChecks.Local,
-        ["mod-dependency-online"] = NativeDependencyChecks.Online,
-        ["mod-download-dependencies"] = _ => ModpackDownloadProcess.RunDependencyParent(),
-        ["updater"] = NativeUpdateChecks.Run,
-        ["backup-resources"] = BackupResourceChecks.Run,
-        ["instance-resource-sort"] = ResourceSortChecks.Run,
-        ["schematic-preview"] = SchematicPreviewChecks.Run,
-        ["world-preview"] = WorldPreviewChecks.Run,
-        ["local-mod-update-marker"] = LocalModUpdateMarkerChecks.Run,
-        ["world-backup-global"] = BackupResourceWorldChecks.RunGlobal,
-        ["backup-preferences"] = BackupPreferenceChecks.Run,
-        ["instance-list-scan"] = InstanceListScanChecks.Run,
-        ["shell-instance-selection"] = ShellInstanceSelectionChecks.Run,
-        ["shell-music-handoff"] = ShellMusicHandoffChecks.Run,
-        ["shell-switch-memory"] = ShellSwitchMemoryChecks.Run,
-        ["instance-clone"] = CloneNativeChecks.Run,
-        ["modpack-update"] = ModpackUpdateChecks.Run,
-        ["modpack-update-origins"] = ModpackUpdateChecks.RunOrigins,
-        ["modpack-update-origins-more"] = ModpackUpdateChecks.RunOriginsMore,
-        ["environment-history"] = EnvironmentHistoryChecks.Run,
-        ["local-features"] = LocalFeatureChecks.Run,
-        ["launch-dependencies"] = LaunchDependencyChecks.Run,
-        ["dependency-graph"] = DependencyGraphChecks.Run,
-        ["mod-star-relations"] = ModStarRelationChecks.Run,
-        ["mod-connector"] = ConnectorChecks.Run,
-        ["toolbox"] = ToolboxChecks.Run,
-        ["visual-assets"] = VisualAssetChecks.Run,
-        ["launcher-lifecycle"] = LauncherLifecycleChecks.Run,
-        ["modpack-policy"] = ModpackPolicyChecks.Run,
-        ["modpack-mode"] = environment => { ModpackExportChecks.Run(environment); ModpackModeChecks.Run(environment); },
-        ["review-fixes"] = ReviewFixesChecks.Run,
-        ["map-install-recycle"] = MapInstallChecks.Run,
-        ["resource-updates"] = ResourceUpdateChecks.Run,
-        ["mmc-import-contract"] = MmcImportChecks.Run,
-        ["mmc-download"] = MmcDownloadChecks.Run,
-        ["mmc-java-maintenance"] = MmcJavaMaintenanceChecks.Run,
-        ["mmc-managed-import"] = MmcManagedImportChecks.Run,
-        ["mmc-launch-preferences"] = MmcLaunchPreferenceChecks.Run,
-        ["mmc-lifecycle"] = MmcLifecycleChecks.Run,
-        ["mmc-quarantine-list"] = MmcQuarantineListChecks.Run,
-        ["mmc-quarantine-cleanup"] = MmcQuarantineCleanupChecks.Run,
-        ["mmc-import-private-list"] = MmcImportVisibilityChecks.Run,
-        ["mmc-selection-groups"] = MmcSelectionGroupingChecks.Run,
-        ["mmc-import-progress-ui"] = MmcImportRecoveryUiChecks.RunProgress,
-        ["mmc-import-progress-cancel"] = MmcImportRecoveryUiChecks.RunProgressCancellation,
-        ["mmc-import-completion-boundary"] = MmcImportRecoveryUiChecks.RunCompletionBoundary,
-        ["mmc-import-stage-details"] = MmcImportRecoveryUiChecks.RunStageDetails,
-        ["mmc-rename-admission"] = MmcRenameAdmissionChecks.Run,
-        ["mmc-permanent-delete"] = MmcPermanentDeleteChecks.Run,
-        ["mmc-permanent-delete-safety"] = MmcPermanentDeleteChecks.RunSafety,
-        ["mmc-permanent-delete-rollback"] = MmcPermanentDeleteChecks.RunRollback,
-        ["mmc-relocation-auto-recovery"] = MmcRelocationAutoRecoveryChecks.Run,
-        ["mmc-export-ui"] = MmcExportUiChecks.Run,
-        ["mmc-history-ui"] = MmcHistoryUiChecks.Run,
-        ["mmc-move-ui"] = MmcMoveUiChecks.Run,
-        ["mmc-repair-ui"] = MmcRepairUiChecks.Run,
-        ["mmc-repair-admission"] = MmcRepairUiChecks.RunAdmission,
-        ["mmc-projection-rebuild"] = MmcRepairUiChecks.RunProjectionRebuild,
-        ["mmc-projection-admission"] = MmcRepairUiChecks.RunProjectionAdmission,
-        ["mmc-projection-cancel"] = MmcRepairUiChecks.RunProjectionCancellation,
-        ["mmc-projection-backup-deleted"] = MmcRepairUiChecks.RunProjectionBackupDeleted,
-        ["mmc-projection-backup-replaced"] = MmcRepairUiChecks.RunProjectionBackupReplaced,
-        ["mmc-component-edits"] = MmcComponentEditorUiChecks.RunEdits,
-        ["mmc-component-version"] = MmcComponentEditorUiChecks.RunExactVersion,
-        ["mmc-component-patch"] = MmcComponentEditorUiChecks.RunPatch,
-        ["mmc-component-cancel-unstarted"] = MmcComponentEditorUiChecks.RunCancellationUnstarted,
-        ["mmc-component-cancel-preview"] = MmcComponentEditorUiChecks.RunCancellationPreview,
-        ["mmc-component-policy-change"] = MmcComponentEditorUiChecks.RunPolicyChange,
-        ["mmc-component-cancel-before-decision"] = MmcComponentEditorUiChecks.RunCancellationBeforeDecision,
-        ["mmc-component-cancel-final-validation"] = MmcComponentEditorUiChecks.RunCancellationFinalValidation,
-        ["mmc-component-cancel-after-decision"] = MmcComponentEditorUiChecks.RunCancellationAfterDecision,
-        ["mmc-component-input-changed"] = MmcComponentEditorUiChecks.RunRefuseChangedInput,
-        ["mmc-component-unsupported"] = MmcComponentEditorUiChecks.RunRefuseUnsupported,
-        ["mmc-component-stale"] = MmcComponentEditorUiChecks.RunRefuseStaleSelection,
-        ["mmc-component-session"] = MmcComponentEditorUiChecks.RunRefuseSession,
-        ["mmc-component-unknown-target"] = MmcComponentEditorUiChecks.RunRefuseUnknownTarget,
-        ["mmc-component-new-root"] = MmcComponentEditorUiChecks.RunRefuseNewRoot,
-        ["mmc-component-world-success"] = MmcComponentEditorUiChecks.RunWorldSuccess,
-        ["mmc-component-world-locked"] = MmcComponentEditorUiChecks.RunWorldLocked,
-        ["mmc-component-world-changed"] = MmcComponentEditorUiChecks.RunWorldChanged,
-        ["mmc-component-editor-download"] = MmcComponentEditorDownloadChecks.Run,
-        ["mmc-platform-origin-views"] = MmcPlatformOriginUiChecks.RunViews,
-        ["mmc-platform-origin-cancel-unstarted"] = MmcPlatformOriginUiChecks.RunCancellationUnstarted,
-        ["mmc-platform-attach"] = MmcPlatformOriginUiTaskChecks.RunAttach,
-        ["mmc-platform-attach-preview-cancel"] = MmcPlatformOriginUiTaskChecks.RunAttachPreviewCancel,
-        ["mmc-platform-attach-metadata-change"] = MmcPlatformOriginUiTaskChecks.RunAttachMetadataChange,
-        ["mmc-legacy-adoption-ui"] = MmcLegacyAdoptionUiChecks.Run,
-        ["mmc-import-recovery-ui"] = MmcImportRecoveryUiChecks.RunRecovery,
-        ["mmc-import-retry-ui"] = MmcImportRecoveryUiChecks.RunRetry,
-        ["mmc-import-cleanup-guards"] = MmcImportRecoveryUiChecks.RunCleanupGuards,
-        ["launch-process"] = LaunchProcessChecks.Run,
-        ["pack-root-install"] = PackRootInstallChecks.Run,
-        ["account-ui"] = environment => AccountUiChecks.Run(environment),
-        ["glass-account-ui"] = environment => AccountUiChecks.Run(environment, true),
-        ["skin-site-authentication"] = SkinSiteAuthenticationChecks.Run,
-        ["skin-library"] = SkinLibraryChecks.Run,
-        ["mod-favorites"] = ModFavoriteChecks.Run,
-        ["favorite-batch"] = ModFavoriteChecks.Batch,
-        ["cross-shell-favorites"] = ModFavoriteChecks.CrossShell,
-        ["glass-favorites-browse"] = ModFavoriteChecks.BrowseManyFavorites,
-        ["glass-resource-entrance"] = ModFavoriteChecks.ResourceEntrance,
-        ["update-log-prompt"] = UpdateLogPromptChecks.Run,
-        ["instance-sidebar"] = InstanceSidebarChecks.Run,
-        ["instance-login"] = InstanceLoginChecks.Run,
-        ["mmc-sidebar"] = MmcSidebarChecks.Run,
-        ["mmc-java-controls"] = MmcJavaControlsChecks.Run,
-        ["mmc-java-selector"] = MmcJavaControlsChecks.RunSelector,
-        ["mmc-reused-pages-light"] = MmcReusedPageVisualChecks.RunLight,
-        ["mmc-reused-pages-dark"] = MmcReusedPageVisualChecks.RunDark,
-        ["mmc-export-page"] = MmcExportPageChecks.Run,
-        ["mmc-export-page-admission"] = MmcExportPageChecks.RunAdmission,
-        ["mmc-history-page"] = MmcHistoryPageChecks.Run,
-        ["mmc-history-page-admission"] = MmcHistoryPageChecks.RunAdmission,
-        ["mmc-pack-update-page-unbound"] = MmcPackUpdatePageChecks.RunUnbound,
-        ["mmc-pack-update-page-bound"] = MmcPackUpdatePageChecks.RunBound,
-        ["mmc-pack-update-page-stale"] = MmcPackUpdatePageChecks.RunStale,
-        ["mmc-pack-update-page-ordinary"] = MmcPackUpdatePageChecks.RunOrdinary,
-        ["mmc-components-page"] = MmcComponentsPageChecks.Run,
-        ["mmc-components-page-admission"] = MmcComponentsPageChecks.RunAdmission,
-        ["mmc-sidebar-states"] = MmcSidebarChecks.RunStates,
-        ["mmc-sidebar-visuals"] = MmcSidebarChecks.RunVisuals,
-        ["mmc-sidebar-admission"] = MmcSidebarChecks.RunAdmission
-    };
-    // These groups use a fresh profile or other explicit fixture inputs.
-    private static readonly Dictionary<string, Action<FixtureEnvironment>> ExplicitCases = new(StringComparer.Ordinal) {
-        ["glass-resource-switch"] = ModFavoriteChecks.ResourceSwitch,
-        ["world-worker"] = WorldGenerationChecks.Run,
-        ["world-gpu"] = WorldGpuChecks.Run,
-        ["ordinary-launch-assets"] = OrdinaryLaunchAssetChecks.Run,
-        ["glass-onboarding-tour"] = environment => GlassWindowIntegrationChecks.Run(environment, onboardingOnly: true),
-        ["launch-settings-reset"] = LaunchOptionsResetChecks.Run,
-        ["launch-relaunch"] = LaunchRelaunchChecks.Run,
-        ["mmc-authentication"] = MmcLaunchChecks.RunAuthentication,
-        ["mmc-import-java-current-catalogue"] = MmcImportJavaSelectionChecks.Run,
-        ["mmc-java-settings-discovery"] = MmcJavaDiscoveryChecks.Run,
-        ["mmc-import-java-original-gtnh"] = MmcImportJavaSelectionChecks.RunGtnh,
-        ["mmc-platform-online-success"] = MmcPlatformOriginUiTaskChecks.RunOnline,
-        ["mmc-platform-online-preview-cancel"] = MmcPlatformOriginUiTaskChecks.RunOnlinePreviewCancel,
-        ["mmc-platform-online-metadata-change"] = MmcPlatformOriginUiTaskChecks.RunOnlineMetadataChange,
-        ["mmc-platform-online-download-cancel"] = MmcPlatformOriginUiTaskChecks.RunOnlineDownloadCancel,
-        ["mmc-component-java"] = MmcComponentEditorUiChecks.RunJava,
-        ["mmc-package-update-ui"] = MmcPackageUpdateUiChecks.Run,
-        ["mmc-package-update-cancel-unstarted"] = MmcPackageUpdateUiChecks.RunCancellationUnstarted,
-        ["mmc-package-update-cancel-preview"] = MmcPackageUpdateUiChecks.RunCancellationPreview,
-        ["mmc-package-update-policy-change"] = MmcPackageUpdateUiChecks.RunPolicyChange,
-        ["mmc-package-update-cancel-before-decision"] = MmcPackageUpdateUiChecks.RunCancellationBeforeDecision,
-        ["mmc-package-update-cancel-after-decision"] = MmcPackageUpdateUiChecks.RunCancellationAfterDecision,
-        ["mmc-package-update-refuse-unknown"] = MmcPackageUpdateUiChecks.RunRefusalUnknownDependencies,
-        ["mmc-package-update-refuse-error"] = MmcPackageUpdateUiChecks.RunRefusalDefiniteError,
-        ["mmc-package-update-refuse-stale"] = MmcPackageUpdateUiChecks.RunRefusalStalePreview,
-        ["mmc-package-update-refuse-layout"] = MmcPackageUpdateUiChecks.RunRefusalGameTreeRole,
-        ["mmc-package-update-world-success"] = MmcPackageUpdateUiChecks.RunWorldBackupSuccess,
-        ["mmc-package-update-world-locked"] = MmcPackageUpdateUiChecks.RunWorldBackupLocked,
-        ["mmc-launch-replay"] = MmcLaunchChecks.Run,
-        ["mmc-variant-launch"] = MmcLaunchChecks.RunVariants,
-        ["mmc-phase2-launch"] = MmcPhase2LaunchChecks.Run,
-        ["mmc-phase2-dotmc-active-root"] = MmcPhase2LaunchChecks.RunDotMcActiveRoot,
-        ["mmc-phase2-postexit-lease"] = MmcPhase2LaunchChecks.RunPostExitLease,
-        ["mmc-launch-java"] = environment => {
-            foreach (var check in MmcLaunchJavaChecks.Cases()) { check.Run(); Console.WriteLine("PASS " + check.Name); }
-            environment.AssertNoForbiddenIo();
-        }
-    };
     [STAThread]
     private static int Main(string[] args)
     {
@@ -420,9 +196,9 @@ internal static class Program
                 catch (Exception failure) { cleanupErrors.Add(new InvalidOperationException("Native child cleanup: " + phase, failure)); }
             }
             bool canDelete = process is null;
+            Stopwatch cleanup = Stopwatch.StartNew();
             if (process is not null)
             {
-                Stopwatch cleanup = Stopwatch.StartNew();
                 int Remaining() => Math.Max(0, 5000 - checked((int)cleanup.ElapsedMilliseconds));
                 bool stopped = false, settled = false;
                 Task[] drains = new Task?[] { stdout, stderr }.OfType<Task>().ToArray();
@@ -466,7 +242,25 @@ internal static class Program
                 canDelete = stopped && settled && cleanupErrors.Count == 0;
             }
             if (canDelete)
-                Cleanup("validate and remove stopped fixture", () => { ValidateRoot(root); if (Directory.Exists(root)) Directory.Delete(root, true); });
+                Cleanup("validate and remove stopped fixture", () =>
+                {
+                    // A just-exited apphost can briefly retain its image mapping. Retry only
+                    // sharing violations, and never extend the process cleanup budget.
+                    for (int attempt = 0; ; attempt++)
+                    {
+                        ValidateRoot(root);
+                        try
+                        {
+                            if (Directory.Exists(root)) Directory.Delete(root, true);
+                            return;
+                        }
+                        catch (IOException error) when (OperatingSystem.IsWindows() && (error.HResult & 0xffff) is 32 or 33
+                            && attempt < 6 && cleanup.ElapsedMilliseconds < 4950)
+                        {
+                            Thread.Sleep(40);
+                        }
+                    }
+                });
             if (!canDelete || cleanupErrors.Count > 0)
                 Cleanup("report retained fixture", () => Console.Error.WriteLine("Native child fixture retained after incomplete/failed cleanup: " + root));
             if (cleanupErrors.Count > 0)
@@ -500,7 +294,7 @@ internal static class Program
         }
     }
 
-    private static void CopyOutput(string source, string target, bool topLevel = true)
+    internal static void CopyOutput(string source, string target, bool topLevel = true)
     {
         Directory.CreateDirectory(target);
         foreach (string file in Directory.EnumerateFiles(source))

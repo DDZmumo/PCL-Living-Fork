@@ -71,7 +71,7 @@
     <Thickness x:Key="GlassSettingGroupPadding">16,2</Thickness>
     <Thickness x:Key="GlassSettingExpanderPadding">16,8</Thickness>
     <Thickness x:Key="GlassCardSettingsPadding">16,14,16,14</Thickness>
-    <Thickness x:Key="GlassLocalResourceListPadding">10,6</Thickness>
+    <Thickness x:Key="GlassLocalResourceListPadding">12</Thickness>
     <Thickness x:Key="GlassCardExpanderPadding">18,10,18,10</Thickness>
     <Thickness x:Key="GlassCardToolbarPadding">10,10,10,2</Thickness>
     <Thickness x:Key="GlassCardJavaPadding">20,16,20,16</Thickness>
@@ -169,6 +169,14 @@
     </DataTemplate>
     <DataTemplate x:Key="GlassResourceCommandLabel">
         <TextBlock Text="{Binding}" Style="{x:Null}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+    </DataTemplate>
+    <DataTemplate x:Key="GlassResourceFolderLabel">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Path Width="15" Height="15" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"
+                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                  Data="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" />
+            <TextBlock Text="{Binding}" Style="{x:Null}" TextWrapping="NoWrap" VerticalAlignment="Center" />
+        </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="GlassResourceCommandIcon">
         <Path Width="15" Height="15" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -504,7 +512,8 @@
     </Style>
     <Style x:Key="GlassLocalResourceFilter" TargetType="RadioButton" BasedOn="{StaticResource GlassResourceFilter}">
         <Setter Property="MinHeight" Value="30" />
-        <Setter Property="Padding" Value="9,4" />
+        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="Margin" Value="0,0,6,4" />
     </Style>
     <!-- Exclusive option (MyRadioBox): a ring indicator rather than a filled pill, so selected and unselected options stay comparable. -->
     <Style x:Key="GlassPresentationRadioBox" TargetType="RadioButton">

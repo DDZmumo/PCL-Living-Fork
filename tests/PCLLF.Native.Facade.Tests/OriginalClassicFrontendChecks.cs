@@ -406,22 +406,28 @@ internal static class OriginalClassicFrontendChecks
         Native.Set(view, "_kind", PCLCS.Applications.SkinTextureKind.Cape);
         var uri = new Uri($"https://example.invalid/{Guid.NewGuid():N}.png");
         var texture = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[4], 4);
-        var cachedTextures = (Dictionary<Uri, BitmapSource>)Native.Field(type, "RemoteCapes").GetValue(null)!;
-        cachedTextures.Add(uri, texture);
+        var gallery = new classic::PCL.SkinGallery(new WrapPanel(), () => { });
+        Native.Set(view, "_gallery", gallery);
+        void Cache(object key) {
+            var selection = Native.Field(gallery.GetType(), "_cape").FieldType;
+            Native.Set(gallery, "_cape", Activator.CreateInstance(selection, Native.Flags, null,
+                [key, Task.FromResult(texture), new CancellationTokenSource()], null));
+        }
         try {
             var cape = new classic::PCL.MicrosoftCape("owned", "Fixture cape", false, uri);
             Native.Set(view, "_microsoftCapes", new[] { cape });
             Native.Check(Native.Call(type, "ViewerCape", view) is null,
                 "A Microsoft account with no active cape must preview a player without a cape.");
             Native.Set(view, "_selectedCape", "local");
-            Native.Set(view, "_capes", new Dictionary<string, BitmapSource> { ["local"] = texture });
+            Cache("local");
             Native.Check(Native.Call(type, "ViewerCape", view) is null,
                 "A previous local cape selection must not appear in the Microsoft account preview.");
+            Cache(uri);
             Native.Set(view, "_microsoftCapes", new[] { cape with { Active = true } });
             Native.Check(ReferenceEquals(Native.Call(type, "ViewerCape", view), texture),
                 "The active Microsoft cape must appear in the preview.");
         }
-        finally { cachedTextures.Remove(uri); }
+        finally { gallery.Close(); }
     }
 
     private static void CheckHighResolutionCapeSelection(FixtureEnvironment environment)
@@ -447,24 +453,19 @@ internal static class OriginalClassicFrontendChecks
         bool hadProvider = provider.TryGetValue("", out object? priorProvider);
         var application = Application.Current;
         var previousResources = application.Resources;
-        using CancellationTokenSource tileWork = new();
-        tileWork.Cancel(); // The worker-decoded texture is already in the preview cache.
         classic::PCL.ClassicSkinLibraryView? view = null;
         try {
             application.Resources = new classic::PCL.ClassicApplicationResources();
             settingsHost.ReadRegistry = (folder, key, fallback) => key == PCLCS.LfRegistryStorage.LoginTypeName ? "5" : readRegistry(folder, key, fallback);
             view = new classic::PCL.ClassicSkinLibraryView(true, () => null!);
             Native.Set(view, "_library", service);
-            Native.Set(view, "_entries", new[] { cape });
-            Native.Set(view, "_work", tileWork);
-            var cache = (Dictionary<string, BitmapSource>)Native.Get(view, "_capes")!;
-            cache.Add(cape.Id, workerTexture);
-            Native.Call(typeof(classic::PCL.ClassicSkinLibraryView), "BuildTiles", view, tileWork.Token);
+            Native.Call(typeof(classic::PCL.ClassicSkinLibraryView), "Reload", view, false);
             var grid = (WrapPanel)Native.Get(view, "_grid")!;
             var tile = grid.Children.OfType<Border>().Single();
             tile.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
             Native.Check(Equals(Native.Get(view, "_selectedCape"), cape.Id) && ((TextBlock)Native.Get(view, "_name")!).Text == cape.Name,
                 "Clicking the Classic cape tile did not update the selection and preview name.");
+            VisualAssetChecks.Pump(() => SkinLibraryChecks.HasCapeMesh(view), "Classic selected HD cape");
             var viewer = Native.Get(view, "_viewer")!;
             var scene = (Model3DGroup)((ModelVisual3D)Native.Get(viewer, "_visual")!).Content;
             var swing = (AxisAngleRotation3D)Native.Get(viewer, "_capeSwing")!;
@@ -477,6 +478,8 @@ internal static class OriginalClassicFrontendChecks
                 "The Classic 3D cape lost its frozen material, resolution or pixels.");
             Console.WriteLine("PASS classic cape selection: clicked tile, worker-decoded HD texture, and rendered 3D cape material.");
 
+            view.Leave();
+            SkinLibraryChecks.CheckReleased(view);
             CheckBatchSkinSelection(environment, service);
         }
         finally {
@@ -531,13 +534,8 @@ internal static class OriginalClassicFrontendChecks
             }).Task;
             VisualAssetChecks.Pump(() => switches.IsCompleted, "Classic rapid model changes");
             switches.GetAwaiter().GetResult();
-            bool Ready() => grid.Children.Count == 37 && grid.Children.Cast<Border>().All(tile =>
-                ((StackPanel)tile.Child).Children[0] is Image { Source: not null });
-            VisualAssetChecks.Pump(Ready, "Classic skin thumbnails after rapid changes");
+            VisualAssetChecks.Pump(() => SkinLibraryChecks.RightArmWidth(view) == 3, "Classic selected Slim model after rapid changes");
             Native.Check(service.List().Count(e => e.Model == SkinModel.Slim) == 20, "Batch model changes did not persist.");
-            var cache = (Dictionary<string, (uint[], BitmapSource, SkinModel)>)Native.Get(view, "_skins")!;
-            Native.Check(cache.Count == 37 && cache.Values.Count(skin => skin.Item3 == SkinModel.Slim) == 20,
-                "An outdated preview overwrote a model selection.");
             var repeated = grid.Dispatcher.InvokeAsync(async () => {
                 for (int i = 0; i < 10; i++) {
                     classicModel.SetChecked(true, true);
@@ -548,11 +546,13 @@ internal static class OriginalClassicFrontendChecks
             }).Task.Unwrap();
             VisualAssetChecks.Pump(() => repeated.IsCompleted, "Classic skin model switch input");
             repeated.GetAwaiter().GetResult();
-            VisualAssetChecks.Pump(Ready, "Classic cached thumbnail after repeated switches");
-            Native.Check(cache["skin-19.png"].Item3 == SkinModel.Slim && service.List()[19].Model == SkinModel.Slim,
+            VisualAssetChecks.Pump(() => SkinLibraryChecks.RightArmWidth(view) == 3, "Classic selected Slim model after repeated switches");
+            Native.Check(Equals(Native.Get(view, "_selectedSkin"), "skin-19.png") && service.List()[19].Model == SkinModel.Slim,
                 "Rapid switches left the last model out of sync.");
-            Console.WriteLine($"PASS Classic batch of 37 skins, 40 model switches, all thumbnails ready in {timer.ElapsedMilliseconds} ms.");
-            SkinLibraryChecks.CheckScrollingGallery(window, grid, 37, 80);
+            SkinLibraryChecks.CheckScrollingGallery(window, grid, 37, 80, slimCount: 20);
+            Console.WriteLine($"PASS Classic batch of 37 skins, 40 model switches, all thumbnails checked in {timer.ElapsedMilliseconds} ms.");
+            view.Leave();
+            SkinLibraryChecks.CheckReleased(view);
         } finally { view.Leave(); window.Close(); }
     }
 

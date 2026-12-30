@@ -10,10 +10,15 @@ internal static partial class MmcImportRecoveryUiChecks {
     internal static void RunRecovery(FixtureEnvironment environment) {
         using FileTaskScope files = new(environment);
         using var data = new MmcPlatformOriginUiTaskChecks.Data(files, "automatic-import-completion", null);
-        var select = new GlassInstanceSelectionPage(FileTaskShell.Install()); ModMinecraft.McInstanceList = [];
-        var controller = Native.Property(select.GetType(), "Service").GetValue(select)!; Native.Call(controller.GetType(), "Render", controller);
-        Native.Check(select.FindName("BtnMmcImportRecovery") is null && select.FindName("BtnMmcLegacyRecovery") is null && select.FindName("BtnMmcRecovery") is null &&
-            ((FrameworkElement)select.FindName("PanEmpty")).Visibility == Visibility.Visible, "The actual empty-list BAML retained manual MMC recovery controls.");
+        using (var select = new GlassInstanceSelectionPage(FileTaskShell.Install())) {
+            var previous = ModMinecraft.McInstanceList;
+            try {
+                ModMinecraft.McInstanceList = [];
+                select.RenderInstances();
+                Native.Check(select.FindName("BtnMmcImportRecovery") is null && select.FindName("BtnMmcLegacyRecovery") is null && select.FindName("BtnMmcRecovery") is null &&
+                    select.FindName("PanEmpty") is FrameworkElement { Visibility: Visibility.Visible }, "The instance selection page did not show the empty list without manual MMC recovery controls.");
+            } finally { ModMinecraft.McInstanceList = previous; }
+        }
         using var fixture = new Fixture(data);
         string original = data.Primary.Sha256;
         var committed = fixture.Import("decided", new() { Transaction = (phase, _) => { if (phase == MmcTransactionCheckpoint.CommitDecided) throw new MmcTransactionInterruptionException("owned single decided failure"); } });
@@ -32,7 +37,7 @@ internal static partial class MmcImportRecoveryUiChecks {
         Native.Check(MmcImportRecovery.Read(data.Game).Entries.Where(entry => entry.Name is "decided" or "cancelled" or "cancelled-after-mutation").All(entry => !entry.CanRecover && !entry.CanRetry), "Automatically finished operations retained manual catalog actions.");
         Native.Check(data.Primary.Sha256 == original && data.Read("minecraft/saves/world/level.dat") == "personal world", "Automatic completion changed an existing player instance.");
         Native.Call(typeof(FileTaskScope), "FinishActualTasks", files); environment.AssertNoForbiddenIo();
-        Console.WriteLine("PASS automatic MMC import: actual Main BAML has no recovery buttons; genuine decided transaction finishes, undecided cancellation rolls back/discards its owned temporary tree; journals and player instance remain; no JVM/game/network.");
+        Console.WriteLine("PASS automatic MMC import: the instance selection page has no recovery buttons; genuine decided transaction finishes, undecided cancellation rolls back/discards its owned temporary tree; journals and player instance remain; no JVM/game/network.");
     }
 
     internal static void RunRetry(FixtureEnvironment environment) {

@@ -11,26 +11,23 @@
             <StackPanel x:Name="PanBack" Focusable="True">
                 <StackPanel x:Name="PanMain">
                     <TextBox x:Name="SearchBox" Margin="0,0,0,10" Style="{DynamicResource GlassPresentationTextBox}" />
-                    <glass:GlassSurface x:Name="PanManage" Padding="12,10" Margin="0,0,0,12" CornerRadius="14"
+                    <glass:GlassSurface x:Name="PanManage" Padding="{DynamicResource GlassLocalResourceListPadding}" Margin="0,0,0,12" CornerRadius="{DynamicResource GlassPresentationCardRadius}"
                         Background="{DynamicResource GlassPresentationFill}" BorderBrush="{DynamicResource GlassPresentationEdge}"
                         BorderThickness="0.7" BlurRadius="24" TintOpacity="1" HighlightOpacity="0">
-                        <Grid x:Name="ManageActionSpace">
-                            <UniformGrid x:Name="ManageActions" Rows="1" HorizontalAlignment="Left" MaxWidth="550"
-                                Width="{Binding ActualWidth, ElementName=ManageActionSpace}">
-                                <Button x:Name="BtnManageOpen" Content="{lang:Tr '打开文件夹'}" Style="{DynamicResource GlassPresentationAccentButton}" />
-                                <Button x:Name="BtnManageInstall" Content="{lang:Tr '从文件安装'}" Style="{DynamicResource GlassPresentationButton}" />
-                                <Button x:Name="BtnManageDownload" Content="{lang:Tr '下载新 Mod'}" Style="{DynamicResource GlassPresentationButton}" />
-                                <Button x:Name="BtnManageSelectAll" Content="{lang:Tr '全选'}" Style="{DynamicResource GlassPresentationButton}" />
-                                <Button x:Name="BtnManageIndex" Content="{lang:Tr '更新依赖索引'}" Style="{DynamicResource GlassPresentationButton}" />
-                            </UniformGrid>
-                        </Grid>
+                        <local:GlassResourceToolbar x:Name="ManageActions">
+                            <Button x:Name="BtnManageOpen" Content="{lang:Tr '打开文件夹'}" Style="{DynamicResource GlassPresentationAccentButton}" />
+                            <Button x:Name="BtnManageInstall" Content="{lang:Tr '从文件安装'}" Style="{DynamicResource GlassPresentationButton}" />
+                            <Button x:Name="BtnManageDownload" Content="{lang:Tr '下载新 Mod'}" Style="{DynamicResource GlassPresentationButton}" />
+                            <Button x:Name="BtnManageSelectAll" Content="{lang:Tr '全选'}" Style="{DynamicResource GlassPresentationButton}" />
+                            <Button x:Name="BtnManageIndex" Content="{lang:Tr '更新依赖索引'}" Style="{DynamicResource GlassPresentationButton}" />
+                        </local:GlassResourceToolbar>
                     </glass:GlassSurface>
                 </StackPanel>
-                <glass:GlassSurface x:Name="PanListBack" Padding="{DynamicResource GlassLocalResourceListPadding}" CornerRadius="{DynamicResource GlassCardSettingsRadius}"
+                <glass:GlassSurface x:Name="PanListBack" Padding="{DynamicResource GlassLocalResourceListPadding}" CornerRadius="{DynamicResource GlassPresentationCardRadius}"
                     Background="{DynamicResource GlassPresentationFill}" BorderBrush="{DynamicResource GlassPresentationEdge}"
                     BorderThickness="0.7" BlurRadius="24" TintOpacity="1" HighlightOpacity="0">
                     <StackPanel>
-                        <DockPanel x:Name="PanSortHeader" Margin="4,0,4,3">
+                        <DockPanel x:Name="PanSortHeader" Margin="0,0,0,3">
                             <Button x:Name="BtnSort" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{DynamicResource GlassPresentationButton}"
                                 ToolTip="{lang:Tr '切换本地创建时间的正序与倒序。'}" />
                             <WrapPanel x:Name="PanFilter">

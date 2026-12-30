@@ -301,7 +301,7 @@ def main() -> int:
               "merge_group", scope="complete", native=True, label="dependency-only merge group skips the fresh-host upgrade", paths=[feature], native_upgrade=False)
         event({"before": native_head, "after": feature_head}, "push", scope="complete", native=True,
               label="a main push still proves the exact package on a fresh host", paths=[feature], ref="refs/heads/main")
-        update_path = "classic/modern/Main/Modules/ModLauncherUpdate.Deferred.cs"
+        update_path = "classic/modern/Main/Modules/ModLauncherUpdate.Shell.cs"
         (fixture / update_path).parent.mkdir(parents=True)
         (fixture / update_path).write_text("// Launcher upgrade fixture.\n", encoding="utf-8")
         git("add", update_path)

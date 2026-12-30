@@ -119,7 +119,7 @@ internal static class MmcComponentEditorDownloadChecks {
         string root = Path.Combine(Path.GetTempPath(), "PclNativeFacade-" + Guid.NewGuid().ToString("N")), nonce = Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(root); Program.ValidateRoot(root); Process? child = null; Task<string>? stdout = null, stderr = null; bool stopped = false;
         try {
-            string output = Path.Combine(root, "output"); Native.Call(typeof(Program), "CopyOutput", null, AppContext.BaseDirectory, output);
+            string output = Path.Combine(root, "output"); Program.CopyOutput(AppContext.BaseDirectory, output);
             var start = new ProcessStartInfo(Path.Combine(output, Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location) + ".exe")) {
                 UseShellExecute = false, WorkingDirectory = root, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
             };

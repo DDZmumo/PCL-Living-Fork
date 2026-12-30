@@ -47,6 +47,7 @@ public sealed class LocalResourceFileTask<TLocal> {
 }
 public sealed class LocalResourceOnlineTask<TLocal> {
     public Func<(List<TLocal> ModList, JObject Cache, McVersion Target)> Input = null!;
+    public CancellationToken Cancellation { get; init; }
     // A fresh per-scan snapshot may be consumed, unlike a caller-owned cache.
     public bool OwnsSnapshot { get; init; }
     public Func<bool> IsCanceled = null!;

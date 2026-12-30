@@ -57,7 +57,7 @@
     <Compile Include="../../presentation/Controls/MyVirtualizingElementView.cs" />
     <Compile Include="../../../presentation/Controls/NativeControlConverters.cs" />
     <Compile Include="../../presentation/Controls/PageLoaderBinding.cs" />
-    <Compile Include="../../presentation/Controls/WindowResizer.cs" />
+    <Compile Include="../../../presentation/Controls/WindowResizer.cs" Link="Controls/WindowResizer.cs" />
     <Compile Include="../../../presentation/Animation/AnimationContracts.cs" />
     <Compile Include="../../../presentation/Animation/AnimationEasing.cs" />
     <Compile Include="../../../presentation/Animation/AnimationEngine.cs" />
@@ -80,7 +80,7 @@
     <Compile Include="../../presentation/Pages/Auxiliary/LegacyAuxiliaryPageContracts.cs" />
     <Compile Include="../../presentation/Pages/Auxiliary/LegacyToolboxPageContracts.cs" />
     <Compile Include="../../presentation/Pages/Auxiliary/LegacyToolboxPageController.cs" />
-    <Compile Include="../../presentation/Pages/Auxiliary/LegacyToolboxPageRuntime.cs" />
+    <Compile Include="../../../presentation/Pages/Auxiliary/LegacyToolboxPageRuntime.cs" Link="Pages/Auxiliary/LegacyToolboxPageRuntime.cs" />
     <Compile Include="../../presentation/Pages/PageSetup/LegacyPageSetupLaunchController.cs" />
     <Compile Include="../../presentation/Pages/PageSetup/LegacyPageSetupLaunchRuntime.cs" />
     <Compile Include="../../presentation/Pages/PageSetup/LegacyPageSetupSystemController.cs" />
@@ -92,16 +92,20 @@
     <Compile Include="../../presentation/Mods/LegacyLocalModItem.cs" />
     <Compile Include="../../presentation/Mods/LegacyLocalModSelection.cs" />
     <Compile Include="../../presentation/Mods/LegacyModPage.cs" />
-    <Compile Include="../../presentation/Mods/LegacyModPage.UpdateDelete.cs" />
     <Compile Include="../../../presentation/Mods/LegacyModPage.Update.cs" />
-    <Compile Include="../../presentation/Mods/LegacyModPageContracts.cs" />
+    <Compile Include="../../../presentation/Mods/LegacyModPage.Install.cs" />
+    <Compile Include="../../../presentation/Mods/LegacyModPage.FileActions.cs" />
+    <Compile Include="../../../presentation/Mods/LegacyModPage.Filters.cs" />
+    <Compile Include="../../../presentation/Mods/LegacyModPage.Commands.cs" />
+    <Compile Include="../../../presentation/Mods/LegacyModPageContracts.cs" />
     <Compile Include="../../../presentation/Shell/MainArgumentRuntime.cs" />
     <Compile Include="../../presentation/Shell/MainHelpRuntime.cs" />
     <Compile Include="../../presentation/Shell/MainHintRuntime.cs" />
     <Compile Include="../../presentation/Shell/MainMessageRuntime.cs" />
     <Compile Include="../../../presentation/Shell/MainSystemRuntime.cs" />
     <Compile Include="../../../presentation/Shell/MainTimerRuntime.cs" />
-    <Compile Include="../../presentation/Shell/MusicRuntime.cs" />
+    <Compile Include="../../../presentation/Shell/MusicRuntime.cs" Link="Shell/MusicRuntime.cs" />
+    <Compile Include="../../presentation/Shell/MusicRuntime.cs" Link="Shell/MusicRuntime.Classic.cs" />
     <Compile Include="../../../presentation/Shell/MusicFileReader.cs" Link="Shell/MusicFileReader.cs" />
     <Compile Include="../../../presentation/Shell/MusicSampleTap.cs" Link="Shell/MusicSampleTap.cs" />
     <Compile Include="../../../presentation/Window/LegacyDragHelper.cs" />

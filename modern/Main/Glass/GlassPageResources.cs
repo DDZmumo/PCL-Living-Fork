@@ -195,7 +195,7 @@ internal sealed class GlassPageResources {
             line = Regex.Replace(line, @"\*\*|__|`", "");
             if (line.Length == 0) continue;
             string start = raw.TrimStart();
-            lines.Add(start.StartsWith("-") || start.StartsWith("*") || start.StartsWith("+") ? "·  " + line : line);
+            lines.Add(start.Length > 0 && start[0] is '-' or '*' or '+' ? "·  " + line : line);
             if (lines.Count >= 10) break;
         }
         return lines.Count == 0 ? "此版本没有附带更新说明。" : string.Join("\n", lines);

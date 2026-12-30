@@ -2,7 +2,6 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -35,10 +34,6 @@ internal sealed partial class GlassAgentChatView
     private readonly WpfPath _usageArc = new() { StrokeThickness = 2.4, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
     private AgentApprovalMode _approvalMode;
     private SessionScopedApprovalGate? _gate;
-    private AgentActionLog? _activeActions;
-    private AgentActionRecord? _approvalStep;
-    private GlassAgentActivity? _liveActivity;
-    private Stopwatch? _activityClock;
     private long _contextTokens;
     private bool _receivedUsage;
     private int _lastPercent = -1;
@@ -363,7 +358,7 @@ internal sealed partial class GlassAgentChatView
         var button = GlassControls.Icon(content, "上下文窗口", 30);
         button.HorizontalAlignment = HorizontalAlignment.Right;
         ToolTipService.SetInitialShowDelay(button, 100);
-        button.Click += (_, _) => OpenPicker(button, ContextMenu);
+        button.Click += (_, _) => OpenPicker(button, CreateContextPicker);
         return button;
     }
 
@@ -408,7 +403,7 @@ internal sealed partial class GlassAgentChatView
         return brush;
     }
 
-    private StackPanel ContextMenu()
+    private StackPanel CreateContextPicker()
     {
         var cfg = LauncherAgentConfigStore.Current;
         int limit = Math.Max(1, cfg.MaxContextWindowTokens);

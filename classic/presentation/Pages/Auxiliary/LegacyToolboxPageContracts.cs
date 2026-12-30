@@ -23,7 +23,7 @@ public sealed class LegacyToolboxPageHost<TFile, TDownload, TSave, TCombo>
     public Func<bool> LuckTimeChanged = () => false;
     public Func<LegacyToolboxPageController<TFile, TDownload, TSave, TCombo>?> CurrentPage = null!;
     public Func<bool> HasMain = null!, HasRunningGame = null!, LaunchLoading = null!, HasDownloadingTask = null!, HasGameFolders = null!, HasAdminRole = null!;
-    public Func<MyExtraButtonView> ExtraDownload = null!;
+    public Action<bool> RefreshTaskButton = null!;
     public Action StartFolderLoader = null!, WaitFolderLoader = null!, OptimizeNative = null!;
     public Func<IEnumerable<string>> GameFolders = null!;
     public Func<long> AvailableMemory = null!;

@@ -222,8 +222,8 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
             View.PanList.Visibility = (Kind == 1 || Kind == 0) ? Visibility.Collapsed : Visibility.Visible;
             View.PanWorlds.Visibility = Kind == 0 ? Visibility.Visible : Visibility.Collapsed;
             View.PanScreenshots.Visibility = Kind == 1 ? Visibility.Visible : Visibility.Collapsed;
-            if (Kind == 0) { RenderWorldGroups(visible, query); SelectResource(Selection().FirstOrDefault()); return; }
             var existingPaths = Entries.Select(item => item.FullPath!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (Kind == 0) { RenderWorldGroups(visible, query, existingPaths); SelectResource(Selection().FirstOrDefault()); return; }
             if (Kind == 1) { RenderScreenshots(visible, existingPaths); SelectResource(Selection().FirstOrDefault()); return; }
             foreach (string key in Rows.Keys.Where(key => !existingPaths.Contains(key)).ToArray()) Rows.Remove(key);
             var desired = new List<UIElement>(visible.Count);

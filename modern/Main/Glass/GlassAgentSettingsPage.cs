@@ -239,6 +239,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             () => { SelectPreset(LocalPreset); ShowOfficialServices(false); });
         _localTile.Margin = new Thickness(4, 0, 4, 0);
 
+        _baseUrlBox = FullWidthTextBox();
         _customTile = ServiceChoiceTile(
             ServiceTileBody(GlassAgentBrandIcons.Create(AgentBrandKind.Custom, 30, new Thickness(0, 0, 12, 0)), "自定义", ServiceSubtitle("其他兼容接口或中转")),
             "自定义服务",
@@ -287,7 +288,6 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         };
         GlassSettingRows.Row(connection, LauncherText.Get("接口协议"), LauncherText.Get("OpenAI 兼容的 Chat Completions，或 Anthropic Messages API。"), _providerCombo);
 
-        _baseUrlBox = FullWidthTextBox();
         _baseUrlRow = GlassSettingRows.Row(connection, LauncherText.Get("接口地址"), LauncherText.Get("官方预设接口地址已锁定；本地部署或自定义可自由修改。"),
             GlassDialogControls.WithPlaceholder(_baseUrlBox, "https://api.deepseek.com/v1"), wide: true);
 
@@ -443,7 +443,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             clear.IsEnabled = false;
             try {
                 if (clearHistory != null) await clearHistory();
-                else new LauncherAgentChatHistoryStore(LauncherAgentConfigStore.DataDirectory).ClearAll();
+                else await new LauncherAgentChatHistoryStore(LauncherAgentConfigStore.DataDirectory).ClearAllAsync();
                 AgentUi.Hint(LauncherText.Get("已清除全部对话。"), ModMain.HintType.Green);
             } catch (Exception ex) {
                 AgentUi.Hint(LauncherText.Format("清除对话失败：{0}", ex.Message), ModMain.HintType.Red);
@@ -686,7 +686,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
     }
 
     // A neutral tag shares its fill with the inset it sits on; an outline keeps it readable as a tag.
-    private static Border Tag(string text, Tone tone)
+    private static Border StatusTag(string text, Tone tone)
     {
         Border chip = ModDependencyVisuals.Chip(text, tone);
         chip.Margin = new Thickness(0);
@@ -1198,7 +1198,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             _skillList.Children.Clear();
             foreach (AgentSkillSummary skill in skills.OrderBy(s => !s.IsBuiltIn).ThenBy(s => s.Name, StringComparer.CurrentCulture))
                 GlassSettingRows.Row(_skillList, skill.Name, skill.Description,
-                    Tag(skill.IsBuiltIn ? "内置" : "自定义", skill.IsBuiltIn ? Tone.Neutral : Tone.Accent));
+                    StatusTag(skill.IsBuiltIn ? "内置" : "自定义", skill.IsBuiltIn ? Tone.Neutral : Tone.Accent));
             int builtIn = skills.Count(s => s.IsBuiltIn);
             SetDescription(_skillsRow, $"内置 {builtIn} 个，自定义 {skills.Count - builtIn} 个。把含 SKILL.md 的文件夹放进 Skills 文件夹，新对话即可使用。");
             _skillsRow.Below.Visibility = skills.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1247,7 +1247,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
                     : (LauncherText.Get("连接失败"), Tone.Danger);
                 string detail = Endpoint(server);
                 if (status is { Enabled: true, Connected: false } && !string.IsNullOrWhiteSpace(status.Message)) detail += " · " + status.Message;
-                GlassSettingRows.Row(_mcpList, server.Name, detail, Tag(state, tone));
+                GlassSettingRows.Row(_mcpList, server.Name, detail, StatusTag(state, tone));
             }
             int enabled = servers.Count(server => server.Enabled);
             SetDescription(_mcpRow, LauncherText.Format("共 {0} 个，已启用 {1} 个。修改 mcp.json 后，新对话生效。", servers.Count, enabled));

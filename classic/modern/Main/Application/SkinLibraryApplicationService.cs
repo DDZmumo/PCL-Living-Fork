@@ -81,15 +81,16 @@ public sealed class SkinLibraryApplicationService {
 
     internal SkinLibraryAccount ReadAccount(string? offlinePlayer) {
         VerifyAccess();
-        var active = ReadTarget();
+        var active = ReadDisplayTarget();
         var selected = offlinePlayer is not null && ReadOfflinePlayers().Contains(offlinePlayer, StringComparer.Ordinal)
             ? OfflineTarget(offlinePlayer) : active;
         if (selected is null) return new(null, null, false, new(), null);
         OfflineSkinAppearance appearance = selected.Provider == AccountProvider.Offline ? Store.GetOfflineAppearance(selected.Name) : new();
         if (selected != active)
-            return new(selected, null, Store.FindOfflineSkinFile(selected.Name) is not null, appearance, null);
+            return new(selected, null, Store.FindOfflineSkinFile(appearance) is not null, appearance, null);
         string kind = LoaderKind(selected.Provider);
-        var request = LaunchPageRuntime.Skins.Input(kind);
+        var request = selected.Provider == AccountProvider.Offline ? LaunchPageRuntime.Skins.Input(kind)
+            : new LegacySkinRequest(selected.Name, selected.ProfileId, selected.Server, UsesSkinSite: selected.Provider == AccountProvider.Auth);
         return new(selected, LaunchPageRuntime.Avatar(kind, request), LaunchPageRuntime.Skin(kind)?.TextureFileFor(request) is not null,
             appearance, WardrobeFor(selected));
     }
@@ -132,9 +133,10 @@ public sealed class SkinLibraryApplicationService {
         if (target is null) return steve;
         if (target.Provider == AccountProvider.Offline)
             return Store.FindOfflineSkinFile(target.Name) ?? LaunchPageRuntime.Skins.OfflineDefaultSkin(target.Name);
-        if (ReadTarget() != target) return steve;
+        if (ReadDisplayTarget() != target) return steve;
         string kind = LoaderKind(target.Provider);
-        return LaunchPageRuntime.Skin(kind)?.TextureFileFor(LaunchPageRuntime.Skins.Input(kind)) ?? steve;
+        var request = new LegacySkinRequest(target.Name, target.ProfileId, target.Server, UsesSkinSite: target.Provider == AccountProvider.Auth);
+        return LaunchPageRuntime.Skin(kind)?.TextureFileFor(request) ?? steve;
     }
 
     /// <summary>
@@ -143,12 +145,13 @@ public sealed class SkinLibraryApplicationService {
     /// </summary>
     internal SkinLibraryPreview ReadWornSkin(SkinLibraryTarget? target, string source) {
         VerifyAccess();
+        if (target is { Provider: AccountProvider.Offline } && Store.GetOfflineAppearance(target.Name) is { SkinId: { } id } appearance &&
+            Store.FindOfflineSkinFile(appearance) == source) {
+            var skin = Store.ReadTexture(id);
+            return new(Decode(skin.Png), null, skin.Model);
+        }
         BitmapSource texture = Decode(ReadSkinFile(source));
-        SkinModel? model = target is null ? null : target.Provider switch {
-            AccountProvider.Offline when Store.FindOfflineSkinFile(target.Name) == source => Store.ReadOfflineTextures(target.Name)?.Skin?.Model,
-            AccountProvider.Microsoft => MicrosoftSkinModel(target.ProfileId),
-            _ => null
-        };
+        SkinModel? model = target is { Provider: AccountProvider.Microsoft } ? MicrosoftSkinModel(target.ProfileId) : null;
         model ??= GlassSkinTexture.LooksSlim(GlassSkinTexture.Normalise(texture)) ? SkinModel.Slim : SkinModel.Classic;
         return new(texture, null, model.Value);
     }
@@ -224,17 +227,28 @@ public sealed class SkinLibraryApplicationService {
             return Capes(profile);
         }, cancellationToken);
 
+    private static SkinLibraryTarget? ReadDisplayTarget() => Settings.Get<ModLaunch.McLoginType>("LoginType") switch {
+        ModLaunch.McLoginType.Legacy => ActiveOfflineTarget(),
+        ModLaunch.McLoginType.Auth => !GlassSkinSites.RoleSelectionPending && GlassSkinSites.CurrentForDisplay() is { } site
+            ? ProfileTarget(AccountProvider.Auth, site.Request) : null,
+        _ => ReadTarget()
+    };
+
+    private static SkinLibraryTarget? ActiveOfflineTarget() {
+        string player = LaunchPageRuntime.Skins.OfflineAccountName();
+        return player.Length > 0 ? OfflineTarget(player) : null;
+    }
+
     private static SkinLibraryTarget? ReadTarget() {
         var account = LauncherApplicationServices.Accounts.ReadSnapshot();
-        if (account.Provider == AccountProvider.Offline) {
-            string player = LaunchPageRuntime.Skins.OfflineAccountName();
-            return player.Length > 0 ? OfflineTarget(player) : null;
-        }
+        if (account.Provider == AccountProvider.Offline) return ActiveOfflineTarget();
         if (!account.Authenticated || account.Provider == AccountProvider.Auth && GlassSkinSites.RoleSelectionPending) return null;
-        var request = LaunchPageRuntime.Skins.Input(LoaderKind(account.Provider));
-        return request.Name is { Length: > 0 } && Guid.TryParse(request.Id, out Guid profile) && profile != Guid.Empty
-            ? new(account.Provider, request.Name, request.Id, request.Server) : null;
+        return ProfileTarget(account.Provider, LaunchPageRuntime.Skins.Input(LoaderKind(account.Provider)));
     }
+
+    private static SkinLibraryTarget? ProfileTarget(AccountProvider provider, LegacySkinRequest request) =>
+        request.Name is { Length: > 0 } && Guid.TryParse(request.Id, out Guid profile) && profile != Guid.Empty
+            ? new(provider, request.Name, request.Id, request.Server) : null;
 
     private static void VerifyAccess() => System.Windows.Application.Current?.Dispatcher.VerifyAccess();
     private static SkinLibraryTarget OfflineTarget(string player) => new(AccountProvider.Offline, player, PCLCS.OfflinePlayerUuid.Get(player), "");

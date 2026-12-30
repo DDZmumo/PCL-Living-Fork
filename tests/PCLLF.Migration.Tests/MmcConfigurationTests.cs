@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using MeloongCore;
@@ -512,9 +511,7 @@ internal static class MmcConfigurationTests {
         if (!process.WaitForExit(15000)) { process.Kill(true); throw new Exception("Controlled junction command timed out."); } Equal(0, process.ExitCode);
     }
     private static Process StartChild(string mode, Fixture fixture) {
-        string executable = Environment.ProcessPath!; ProcessStartInfo start = new(executable) { UseShellExecute = false, CreateNoWindow = true };
-        if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
-        foreach (string value in new[] { "--mmc-configuration-child", mode, fixture.Root, fixture.Ready, fixture.Go }) start.ArgumentList.Add(value);
+        var start = Program.CreateChildStartInfo(["--mmc-configuration-child", mode, fixture.Root, fixture.Ready, fixture.Go]);
         return Process.Start(start) ?? throw new Exception("Could not start controlled config writer.");
     }
     private static void WaitFile(string path, int budget) { var timer = Stopwatch.StartNew(); while (!File.Exists(path) && timer.ElapsedMilliseconds < budget) Thread.Sleep(10); if (!File.Exists(path)) throw new Exception("Controlled config writer timed out."); }

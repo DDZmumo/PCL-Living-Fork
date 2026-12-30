@@ -12,6 +12,7 @@ namespace PCLLF.Native.Facade.Tests;
 internal static class MmcLaunchJavaChecks {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("MMC launch Java prefers the published exact environment and freshly checks stale catalog metadata", ExactView);
+        yield return ("MMC launch Java reuses component compilation only within one selection and runtime environment", CandidateCompilation);
         yield return ("MMC launch Java keeps forced new environments explicit and preserves package/account/range constraints", Preferences);
         yield return ("MMC launch Java clean probes ignore inherited option injection without changing process environment", CleanEnvironment);
         yield return ("MMC launch Java binds a directory alias to its real executable", DirectoryAlias);
@@ -27,11 +28,12 @@ internal static class MmcLaunchJavaChecks {
         internal ModMinecraft.McInstance Instance;
         internal MmcResolvedProfile Sources;
         internal MmcInstanceDefinition Definition;
-        internal Fixture() {
+        internal Fixture(bool java8Only = false) {
             string versionRoot = Path.Combine(Root, "versions", "fixture"); Directory.CreateDirectory(Path.Combine(versionRoot, "minecraft"));
             Instance = new(versionRoot);
             const string manifest = "{\"formatVersion\":1,\"components\":[{\"uid\":\"net.minecraft\",\"version\":\"1.7.10\"}]}";
-            const string patch = "{\"uid\":\"net.minecraft\",\"version\":\"1.7.10\",\"mainClass\":\"fixture.Main\",\"mainJar\":{\"name\":\"fixture:minecraft:1.7.10:client\"},\"libraries\":[{\"name\":\"fixture:bootstrap:1\"}],\"compatibleJavaMajors\":[8,21,26]}";
+            string majors = java8Only ? "[8]" : "[8,21,26]";
+            string patch = $$"""{"uid":"net.minecraft","version":"1.7.10","mainClass":"fixture.Main","mainJar":{"name":"fixture:minecraft:1.7.10:client"},"libraries":[{"name":"fixture:bootstrap:1"}],"compatibleJavaMajors":{{majors}}}""";
             var parsed = MmcPackageReader.Parse(new([new("mmc-pack.json"), new("patches/net.minecraft.json")], new Dictionary<string, string> { ["mmc-pack.json"] = manifest, ["patches/net.minecraft.json"] = patch }));
             var resolved = MmcComponentResolver.Resolve(parsed, []); Require(resolved.IsComplete, "Source fixture resolution failed."); Sources = resolved.Profile!;
             var compiled = MmcProfileCompiler.Compile(Sources, new("windows", "x86_64", 8)); Require(!compiled.HasErrors, "Source fixture compilation failed.");
@@ -61,6 +63,41 @@ internal static class MmcLaunchJavaChecks {
         Require(chosen.RuntimeJava.ExecutableSha256 == Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Java8))) && chosen.RuntimeJava.IdentitySha256.Length == 64, "Actual executable identity was not bound.");
         var repeated = Select(fixture, new(MmcLaunchPreferenceMode.UsePackage, Java21, false), [stale21, stale8]);
         Require(repeated.State == MmcLaunchJavaState.CurrentView && repeated.Java.Version!.Major == 8, "Package JavaPath recommendation displaced an existing adopted view.");
+    }
+    private static void CandidateCompilation() {
+        string secondJava = Environment.GetEnvironmentVariable("PCLLF_MMC_TEST_JAVA21_ALT") is { Length: > 0 } alternate ? alternate : Java21;
+        foreach (bool java8Only in new[] { false, true }) {
+            using var fixture = new Fixture(java8Only);
+            string alias = Path.Combine(fixture.Root, "second-java21");
+            JavaLocalManagementChecks.Junction(alias, Path.GetDirectoryName(secondJava)!);
+            try {
+                List<(string Folder, MmcCompilationResult Compilation)> seen = [];
+                var selected = MmcLaunchJava.SelectFromCandidatesCoreAsync(fixture.Instance, fixture.Definition, fixture.Sources,
+                    new(MmcLaunchPreferenceMode.InheritGlobal, null, false),
+                    [Catalog(Java21, 8), new Java(alias, new Version(8, 0)), new Java(Path.Combine(fixture.Root, "missing")), Catalog(Java8, 8)],
+                    CancellationToken.None, (folder, compilation) => seen.Add((folder, compilation))).GetAwaiter().GetResult();
+                Require(seen.Count == 3 && !StringComparer.OrdinalIgnoreCase.Equals(seen[0].Folder, seen[1].Folder) &&
+                    ReferenceEquals(seen[0].Compilation, seen[1].Compilation) && seen[0].Compilation.HasErrors == java8Only,
+                    "Two Java 21 directories did not reach the same compilation result after fresh probing.");
+                Require(!ReferenceEquals(seen[0].Compilation, seen[2].Compilation) &&
+                    ReferenceEquals(seen[2].Compilation.Profile, selected.CompiledProfile) && selected.CompiledProfile.Environment.JavaMajor == 8 &&
+                    selected.State == MmcLaunchJavaState.CurrentView && selected.Diagnostics.Any(d => d.Code == "MMC_JAVA_PROBE"),
+                    "A different runtime reused the prior result, displaced the published view or lost a failed probe.");
+                var next = Select(fixture, new(MmcLaunchPreferenceMode.Custom, Java8, true), []);
+                Require(!ReferenceEquals(next.CompiledProfile, selected.CompiledProfile), "A compilation escaped its Java selection.");
+                if (!java8Only) {
+                    using var cancellation = new CancellationTokenSource();
+                    var pending = MmcLaunchJava.SelectFromCandidatesCoreAsync(fixture.Instance, fixture.Definition, fixture.Sources,
+                        new(MmcLaunchPreferenceMode.InheritGlobal, null, false), [Catalog(Java21, 8), new Java(alias)],
+                        cancellation.Token, (_, _) => cancellation.Cancel());
+                    try { pending.GetAwaiter().GetResult(); }
+                    catch (OperationCanceledException error) when (error.CancellationToken == cancellation.Token) { }
+                    Require(pending.IsCanceled, "Cancellation between candidates returned a previous variant.");
+                }
+            } finally {
+                if (Directory.Exists(alias)) Directory.Delete(alias);
+            }
+        }
     }
     private static void Preferences() {
         using Fixture fixture = new();

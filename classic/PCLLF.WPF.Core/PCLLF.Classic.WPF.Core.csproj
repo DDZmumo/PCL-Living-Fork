@@ -208,7 +208,7 @@
     <Compile Include="../../PCLLF.WPF.Core/Instances/InstanceSidebarContext.cs">
       <Link>Instances/InstanceSidebarContext.cs</Link>
     </Compile>
-    <Compile Include="Instances/KeybindingPageController.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Instances/KeybindingPageController.cs" Link="Instances/KeybindingPageController.cs" />
     <Compile Include="../../PCLLF.WPF.Core/Instances/RecentWorldPageController.cs">
       <Link>Instances/RecentWorldPageController.cs</Link>
     </Compile>
@@ -221,13 +221,14 @@
     <Compile Include="../../PCLLF.WPF.Core/ModDependencies/ModDependencyCheckContracts.cs">
       <Link>ModDependencies/ModDependencyCheckContracts.cs</Link>
     </Compile>
-    <Compile Include="ModDependencies/ModDependencyCheckViewController.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/ModDependencies/ModDependencyCheckViewController.cs" Link="ModDependencies/ModDependencyCheckViewController.cs" />
+    <Compile Include="ModDependencies/ModDependencyDialogStyle.Classic.cs" />
     <Compile Include="../../PCLLF.WPF.Core/ModDependencies/ModDependencyGraphContracts.cs">
       <Link>ModDependencies/ModDependencyGraphContracts.cs</Link>
     </Compile>
     <Compile Include="../../PCLLF.WPF.Core/ModDependencies/ModStarMap.cs" Link="ModDependencies/ModStarMap.cs" />
     <Compile Include="../../PCLLF.WPF.Core/ModDependencies/ModCandidateBrowser.cs" Link="ModDependencies/ModCandidateBrowser.cs" />
-    <Compile Include="ModDependencies/ModDependencyGraphController.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/ModDependencies/ModDependencyGraphController.cs" Link="ModDependencies/ModDependencyGraphController.cs" />
     <Compile Include="ModDependencies/ModDependencyGraphRenderer.cs" />
     <Compile Include="../../PCLLF.WPF.Core/ModDependencies/ModDependencyIconFiles.cs">
       <Link>ModDependencies/ModDependencyIconFiles.cs</Link>
@@ -293,11 +294,12 @@
     <Compile Include="../../PCLLF.WPF.Core/Resources/ResourceItemController.cs">
       <Link>Resources/ResourceItemController.cs</Link>
     </Compile>
-    <Compile Include="Resources/ResourcePageContracts.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Resources/ResourcePageContracts.cs" Link="Resources/ResourcePageContracts.cs" />
     <Compile Include="../../PCLLF.WPF.Core/Resources/ResourceLockArtwork.cs" Link="Resources/ResourceLockArtwork.cs" />
-    <Compile Include="Resources/ResourcePageController.Backups.cs" />
-    <Compile Include="Resources/ResourcePageController.cs" />
-    <Compile Include="Resources/ResourcePageController.Toolbar.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Resources/ResourcePageController.Backups.cs" Link="Resources/ResourcePageController.Backups.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Resources/ResourcePageController.cs" Link="Resources/ResourcePageController.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Resources/ResourcePageController.Toolbar.cs" Link="Resources/ResourcePageController.Toolbar.cs" />
+    <Compile Include="Resources/ResourcePageController.Classic.cs" />
     <Compile Include="../../PCLLF.WPF.Core/Resources/ResourceSearchPageContracts.cs">
       <Link>Resources/ResourceSearchPageContracts.cs</Link>
     </Compile>

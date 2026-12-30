@@ -18,7 +18,7 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
     where TMod : LocalResourceFileData<TProject,TVersion> where TProject : ResourceProjectModelData where TVersion : ResourceVersionModelData where TDownload : class {
     private readonly object fileGate = new();
     private readonly string stage;
-    private readonly HashSet<string> originals = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> originals = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> enabledReplacements = new(StringComparer.OrdinalIgnoreCase);
     public readonly List<TDownload> Files=new();
     private readonly Dictionary<string,string> copies = new(StringComparer.OrdinalIgnoreCase);
@@ -33,7 +33,7 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
         var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(TMod entry in mods){
             ResourceUpdateLocks.Check(entry.StorageKey);
-            TVersion version = entry.UpdateFile ?? throw new IOException("更新信息已变化，请重新检查更新：" + entry.File.Name);
+            TVersion version = entry.UpdateFile ?? throw new IOException(LauncherText.Format("更新信息已变化，请重新检查更新：{0}", entry.File.Name));
             if (!version.DownloadAvailable) continue;
             string current=PathUtils.GetFileNameWithoutExtension(entry.ProjectVersion!.FileName!),newest=PathUtils.GetFileNameWithoutExtension(version.FileName!);
             List<string> currentParts=current.Split('-').ToList(),newParts=newest.Split('-').ToList();bool shortened=false;
@@ -46,7 +46,8 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
                 throw new IOException("新版 Mod 的目标文件名无效。");
             string original = entry.File.FullName;
             string destination = Path.Combine(PathUtils.RemoveLastPart(original), name);
-            if (!originals.Add(original) || !destinations.Add(PathUtils.ForCompare(destination)))
+            if (!originals.TryAdd(original, "sha1:" + entry.UpdateSourceSha1(version).ToLowerInvariant()) ||
+                !destinations.Add(PathUtils.ForCompare(destination)))
                 throw new IOException("本批更新包含重复目标文件：" + destination);
             // Different mod directories can legitimately receive the same filename.
             string staged = Path.Combine(stage, Files.Count.ToString(CultureInfo.InvariantCulture), name);
@@ -59,14 +60,17 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
     public void Replace(Action checkDependencies, Action captureHistory, CancellationToken token) {
         lock (fileGate) {
             token.ThrowIfCancellationRequested();
-            var originalHashes = originals.ToDictionary(path => path, path => ReadHash(path, token), StringComparer.OrdinalIgnoreCase);
+            // Check the discovery snapshot before dependency inspection or history capture.
+            // Starting from a fresh digest here would silently accept a different mod downloaded in the meantime.
+            foreach (var (path, expectedHash) in originals)
+                VerifyOriginal(path, expectedHash, token);
             var downloadHashes = copies.Keys.ToDictionary(path => path, path => ReadHash(path, token), StringComparer.OrdinalIgnoreCase);
             checkDependencies();
             token.ThrowIfCancellationRequested();
             captureHistory();
             token.ThrowIfCancellationRequested();
             string? occupied = copies.Values.FirstOrDefault(path => Directory.Exists(path) ||
-                (!originals.Contains(path) && File.Exists(path)));
+                (!originals.ContainsKey(path) && File.Exists(path)));
             if (occupied is not null)
                 throw new IOException("已有同名文件，已保留原有 Mod：" + Path.GetFileName(occupied));
             var workDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -79,7 +83,7 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
             var candidates = new List<Candidate>(copies.Count);
             var backedUp = new List<Original>(originals.Count);
             var installed = new List<Candidate>(copies.Count);
-            using var replacing = ResourceUpdateLocks.BeginReplace(originals.Concat(copies.Values));
+            IDisposable? replacing = null;
             bool committed = false;
             try {
                 // Copy all candidates beside their destinations before taking any Mod out of service.
@@ -91,11 +95,13 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
                     if (ReadHash(temporary, token) != candidate.ExpectedHash)
                         throw new IOException("已检查的下载文件发生变化，请重新检查更新。");
                 }
-                foreach (var (path, expectedHash) in originalHashes.OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase)) {
+                // Re-read lock preferences after staging. They may have changed while we copied large files.
+                token.ThrowIfCancellationRequested();
+                replacing = ResourceUpdateLocks.BeginReplace(originals.Keys.Concat(copies.Values));
+                foreach (var (path, expectedHash) in originals.OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase)) {
                     token.ThrowIfCancellationRequested();
                     PackGuard.ThrowIfLocked(PackFeature.Mods);
-                    if (ReadHash(path, token) != expectedHash)
-                        throw new IOException("原有 Mod 文件已变化，请重新检查更新：" + Path.GetFileName(path));
+                    VerifyOriginal(path, expectedHash, token);
                     string backup = Path.Combine(WorkDirectory(path), Path.GetFileName(path));
                     File.Move(path, backup);
                     backedUp.Add(new Original(path, backup, expectedHash));
@@ -139,6 +145,8 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
                     catch (Exception rollbackError) { recovery.Add(path + "（" + rollbackError.Message + "）"); }
                 }
             } finally {
+                // Rollback also mutates the originals. Only the private staging folder remains to clean up.
+                replacing?.Dispose();
                 if (committed) {
                     foreach (Original original in backedUp)
                         TryCleanup(() => FileUtils.Delete(original.Backup, true));
@@ -150,6 +158,11 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
             }
             FinishedFileNames.AddRange(installed.Select(candidate => Path.GetFileName(candidate.Destination)));
         }
+    }
+
+    private static void VerifyOriginal(string path, string expectedHash, CancellationToken token) {
+        if (ReadHash(path, token) != expectedHash)
+            throw new IOException(LauncherText.Format("原有 Mod 文件已变化，请重新检查更新：{0}", Path.GetFileName(path)));
     }
 
     private static string ReadHash(string path, CancellationToken token) {

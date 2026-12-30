@@ -207,17 +207,17 @@ internal sealed class GlassShellRuntime : IDisposable {
     // Use the same profile for the avatar, UUID and picture. Querying them separately
     // used to deserialize the skin-site store several times during a single refresh.
     [ThreadStatic]
-    private static (string Name, int Revision, int UuidRevision, double Until, PCLLF.Presentation.Launch.LegacySkinRequest Request, string? Uuid) _offlineDisplay;
+    private static (string Name, int Revision, int UuidRevision, int BindingRevision, double Until, PCLLF.Presentation.Launch.LegacySkinRequest Request, string? Uuid) _offlineDisplay;
     private static (string Name, ImageSource? Avatar, string Method, string? PictureKey, string? Uuid)
         ReadAccountAppearance(bool waitingForRole) {
         if (waitingForRole) return ("等待选择角色", null, LauncherText.Get("外置登录"), null, null);
         var provider = LauncherAccountSession.Current;
         if (provider != ModLaunch.McLoginType.Legacy) _offlineDisplay = default;
         if (provider == ModLaunch.McLoginType.Auth) {
-            var character = GlassSkinSites.CurrentForLaunch();
+            var character = GlassSkinSites.CurrentForDisplay();
             if (character is null) return (LauncherText.Get("未登录"), null, LauncherText.Get("外置登录"), null, null);
-            var skin = LauncherSkinSessions.SkinSiteRequest(character);
-            string server = string.IsNullOrWhiteSpace(character.Site.Name) ? LauncherText.Get("外置登录") : OneLine(character.Site.Name, 60);
+            var skin = character.Request;
+            string server = string.IsNullOrWhiteSpace(character.SiteName) ? LauncherText.Get("外置登录") : OneLine(character.SiteName, 60);
             return (OneLine(skin.Name, 100), LauncherSkinSessions.Avatar("Auth", skin), server,
                 AccountCardPictures.KeyFor("site", character.Key), skin.Id);
         }
@@ -233,9 +233,10 @@ internal sealed class GlassShellRuntime : IDisposable {
             int revision = LauncherSkinAvatars.OfflineRevision;
             double now = Timestamp();
             int uuidRevision = PCLCS.OfflinePlayerUuid.Revision;
+            int bindingRevision = LauncherApplicationServices.SkinLibrary.Store.OfflineAppearanceRevision;
             if (_offlineDisplay.Name != player || _offlineDisplay.Revision != revision ||
-                _offlineDisplay.UuidRevision != uuidRevision || now >= _offlineDisplay.Until)
-                _offlineDisplay = (player, revision, uuidRevision, now + 5, LauncherSkinSessions.Skins.Input(kind), AccountCardPictures.OfflineUuid(player));
+                _offlineDisplay.UuidRevision != uuidRevision || _offlineDisplay.BindingRevision != bindingRevision || now >= _offlineDisplay.Until)
+                _offlineDisplay = (player, revision, uuidRevision, bindingRevision, now + 5, LauncherSkinSessions.Skins.Input(kind), AccountCardPictures.OfflineUuid(player));
             return (OneLine(player, 100), LauncherSkinSessions.Avatar(kind, _offlineDisplay.Request), method,
                 AccountCardPictures.KeyFor("offline", player), _offlineDisplay.Uuid);
         }

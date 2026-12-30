@@ -226,7 +226,13 @@ PACK_UPDATE_SHARED_PATHS = {
 MOD_DEPENDENCY_PATHS = {
     "PCLCS/Minecraft/ModDependencyInspection.Contracts.cs",
     "PCLCS/Minecraft/ModDependencyInspection.Archives.cs",
+    "PCLCS/Minecraft/ModDependencyInspection.FabricMetadata.cs",
+    "PCLCS/Minecraft/ModDependencyInspection.FmlMetadata.cs",
     "PCLCS/Minecraft/ModDependencyInspection.Hps.cs",
+    "PCLCS/Minecraft/ModDependencyInspection.LegacyClassReader.cs",
+    "PCLCS/Minecraft/ModDependencyInspection.LegacyMetadata.cs",
+    "PCLCS/Minecraft/ModDependencyInspection.Loaders.cs",
+    "PCLCS/Minecraft/ModDependencyInspection.QuiltMetadata.cs",
     "PCLCS/Minecraft/ModDependencyInspection.Resolution.cs",
     "PCLCS/Minecraft/ModDependencyVersions.cs",
     "Plain Craft Launcher 2/Modules/Minecraft/ModDependencyInspector.vb",
@@ -319,7 +325,8 @@ def choose(paths: list[str], full: bool = False, reason: str = "changed paths") 
             reasons.append("check routing/workflow changed")
         elif name.startswith("tests/PCLLF.PathOracle/") or name == "scripts/Test-MigrationResourcePaths.ps1":
             include(RESOURCE_GROUPS[1:], (), io_oracle=True, build=False)
-        elif name in {"tests/PCLLF.Migration.Tests/Program.cs", "tests/PCLLF.Migration.Tests/PCLLF.Migration.Tests.csproj"}:
+        elif (name in {"tests/PCLLF.Migration.Tests/Program.cs", "tests/PCLLF.Migration.Tests/PCLLF.Migration.Tests.csproj"}
+              or (name.startswith("tests/PCLLF.Migration.Tests/MigrationGroups.") and name.endswith(".cs"))):
             include(GROUPS, (), build=False)
         elif name.startswith("tests/PCLLF.Migration.Tests/"):
             stem = leaf.removesuffix("Tests.cs")

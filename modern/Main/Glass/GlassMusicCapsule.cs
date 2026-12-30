@@ -3,15 +3,15 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#nullable enable annotations
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using PCLLF.Presentation.Shell;
 using PCLLF.Wpf.Glass;
 using PCLLF.Wpf.Motion;
 using Path = System.Windows.Shapes.Path;
@@ -106,8 +106,12 @@ internal sealed class GlassMusicPlayer
     private readonly SpringMotion _cardMotion, _knobMotion;
     private readonly ScaleTransform _cardScale = new(1, 1);
     private readonly TranslateTransform _cardRise = new();
-    private string _listSignature = "";
-    private bool _shown, _playing, _seeking;
+    private readonly Path _mark = Glyph(NoteGlyph, 11, 1.4);
+    private TrackRow? _activeRow;
+    private ControlTemplate? _rowTemplate;
+    private long _headerRevision = -1, _listRevision = -1, _elapsedSecond = -1, _totalSecond = -1;
+    private string? _headerPath;
+    private bool _shown, _playing, _seeking, _markPlaying = true;
     private double _lastRingProgress = double.NaN;
 
     /// <summary>True while there is music.</summary>
@@ -175,6 +179,7 @@ internal sealed class GlassMusicPlayer
         _card.RenderTransform = new TransformGroup { Children = { _cardScale, _cardRise } };
         _card.SetValue(GlassLauncherView.PreventWindowDragProperty, true);
         _card.Host.Content = BuildCard();
+        _mark.SetResourceReference(Shape.StrokeProperty, "GlassTextBrush");
         _view.AddMusicDockCompanion(_card);
 
         _cardMotion = new SpringMotion(_card, 0, value =>
@@ -314,49 +319,76 @@ internal sealed class GlassMusicPlayer
         if (!docked)
         {
             SetCard(false);
+            if (!available && _listRevision >= 0) ClearRows();
             return;
         }
         if (!updateDetails) return;
-        bool playing = ModMusic.MusicState == ModMusic.MusicStates.Play;
-        if (playing != _playing) { _playing = playing; _play.Data = Geometry.Parse(playing ? PauseGlyph : PlayGlyph); }
-        string name = ModMusic.MusicCurrentName;
-        string shown = string.IsNullOrEmpty(name) ? "背景音乐" : name;
-        if (_title.Text != shown) _title.Text = shown;
-        IReadOnlyList<string> tracks = ModMusic.MusicTracks;
-        string current = ModMusic.MusicCurrentPath;
-        int index = 0;
-        while (index < tracks.Count && tracks[index] != current) index++;
-        _place.Text = (playing ? "正在播放" : "已暂停") + (index < tracks.Count ? $" · 第 {index + 1} / {tracks.Count} 首" : $" · 共 {tracks.Count} 首");
+        var playlist = ModMusic.MusicPlaylist;
+        RefreshHeader(playlist);
         double progress = Math.Clamp(ModMusic.MusicProgress, 0, 1);
         if (!_seeking) ShowSeekPosition(progress, ModMusic.MusicPosition);
         DrawRing(progress);
-        _total.Text = Time(ModMusic.MusicDuration);
+        ShowTime(_total, ModMusic.MusicDuration, ref _totalSecond);
         RefreshMode();
-        if (_cardOpen) RefreshCard(tracks);
+        if (_cardOpen) RefreshCard(playlist);
+        else if (_listRevision >= 0 && _listRevision != playlist.Revision) ClearRows();
     }
 
-    private void RefreshCard(IReadOnlyList<string> tracks)
+    private void RefreshHeader(MusicPlaylistSnapshot playlist)
     {
-        string current = ModMusic.MusicCurrentPath;
-        _cardHeading.Text = $"播放列表 · 共 {tracks.Count} 首";
-        _volumeFill.Width = Math.Max(0, _volume.ActualWidth * Math.Clamp(Settings.Get<int>("UiMusicVolume") / 1000d, 0, 1));
-        string signature = string.Join("|", tracks) + "#" + current + "#" + _playing;
-        if (signature == _listSignature) return;
-        _listSignature = signature;
-        _list.Children.Clear();
-        foreach (string track in tracks)
+        bool playing = playlist.State == MusicPlaybackState.Play;
+        if (_headerRevision == playlist.Revision && _headerPath == playlist.CurrentPath && _playing == playing) return;
+        _headerRevision = playlist.Revision;
+        if (_headerPath != playlist.CurrentPath)
         {
-            bool active = track == current;
-            var name = Label(12.5, active ? FontWeights.SemiBold : FontWeights.Normal, secondary: !active);
-            name.Text = System.IO.Path.GetFileNameWithoutExtension(track); name.TextTrimming = TextTrimming.CharacterEllipsis;
-            var row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
-            row.ColumnDefinitions.Add(new ColumnDefinition());
-            if (active) { Path mark = Glyph(_playing ? NoteGlyph : PauseGlyph, 11, 1.4); mark.SetResourceReference(Shape.StrokeProperty, "GlassTextBrush"); row.Children.Add(mark); }
-            Grid.SetColumn(name, 1); row.Children.Add(name);
-            string chosen = track;
-            _list.Children.Add(Row(row, name.Text, () => { ModMusic.MusicPlayTrack(chosen); Refresh(); }, active));
+            _headerPath = playlist.CurrentPath;
+            string name = string.IsNullOrEmpty(_headerPath) ? "" : MeloongCore.PathUtils.GetFileNameWithoutExtension(_headerPath);
+            _title.Text = string.IsNullOrEmpty(name) ? "背景音乐" : name;
         }
+        if (playing != _playing) { _playing = playing; _play.Data = Geometry.Parse(playing ? PauseGlyph : PlayGlyph); }
+        int index = playlist.CurrentIndex, count = playlist.Tracks.Count;
+        _place.Text = (playing ? "正在播放" : "已暂停") + (index >= 0 ? $" · 第 {index + 1} / {count} 首" : $" · 共 {count} 首");
+    }
+
+    private void RefreshCard(MusicPlaylistSnapshot playlist)
+    {
+        double volume = Math.Max(0, _volume.ActualWidth * Math.Clamp(Settings.Get<int>("UiMusicVolume") / 1000d, 0, 1));
+        if (_volumeFill.Width != volume) _volumeFill.Width = volume;
+        if (_listRevision != playlist.Revision)
+        {
+            ClearRows();
+            _cardHeading.Text = $"播放列表 · 共 {playlist.Tracks.Count} 首";
+            _rowTemplate ??= BuildRowTemplate();
+            foreach (string path in playlist.Tracks)
+                _list.Children.Add(new TrackRow(path, _rowTemplate, OnTrackClick));
+            _listRevision = playlist.Revision;
+        }
+
+        var active = playlist.CurrentIndex < 0 ? null : (TrackRow)_list.Children[playlist.CurrentIndex];
+        if (!ReferenceEquals(active, _activeRow))
+        {
+            _activeRow?.SetActive(_mark, false);
+            _activeRow = active;
+            _activeRow?.SetActive(_mark, true);
+        }
+        bool playing = playlist.State == MusicPlaybackState.Play;
+        if (_activeRow is null || _markPlaying == playing) return;
+        _markPlaying = playing;
+        _mark.Data = Geometry.Parse(playing ? NoteGlyph : PauseGlyph);
+    }
+
+    private void ClearRows()
+    {
+        _activeRow?.SetActive(_mark, false);
+        _activeRow = null;
+        _list.Children.Clear();
+        _listRevision = -1;
+    }
+
+    private void OnTrackClick(object sender, RoutedEventArgs args)
+    {
+        ModMusic.MusicPlayTrack(((TrackRow)sender).Track);
+        Refresh();
     }
 
     private void ShowSeek(double fraction) => ShowSeekPosition(fraction, TimeSpan.FromMilliseconds(ModMusic.MusicDuration.TotalMilliseconds * fraction));
@@ -364,9 +396,11 @@ internal sealed class GlassMusicPlayer
     private void ShowSeekPosition(double fraction, TimeSpan position)
     {
         double width = Math.Max(0, _seek.ActualWidth);
-        _seekFill.Width = width * fraction;
-        _seekKnob.Margin = new Thickness(Math.Clamp(width * fraction - 4.5, 0, Math.Max(0, width - 9)), 0, 0, 0);
-        _elapsed.Text = Time(position);
+        double filled = width * fraction;
+        if (_seekFill.Width != filled) _seekFill.Width = filled;
+        double offset = Math.Clamp(filled - 4.5, 0, Math.Max(0, width - 9));
+        if (_seekKnob.Margin.Left != offset) _seekKnob.Margin = new Thickness(offset, 0, 0, 0);
+        ShowTime(_elapsed, position, ref _elapsedSecond);
     }
 
     private void DrawRing(double progress)
@@ -382,7 +416,13 @@ internal sealed class GlassMusicPlayer
         _ring.Data = new PathGeometry(new[] { figure });
     }
 
-    private static string Time(TimeSpan time) => time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"m\:ss");
+    private static void ShowTime(TextBlock label, TimeSpan time, ref long lastSecond)
+    {
+        long second = time.Ticks / TimeSpan.TicksPerSecond;
+        if (second == lastSecond) return;
+        lastSecond = second;
+        label.Text = time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"m\:ss");
+    }
 
     private static PlayMode CurrentMode => Settings.Get<bool>("UiMusicRandom") ? PlayMode.Shuffle :
         Settings.Get<bool>("UiMusicRepeatOne") ? PlayMode.RepeatOne : PlayMode.Sequential;
@@ -448,8 +488,7 @@ internal sealed class GlassMusicPlayer
         if (_cardOpen)
         {
             _card.Visibility = Visibility.Visible;
-            _listSignature = "";
-            RefreshCard(ModMusic.MusicTracks);
+            RefreshCard(ModMusic.MusicPlaylist);
         }
         _cardMotion.Retarget(_cardOpen ? 1 : 0, immediate || !MotionPreferences.AllowsAnimation);
         CardChanged?.Invoke(this, EventArgs.Empty);
@@ -494,7 +533,7 @@ internal sealed class GlassMusicPlayer
     }
 
     // Track row: full width, highlighted when it is the track in use.
-    private static Button Row(UIElement content, string name, Action click, bool active)
+    private static ControlTemplate BuildRowTemplate()
     {
         var chrome = new FrameworkElementFactory(typeof(Border), "Chrome");
         chrome.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
@@ -505,10 +544,47 @@ internal sealed class GlassMusicPlayer
         var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
         hover.Setters.Add(new Setter(UIElement.OpacityProperty, .8, "Chrome"));
         template.Triggers.Add(hover);
-        var button = new Button { Template = template, Content = content, Cursor = Cursors.Hand, Background = Brushes.Transparent, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        if (active) button.SetResourceReference(Control.BackgroundProperty, "GlassSelectedBrush");
-        AutomationProperties.SetName(button, name);
-        button.Click += (_, _) => click();
-        return button;
+        return template;
+    }
+
+    private sealed class TrackRow : Button
+    {
+        private readonly Grid _body = new();
+        private readonly TextBlock _name = Label(12.5, FontWeights.Normal, secondary: true);
+        internal string Track { get; }
+
+        internal TrackRow(string path, ControlTemplate template, RoutedEventHandler click)
+        {
+            Track = path;
+            Template = template;
+            Cursor = Cursors.Hand;
+            Background = Brushes.Transparent;
+            HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            _name.Text = System.IO.Path.GetFileNameWithoutExtension(path);
+            _name.TextTrimming = TextTrimming.CharacterEllipsis;
+            _body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
+            _body.ColumnDefinitions.Add(new ColumnDefinition());
+            Grid.SetColumn(_name, 1);
+            _body.Children.Add(_name);
+            Content = _body;
+            AutomationProperties.SetName(this, _name.Text);
+            Click += click;
+        }
+
+        internal void SetActive(Path mark, bool active)
+        {
+            _name.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            _name.SetResourceReference(TextBlock.ForegroundProperty, active ? "GlassTextBrush" : "GlassSecondaryTextBrush");
+            if (active)
+            {
+                SetResourceReference(BackgroundProperty, "GlassSelectedBrush");
+                _body.Children.Add(mark);
+            }
+            else
+            {
+                Background = Brushes.Transparent;
+                _body.Children.Remove(mark);
+            }
+        }
     }
 }

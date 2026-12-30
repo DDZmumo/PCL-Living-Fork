@@ -76,6 +76,26 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 
 命令在 WPF UI 线程调用；变更订阅与快照刷新由界面自己的 Dispatcher 管理。现有选择流程成功后发布变更事件，同一实例引用不会重复通知；持久化或引擎异常继续向调用者传播，不伪造成功事件。业务测试的 `foundation`、`validation-loaders` 组及真实 Main 的 `application-services` 组分别验证服务准入、线程收尾和新旧入口共享状态；`account-ui` 单独验证真实加密存储与账号元数据。
 
+## 给两个界面增加同一项功能
+
+先确定数据和操作归谁管理。文件校验、索引、缓存失效和事务放在 Core。两端如果能使用相同的流程，就让两个工程编译同一份控制器。控件类型、主题、导航与对话框不同的部分由各自的宿主绑定。
+
+| 需要改什么 | 两端共用的入口 | 界面差异放在哪里 |
+| --- | --- | --- |
+| 游戏启动 | [启动流程](../modern/Main/Modules/Minecraft/ModLaunch.cs) | [现代版](../modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 和 [经典版](../classic/modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 的 `BindLaunchShell` |
+| 资源列表、筛选和存档备份 | [资源页控制器](../PCLLF.WPF.Core/Resources/ResourcePageController.cs) | [现代版](../PCLLF.WPF.Core/Resources/ResourcePageController.Modern.cs) 和 [经典版](../classic/PCLLF.WPF.Core/Resources/ResourcePageController.Classic.cs) 的提示与布局 |
+| 模组搜索、筛选、批量选择和行操作 | [筛选与计数](../presentation/Mods/LegacyModPage.Filters.cs)、[按钮与依赖检查](../presentation/Mods/LegacyModPage.Commands.cs) | [现代版](../presentation/Mods/LegacyModPage.cs) 按页显示，[经典版](../classic/presentation/Mods/LegacyModPage.cs) 保留面板中的控件 |
+| 模组文件 | [安装](../presentation/Mods/LegacyModPage.Install.cs)、[启用、禁用与删除](../presentation/Mods/LegacyModPage.FileActions.cs)、[更新](../presentation/Mods/LegacyModPage.Update.cs) | `LocalModPageRuntime` 绑定实例、弹窗、任务和列表。后台提交后回到调度器，先确认仍为原实例和原列表 |
+| 模组依赖关系与检查结果 | [关系图](../PCLLF.WPF.Core/ModDependencies/ModDependencyGraphController.cs)、[检查页](../PCLLF.WPF.Core/ModDependencies/ModDependencyCheckViewController.cs) | [现代样式](../PCLLF.WPF.Core/ModDependencies/ModDependencyDialogStyle.Modern.cs) 和 [经典样式](../classic/PCLLF.WPF.Core/ModDependencies/ModDependencyDialogStyle.Classic.cs) |
+| 启动器更新 | [版本选择与更新](../modern/Main/Modules/ModLauncherUpdate.cs)、[延后更新](../modern/Main/Modules/ModLauncherUpdate.Deferred.cs) | `ModLauncherUpdate.Shell.cs` 对接本界面的按钮、提示和进度 |
+| 背景音乐 | [播放、歌单与切换界面时的交接](../presentation/Shell/MusicRuntime.cs) | [经典版](../classic/presentation/Shell/MusicRuntime.cs) 连接原来的按钮，[现代版](../modern/Main/Glass/GlassMusicCapsule.cs) 显示播放器和歌单 |
+
+例如，新增模组操作时可以先在 `LegacyModPage.Commands.cs` 中绑定行为。现代版的[工具栏](../modern/Main/Glass/GlassResourceToolbar.cs)按标题实测宽度切换文字和图标，行内操作在可用宽度不足时由同一个按钮打开菜单。经典版使用自己的按钮与布局。用 [resource-toolbar](../tests/PCLLF.Native.Facade.Tests/ResourceToolbarChecks.cs) 检查长标题、隐藏后恢复、窄窗口和两端间距。
+
+通过 MSBuild 的 `Compile` 和 `Link` 引用共享文件时，两个程序集各有自己的静态字段。跨窗口或跨进程必须一致的状态应显式交接或在共享存储中校验。比如 [资源更新锁](../PCLCS/Resources/ResourceUpdateLocks.cs) 允许列表使用短期快照，替换前则必须取得目录写入权并重读配置。
+
+增加共用功能时，在 [实际主程序回归注册表](../tests/PCLLF.Native.Facade.Tests/FacadeTestRegistry.cs) 对应的领域文件注册用例，使用两个宿主验证同一行为。无 WPF 依赖的规则可直接加入 [Core 测试](../tests/PCLLF.Migration.Tests/Program.cs)。若拆分了已有选组规则覆盖的文件，记得核对 [CI 路由](../scripts/Select-MigrationChecks.py)。
+
 ## 当前仍存在的宿主约束
 
 - `LegacyLaunchHost`、`PackUpdateFlowHost` 等作为既有引擎的兼容适配仍存在；确认窗口、设备授权提示、导航和进度渲染仍需在新 UI 的组合入口绑定，不能把旧页面回调直接搬到后台线程。

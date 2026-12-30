@@ -181,7 +181,7 @@ namespace PCL
             LuckTimeChanged = () => ModMain.FrmMain?.IsSystemTimeChanged ?? false,
             CurrentPage = new Func<global::PCLCS.LegacyToolboxPageController<global::PCL.ModNet.NetFile, global::PCL.ModNet.LoaderDownload, global::PCL.ModLoader.LoaderTask<global::System.Int32, global::System.Int32>, global::PCL.ModLoader.LoaderCombo<global::System.Int32>>>(() => global::PCL.ModMain.FrmOtherTest is null ? (global::PCLCS.LegacyToolboxPageController<global::PCL.ModNet.NetFile, global::PCL.ModNet.LoaderDownload, global::PCL.ModLoader.LoaderTask<global::System.Int32, global::System.Int32>, global::PCL.ModLoader.LoaderCombo<global::System.Int32>>)(null) : (global::PCL.ModMain.FrmOtherTest.Controller)),
             HasMain = new Func<global::System.Boolean>(() => global::PCL.ModMain.FrmMain is not null),
-            ExtraDownload = new Func<global::PCLLF.Presentation.Controls.MyExtraButtonView>(() => global::PCL.ModMain.FrmMain.BtnExtraDownload),
+            RefreshTaskButton = pulse => ModMain.FrmMain?.RefreshTaskButton(pulse),
             HasRunningGame = new Func<global::System.Boolean>(() => global::PCL.ModWatcher.HasRunningMinecraft),
             LaunchLoading = new Func<global::System.Boolean>(() => (global::PCL.ModLaunch.McLaunchLoader.State == global::PCL.ModBase.LoadState.Loading)),
             HasDownloadingTask = () => global::PCL.ModNet.HasDownloadingTask(),

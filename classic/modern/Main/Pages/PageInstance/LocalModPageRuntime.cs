@@ -38,6 +38,8 @@ namespace PCL
     // 原模型、Loader、依赖后端与主窗口的真实 typed 接线；不建立平行资源模型或调度器。
     internal sealed class LocalModPageRuntime
     {
+        internal static ModMinecraft.McInstance CurrentInstance => PageInstanceLeft.Instance;
+
         internal static global::PCLLF.Presentation.Mods.LegacyModPageHost<global::PCL.LocalResourceFile, global::PCL.ResourceProject, global::PCL.ResourceVersion, global::PCL.MyLocalModItem, global::PCL.ModMinecraft.McInstance, global::PCL.ModNet.NetFile, global::PCL.MyIconButton, global::PCL.ModDependencyImpactView.Item> CreateHost(global::PCL.PageInstanceMod Owner)
         {
             return new global::PCLLF.Presentation.Mods.LegacyModPageHost<global::PCL.LocalResourceFile, global::PCL.ResourceProject, global::PCL.ResourceVersion, global::PCL.MyLocalModItem, global::PCL.ModMinecraft.McInstance, global::PCL.ModNet.NetFile, global::PCL.MyIconButton, global::PCL.ModDependencyImpactView.Item>()
@@ -47,13 +49,14 @@ namespace PCL
                 SetSelected = new Action<global::System.Collections.Generic.List<global::System.String>>(Value => Owner.SelectedMods = Value),
                 Output = new Func<global::System.Collections.Generic.List<global::PCL.LocalResourceFile>>(() => global::PCL.LocalResourceLoaders.LocalResourceLoader.Output),
                 UpdatingFolders = new Func<global::System.Collections.Generic.List<global::System.String>>(() => global::PCL.PageInstanceMod.UpdatingInstanceModFolders),
-                Instance = new Func<global::PCL.ModMinecraft.McInstance>(() => global::PCL.PageInstanceLeft.Instance),
+                Instance = () => CurrentInstance,
                 GlobalInstance = new Func<global::PCL.ModMinecraft.McInstance>(() => global::PCL.ModMinecraft.McInstanceSelected),
                 AnyLocked = () => ModMinecraft.McInstanceLock.IsAnyLocked,
                 ResetIndexLookups = ModDependencyAutoFill.ResetIndexLookups,
                 RebuildIndex = RebuildIndex,
                 RefreshLoaderWarning = RefreshCachedLoaderWarning,
                 GameFolder = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Value => Value.PathIndie),
+                GameVersion = instance => instance.Version,
                 InstanceName = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Value => Value.Name),
                 Modable = new Func<global::PCL.ModMinecraft.McInstance, global::System.Boolean>(Value => Value.Modable),
                 Locked = global::PCL.ModMinecraft.McInstanceLock.IsLocked,
@@ -125,6 +128,8 @@ namespace PCL
                 ToNetFile = new Func<global::PCL.ResourceVersion, global::System.String, global::PCL.ModNet.NetFile>((Value, Address) => Value.ToNetFile(Address, global::PCL.ResourceVersion.DownloadReason.Update, global::PCL.PageInstanceLeft.Instance.Version.VanillaName, global::PCL.PageInstanceLeft.Instance.Version.ModLoaders)),
                 CreateUpdateJob = global::PCL.LocalModPageRuntime.CreateUpdateJob,
                 UpdateRefusal = instance => MmcInstanceCapabilities.LegacyOperation(instance.PathVersion, "更新 Mod").RefusalReason,
+                EnsureModGameFolder = ModDependencyInspector.EnsureModGameFolder,
+                WithModWriteLock = ModDependencyInspector.WithModWriteLock,
                 WithUpdateLock = ModDependencyInspector.WithUpdateLock,
                 ReadPackOrigin = (instance, token) => PackDependencyOrigin.ReadForModUpdate(instance.PathVersion, instance.PathIndie, ModModpackMode.Enabled,
                     ModpackUpdate.ReadManifest, ModpackUpdate.DigestForInspection, token),

@@ -96,8 +96,8 @@ public partial class FormMain {
     }
 
     internal void RefreshTaskButton(bool pulse = false) {
-        BtnExtraDownload.ShowRefresh();
-        if (pulse) BtnExtraDownload.Ribble();
+        BtnExtraDownload?.ShowRefresh();
+        if (pulse) BtnExtraDownload?.Ribble();
     }
 
     private void PrepareGlassShell() {

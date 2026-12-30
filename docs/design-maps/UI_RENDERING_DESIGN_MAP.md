@@ -115,12 +115,12 @@ R2–R4 的数据来自 Windows 11、125% 缩放、1200 × 720 DIP 的独立 WPF
 | R3 多层玻璃合成 | [GlassSurface](../../PCLLF.WPF.Core/Glass/GlassSurface.cs) 使用 [WallpaperBlurCache](../../PCLLF.WPF.Core/Glass/WallpaperBlurCache.cs)，按来源、修订号、布局尺寸、DPI、拉伸和半径缓存。已有 6 项缓存上限、4096 最大边和 800 万像素限制。[ClassicFrost](../../classic/presentation/Controls/ClassicFrost.cs) 每个实例持有 VisualBrush、BlurEffect 和 0.5 倍缓存，卡片半径 24，侧栏 36 | 经典界面同源多卡片可能重复采样，现代界面可能在尺寸变化时频繁重建 | 先给经典卡片试接共享背景，保留局部取景和裁剪 |
 | R4 染色、亮度、饱和度 | [侧栏调色](../../modern/Main/Glass/GlassSidebarPalette.cs)、[频谱调色](../../modern/Main/Glass/GlassVisualizerPalette.cs)、[GlassMaterial](../../PCLLF.WPF.Core/Glass/GlassMaterial.cs) 与主题资源分别参与配色 | 取色、画刷更新和逐像素调色容易被混为同一项成本 | 按来源修订缓存取色，优先更新颜色参数，批量像素操作再合并进最终采样 |
 | R5 音乐频谱与波形 | [现代可视化](../../modern/Main/Glass/GlassAudioVisualizer.cs) 已处理可见性与重复渲染时间，波形绘制会创建 StreamGeometry。另有[经典项目实现](../../classic/modern/Main/Glass/GlassAudioVisualizer.cs) | 音频数据处理、几何分配和透明覆盖绘制的占比未知 | 先量每帧分配与隐藏后回调次数，再试验窄区域批量绘制 |
-| R6 动态光效和粒子背景 | [经典星空](../../classic/modern/Main/Controls/ThemeStarfield.cs) 使用透明度动画时钟与 300 ms 状态检查。[更新卡片](../../modern/Main/Controls/LauncherUpdateCardBackground.cs) 也有动效生命周期 | 少量星点搬到全窗着色器可能增加填充和耗电 | 优先停掉隐藏层和无变化的轮询，密集效果单独评估 |
+| R6 动态光效和粒子背景 | [经典星空](../../modern/Main/Controls/ThemeStarfield.cs) 使用透明度动画时钟与 300 ms 状态检查。[更新卡片](../../modern/Main/Controls/LauncherUpdateCardBackground.cs) 也有动效生命周期 | 少量星点搬到全窗着色器可能增加填充和耗电 | 优先停掉隐藏层和无变化的轮询，密集效果单独评估 |
 | R7 圆角、渐变、边缘高光 | [玻璃表面](../../PCLLF.WPF.Core/Glass/GlassSurface.cs) 已缓存几何。[窗口区域](../../PCLLF.WPF.Core/Glass/GlassWindowRegionClip.cs) 负责原生点击边界 | 高 DPI 缩放、半像素错位、重复描边易出现锯齿和亮边 | 先校准像素对齐，仅在大面积、可合批的玻璃表面试验距离场 |
 
 ### 容易误判的入口
 
-- [现代壳](../../modern/Main/Glass/GlassShellIntegration.cs) 请求同步视频，失败后还可以走 [LiveVideoFrost](../../PCLLF.WPF.Core/Glass/LiveVideoFrost.cs) 的缩小画面加 WPF 模糊。代码搜索中 [VideoWallpaperSampler](../../PCLLF.WPF.Core/Glass/VideoWallpaperSampler.cs) 的显式构造位于 [GlassShellChecks](../../tests/PCLLF.Native.Facade.Tests/GlassShellChecks.cs)。只改采样器无法证明生产路径受益。测试必须记录实际播放后端。
+- [现代壳](../../modern/Main/Glass/GlassShellIntegration.Wallpaper.cs) 请求同步视频，失败后还可以走 [LiveVideoFrost](../../PCLLF.WPF.Core/Glass/LiveVideoFrost.cs) 的缩小画面加 WPF 模糊。代码搜索中 [VideoWallpaperSampler](../../PCLLF.WPF.Core/Glass/VideoWallpaperSampler.cs) 的显式构造位于 [GlassShellChecks](../../tests/PCLLF.Native.Facade.Tests/GlassShellChecks.cs)。只改采样器无法证明生产路径受益。测试必须记录实际播放后端。
 - [经典主窗](../../classic/modern/Main/FormMain.xaml.cs) 由 ClassicFrost.SetBackdrop 连接 ImgBack。[经典主窗布局](../../classic/modern/Main/FormMain.xaml) 将侧栏与 PanMsg 分层。要从真实入口跟踪，避免只改同名 Glass 类。经典项目在 [WPF Core 工程](../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) 中链接部分共享源码，同时单独编译 GlassSurface 和 GlassMaterial。链接同一源文件也会生成两份静态状态。
 - [桌面合成](../../PCLLF.WPF.Core/Glass/GlassDesktopComposition.cs) 使用系统背景画刷。[弹出层](../../PCLLF.WPF.Core/Glass/GlassPopupBackdrop.cs) 已能共享宿主缓存。[场景磨砂](../../modern/Main/Glass/GlassSceneFrost.cs) 另有局部视觉取样。桌面、壁纸、窗口内已绘制内容是三种不同来源，不能相互冒充。
 - [体素渲染器](../../PCLLF.WorldPreview.Wpf/Gpu/D3D11VoxelRenderer.cs)、[原生桥](../../native/world_d3d11/bridge.cpp) 和 [编译脚本](../../native/world_d3d11/Build.ps1) 可参考 D3D11、D3D9 表面和 D3DImage 的交接方式。体素着色器、渲染线程和设备故障状态不直接供 UI 使用。不要让启动器依赖用户打开过地图，也不要在 UI 线程照搬阻塞式 Lock。
@@ -390,7 +390,7 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 
 ### R6 动态光效与粒子背景
 
-- [x] 核对 [现代星空](../../modern/Main/Controls/ThemeStarfield.cs)、[经典星空](../../classic/modern/Main/Controls/ThemeStarfield.cs) 和两端更新卡片。用可见性、主题、速度与动画偏好事件替换状态轮询。实验构建用 AmbientGlow 合成两层径向光。
+- [x] 核对 [两端共用的星空控件](../../modern/Main/Controls/ThemeStarfield.cs) 和两端更新卡片。用可见性、主题、速度与动画偏好事件替换状态轮询。实验构建用 AmbientGlow 合成两层径向光。
 - [x] 新旧壳更新页按可见性订阅绘制时钟。测试最小化、恢复、关停动效、卸载和 144 Hz 输入下的 15/30/60 Hz 节拍，停止时没有订阅。16 粒子单层离屏绘制命令中位 10.60 µs，256 粒子 73.80 µs。见 `phase2/ui-prototype-map-decor.log`。
 - [x] [批量四边形](../../native/ui_effects/Variants.hlsl) 以固定种子跑 0、12、16、256 粒子，检查透明通道、覆盖与排序。256 粒子原生提交含同步约 0.16 ms，GPU 时间约 0.013 ms。WPF 单层绘制命令中位约 0.06–0.08 ms，口径不同，不能据此宣称 GPU 提速。12/16 颗星点沿用 WPF 动画，未增加常驻粒子效果。
 - [x] [更新卡片](../../modern/Main/Glass/UpdateAmbience.cs) 对持续过载分级减少粒子、降低至 15 Hz、最终静止，10 秒稳定后逐级恢复，静止后等可见性或策略变化再唤醒。已验证性能模式、可见性重置和自动降级。固定种子，复用冻结画笔，没有按粒子创建定时器。
@@ -403,7 +403,7 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 - [x] 已验证 125% 和 150% 两个实际显示器上隐藏窗口移动后的 DPI、弹窗对齐与缩放。窗口无前台激活时才测量。这些测试不包含 DWM 视觉呈现。
 - [x] **经典卡片折叠**　[ClassicFrost](../../classic/presentation/Controls/ClassicFrost.cs) 原来在页面折叠但未卸载时仍订阅布局和背景变化。已按实际可见性注册，最后一个读者退出时取消准备任务。原用例在旧代码上失败，修复后收起时纹理与订阅均释放，再展开复用同一张图。见 `phase2/ui-standard-classic-suspend-before.log`、`phase2/ui-standard-classic-suspend.log`。
 - [x] **不可见面板释放订阅**　复现不透明材质仍留有 2 个变换监听器（`phase2/ui-standard-hidden-baseline.log`）。两套 [玻璃表面](../../PCLLF.WPF.Core/Glass/GlassSurface.Preparation.cs) 在关闭材质、隐藏和卸载时解除布局、宿主及变换监听，暂时隐藏的冻结图可复用，非冻结图在重新显示时重新取得最新修订。实测监听数归零，再显示时更新了隐藏期间修改的像素（`phase2/ui-prototype-map-scene.log`）。
-- [x] **换页期间的玻璃取景**　[页面切换](../../modern/Main/Glass/GlassLauncherView.xaml.cs) 一次发布等价的缩放与位移矩阵。在 50 张卡片、相同 80 个位置下，三种后端都通过变换、透明度和代表性卡片壁纸坐标对照。每轮变换通知从 240 次降到 80 次，UI 线程累计分配从 609064 降至 217256 字节。自动模式 5 轮热测的中位用时为 111.74 → 36.03 ms，仅测参数和布局，未包含 DWM。见 `phase2/ui-pack-prototype-map-page.log`。
+- [x] **换页期间的玻璃取景**　[页面切换](../../modern/Main/Glass/GlassLauncherView.PageTransitions.cs) 一次发布等价的缩放与位移矩阵。在 50 张卡片、相同 80 个位置下，三种后端都通过变换、透明度和代表性卡片壁纸坐标对照。每轮变换通知从 240 次降到 80 次，UI 线程累计分配从 609064 降至 217256 字节。自动模式 5 轮热测的中位用时为 111.74 → 36.03 ms，仅测参数和布局，未包含 DWM。见 `phase2/ui-pack-prototype-map-page.log`。
 - [x] **竖栏与账号卡片**　[80 帧回放](../../tests/PCLLF.Native.Facade.Tests/RailAllocationChecks.cs) 下，50 张背景卡片的布局线程分配中位数从 4709224 降至 1699240 字节，布局时间中位数从 208.29 降至 53.19 ms。账号卡尺寸变化从 80 次降到 4 次，主内容区均未重排。更新参数本身的分配从约 138 KB 升至 175 KB，以上数字为 5 轮热测、每轮合计。见 `phase2/ui-prototype-alloc0.log` 和 `phase2/ui-prototype-alloc-final.log`。
 - [ ] 动态缩放的前台画质、点击穿透和高光连续性待人工实测。
 - [x] 经典真实 MyCard 的静态背景使用同一预乘合成通道，保留阴影、文字与控件层。取样中心 BGRA 均为 243/219/229/255，强制 CPU 可还原。现代设置页实测启用 9 个着色器面，最低对比度保护可合并进冻结中性底色（`phase2/ui-prototype-classic-material.log`、`phase2/ui-prototype-palette-live.log`）。
@@ -419,7 +419,7 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 
 | 阶段 | 现代工作台 | 经典界面 |
 | --- | --- | --- |
-| 冷启动 | [GlassShellIntegration](../../modern/Main/Glass/GlassShellIntegration.cs) 调用 [BeginSplash](../../modern/Main/Glass/GlassLauncherView.xaml.cs)。窗体、竖栏、标题和标志按弹簧进度进入 | [ClassicFrontend](../../classic/modern/Main/ClassicFrontend.cs) 在非切壳启动时调用 [ClassicStartupSplash.Attach](../../classic/modern/Main/ClassicStartupSplash.cs)。有独立的全窗加载画面，没有现代竖栏入场 |
+| 冷启动 | [GlassShellIntegration](../../modern/Main/Glass/GlassShellIntegration.cs) 调用 [BeginSplash](../../modern/Main/Glass/GlassLauncherView.Splash.cs)。窗体、竖栏、标题和标志按弹簧进度进入 | [ClassicFrontend](../../classic/modern/Main/ClassicFrontend.cs) 在非切壳启动时调用 [ClassicStartupSplash.Attach](../../classic/modern/Main/ClassicStartupSplash.cs)。有独立的全窗加载画面，没有现代竖栏入场 |
 | 加载中 | [GlassTideProgress](../../modern/Main/Glass/GlassTideProgress.cs) 与阶段文字、加载图标，进度来自 [GlassStartupPreload](../../modern/Main/Glass/GlassStartupPreload.cs) 等现有启动逻辑 | [经典预加载](../../classic/modern/Main/Glass/GlassStartupPreload.cs) 配合黑白主题底、中央标志与阶段、右下角大百分比、双层水面、气泡、水纹和烟花 |
 | 完成交接 | CompleteSplash → OnSplashFrame → FinishSplash。状态文字先退，标志放大淡出，工作台、账号与竖栏底色接续出现 | ClassicStartupSplash.UpdateReveal 与 Finish。烟花绽放、标志放大、气泡从中心向外揭开界面；释放加载层后才允许显示等待中的公告 |
 | 主动退出 | [现代主窗](../../modern/Main/FormMain.xaml.cs) 经 [现代窗口关闭逻辑](../../presentation/Window/LegacyMainWindowAppearance.cs) 调用 BeginFarewell。窗控淡出、主体向左收至竖栏、竖栏收尾，磨砂区域与覆盖层随动 | [经典主窗](../../classic/modern/Main/FormMain.xaml.cs) 调用 [ClassicFarewell.TryPlay](../../classic/modern/Main/ClassicFarewell.cs)，以反向气泡遮罩和泡沫描边从外向内溶解。还要检查 [经典窗口关闭逻辑](../../classic/presentation/Window/LegacyMainWindowAppearance.cs) 的历史后备动效 |
@@ -523,7 +523,7 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 
 ### 测试入口与交付文件
 
-[本地验证入口](../../native/ui_effects/Test-Local.ps1) 可在已还原的检出目录独立构建实验版和普通版。[渲染实验说明](../../native/ui_effects/README.md) 包含故障回放、性能计时、媒体样本要求与单文件检查。仓库通用的 [本地 CI 脚本](../../scripts/Test-LocalCi.py) 和 [实际主程序测试注册表](../../tests/PCLLF.Native.Facade.Tests/Program.cs) 仍可单独使用，以下命令适用于 .NET 10 SDK。
+[本地验证入口](../../native/ui_effects/Test-Local.ps1) 可在已还原的检出目录独立构建实验版和普通版。[渲染实验说明](../../native/ui_effects/README.md) 包含故障回放、性能计时、媒体样本要求与单文件检查。仓库通用的 [本地 CI 脚本](../../scripts/Test-LocalCi.py) 和 [实际主程序测试注册表](../../tests/PCLLF.Native.Facade.Tests/FacadeTestRegistry.cs) 仍可单独使用，以下命令适用于 .NET 10 SDK。
 
 ```powershell
 python scripts/Test-LocalCi.py --suite quick --suite wpf --config Release

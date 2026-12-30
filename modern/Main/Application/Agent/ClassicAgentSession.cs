@@ -42,8 +42,7 @@ internal sealed class ClassicAgentSession(LauncherAgentChatHistoryStore history)
     private Task ClearHistoryAsync()
     {
         if (_home != null) return _home.ClearAgentHistoryAsync();
-        _history.ClearAll();
-        return Task.CompletedTask;
+        return _history.ClearAllAsync();
     }
 
     public void Dispose()

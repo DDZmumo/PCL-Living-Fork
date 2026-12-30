@@ -135,8 +135,7 @@ internal static class MmcPurgeTxFPrimitiveTests {
         foreach (string phase in new[] { "writer", "staged-closed", "committed" }) {
             using Fixture fixture = new(); if (phase == "writer") fixture.WriteAds(fixture.File, "unapproved", "must survive child death");
             string ready = System.IO.Path.Combine(fixture.Root, "ready.txt");
-            var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (string value in new[] { "--mmc-purge-txf-child", fixture.Root, fixture.Nonce, phase, ready }) start.ArgumentList.Add(value);
+            var start = Program.CreateChildStartInfo(["--mmc-purge-txf-child", fixture.Root, fixture.Nonce, phase, ready], redirectOutput: true);
             using var child = Process.Start(start) ?? throw new IOException("Owned TxF primitive child did not start."); var output = child.StandardOutput.ReadToEndAsync(); var errors = child.StandardError.ReadToEndAsync();
             try {
                 var timer = Stopwatch.StartNew();

@@ -48,7 +48,7 @@
     <ProjectReference Include="../Presentation/PCLLF.Classic.Presentation.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Application/JavaRuntimeDownloads.cs" />
+    <Compile Include="../../../modern/Main/Application/JavaRuntimeDownloads.cs" Link="Application/JavaRuntimeDownloads.cs" />
     <Compile Include="../../../modern/Main/Application/JavaRuntimeChoices.cs" Link="Application/JavaRuntimeChoices.cs" />
     <Compile Include="../../../modern/Main/Application/MinecraftLaunchLogWindow.cs" Link="Application/MinecraftLaunchLogWindow.cs" />
     <Compile Include="../../../modern/Main/Application/LaunchLogLines.cs" Link="Application/LaunchLogLines.cs" />
@@ -117,12 +117,13 @@
     <Compile Include="../../../modern/Main/Glass/GlassSkinHead.cs">
       <Link>Glass/GlassSkinHead.cs</Link>
     </Compile>
-    <Compile Include="Glass/GlassSkinLibrary.cs" />
+    <Compile Include="../../../modern/Main/Glass/GlassSkinLibrary.cs" Link="Glass/GlassSkinLibrary.cs" />
     <Compile Include="../../../modern/Main/Glass/SkinGallery.cs" Link="Glass/SkinGallery.cs" />
     <Compile Include="../../../modern/Main/Glass/GlassSkinRender.cs">
       <Link>Glass/GlassSkinRender.cs</Link>
     </Compile>
     <Compile Include="Glass/GlassSkinSites.cs" />
+    <Compile Include="../../../modern/Main/Glass/GlassSkinSites.Display.cs" Link="Glass/GlassSkinSites.Display.cs" />
     <Compile Include="Glass/GlassStartupPreload.cs" />
     <Compile Include="Glass/GlassStatusGlyph.cs" />
     <Compile Include="../../../modern/Main/Glass/GlassTideProgress.cs">
@@ -149,9 +150,9 @@
     <Page Include="Images/Branding/PCLLF.Logo.xaml">
       <Link>Images/Branding/PCLLF.Logo.xaml</Link>
     </Page>
-    <Compile Include="Controls/Behaviors/ClipboardInterceptor.cs" />
-    <Compile Include="Controls/Behaviors/Interfaces.cs" />
-    <Compile Include="Controls/Behaviors/LazyLoadBehavior.cs" />
+    <Compile Include="../../../modern/Main/Controls/Behaviors/ClipboardInterceptor.cs" Link="Controls/Behaviors/ClipboardInterceptor.cs" />
+    <Compile Include="../../../modern/Main/Controls/Behaviors/Interfaces.cs" Link="Controls/Behaviors/Interfaces.cs" />
+    <Compile Include="../../../modern/Main/Controls/Behaviors/LazyLoadBehavior.cs" Link="Controls/Behaviors/LazyLoadBehavior.cs" />
     <Compile Include="Controls/MyComboBox.cs" />
     <Compile Include="Controls/MyComboBoxItem.cs" />
     <Compile Include="Controls/MyCard.cs" />
@@ -171,7 +172,7 @@
     <Compile Include="../../../modern/Main/Controls/ModStarDialog.cs" Link="Controls/ModStarDialog.cs" />
     <Compile Include="../../../modern/Main/Application/ModStarRelations.cs" Link="Application/ModStarRelations.cs" />
     <Compile Include="../../../modern/Main/Application/ResourceThumbnails.cs" Link="Application/ResourceThumbnails.cs" />
-    <Compile Include="Controls/ModDependencyIcon.cs" />
+    <Compile Include="../../../modern/Main/Controls/ModDependencyIcon.cs" Link="Controls/ModDependencyIcon.cs" />
     <Compile Include="Controls/ModDependencyImpactView.cs" />
     <Compile Include="Controls/ReleaseNotesView.cs" />
     <Compile Include="Controls/ReleaseNotesPromptView.cs" />
@@ -184,7 +185,7 @@
     <Compile Include="../../../modern/Main/Modules/Base/PclLogger.cs">
       <Link>Modules/Base/PclLogger.cs</Link>
     </Compile>
-    <Compile Include="Modules/Resource/LocalResourceFile.cs" />
+    <Compile Include="../../../modern/Main/Modules/Resource/LocalResourceFile.cs" Link="Modules/Resource/LocalResourceFile.cs" />
     <Compile Include="Modules/Resource/ResourceProject.cs" />
     <Compile Include="../../../modern/Main/Modules/Resource/ResourceFavorites.cs">
       <Link>Modules/Resource/ResourceFavorites.cs</Link>
@@ -199,7 +200,7 @@
       <Link>Modules/Resource/ResourceSearcher.cs</Link>
     </Compile>
     <Compile Include="Modules/Minecraft/ModJava.cs" />
-    <Compile Include="Modules/Resource/LocalResourceLoaders.cs" />
+    <Compile Include="../../../modern/Main/Modules/Resource/LocalResourceLoaders.cs" Link="Modules/Resource/LocalResourceLoaders.cs" />
     <Compile Include="Modules/Minecraft/ModModpack.cs" />
     <Compile Include="../../../modern/Main/Modules/ThirdParty/DragHelper.cs">
       <Link>Modules/ThirdParty/DragHelper.cs</Link>
@@ -284,7 +285,8 @@
     </Compile>
     <Compile Include="Pages/PageOther/PageOtherTest.Tools.cs" />
     <Compile Include="Pages/PageOther/PageOtherTest.Surprise.cs" />
-    <Compile Include="Modules/ModLauncherUpdate.cs" />
+    <Compile Include="../../../modern/Main/Modules/ModLauncherUpdate.cs" Link="Modules/ModLauncherUpdate.cs" />
+    <Compile Include="Modules/ModLauncherUpdate.Shell.cs" />
     <Compile Include="../../../modern/Main/Modules/ModLauncherUpdate.ReleaseNotes.cs">
       <Link>Modules/ModLauncherUpdate.ReleaseNotes.cs</Link>
     </Compile>
@@ -379,7 +381,7 @@
       <Link>Modules/Base/LoginCertificatePolicy.cs</Link>
     </Compile>
     <Compile Include="Pages/PageSetup/Settings.Accounts.cs" />
-    <Compile Include="Pages/PageSetup/Settings.Compatibility.cs" />
+    <Compile Include="../../../modern/Main/Pages/PageSetup/Settings.Compatibility.cs" Link="Pages/PageSetup/Settings.Compatibility.cs" />
     <Compile Include="Pages/PageDownload/Resource/PageResource.xaml.cs" />
     <Compile Include="Pages/PageDownload/Resource/PageResource.Favorites.cs" />
     <Compile Include="Pages/PageDownload/Resource/ClassicFavoriteBatch.cs" />
@@ -421,7 +423,8 @@
     <Compile Include="../../../modern/Main/Modules/Minecraft/ModDownload.cs">
       <Link>Modules/Minecraft/ModDownload.cs</Link>
     </Compile>
-    <Compile Include="Modules/Minecraft/ModLaunch.cs" />
+    <Compile Include="../../../modern/Main/Modules/Minecraft/ModLaunch.cs" Link="Modules/Minecraft/ModLaunch.cs" />
+    <Compile Include="Modules/Minecraft/ModLaunch.Shell.cs" />
     <Compile Include="Modules/Minecraft/ModMinecraft.cs" />
     <Compile Include="Pages/PageOther/PageOtherTest.xaml.cs" />
     <Compile Include="Pages/PageLaunch/MySkin.xaml.cs" />
@@ -463,7 +466,7 @@
     <Compile Include="Pages/PageSetup/PageSetupUpdate.xaml.cs" />
     <Compile Include="Pages/PageSetup/PageSetupPersonal.xaml.cs" />
     <Compile Include="Pages/PageSetup/PageSetupPersonal.Editors.cs" />
-    <Compile Include="Pages/PageSetup/PageSetupPersonal.Draft.cs" />
+    <Compile Include="../../../modern/Main/Pages/PageSetup/PageSetupPersonal.Draft.cs" Link="Pages/PageSetup/PageSetupPersonal.Draft.cs" />
     <Compile Include="Pages/PageSetup/PageSetupModpack.xaml.cs" />
     <Compile Include="Pages/PageSetup/PageSetupLink.xaml.cs" Condition="'$(EnableLegacyLink)' == 'true'" />
     <Compile Include="Pages/PageSetup/SetupPageRuntime.cs" />
@@ -498,7 +501,7 @@
     <Compile Include="Controls/MyIconButton.xaml.cs" />
     <Compile Include="Controls/MyMsg/MyMsgText.xaml.cs" />
     <Compile Include="Controls/MyRadioBox.xaml.cs" />
-    <Compile Include="Controls/MyResizer.cs" />
+    <Compile Include="../../../modern/Main/Controls/MyResizer.cs" Link="Controls/MyResizer.cs" />
     <Compile Include="Controls/MySlider.xaml.cs" />
     <Compile Include="Controls/MyRadioButton.xaml.cs" />
     <Compile Include="FormMain.xaml.cs" />
@@ -1117,11 +1120,11 @@
     <Compile Include="../../../modern/Main/Modules/ModTheme.cs">
       <Link>Modules/ModTheme.cs</Link>
     </Compile>
-    <Compile Include="Controls/ModernTooltipTheme.cs" />
+    <Compile Include="../../../modern/Main/Controls/ModernTooltipTheme.cs" Link="Controls/ModernTooltipTheme.cs" />
     <Compile Include="Controls/LauncherUpdateCardBackground.cs" />
-    <Compile Include="Controls/ThemeStarfield.cs" />
+    <Compile Include="../../../modern/Main/Controls/ThemeStarfield.cs" Link="Controls/ThemeStarfield.cs" />
     <Compile Include="Controls/ThemeTransition.cs" />
-    <Compile Include="Modules/ModLauncherUpdate.Deferred.cs" />
+    <Compile Include="../../../modern/Main/Modules/ModLauncherUpdate.Deferred.cs" Link="Modules/ModLauncherUpdate.Deferred.cs" />
     <Resource Include="../../../modern/Main/Images/Branding/DefaultBackgroundNight.png">
       <Link>Images/Branding/DefaultBackgroundNight.png</Link>
     </Resource>

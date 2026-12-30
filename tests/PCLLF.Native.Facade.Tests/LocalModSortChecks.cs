@@ -9,9 +9,12 @@ using PCLCS;
 namespace PCLLF.Native.Facade.Tests;
 
 // Genuine Main page, filter controls and mod rows with an isolated loader snapshot.
-internal static class LocalModSortChecks
+internal static partial class LocalModSortChecks
 {
-    internal static void Run(FixtureEnvironment environment)
+    internal static void Run(FixtureEnvironment environment) => Run(environment, false);
+    internal static void RunToolbar(FixtureEnvironment environment) => Run(environment, true);
+
+    private static void Run(FixtureEnvironment environment, bool toolbarOnly)
     {
         string root = Path.Combine(environment.Root, "local-mod-sort");
         Directory.CreateDirectory(root);
@@ -28,6 +31,11 @@ internal static class LocalModSortChecks
         {
             cache[owner.PathVersion] = false;
             LauncherInstanceContext.Instance = owner;
+            if (toolbarOnly) {
+                CheckResourceToolbar(root);
+                return;
+            }
+            LocalModToggleChecks.Run(root);
             RunPage(environment, root);
         }
         finally
@@ -275,7 +283,16 @@ internal static class LocalModSortChecks
             page.ModItems[disabled.StorageKey].Checked = true;
             var enable = (Button)Native.Get(page, "BtnSelectEnable")!;
             Native.Check(enable.IsEnabled, "The disabled fixture row did not enable its selection command.");
-            enable.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, enable));
+            Native.Set(host, "GameFolder", (Func<ModMinecraft.McInstance, string>)(_ => root));
+            Native.Set(host, "Instance", (Func<ModMinecraft.McInstance?>)(() => LauncherInstanceContext.Instance));
+            Native.Set(host, "IsCurrentPage", (Func<bool>)(() => true));
+            Native.Set(host, "Hint", (Action<string, int, bool>)((_, _, _) => { }));
+            try {
+                enable.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, enable));
+                VisualAssetChecks.Pump(() => Native.Get(controller, "pendingFileAction") is null,
+                    "The selected mod did not finish its background move.");
+            }
+            finally { Native.Set(host, "Instance", (Func<ModMinecraft.McInstance?>)(() => null)); }
             enabled.IsChecked = true;
             Native.Check(list.Items.OfType<GlassLocalModRow>().Count(row => row.Entry.StorageKey == current.StorageKey) == 1,
                 "Enabling an identical disabled copy left two rows for one file.");

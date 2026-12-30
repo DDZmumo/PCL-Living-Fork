@@ -281,10 +281,7 @@ internal static class MmcTransactionTests {
         }
     }
     private static Process StartChild(string mode, Fixture fixture, Guid id, string signal) {
-        string executable = Environment.ProcessPath ?? throw new Exception("No process path.");
-        ProcessStartInfo start = new(executable) { UseShellExecute = false, CreateNoWindow = true };
-        if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
-        foreach (string argument in new[] { "--mmc-transaction-child", mode, fixture.Root, id.ToString("D"), signal }) start.ArgumentList.Add(argument);
+        var start = Program.CreateChildStartInfo(["--mmc-transaction-child", mode, fixture.Root, id.ToString("D"), signal]);
         return Process.Start(start) ?? throw new Exception("Could not start controlled child.");
     }
     private static MmcTransactionResult InterruptPrepared(Fixture fixture, MmcAdmissionLease lease) =>

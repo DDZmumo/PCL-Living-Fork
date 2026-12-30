@@ -39,6 +39,8 @@ public sealed class GlassLocalModRow : Grid
     private string? _loaderLabel, _loaderTip;
     private bool _viaConnector;
     private bool _actionsInitialized;
+    private bool _showActions;
+    private Button? _more;
     public LocalResourceFile Entry { get; private set; }
     private LocalResourceFile? _observed;
     public bool Checked { get => _check.IsChecked == true; set => _check.IsChecked = value; }
@@ -110,7 +112,13 @@ public sealed class GlassLocalModRow : Grid
         Children.Add(_actions);
         _actions.Visibility = Visibility.Collapsed;
         _actions.SizeChanged += (_, _) => UpdateActionMask();
-        _labels.SizeChanged += (_, _) => UpdateActionMask();
+        _labels.SizeChanged += (_, args) => {
+            // The title has priority when there isn't room for the version and status chips.
+            if (args.WidthChanged)
+                _chips.Visibility = args.NewSize.Width < 180 ? Visibility.Collapsed : Visibility.Visible;
+            UpdateActionMask();
+        };
+        SizeChanged += (_, args) => { if (_showActions && args.WidthChanged) ArrangeActions(); };
         var separator = new Border { Height = .7, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(76, 0, 8, 0), IsHitTestVisible = false };
         separator.SetResourceReference(Border.BackgroundProperty, "GlassPresentationSeparator");
         SetColumnSpan(separator, 4);
@@ -204,17 +212,55 @@ public sealed class GlassLocalModRow : Grid
             _actionsInitialized = true;
             _owner.CreateRowActions(this);
         }
-        _actions.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _showActions = show;
+        ArrangeActions();
+    }
+
+    private void ArrangeActions()
+    {
+        if (_more != null && GlassChoicePopup.Current(_more)?.IsOpen == true) return;
+        // Preserve the checkbox, artwork and enough of the name to identify the row.
+        bool compact = _showActions && ActualWidth > 0 && ActualWidth <
+            84 + 100 + (_actions.Children.Count + (_favorite.Visibility == Visibility.Visible ? 1 : 0)) * ActionPitch;
+        if (compact && _more == null)
+        {
+            const string dots = "M0,2 A2,2 0 1 0 4,2 A2,2 0 1 0 0,2 M7,2 A2,2 0 1 0 11,2 A2,2 0 1 0 7,2 M14,2 A2,2 0 1 0 18,2 A2,2 0 1 0 14,2";
+            _more = CreateButton(LauncherText.Get("更多操作"), dots);
+            _more.Click += (_, _) => OpenActions();
+            _more.SizeChanged += (_, _) => UpdateActionMask();
+            SetColumn(_more, 2);
+            Children.Add(_more);
+        }
+        if (_more != null) _more.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        _actions.Visibility = _showActions && !compact ? Visibility.Visible : Visibility.Collapsed;
         UpdateActionMask();
+    }
+
+    private void OpenActions()
+    {
+        if (_more is null) return;
+        var entry = Entry;
+        var choices = _actions.Children.OfType<Button>()
+            .Where(button => button.IsEnabled && button.Visibility == Visibility.Visible)
+            .Select(button => new GlassChoicePopup.Option(AutomationProperties.GetName(button), () => {
+                if (ReferenceEquals(entry, Entry) && button.IsEnabled && button.Visibility == Visibility.Visible &&
+                    _actions.Children.Contains(button))
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+            }, (button.Content as Path)?.Data?.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+            .ToArray();
+        if (choices.Length == 0) return;
+        var popup = GlassChoicePopup.Show(_more, choices);
+        popup.Closed += (_, _) => Dispatcher.InvokeAsync(ArrangeActions);
     }
 
     private void UpdateActionMask()
     {
-        if (_actions.Visibility != Visibility.Visible || _actions.ActualWidth <= 0) {
+        FrameworkElement anchor = _more?.Visibility == Visibility.Visible ? _more : _actions;
+        if (anchor.Visibility != Visibility.Visible || anchor.ActualWidth <= 0) {
             _labels.OpacityMask = null;
             return;
         }
-        double fadeEnd = _actions.TranslatePoint(new Point(), _labels).X - 4;
+        double fadeEnd = anchor.TranslatePoint(new Point(), _labels).X - 4;
         if (fadeEnd <= 0) {
             _labels.OpacityMask = Brushes.Transparent;
             return;
@@ -358,9 +404,13 @@ public sealed class GlassLocalModRow : Grid
         if (address is not null) ModBase.OpenWebsite(address);
     }
 
+    private const double ActionPitch = 26;
     internal static Button CreateButton(string label, string icon, double scale = 1)
     {
-        return GlassControls.Icon(Glyph(icon, 15 * scale), label, 29, 32);
+        // Keep the 26 DIP icon pitch and a 25 DIP click target, including the persistent favorite.
+        var button = GlassControls.Icon(Glyph(icon, 15 * scale), label, ActionPitch - 1, 30);
+        button.Margin = new Thickness(.5, 0, .5, 0);
+        return button;
     }
 
     private static readonly Geometry FavoriteOutline = SharedGlyph(ModBase.Logo.IconButtonLikeLine);

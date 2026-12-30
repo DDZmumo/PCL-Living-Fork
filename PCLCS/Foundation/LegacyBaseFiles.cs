@@ -124,20 +124,57 @@ public static partial class LegacyBaseOperations {
             token.ThrowIfCancellationRequested();
             byte[]? before = FileUtils.Exists(fileName) ? FileUtils.ReadAsBytes(fileName) : null;
             string text = before is null ? "" : DecodeLegacyText(before);
-            string replacement = text;
-            // The last value alone cannot tell whether another reader could see a stale first entry.
-            var duplicates = skipUnchanged ? new HashSet<string>(StringComparer.Ordinal) : null;
-            var current = duplicates == null ? null : ParseIniCore(text, duplicates);
-            foreach (var write in writes) {
-                if (current != null) {
-                    current.TryGetValue(write.Key, out var old);
-                    if (string.Equals(old, write.Value, StringComparison.Ordinal) && !duplicates!.Contains(write.Key)) continue;
+            string replacement;
+            if (!skipUnchanged && writes.Length > 1 && string.Equals(Path.GetFileName(fileName), "ModHash.ini", StringComparison.OrdinalIgnoreCase)
+                && TryReplaceHashValues(text, writes, token, out var merged)) {
+                replacement = merged;
+            } else {
+                replacement = text;
+                // The last value alone cannot tell whether another reader could see a stale first entry.
+                var duplicates = skipUnchanged ? new HashSet<string>(StringComparer.Ordinal) : null;
+                var current = duplicates == null ? null : ParseIniCore(text, duplicates);
+                foreach (var write in writes) {
+                    if (current != null) {
+                        current.TryGetValue(write.Key, out var old);
+                        if (string.Equals(old, write.Value, StringComparison.Ordinal) && !duplicates!.Contains(write.Key)) continue;
+                    }
+                    replacement = ReplaceIniValue(replacement, write.Key, write.Value);
                 }
-                replacement = ReplaceIniValue(replacement, write.Key, write.Value);
             }
             token.ThrowIfCancellationRequested();
             SaveIniSnapshot(fileName, before, text, replacement, cache);
         }
+    }
+
+    // A cold mod scan can add hundreds of independent entries. Preserve the first
+    // occurrence, drop its duplicates and append missing keys in caller order, just
+    // like consecutive ReplaceIniValue calls, without rebuilding the table per mod.
+    private static bool TryReplaceHashValues(string text, ReadOnlySpan<(string Key, string? Value)> writes,
+        CancellationToken token, out string replacement) {
+        replacement = text;
+        var positions = new Dictionary<string, int>(writes.Length, StringComparer.Ordinal);
+        for (int i = 0; i < writes.Length; i++) {
+            var (key, value) = writes[i];
+            if (key.Length == 0 || value is null || !positions.TryAdd(key, i)) return false;
+        }
+        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var result = new StringBuilder(text.Length);
+        for (int i = 0; i < lines.Length; i++) {
+            token.ThrowIfCancellationRequested();
+            string line = lines[i];
+            if (i == lines.Length - 1 && line.Length == 0) break;
+            int separator = line.IndexOf(':');
+            if (separator > 0 && positions.TryGetValue(line[..separator], out int index)) {
+                if (index < 0) continue;
+                var write = writes[index];
+                result.Append(write.Key).Append(':').Append(write.Value).Append("\r\n");
+                positions[write.Key] = -1;
+            } else result.Append(line).Append("\r\n");
+        }
+        foreach (var write in writes)
+            if (positions[write.Key] >= 0) result.Append(write.Key).Append(':').Append(write.Value).Append("\r\n");
+        replacement = result.ToString();
+        return true;
     }
 
     private static string NormalizeIniKey(string key) {

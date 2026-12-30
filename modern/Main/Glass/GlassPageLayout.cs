@@ -72,20 +72,10 @@ internal static class GlassPageLayout
     internal static void ConfigureResourceToolbarAction(Button button, string icon)
     {
         SizeToolbarAction(button);
-        button.Padding = new Thickness(6, 0, 6, 0);
-        button.Margin = new Thickness(3, 0, 3, 0);
+        button.Margin = new Thickness();
         button.Tag = icon;
         button.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(ContentControl.Content)) { Source = button });
         button.ToolTip = button.Content;
-        button.SetResourceReference(ContentControl.ContentTemplateProperty, "GlassResourceCommandLabel");
-        bool compact = false;
-        button.SizeChanged += (_, args) =>
-        {
-            bool useIcon = args.NewSize.Width < 76;
-            if (useIcon == compact) return;
-            compact = useIcon;
-            button.SetResourceReference(ContentControl.ContentTemplateProperty, compact ? "GlassResourceCommandIcon" : "GlassResourceCommandLabel");
-        };
     }
 
     internal static void PreserveCard(GlassSurface card) => card.SetValue(DoneProperty, true);

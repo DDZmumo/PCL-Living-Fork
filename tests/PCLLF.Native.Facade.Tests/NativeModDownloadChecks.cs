@@ -72,6 +72,7 @@ internal static class NativeModDownloadChecks {
         } finally {LocalResourceLoaders.LocalResourceLoader.Output=before;LauncherInstanceContext.Instance=previousInstance;}
         RefreshInstalledModRows(environment);
         SelectedDeletion(environment);
+        LocalInstallTransactions(root);
         try { DragInstall(environment); }
         finally { FileTaskShell.CloseUnshownHosts(); }
         environment.AssertNoForbiddenIo();
@@ -188,6 +189,7 @@ internal static class NativeModDownloadChecks {
                 var snapshot=entries.ToArray();
                 var page=new PageInstanceMod();object controller=Native.Get(page,"Native")!,host=Native.Get(controller,"host")!;
                 Native.Set(host,"ShiftDown",new Func<bool>(()=>true));
+                Native.Set(host,"IsCurrentPage",new Func<bool>(()=>true));
                 Native.Set(host,"ConfirmMode",new Func<string,bool>(_=>true));
                 Native.Set(host,"LoaderRun",new Func<int,bool>(_=>false));
                 Native.Set(host,"Background",new Action<Action,string,ThreadPriority>((action,_,_)=>action()));
@@ -217,6 +219,135 @@ internal static class NativeModDownloadChecks {
         Console.WriteLine("PASS selected mod deletion: actual permanent delete of disabled-only, old-only, enabled-only and mixed selections; unselected bytes and exact inspection scope preserved.");
     }
 
+    private static void LocalInstallTransactions(string fixture)
+    {
+        string game = Path.Combine(fixture, "local-install"), mods = Path.Combine(game, "mods");
+        Directory.CreateDirectory(mods);
+        string Put(string folder, string name, string contents) {
+            string path = Path.Combine(folder, name);
+            File.WriteAllText(path, contents);
+            return path;
+        }
+        string first = Put(game, "keep.old.jar.DISABLED", "new1"), second = Put(game, "other.litemod", "new2");
+        string existing = Put(mods, "keep.old.jar", "old1"), other = Put(mods, "other.litemod", "old2");
+        string added = Put(game, "legacy.OLD", "new3"), addedTarget = Path.Combine(mods, "legacy.jar");
+        string[] batch = [first, added, second];
+        IEnumerable<string> Stages() => Directory.EnumerateDirectories(game, ".pcl-local-install-*");
+        int backups = 0;
+        string[]? Install(string[] files, Action<Action>? write = null, CancellationToken token = default,
+            Func<IReadOnlyList<string>, bool>? confirm = null) =>
+            LocalModInstall.Install(game, files, confirm ?? (_ => true), write ?? (work => work()), backup => {
+                Native.Check(File.ReadAllText(backup) == (Path.GetFileName(backup) == "keep.old.jar" ? "old1" : "old2"),
+                    "The retired backup did not preserve the original bytes.");
+                backups++;
+                File.Delete(backup);
+            }, token);
+        void Rejected(Action action) {
+            try { action(); }
+            catch (Exception error) when (error is IOException or OperationCanceledException or UnauthorizedAccessException) { return; }
+            throw new InvalidOperationException("An invalid, canceled or conflicting local import was accepted.");
+        }
+        void Originals() => Native.Check(File.ReadAllText(existing) == "old1" && File.ReadAllText(other) == "old2" &&
+            !File.Exists(addedTarget) && backups == 0 && !Stages().Any() && !Directory.EnumerateDirectories(mods).Any(),
+            "An incomplete local import lost an original, published a partial batch or leaked staging.");
+
+        Rejected(() => Install([first, Put(game, "wrong.exe.disabled", "invalid")]));
+        Rejected(() => Install([first, Put(game, "extra.txt", "invalid")]));
+        Rejected(() => Install([first, Put(game, "KEEP.old.jar", "duplicate")]));
+        Rejected(() => Install([first, Path.Combine(game, "missing.jar")]));
+        Rejected(() => Install([first, Put(game, "empty.jar", "")]));
+        Native.Check(Install([existing]) is { Length: 0 } && Install(batch, confirm: names => {
+            Native.Check(names.SequenceEqual(new[] { "keep.old.jar", "other.litemod" }), "Overwrite consent included unrelated names.");
+            return false;
+        }) is null, "An already installed file or a declined overwrite triggered a copy.");
+        Rejected(() => Install(batch, confirm: _ => {
+            File.AppendAllText(second, "changed during confirmation");
+            return true;
+        }));
+        File.WriteAllText(second, "new2");
+        Originals();
+
+        using var cancellation = new CancellationTokenSource();
+        Rejected(() => Install(batch, work => { cancellation.Cancel(); work(); }, cancellation.Token));
+        bool stagingReady = false;
+        Rejected(() => Install(batch, work => {
+            var stage = Stages().Single();
+            stagingReady = !Directory.EnumerateDirectories(mods).Any() && Directory.EnumerateFiles(stage, "*.new").Count() == batch.Length;
+            File.AppendAllText(Directory.EnumerateFiles(stage, "*.new").First(), "tampered");
+            work();
+        }));
+        Native.Check(stagingReady, "The commit began before the whole batch was staged.");
+        Originals();
+        try {
+            Rejected(() => Install(batch, work => { ResourceUpdateLocks.SetLocked([existing], true); work(); }));
+            Originals();
+        } finally { ResourceUpdateLocks.SetLocked([existing], false); }
+        DateTime stamp = File.GetLastWriteTimeUtc(existing);
+        Rejected(() => Install(batch, work => {
+            File.WriteAllText(existing, "edit");
+            File.SetLastWriteTimeUtc(existing, stamp);
+            work();
+        }));
+        Native.Check(File.ReadAllText(existing) == "edit", "A same-length external change was overwritten after the prompt.");
+        File.WriteAllText(existing, "old1");
+        Rejected(() => Install(batch, work => { File.WriteAllText(addedTarget, "external"); work(); }));
+        Native.Check(File.ReadAllText(addedTarget) == "external" && File.ReadAllText(existing) == "old1",
+            "An unconfirmed target appearing during preparation was overwritten, or an earlier replacement was not restored.");
+        File.Delete(addedTarget);
+
+        // Allow the last target to be hashed but deny its atomic replacement. Both an
+        // earlier overwrite and an earlier new install must roll back on real disk.
+        Rejected(() => Install(batch, work => {
+            using var held = new FileStream(other, FileMode.Open, FileAccess.Read, FileShare.Read);
+            work();
+        }));
+        Originals();
+        Native.Check(Install(batch) is { Length: 3 } && File.ReadAllText(existing) == "new1" &&
+            File.ReadAllText(other) == "new2" && File.ReadAllText(addedTarget) == "new3" &&
+            File.ReadAllText(first) == "new1" && backups == 2 && !Stages().Any() && !Directory.EnumerateDirectories(mods).Any(),
+            "Local import did not publish the verified batch, preserve source bytes, or retire only the replaced files.");
+
+        // Simulate a concurrent edit after publication, just as pack permission is revoked.
+        // Restoration must keep both the outside edit and the original in protected staging.
+        File.WriteAllText(first, "next");
+        var policy = PackGuard.ReadPolicy;
+        int writer = Environment.CurrentManagedThreadId;
+        AggregateException? recovery = null;
+        try {
+            Install([first], work => {
+                PackGuard.ReadPolicy = () => {
+                    if (Environment.CurrentManagedThreadId == writer && File.ReadAllText(existing) == "next") {
+                        File.WriteAllText(existing, "external");
+                        throw new OperationCanceledException();
+                    }
+                    return policy();
+                };
+                work();
+            });
+        } catch (AggregateException error) { recovery = error; }
+        finally { PackGuard.ReadPolicy = policy; }
+        string retained = Stages().Single();
+        Native.Check(recovery?.Message.Contains(retained, StringComparison.OrdinalIgnoreCase) == true &&
+            File.ReadAllText(existing) == "external" && File.ReadAllText(Path.Combine(retained, "keep.old.jar")) == "new1" &&
+            !Directory.EnumerateDirectories(mods).Any(), "Failed rollback lost an external edit or the original recovery path.");
+
+        string fresh = Path.Combine(game, "new-instance"), newMods = Path.Combine(fresh, "mods");
+        Rejected(() => LocalModInstall.Install(fresh, [first], _ => false, work => work(), File.Delete));
+        Native.Check(!Directory.Exists(fresh), "An ordinary instance that disappeared was silently recreated.");
+        Directory.CreateDirectory(fresh);
+        Rejected(() => LocalModInstall.Install(fresh, [first], _ => false, work => {
+            Native.Check(!Directory.Exists(newMods), "An uncommitted install already created the live mods directory.");
+            File.WriteAllText(newMods, "occupied");
+            work();
+        }, File.Delete));
+        Native.Check(File.ReadAllText(newMods) == "occupied" && !Directory.EnumerateDirectories(fresh, ".pcl-local-install-*").Any(),
+            "A new obstruction at the mods directory was overwritten or left staging.");
+        File.Delete(newMods);
+        LocalModInstall.Install(fresh, [first], _ => false, work => work(), File.Delete);
+        Native.Check(File.ReadAllText(Path.Combine(newMods, "keep.old.jar")) == "next", "The first install did not create mods under the game root.");
+        Console.WriteLine("PASS local Mod imports: name validation, consent, source and target changes, resource locks, protected staging, cancellation and real sharing-violation rollback.");
+    }
+
     private static void DragInstall(FixtureEnvironment environment)
     {
         using var scope = new FileTaskScope(environment);
@@ -243,17 +374,23 @@ internal static class NativeModDownloadChecks {
         object modPage = Native.Get(page, "Native")!;
         object modHost = Native.Get(modPage, "host")!;
         Task? drop = null;
-        int refreshes = 0, confirmations = 0;
+        int refreshes = 0, confirmations = 0, modeChecks = 0, commits = 0, overwritePrompts = 0, recoveryPrompts = 0;
         bool expectConfirmation = false;
         int uiThread = Environment.CurrentManagedThreadId;
         Native.Set(modHost, "ConfirmMode", new Func<string, bool>(_ => {
             Native.Check(Environment.CurrentManagedThreadId == uiThread, "Install confirmation policy ran off-thread.");
+            modeChecks++;
             return true;
         }));
-        var createMod = (Func<string, LocalResourceFile>)Native.Get(modHost, "NewMod")!;
-        Native.Set(modHost, "NewMod", new Func<string, LocalResourceFile>(path => {
-            Native.Check(Environment.CurrentManagedThreadId != uiThread, "The UI thread ran the Mod copy.");
-            return createMod(path);
+        var withLock = (Action<ModMinecraft.McInstance, Action>)Native.Get(modHost, "WithModWriteLock")!;
+        Native.Set(modHost, "WithModWriteLock", new Action<ModMinecraft.McInstance, Action>((instance, commit) => {
+            Native.Check(Environment.CurrentManagedThreadId != uiThread && ReferenceEquals(instance, owner),
+                "Mod installation reached the wrong instance or committed on the UI thread.");
+            withLock(instance, () => {
+                Native.Check(ModMinecraft.McInstanceLock.IsLocked(instance), "The install published without the instance lease.");
+                commit();
+                commits++;
+            });
         }));
         Native.Set(modHost, "ForceFolderLoader", new Action<string>(folder => {
             Native.Check(Environment.CurrentManagedThreadId == uiThread && Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) == mods,
@@ -261,6 +398,18 @@ internal static class NativeModDownloadChecks {
             refreshes++;
         }));
         Native.Set(modHost, "Message", new Func<string, string, string, string, bool, int>((body, title, _, _, _) => {
+            if (title == "Mod 安装未完成") {
+                Native.Check(Environment.CurrentManagedThreadId == uiThread && body.Contains(".pcl-local-install-", StringComparison.Ordinal),
+                    "Incomplete rollback did not expose the recovery path on the UI thread.");
+                recoveryPrompts++;
+                return 1;
+            }
+            if (title == "Mod 覆盖确认") {
+                Native.Check(Environment.CurrentManagedThreadId == uiThread && body.Contains("drag.fixture.jar", StringComparison.Ordinal) &&
+                    body.Contains(owner.Name, StringComparison.Ordinal), "Overwrite confirmation used the wrong thread or target.");
+                overwritePrompts++;
+                return 2;
+            }
             Native.Check(expectConfirmation && Environment.CurrentManagedThreadId == uiThread && title == "Mod 安装确认" &&
                 body.Contains(owner.Name, StringComparison.Ordinal), "The drop confirmation used the wrong window thread or instance.");
             confirmations++;
@@ -276,17 +425,50 @@ internal static class NativeModDownloadChecks {
             VisualAssetChecks.Pump(() => drop?.IsCompleted == true, "The background drag handler did not return.");
             drop!.GetAwaiter().GetResult();
         }
+        Native.Check(!host.InstallMods([incoming, incoming + ".txt"]) && modeChecks == 0, "A mixed batch was admitted by its first extension.");
         Drop(incoming, disabled);
         VisualAssetChecks.Pump(() => refreshes == 1, "The Mod installation did not refresh its list.");
         foreach (var (source, name) in new[] { (incoming, "drag.fixture.jar"), (disabled, "drag.second.jar") }) {
             Native.Check(File.ReadAllBytes(Path.Combine(mods, name)).SequenceEqual(File.ReadAllBytes(source)),
                 "Dragged Mod bytes were not installed into the captured instance.");
         }
+        Drop(incoming);
+        Native.Check(overwritePrompts == 1 && commits == 1 && refreshes == 1, "Declining an overwrite still committed or refreshed.");
+        string selected = Jar("picker.old.jar.OLD", "picker_fixture");
+        Native.Set(modHost, "SelectInstallFiles", new Func<IEnumerable<string>>(() => new[] { selected }));
+        Task? picker = null;
+        Native.Set(modHost, "Background", new Action<Action, string, ThreadPriority>((action, _, _) => picker = Task.Run(action)));
+        Native.Call(modPage.GetType(), "InstallClick", modPage);
+        VisualAssetChecks.Pump(() => picker?.IsCompleted == true && refreshes == 2, "The file picker did not complete a background installation.");
+        picker!.GetAwaiter().GetResult();
+        Native.Check(modeChecks == 3 && commits == 2 && File.ReadAllBytes(Path.Combine(mods, "picker.old.jar")).SequenceEqual(File.ReadAllBytes(selected)) &&
+            !ModMinecraft.McInstanceLock.IsLocked(owner), "The file picker changed the filename, double-confirmed policy, or leaked its lease.");
+        // Replay the recovery failure tested on disk above. Only the still-open target should rescan.
+        string failed = Jar("rollback.jar", "rollback_fixture");
+        var current = (Func<ModMinecraft.McInstance>)Native.Get(modHost, "Instance")!;
+        bool switched = false;
+        try {
+            Native.Set(modHost, "Instance", new Func<ModMinecraft.McInstance>(() => switched ? null! : current()));
+            Native.Set(modHost, "WithModWriteLock", new Action<ModMinecraft.McInstance, Action>((_, _) => {
+                switched = recoveryPrompts == 1;
+                throw new AggregateException(Path.Combine(owner.PathIndie, ".pcl-local-install-fixture"),
+                    new OperationCanceledException(), new IOException("External edit"));
+            }));
+            Drop(failed);
+            VisualAssetChecks.Pump(() => recoveryPrompts == 1, "The incomplete rollback was silently canceled.");
+            Native.Check(refreshes == 3, "The incomplete rollback left the active Mod page stale.");
+            Drop(failed);
+            VisualAssetChecks.Pump(() => recoveryPrompts == 2, "An off-page incomplete rollback hid the recovery path.");
+            Native.Check(refreshes == 3, "An incomplete rollback refreshed a different instance.");
+        } finally {
+            Native.Set(modHost, "Instance", current);
+            Native.Set(modHost, "WithModWriteLock", withLock);
+        }
         expectConfirmation = true;
         main.PageChange(FormMain.PageType.InstanceSetup, FormMain.PageSubType.InstanceOverall);
         Native.Check(main.PageCurrentSub == FormMain.PageSubType.InstanceOverall, "The drag-cancel fixture did not leave Mod management.");
         Drop(Jar("canceled.jar", "drag_canceled"));
-        Native.Check(confirmations == 1 && !File.Exists(Path.Combine(mods, "canceled.jar")) && refreshes == 1,
+        Native.Check(confirmations == 1 && !File.Exists(Path.Combine(mods, "canceled.jar")) && refreshes == 3,
             "Canceling a drop outside the Mod page installed a file or refreshed the loader.");
         Console.WriteLine("PASS native Mod drag: real background FileDrag, owning STA sidebar, batch byte-for-byte installation, UI refresh and cancellation.");
     }

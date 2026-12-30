@@ -52,6 +52,7 @@ internal static class LocalResourceUpdateDiscoveryChecks {
     }
 
     internal static void Run(string fixtureRoot) {
+        ModFileDiscoveryChecks.Run(fixtureRoot);
         CheckFingerprint(fixtureRoot);
         foreach (string scenario in new[] { "mr-narrower", "mr-broader", "mr-wrong-loader", "mr-wrong-game", "mr-secondary-file", "cross-platform-dates", "cf-broader", "cf-wrong-loader", "cf-null-url", "cf-empty-url", "cf-whitespace-url", "cf-missing-url", "cf-unavailable", "cf-cached-null-url", "cf-cached-unavailable", "cf-cached-offline", "both-newest", "both-reversed", "both-identical", "cf-clear-cache", "cf-canceled-write" }) {
             string folder=Path.Combine(fixtureRoot,"mod-update-discovery",scenario); Directory.CreateDirectory(Path.Combine(folder,"Cache"));

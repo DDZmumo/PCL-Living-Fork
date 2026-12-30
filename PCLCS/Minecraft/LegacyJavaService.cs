@@ -13,7 +13,8 @@ namespace PCLCS;
 /// Ported from LF ModJava.vb (PCL baseline 5ef81e4); uses the existing LF Java/JavaUtils cache.
 /// </summary>
 public sealed partial class LegacyJavaService<TInstance>(LegacyJavaHost<TInstance> host) where TInstance : class {
-    private readonly object javaLock = new();
+    private readonly SemaphoreSlim javaLock = new(1, 1);
+    private int completedJavaSearches;
     private RedoableWorker<List<LegacyJavaRuntime>>? downloadListWorker;
 
     public void JavaInit() {

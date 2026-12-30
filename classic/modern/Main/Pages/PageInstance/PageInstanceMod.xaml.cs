@@ -15,6 +15,9 @@ namespace PCL
 {
     public partial class PageInstanceMod : IRefreshable
     {
+        internal void SetLoadingCaption(string caption) => Load.Text = caption;
+        internal void SetLoadingProgress(bool show) => Load.ShowProgress = show;
+
         public ConcurrentDictionary<string, MyLocalModItem> ModItems;
         public List<string> SelectedMods;
         public static List<string> UpdatingInstanceModFolders = new List<string>();

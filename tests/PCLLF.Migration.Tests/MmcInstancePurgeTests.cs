@@ -258,8 +258,10 @@ internal static class MmcInstancePurgeTests {
     private static void KilledProducer() {
         foreach (string phase in new[] { "prepared", "decided", "entry-staged", "primary-removed" }) {
             using Fixture fixture = new(); var deleted = fixture.Quarantine(); var preview = fixture.Preview(deleted); string ready = Path.Combine(fixture.Root, "ready.txt"); string before = HashTree(deleted.CurrentRoot!);
-            var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (string value in new[] { "--mmc-purge-child", fixture.Root, deleted.OperationDirectory!, preview.InstanceId.ToString("D"), "1", preview.PrimarySha256, phase, ready, fixture.Nonce }) start.ArgumentList.Add(value);
+            var start = Program.CreateChildStartInfo([
+                "--mmc-purge-child", fixture.Root, deleted.OperationDirectory!, preview.InstanceId.ToString("D"),
+                "1", preview.PrimarySha256, phase, ready, fixture.Nonce
+            ], redirectOutput: true);
             using var child = Process.Start(start) ?? throw new IOException("Owned purge child did not start."); var output = child.StandardOutput.ReadToEndAsync(); var errors = child.StandardError.ReadToEndAsync();
             try {
                 var timer = Stopwatch.StartNew();

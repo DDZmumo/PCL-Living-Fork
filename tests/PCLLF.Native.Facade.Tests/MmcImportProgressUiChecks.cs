@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using PCL;
 using PCLCS;
 
@@ -214,17 +215,34 @@ internal static partial class MmcImportRecoveryUiChecks {
             page.Refresh(); ModLoader.LoaderTaskbar.Remove(task);
         }
 
+        private void RefreshTaskbar() {
+            // The timer coalesces ticks and dispatches the actual refresh at Background priority.
+            // Wait for a new scheduled pass, independently of whether it removes the task.
+            var pending = Native.Field(typeof(ModLoader), "TaskbarRefreshPending");
+            var previous = pending.GetValue(null);
+            DispatcherOperation? update = null;
+            Until(() => {
+                if (update is null) {
+                    ModLoader.LoaderTaskbarProgressRefresh();
+                    if (pending.GetValue(null) is DispatcherOperation posted && !ReferenceEquals(posted, previous))
+                        update = posted;
+                }
+                return update?.Task.IsCompleted == true;
+            }, "The taskbar did not complete a new scheduled refresh.");
+            update!.Task.GetAwaiter().GetResult();
+        }
+
         private void CancelFromCard(GlassTaskManagerPage page, ManualResetEventSlim held, ModLoader.LoaderCombo<string> task) {
             page.Refresh(); var card = Cards(page).Single(); var button = Cancel(card);
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
             Until(() => Stages(task).Any(value => value.State == "Cancelling"), "Actual cancel button did not send the operation cancellation.");
-            page.Refresh(); ModLoader.LoaderTaskbarProgressRefresh();
+            page.Refresh(); RefreshTaskbar();
             Native.Check(task.State == ModBase.LoadState.Loading && !ProducerDone(task) && Native.Get(task.Loaders.Single(), "LastRunningThread") is Thread { IsAlive: true } &&
                 ModLoader.LoaderTaskbar.Contains(task) && ReferenceEquals(Cards(page).Single(), card) && Text(card, "_state").Text == "取消中" &&
                 ProjectedTree(Rows(card)).OfType<TextBlock>().Any(value => value.Text.StartsWith("正在取消，等待文件操作结束", StringComparison.Ordinal)),
                 "Cancel hid a still-writing import/retry or reported it terminal before the held actual producer drained.");
             page.Refresh(); Native.Check(Cards(page).Length == 1, "TaskRemove hid a MMC operation with a live producer.");
-            held.Set(); Returned(task, ModBase.LoadState.Canceled); page.Refresh(); ModLoader.LoaderTaskbarProgressRefresh();
+            held.Set(); Returned(task, ModBase.LoadState.Canceled); page.Refresh(); RefreshTaskbar();
             Native.Check(!ModLoader.LoaderTaskbar.Contains(task), "Drained cancelled MMC import remained an active taskbar operation.");
         }
         internal void ImportCancellationCard() {
@@ -307,8 +325,14 @@ internal static partial class MmcImportRecoveryUiChecks {
             tasks.Add(ordinary); ModLoader.LoaderTaskbarAdd(ordinary); page.Refresh();
             var button = Cancel(Cards(page).Single());
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
-            Native.Check(!ModLoader.LoaderTaskbar.Contains(ordinary), "MMC task adapter changed the ordinary task's immediate close behavior.");
             Until(() => ordinary.State == ModBase.LoadState.Canceled, "Ordinary unstarted task did not receive its original cancellation.");
+            // CloseOrCancel signals the loader on a worker. The task page drops an unstarted
+            // canceled task immediately, before the next timer pass retires the loader.
+            page.Refresh();
+            Native.Check(Cards(page).Length == 0 && Native.Get(ordinary.Loaders.Single(), "LastRunningThread") is null,
+                "Ordinary cancellation retained the card or scheduled its unstarted producer.");
+            RefreshTaskbar();
+            Native.Check(!ModLoader.LoaderTaskbar.Contains(ordinary), "The first taskbar refresh retained the canceled ordinary task.");
         }
     }
 }

@@ -33,6 +33,7 @@ public static class ModMusic {
     public static MusicSampleTap MusicSamples => Native.Samples;
     public static int MusicCount => Native.Count;
     public static IReadOnlyList<string> MusicTracks => Native.Tracks;
+    internal static MusicPlaylistSnapshot MusicPlaylist => Native.Playlist;
     public static string MusicCurrentPath => Native.CurrentPath;
     public static System.TimeSpan MusicPosition => Native.Position;
     public static System.TimeSpan MusicDuration => Native.Duration;

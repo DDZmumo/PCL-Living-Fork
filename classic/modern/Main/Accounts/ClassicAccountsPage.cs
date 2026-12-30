@@ -513,6 +513,8 @@ internal sealed class ClassicAccountsPage : MyPageRight
         private SkinSiteAccount? _choosingAccount;
         private bool _busy, _choosing;
         private string _sitesSignature = "", _charactersSignature = "";
+        private WeakReference<string>? _displaySource;
+        private (SkinSiteDisplay? Active, string? Server, string? ChoosingAccount, bool HideEmail)? _displayed;
         private CancellationTokenSource _heads = new();
         private readonly CancellationTokenSource _roleLifetime = new();
 
@@ -554,7 +556,10 @@ internal sealed class ClassicAccountsPage : MyPageRight
                     _siteName.IsReadOnly = true;
                     if (_selected != null) _siteName.Text = _selected.Name;
                 }
-                if (_selected is not null) _server.Text = _selected.Server;
+                if (_selected is not null) {
+                    _selected = SkinSiteDisplay.CopyForDisplay(_selected);
+                    _server.Text = _selected.Server;
+                }
             }
         }
 
@@ -563,13 +568,22 @@ internal sealed class ClassicAccountsPage : MyPageRight
 
         public void Refresh()
         {
-            List<SkinSite> sites = GlassSkinSites.Load();
-            SkinSiteCharacter? active = ClassicAccountOps.SiteMode ? GlassSkinSites.Current(sites) : null;
+            var display = GlassSkinSites.CurrentForDisplay();
+            string source = Settings.Get<string>("LfSkinSites");
+            bool hideEmail = Settings.Get<bool>("UiLauncherEmail");
+            var state = (display, _selected?.Server, _choosingAccount?.Username, hideEmail);
+            if (_displayed == state && _displaySource is { } weak && weak.TryGetTarget(out var previous) && previous == source) return;
+
+            // Row actions carry identities only. Deletion and role selection load their own current account data.
+            var sites = GlassSkinSites.Load().Select(SkinSiteDisplay.CopyForDisplay).ToList();
+            var active = display?.ToCharacter();
             if (_selected is not null) _selected = sites.FirstOrDefault(site => GlassSkinSites.SameServer(site.Server, _selected.Server));
             if (_sitesCard.Visibility == Visibility.Visible) RefreshSites(sites, active);
-            RefreshCharacters(active);
+            RefreshCharacters(active, hideEmail);
             _formCard.Title = _selected is null ? LauncherText.Get("添加验证服务器") : $"登录 {SiteLabel(_selected)} 的其他账号";
             _submit.IsEnabled = !_busy;
+            _displaySource = new(source);
+            _displayed = state;
         }
 
         private static string SiteLabel(SkinSite site) => site.Name.Length > 0 ? site.Name : ClassicAccountOps.SiteHost(site);
@@ -614,14 +628,14 @@ internal sealed class ClassicAccountsPage : MyPageRight
             Refresh();
         }
 
-        private void RefreshCharacters(SkinSiteCharacter? active)
+        private void RefreshCharacters(SkinSiteCharacter? active, bool hideEmail)
         {
             List<SkinSiteCharacter> characters = _selected is null ? new() : _choosingAccount is { } account
                 ? account.Profiles.Select(profile => new SkinSiteCharacter(_selected, account, profile)).ToList()
                 : GlassSkinSites.Characters(_selected).ToList();
             _charactersCard.Visibility = _selected is null ? Visibility.Collapsed : Visibility.Visible;
-            bool hideEmail = Settings.Get<bool>("UiLauncherEmail");
-            string signature = string.Join("|", characters.Select(character => character.Key)) + "#" + active?.Key + "#" + _choosing + "#" + hideEmail;
+            string signature = string.Join("|", characters.Select(character => character.Key + "=" + character.Profile.Name)) +
+                "#" + _selected?.Name + "#" + active?.Key + "#" + _choosing + "#" + hideEmail;
             if (signature == _charactersSignature) return;
             _charactersSignature = signature;
             _heads.Cancel();
@@ -685,11 +699,11 @@ internal sealed class ClassicAccountsPage : MyPageRight
                 if (!InstanceLogin.AllowExternalServer(server)) return;
                 SkinSite saved = ClassicAccountOps.SaveSiteAccount(server, typedName, metaName, register, account);
                 _password.Clear();
-                _selected = saved;
+                _selected = SkinSiteDisplay.CopyForDisplay(saved);
                 // The account is signed in; its character is chosen next, in the list above the form.
                 GlassSkinSites.BeginRoleSelection(this);
                 _choosing = true;
-                _choosingAccount = account;
+                _choosingAccount = _selected.Accounts[saved.Accounts.IndexOf(account)];
                 ModMain.Hint(account.Profiles.Count == 0 ? "登录成功，但这个账号还没有角色，请先在网站上创建角色。" : "登录成功，请选择要使用的角色。", ModMain.HintType.Green);
             }
             catch (SkinSiteException failure) { ShowError(failure.Message); }

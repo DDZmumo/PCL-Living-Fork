@@ -14,13 +14,15 @@ namespace PCLCS;
 public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion>
     where TLocal : LocalResourceFileData<TProject, TVersion>
     where TProject : ResourceProjectModelData where TVersion : ResourceVersionModelData {
-    private void LoadCurseForge(List<TLocal> mods, string vanillaVersion, ModLoaders targetLoaders, LocalResourceOnlineTask<TLocal> task, Thread currentTaskThread,
+    private void LoadCurseForge(List<PendingMod> mods, string vanillaVersion, ModLoaders targetLoaders, LocalResourceOnlineTask<TLocal> task, Thread currentTaskThread,
             Dictionary<TLocal, (TVersion File, string Log)> candidates, HashSet<TLocal> failed) {
         Dictionary<uint, List<TLocal>> hashes = new();
-        bool Canceled() => task.IsCanceledWithThread(currentTaskThread);
-        foreach (TLocal entry in mods) {
+        var batch = new LocalResourceHashBatch();
+        bool Canceled() => task.Cancellation.IsCancellationRequested || task.IsCanceledWithThread(currentTaskThread);
+        foreach (var mod in mods) {
+            var entry = mod.Entry;
             uint hash;
-            try { hash = entry.GetCurseForgeHash(Canceled); }
+            try { hash = entry.ReadCurseForgeHash(Canceled, batch); }
             catch (Exception ex) when (ex is not (OperationCanceledException or ThreadInterruptedException)) {
                 failed.Add(entry);
                 host.Warn(ex, $"计算本地 Mod 的 CurseForge 指纹失败，已跳过此文件：{entry.File.Name}");
@@ -29,6 +31,7 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
             if (!hashes.TryGetValue(hash, out var group)) hashes.Add(hash, group = new());
             group.Add(entry);
         }
+        batch.Commit(Canceled, task.Cancellation, host.Warn);
         if (Canceled()) throw new OperationCanceledException();
         if (hashes.Count == 0) return;
         JContainer raw = (JContainer)host.Request("https://api.curseforge.com/v1/fingerprints/432", HttpMethod.Post,

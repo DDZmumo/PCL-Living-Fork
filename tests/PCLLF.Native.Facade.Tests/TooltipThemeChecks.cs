@@ -1,3 +1,4 @@
+extern alias classic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -25,7 +26,10 @@ internal static class TooltipThemeChecks
         };
         ToolTipService.SetShowOnDisabled(owner, true);
         ToolTipService.SetInitialShowDelay(owner, 0);
-        var slider = new Slider { Width = 160 };
+        // The named popup is a part of the classic LF control. WPF's built-in
+        // Slider has no such element, including when a glass style is applied.
+        var slider = new classic::PCL.MySlider { Width = 160 };
+        var sliderPopup = slider.Popup;
         var content = new StackPanel(); content.Children.Add(owner); content.Children.Add(slider);
         var window = new Window
         {
@@ -70,7 +74,6 @@ internal static class TooltipThemeChecks
             window.UpdateLayout();
             Open();
             Check("first dark open");
-            var sliderPopup = (Popup)slider.FindName("Popup");
             sliderPopup.Opacity = 0; sliderPopup.PlacementTarget = slider; sliderPopup.IsOpen = true;
             VisualAssetChecks.Pump(() => sliderPopup.IsOpen && ((Border)sliderPopup.Child).IsLoaded, "The actual slider hint did not open.");
             var sliderHint = (Border)sliderPopup.Child;
@@ -144,7 +147,7 @@ internal static class TooltipThemeChecks
         }
         finally
         {
-            ((Popup)slider.FindName("Popup")).IsOpen = false;
+            sliderPopup.IsOpen = false;
             if (nativeTooltip is not null) nativeTooltip.IsOpen = false;
             Native.Call(renderer, "Close", null, false);
             window.Content = null;

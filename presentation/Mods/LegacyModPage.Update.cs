@@ -66,7 +66,7 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
                     EnsureUpdateAllowed();
                     if (!PathUtils.IsSame(gameFolder, host.GameFolder(snapshot)))
                         throw new IOException("游戏目录已变化，请重新检查更新。");
-                    string stamp = DependencyStamp(gameFolder);
+                    var stamp = new LocalModDependencySnapshot(gameFolder, host.GameVersion(snapshot), token);
                     PackDependencyOrigin? origin = null;
                     plan.Replace(() => {
                         if (plan.EnabledReplacements.Count == 0) return;
@@ -97,7 +97,7 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
                             throw new OperationCanceledException();
                     }, () => {
                         host.CaptureHistory(snapshot, "更新模组前", token);
-                        if (!PathUtils.IsSame(gameFolder, host.GameFolder(snapshot)) || DependencyStamp(gameFolder) != stamp ||
+                        if (!PathUtils.IsSame(gameFolder, host.GameFolder(snapshot)) || !stamp.Matches(gameFolder, host.GameVersion(snapshot), token) ||
                             origin is not null && origin.Refresh(token).Fingerprint != origin.Fingerprint)
                             throw new IOException("检查期间 Mod 文件或游戏目录已变化，请重新检查更新。");
                         EnsureUpdateAllowed();

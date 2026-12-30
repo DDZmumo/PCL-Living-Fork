@@ -14,10 +14,11 @@ namespace PCL
             ReadProject = new Func<JObject, ResourceProject>(Data => new ResourceProject(Data)),
             ReadVersion = ResourceVersion.FromCacheJson,
             HideUpdates = new Func<bool>(() => Settings.Get<bool>("UiHiddenFunctionModUpdate")),
-            DisableInstanceUpdates = () => LauncherInstanceContext.Instance is { } instance &&
+            DisableInstanceUpdates = () => LocalModPageRuntime.CurrentInstance is { } instance &&
                 Settings.Get<bool>("VersionAdvanceDisableModUpdate", Instance: instance),
             ReadHashCache = new Func<string, string>(Key => ModBase.ReadIni(ModBase.PathTemp + @"Cache\ModHash.ini", Key)),
             WriteHashCache = new Action<string, string>((Key, Value) => ModBase.WriteIni(ModBase.PathTemp + @"Cache\ModHash.ini", Key, Value)),
+            WriteHashCacheBatch = (values, token) => ModBase.UpdateIniValues(ModBase.PathTemp + @"Cache\ModHash.ini", values, token),
             OpenFingerprintStream = path => FileUtils.ReadAsStream(path),
             Sha1 = new Func<string, string>(Path => CryptographyUtils.ComputeFileHash(Path, CryptographyUtils.HashMethod.Sha1))
         };

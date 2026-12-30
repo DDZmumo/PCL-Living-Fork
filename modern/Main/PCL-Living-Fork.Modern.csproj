@@ -94,6 +94,7 @@
 <Compile Include="Pages/PageOther/PageOtherTest.Tools.cs" />
 <Compile Include="Pages/PageOther/PageOtherTest.Surprise.cs" />
 <Compile Include="Modules/ModLauncherUpdate.cs" />
+<Compile Include="Modules/ModLauncherUpdate.Shell.cs" />
 <Compile Include="Modules/ModLauncherUpdate.ReleaseNotes.cs" />
 <Compile Include="Modules/ModernBundleIdentity.cs" />
 <Compile Include="Modules/ModModpackMode.cs" />
@@ -152,6 +153,7 @@
 <Compile Include="Modules/Base/ModValidate.cs" />
 <Compile Include="Modules/Minecraft/ModDownload.cs" />
 <Compile Include="Modules/Minecraft/ModLaunch.cs" />
+<Compile Include="Modules/Minecraft/ModLaunch.Shell.cs" />
 <Compile Include="Modules/Minecraft/ModMinecraft.cs" />
 <Compile Include="Pages/PageOther/PageOtherTest.xaml.cs" />
 <Compile Include="Pages/PageOther/AuxiliaryPageRuntime.cs" />

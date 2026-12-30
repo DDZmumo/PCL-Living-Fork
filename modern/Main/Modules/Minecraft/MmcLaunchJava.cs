@@ -44,10 +44,16 @@ public static class MmcLaunchJava {
 
     // Only the catalogue read is substitutable for narrow facade checks. All candidate execution,
     // PE inspection, checksums, policy compilation and publication matching remain genuine.
-    public static async Task<MmcLaunchJavaSelection> SelectFromCandidatesAsync(ModMinecraft.McInstance instance, MmcInstanceDefinition definition,
+    public static Task<MmcLaunchJavaSelection> SelectFromCandidatesAsync(ModMinecraft.McInstance instance, MmcInstanceDefinition definition,
         MmcResolvedProfile resolved, MmcLaunchJavaPreference preference, IReadOnlyList<Java> catalogue, CancellationToken token,
         ImmutableArray<MmcJavaConstraint> accountConstraints = default, ImmutableArray<MmcJavaConstraint> platformConstraints = default,
-        Version? minimumVersion = null) {
+        Version? minimumVersion = null) =>
+        SelectFromCandidatesCoreAsync(instance, definition, resolved, preference, catalogue, token, null, accountConstraints, platformConstraints, minimumVersion);
+
+    internal static async Task<MmcLaunchJavaSelection> SelectFromCandidatesCoreAsync(ModMinecraft.McInstance instance, MmcInstanceDefinition definition,
+        MmcResolvedProfile resolved, MmcLaunchJavaPreference preference, IReadOnlyList<Java> catalogue, CancellationToken token,
+        Action<string, MmcCompilationResult>? observeCandidate, ImmutableArray<MmcJavaConstraint> accountConstraints = default,
+        ImmutableArray<MmcJavaConstraint> platformConstraints = default, Version? minimumVersion = null) {
         ArgumentNullException.ThrowIfNull(instance); ArgumentNullException.ThrowIfNull(definition); ArgumentNullException.ThrowIfNull(resolved);
         ArgumentNullException.ThrowIfNull(preference); ArgumentNullException.ThrowIfNull(catalogue);
         token.ThrowIfCancellationRequested();
@@ -84,6 +90,8 @@ public static class MmcLaunchJava {
             }
         }
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // The resolved source is fixed for this selection. Only component compilation is environment-wide.
+        Dictionary<MmcRuntimeEnvironment, MmcCompilationResult> compilations = [];
         var constraints = (accountConstraints.IsDefault ? [] : accountConstraints).Concat(platformConstraints.IsDefault ? [] : platformConstraints).ToImmutableArray();
         MmcLaunchJavaSelection? variant = null, x86Current = null, x86Variant = null;
         foreach (string candidate in folders) {
@@ -98,7 +106,11 @@ public static class MmcLaunchJava {
                 }
                 if (actual.Java.Version is null || range is not null && !range.Contains(actual.Java.Version)) { if (preference.Force) Fail("MMC_JAVA_PREFERENCE_INCOMPATIBLE", "强制 Java 不满足玩家设置的版本范围。"); continue; }
                 var environment = new MmcRuntimeEnvironment("windows", actual.Runtime.Architecture, actual.Runtime.Major, actual.Runtime.Bitness);
-                var compiled = MmcProfileCompiler.Compile(resolved, environment);
+                if (!compilations.TryGetValue(environment, out var compiled)) {
+                    compiled = MmcProfileCompiler.Compile(resolved, environment);
+                    compilations.Add(environment, compiled);
+                }
+                observeCandidate?.Invoke(folder, compiled);
                 if (compiled.HasErrors || compiled.Profile is null) { if (preference.Force) Fail("MMC_JAVA_PREFERENCE_INCOMPATIBLE", "强制 Java 不满足整合包组件声明或其平台规则。"); continue; }
                 if (actual.Runtime.Bitness == 32 && compiled.Profile.Classpath.Any(item =>
                     item.Coordinate is { Group: "org.lwjgl", Classifier: "natives-windows" or "natives-windows-arm64" or "natives-windows-x64" })) {

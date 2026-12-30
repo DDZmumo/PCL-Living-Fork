@@ -603,6 +603,26 @@
       "native": false
     },
     {
+      "path": "tests/PCLLF.Migration.Tests/MigrationGroups.Instances.cs",
+      "scope": "all-migration-groups",
+      "native": false
+    },
+    {
+      "path": "tests/PCLLF.Migration.Tests/MigrationGroups.Launcher.cs",
+      "scope": "all-migration-groups",
+      "native": false
+    },
+    {
+      "path": "tests/PCLLF.Migration.Tests/MigrationGroups.Mmc.cs",
+      "scope": "all-migration-groups",
+      "native": false
+    },
+    {
+      "path": "tests/PCLLF.Migration.Tests/MigrationGroups.Resources.cs",
+      "scope": "all-migration-groups",
+      "native": false
+    },
+    {
       "path": "tests/PCLLF.Migration.Tests/FileTaskProgressTests.cs",
       "scope": "file-task-tests",
       "native": false
@@ -824,9 +844,57 @@
       "native": true
     },
     {
+      "label": "PCLCS/Minecraft/ModDependencyInspection.FabricMetadata.cs",
+      "paths": [
+        "PCLCS/Minecraft/ModDependencyInspection.FabricMetadata.cs"
+      ],
+      "scope": "pack-update-metadata",
+      "native": true
+    },
+    {
+      "label": "PCLCS/Minecraft/ModDependencyInspection.FmlMetadata.cs",
+      "paths": [
+        "PCLCS/Minecraft/ModDependencyInspection.FmlMetadata.cs"
+      ],
+      "scope": "pack-update-metadata",
+      "native": true
+    },
+    {
       "label": "PCLCS/Minecraft/ModDependencyInspection.Hps.cs",
       "paths": [
         "PCLCS/Minecraft/ModDependencyInspection.Hps.cs"
+      ],
+      "scope": "pack-update-metadata",
+      "native": true
+    },
+    {
+      "label": "PCLCS/Minecraft/ModDependencyInspection.LegacyClassReader.cs",
+      "paths": [
+        "PCLCS/Minecraft/ModDependencyInspection.LegacyClassReader.cs"
+      ],
+      "scope": "pack-update-metadata",
+      "native": true
+    },
+    {
+      "label": "PCLCS/Minecraft/ModDependencyInspection.LegacyMetadata.cs",
+      "paths": [
+        "PCLCS/Minecraft/ModDependencyInspection.LegacyMetadata.cs"
+      ],
+      "scope": "pack-update-metadata",
+      "native": true
+    },
+    {
+      "label": "PCLCS/Minecraft/ModDependencyInspection.Loaders.cs",
+      "paths": [
+        "PCLCS/Minecraft/ModDependencyInspection.Loaders.cs"
+      ],
+      "scope": "pack-update-metadata",
+      "native": true
+    },
+    {
+      "label": "PCLCS/Minecraft/ModDependencyInspection.QuiltMetadata.cs",
+      "paths": [
+        "PCLCS/Minecraft/ModDependencyInspection.QuiltMetadata.cs"
       ],
       "scope": "pack-update-metadata",
       "native": true

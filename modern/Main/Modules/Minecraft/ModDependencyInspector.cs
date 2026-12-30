@@ -233,18 +233,34 @@ namespace PCL
             }
         }
 
-        internal static void WithUpdateLock(ModMinecraft.McInstance instance, Action update)
+        internal static void WithUpdateLock(ModMinecraft.McInstance instance, Action update) =>
+            RunModWrite(instance.PathVersion, () =>
+            {
+                MmcInstanceCapabilities.RequireLegacy(instance.PathVersion, "更新 Mod");
+                update();
+            });
+
+        internal static void WithModWriteLock(ModMinecraft.McInstance instance, Action write) =>
+            RunModWrite(instance.PathVersion, () =>
+                MmcInstanceCapabilities.WithModWriteAccess(instance.PathVersion, instance.Config, _ => write()));
+
+        internal static void EnsureModGameFolder(ModMinecraft.McInstance instance, string expectedFolder) =>
+            RunModWrite(instance.PathVersion, () =>
+                MmcInstanceCapabilities.WithModWriteAccess(instance.PathVersion, instance.Config, paths =>
+                {
+                    // A components-only MMC import can be valid before the first game launch.
+                    if (paths is null || !PathUtils.IsSame(paths.GameRoot, expectedFolder))
+                        throw new IOException(LauncherText.Get("游戏目录不存在或已更改，请刷新实例后重试。"));
+                    Directory.CreateDirectory(paths.GameRoot);
+                }));
+
+        private static void RunModWrite(string versionFolder, Action write)
         {
-            string versionFolder = instance.PathVersion;
-            // The LoaderTask owns cancellation. This worker identifies the synchronous instance lease.
+            // The synchronous lease covers only this operation. The caller owns cancellation.
             var leaseOwner = new RedoableWorker(() => { });
             if (!ModMinecraft.McInstanceLock.TryAcquire(leaseOwner, versionFolder))
                 throw new IOException("实例正在执行其他文件操作，已保留原有 Mod。");
-            try
-            {
-                MmcInstanceCapabilities.RequireLegacy(versionFolder, "更新 Mod");
-                update();
-            }
+            try { write(); }
             finally { ModMinecraft.McInstanceLock.Release(leaseOwner, versionFolder); }
         }
 

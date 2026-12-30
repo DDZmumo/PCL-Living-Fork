@@ -1,6 +1,8 @@
+extern alias classic;
 using System.Collections;
 using System.IO.Compression;
 using System.Net.Http;
+using System.Runtime.Loader;
 using System.Security.Cryptography;
 using Newtonsoft.Json.Linq;
 using PCL;
@@ -91,8 +93,139 @@ internal static class ResourceUpdateChecks
         Console.WriteLine("PASS native resource-updates: real Main MR/CF matching, direct replacement without recycle copies, error/cancel/stale filename preservation; injected transport only, no HTTP.");
         ModUpdateWithNewRequiredDependency(scope.Root);
         ModUpdateRollsBack(scope.Root);
+        SharedUpdateLocks(scope.Root);
+        ModWriteLeases(scope.Root);
         ModUpdateAcrossDirectories(scope.Root);
         LocalModSortChecks.Run(environment);
+    }
+
+    private static void ModWriteLeases(string root)
+    {
+        string legacy = Directory.CreateDirectory(Path.Combine(root, "versions", "ordinary")).FullName;
+        using var managed = new MmcComponentEditorUiChecks.Fixture(Path.Combine(root, "managed-write"));
+        foreach (string path in new[] { legacy, managed.Version })
+        {
+            var instance = new ModMinecraft.McInstance(path);
+            var old = new classic::PCL.ModMinecraft.McInstance(path);
+            Check(instance, ModDependencyInspector.WithModWriteLock, ModDependencyInspector.WithUpdateLock,
+                ModMinecraft.McInstanceLock.IsLocked, path == legacy);
+            Check(old, classic::PCL.ModDependencyInspector.WithModWriteLock, classic::PCL.ModDependencyInspector.WithUpdateLock,
+                classic::PCL.ModMinecraft.McInstanceLock.IsLocked, path == legacy);
+            if (path == legacy)
+            {
+                string missing = Path.Combine(legacy, "missing");
+                Native.Check(Rejected(() => ModDependencyInspector.EnsureModGameFolder(instance, missing)) is IOException
+                    && !Directory.Exists(missing), "Recreated a missing ordinary game directory.");
+                continue;
+            }
+
+            var primary = managed.Primary;
+            string game = primary.Paths!.GameRoot;
+            using (var lease = MmcAdmissionGate.Acquire(path, primary.Definition!.InstanceId, TimeSpan.Zero))
+            {
+                // A named mutex is reentrant on its owning thread. Both writers must run elsewhere.
+                bool ran = false;
+                var blocked = Task.Run(() => (
+                    Modern: Rejected(() => ModDependencyInspector.WithModWriteLock(instance, () => ran = true)),
+                    Classic: Rejected(() => classic::PCL.ModDependencyInspector.WithModWriteLock(old, () => ran = true))
+                )).GetAwaiter().GetResult();
+                Native.Check(blocked.Modern is IOException && blocked.Classic is IOException && !ran,
+                    "An MMC operation holding admission did not block competing loose-mod writes.");
+            }
+            string other = Path.Combine(managed.Root, "other");
+            Native.Check(Rejected(() => ModDependencyInspector.EnsureModGameFolder(instance, other)) is IOException
+                && !Directory.Exists(other), "MMC created a directory outside the active game role.");
+            // Simulate an import containing only components, before the first launch.
+            Directory.Move(game, Path.Combine(managed.Root, "fixture-game"));
+            ModDependencyInspector.EnsureModGameFolder(instance, game);
+            Native.Check(Directory.Exists(game), "The first local mod could not create the MMC game directory.");
+            Directory.Delete(game);
+            classic::PCL.ModDependencyInspector.EnsureModGameFolder(old, game);
+            Native.Check(Directory.Exists(game), "The classic shell skipped the first MMC game directory.");
+        }
+
+        static void Check<T>(T instance, Action<T, Action> write, Action<T, Action> update,
+            Func<T, bool> locked, bool legacy)
+        {
+            bool entered = false;
+            write(instance, () =>
+            {
+                Native.Check(locked(instance), "Installing a mod did not acquire the instance lease.");
+                Native.Check(Rejected(() => update(instance, () => entered = true)) is IOException && !entered,
+                    "A competing update entered the write lease.");
+            });
+            Native.Check(!locked(instance), "Successful writes must release their lease.");
+            if (legacy) update(instance, () => entered = true);
+            else Native.Check(Rejected(() => update(instance, () => entered = true)) is InvalidOperationException,
+                "Legacy update must refuse a managed MMC instance under the lease.");
+            Native.Check(entered == legacy && !locked(instance), "The legacy update guard leaked a lease or skipped a valid instance.");
+            Native.Check(Rejected(() => write(instance, () => throw new OperationCanceledException())) is OperationCanceledException
+                && !locked(instance), "A canceled mod operation leaked the instance lease.");
+        }
+    }
+
+    private static void SharedUpdateLocks(string root)
+    {
+        string first = Directory.CreateDirectory(Path.Combine(root, "locks-a", "mods")).FullName;
+        string second = Directory.CreateDirectory(Path.Combine(root, "locks-b", "mods")).FullName;
+        string a = Path.Combine(first, "A.jar"), b = Path.Combine(first, "B.jar"), other = Path.Combine(second, "A.jar");
+        string preferences = Path.Combine(root, "locks-a", "PCL", "ResourceUpdateLocks.json");
+        foreach (string path in new[] { a, b, other }) File.WriteAllText(path, "fixture");
+        var transactions = new InstanceResourceTransactions(MeloongCore.PathUtils.RemoveExtendedPrefix);
+        string RenameB() => transactions.Rename(first, new InstanceResourceEntryData {
+            Name = Path.GetFileName(b), FullPath = b, Length = new FileInfo(b).Length, ModifiedUtc = File.GetLastWriteTimeUtc(b)
+        }, "Renamed.jar");
+
+        // Independent LF statics and caches, sharing only the real filesystem and OS primitives.
+        var peer = new AssemblyLoadContext("resource-lock-peer", isCollectible: true);
+        try {
+            Type type = peer.LoadFromAssemblyPath(typeof(ResourceUpdateLocks).Assembly.Location)
+                .GetType(typeof(ResourceUpdateLocks).FullName!, throwOnError: true)!;
+            var set = type.GetMethod(nameof(ResourceUpdateLocks.SetLocked))!.CreateDelegate<Action<IEnumerable<string>, bool>>();
+            var replace = type.GetMethod(nameof(ResourceUpdateLocks.BeginReplace))!.CreateDelegate<Func<IEnumerable<string>, IDisposable>>();
+            Native.Check(!ResourceUpdateLocks.IsLocked(a) && !File.Exists(preferences), "The initial lock lookup was not empty.");
+            set([a], true);
+            Native.Check(ResourceUpdateLocks.IsLocked(a) &&
+                Rejected(() => { using var lease = ResourceUpdateLocks.BeginReplace([b, a + ".disabled"]); }) is IOException,
+                "An independent writer's new lock was ignored after an empty first read.");
+            ResourceUpdateLocks.SetLocked([b], true);
+            Native.Check(JArray.Parse(File.ReadAllText(preferences)).Values<string>().SequenceEqual(
+                new[] { Path.Combine("mods", "A.jar"), Path.Combine("mods", "B.jar") }), "A stale writer lost another lock.");
+
+            set([a, b], false);
+            using (var lease = replace([other])) {
+                Native.Check(Rejected(() => { using var batch = ResourceUpdateLocks.BeginReplace([other, a]); }) is IOException,
+                    "A second replacement entered the same game root.");
+                // The first acquired handle must be released if the second one fails.
+                using var independent = ResourceUpdateLocks.BeginReplace([a]);
+                Native.Check(Rejected(() => set([a], true)) is IOException &&
+                    Rejected(() => { using var change = ResourceUpdateLocks.BeginStatusChange([a]); }) is IOException,
+                    "A lock or status change entered a live replacement.");
+            }
+            var canceled = ResourceUpdateLocks.BeginReplace([a, other]);
+            Task.Run(canceled.Dispose).GetAwaiter().GetResult();
+            using (var next = replace([other, a])) {
+                canceled.Dispose();
+                Native.Check(Rejected(() => ResourceUpdateLocks.Toggle(a)) is IOException, "A repeated Dispose released the next lease.");
+                Native.Check(Rejected(() => RenameB()) is IOException && File.Exists(b), "A rename bypassed a live replacement.");
+            }
+
+            // Simulate an older writer or an external edit without LF's display invalidation hint.
+            File.WriteAllText(preferences, new JArray(Path.Combine("mods", "A.jar")).ToString());
+            Native.Check(Rejected(() => { using var lease = ResourceUpdateLocks.BeginReplace([a]); }) is IOException,
+                "Commit trusted a cached lock snapshot after a direct edit.");
+            using (ResourceUpdateLocks.BeginStatusChange([a])) File.Move(a, a + ".old");
+            Native.Check(ResourceUpdateLocks.IsLocked(a + ".old"), "Disabling a locked file lost its preference.");
+            File.WriteAllText(preferences, new JArray(Path.Combine("mods", "A.jar"), Path.Combine("mods", "B.jar")).ToString());
+            string renamed = RenameB();
+            Native.Check(!ResourceUpdateLocks.IsLocked(b) && ResourceUpdateLocks.IsLocked(renamed) && ResourceUpdateLocks.IsLocked(a),
+                "A rename failed to migrate a newly locked resource or forgot another resource.");
+            File.WriteAllText(preferences, "{");
+            Native.Check(Rejected(() => ResourceUpdateLocks.SetLocked([renamed], false)) is IOException &&
+                Rejected(() => { using var lease = replace([renamed]); }) is IOException &&
+                ResourceUpdateLocks.IsLocked(b) && File.ReadAllText(preferences) == "{", "Corrupt preferences were ignored or replaced.");
+            Console.WriteLine("PASS shared resource locks: independent caches, commit recheck, partial acquisition, cross-thread release, disabled mods and invalid JSON.");
+        } finally { peer.Unload(); }
     }
 
     private static void ModUpdateAcrossDirectories(string root)
@@ -122,8 +255,6 @@ internal static class ResourceUpdateChecks
             Native.Check(Rejected(() => ResourceUpdateLocks.SetLocked([first, Path.Combine(mods, "missing.jar")], true)) is IOException &&
                 !ResourceUpdateLocks.IsLocked(first), "Failed batch lock wrote a partial selection.");
             ResourceUpdateLocks.Toggle(second);
-            var stores = Native.Field(typeof(ResourceUpdateLocks), "Stores").GetValue(null)!;
-            Native.Call(stores.GetType(), "Clear", stores);
             Native.Check(Update(second).UpdateLocked && !Update(first).UpdateLocked &&
                 ResourceUpdateLocks.IsLocked(second + ".disabled") && ResourceUpdateLocks.IsLocked(second + ".old"),
                 "A mod lock did not follow enable/disable or leaked to another directory.");
@@ -161,7 +292,7 @@ internal static class ResourceUpdateChecks
         Console.WriteLine("PASS batch mod updates with the same filename in different directories, staging cleanup, and real destination collision.");
 
         static LocalResourceFile Update(string path, string oldName = "shared-1.jar") => new(path) {
-            ProjectVersion = new ResourceVersion { FileName = oldName },
+            ProjectVersion = new ResourceVersion { FileName = oldName, Hash = Hash(path) },
             UpdateFile = new ResourceVersion { FileName = "shared-2.jar", DownloadUrls = ["https://cdn.modrinth.com/data/fixture/version.jar"] }
         };
     }
@@ -188,6 +319,19 @@ internal static class ResourceUpdateChecks
             ModJar(secondDownload, "sample", "2");
             Native.Check(Path.GetFileName(secondDownload) == "sample-enabled.jar.disabled",
                 "A changed filename token also replaced the disabled marker.");
+            byte[] original = File.ReadAllBytes(first);
+            byte[] external = (byte[])original.Clone();
+            external[^1] ^= 1;
+            DateTime modified = File.GetLastWriteTimeUtc(first);
+            File.WriteAllBytes(first, external);
+            File.SetLastWriteTimeUtc(first, modified);
+            bool sideEffects = false;
+            Exception replaced = Rejected(() => plan.Replace(() => sideEffects = true,
+                () => sideEffects = true, CancellationToken.None));
+            Native.Check(replaced is IOException && replaced.Message.Contains("原有 Mod 文件已变化", StringComparison.Ordinal)
+                && !sideEffects && File.ReadAllBytes(first).SequenceEqual(external) && Hash(second) == secondHash,
+                "An external replacement during the download was treated as the selected mod.");
+            File.WriteAllBytes(first, original);
             using (File.Open(second, FileMode.Open, FileAccess.Read, FileShare.Read)) {
                 Native.Check(Rejected(() => plan.Replace(() => { }, () => { }, CancellationToken.None)) is IOException,
                     "The locked second mod did not stop the transaction.");
@@ -207,7 +351,7 @@ internal static class ResourceUpdateChecks
         Console.WriteLine("PASS native Mod update transaction: disabled suffix preserved, a locked second mod rolls back the batch, and changed checked downloads cannot replace originals.");
 
         static LocalResourceFile Entry(string path, string oldName, string newName) => new(path) {
-            ProjectVersion = new ResourceVersion { FileName = oldName },
+            ProjectVersion = new ResourceVersion { FileName = oldName, Hash = Hash(path) },
             UpdateFile = new ResourceVersion { FileName = newName, DownloadUrls = ["https://cdn.modrinth.com/data/fixture/version.jar"] }
         };
     }
@@ -232,7 +376,7 @@ internal static class ResourceUpdateChecks
             """);
         string originalHash = Hash(old);
         var selected = new LocalResourceFile(old) {
-            ProjectVersion = new ResourceVersion { FileName = Path.GetFileName(old) },
+            ProjectVersion = new ResourceVersion { FileName = Path.GetFileName(old), Hash = originalHash },
             UpdateFile = new ResourceVersion {
                 FileName = Path.GetFileName(candidate), Size = (int)new FileInfo(candidate).Length,
                 Hash = Hash(candidate), DownloadUrls = ["https://cdn.modrinth.com/data/fixture/version.jar"]

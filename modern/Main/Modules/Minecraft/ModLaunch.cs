@@ -44,7 +44,7 @@ namespace PCL
 {
 
     // LF 原字段、嵌套类型及平台调用身份；完整启动／登录／参数／进程业务由 C# 实现维护。
-    public static class ModLaunch
+    public static partial class ModLaunch
     {
         public static McLaunchOptions CurrentLaunchOptions { get => LauncherApplicationServices.LaunchOwner.Runtime.Options; set => LauncherApplicationServices.LaunchOwner.Runtime.Options = value; }
         public static ModLoader.LoaderTask<McLaunchOptions, object> McLaunchLoader { get => LauncherApplicationServices.LaunchOwner.Runtime.Task; set => LauncherApplicationServices.LaunchOwner.Runtime.Task = value; }
@@ -467,7 +467,7 @@ namespace PCL
 
         private static LaunchHost CreateLaunchHost()
         {
-            return new LaunchHost
+            var host = new LaunchHost
             {
                 ManagedMmcSteps = (instance, options) => MmcLaunch.CreateSteps(instance, options, java => McLaunchJavaSelected = java),
                 Options = new Func<global::PCL.ModLaunch.McLaunchOptions>(() => global::PCL.ModLaunch.CurrentLaunchOptions),
@@ -523,20 +523,10 @@ namespace PCL
                 Dispatch = new Action<global::System.Action>(Work => global::PCL.ModBase.RunInUi(Work)),
                 DispatchWait = new Action<global::System.Action>(Work => global::PCL.ModBase.RunInUiWait(Work)),
                 NewThread = new Action<global::System.Action, global::System.String>((Work, Name) => global::PCL.ModBase.RunInNewThread(Work, Name)),
-                RefreshButtons = FormMain.RefreshRecentWorldVisibility,
-                RefreshPageAfterSwitch = () => FormMain.RefreshLaunchAccount(false, false),
                 AprilGiveup = new Action(() => global::PCL.ModMain.FrmMain.AprilGiveup()),
                 RemoveInstanceSelectionPage = global::PCL.ModLaunch.RemoveInstanceSelectionPage,
                 OpenLaunchLog = MinecraftLaunchLogWindow.Open,
-                LoginPage = FormMain.RefreshRecentWorldVisibility,
-                ClearLaunchLog = FormMain.ClearLaunchLog,
-                LaunchingPage = FormMain.RefreshRecentWorldVisibility,
-                RefreshLaunching = FormMain.RefreshLaunchProgress,
-                RefreshRecentVisibility = FormMain.RefreshRecentWorldVisibility,
-                RefreshLoginPage = () => FormMain.RefreshLaunchAccount(true, false),
-                RefreshRecentWorlds = FormMain.RefreshRecentWorlds,
                 RefreshKeybindings = global::PCL.ModLaunch.RefreshVisibleKeybindings,
-                AppendLog = FormMain.AppendLaunchLog,
                 Hint = global::PCL.ModLaunch.PublishLaunchHint,
                 Message = global::PCL.ModLaunch.ShowLaunchMessage,
                 OpenWebsite = global::PCL.ModBase.OpenWebsite,
@@ -557,7 +547,6 @@ namespace PCL
                 Dpi = new Func<global::System.Double>(() => global::PCL.ModBase.DPI),
                 LauncherSize = global::PCL.ModLaunch.LauncherPixelSize,
                 AvailablePhysicalMemory = new Func<global::System.UInt64>(() => global::PCL.My.MyWpfExtension.Computer.Info.AvailablePhysicalMemory),
-                RamGb = new Func<global::PCL.ModMinecraft.McInstance, global::System.Double>(Instance => global::PCL.LauncherMemory.ForInstance(Instance)),
                 IsAdmin = new Func<global::System.Boolean>(() => global::MeloongCore.WindowsUtils.HasAdminRole()),
                 SetGpuPreference = global::PCL.ModMain.SetGPUPreference,
                 RunAdminTaskDone = new Func<global::System.String, global::System.Boolean>(Arguments => ((global::PCL.ModBase.RunAsAdmin(Arguments)) == (global::System.Int32)(global::PCL.ModBase.ProcessReturnValues.TaskDone))),
@@ -607,6 +596,8 @@ namespace PCL
                 HideLauncher = new Action(() => global::PCL.ModMain.FrmMain.Hidden = true),
                 MinimizeLauncher = new Action(() => global::PCL.ModMain.FrmMain.WindowState = global::System.Windows.WindowState.Minimized),
             };
+            BindLaunchShell(host);
+            return host;
         }
 
         private static void FillPort(global::PCLCS.LegacyLaunchTaskPort Port, global::PCL.ModLoader.LoaderBase Raw, global::System.Func<global::System.Boolean> ForceRestarting = null, global::System.Func<global::System.Boolean> Canceled = null, global::System.Func<global::System.Threading.Thread, global::System.Boolean> CanceledWithThread = null)
@@ -748,10 +739,6 @@ namespace PCL
         {
             global::PCL.ModMain.FrmMain.PageStack = global::PCL.ModMain.FrmMain.PageStack.Where(Page => (Page.Page != global::PCL.FormMain.PageType.InstanceSelect)).ToList();
         }
-        private static void RefreshVisibleKeybindings()
-        {
-            global::PCL.ModMain.FrmMain?.RefreshInstanceKeybindings();
-        }
         private static void PublishLaunchHint(global::System.String Text, global::PCLCS.LegacyLaunchHint Kind)
         {
             switch (Kind)
@@ -783,28 +770,6 @@ namespace PCL
         {
             return global::PCL.ModMain.MyMsgBox(Message.Text, Message.Title, Message.Button1, Message.Button2, Message.Button3, IsWarn: Message.IsWarn, HighLight: Message.HighLight, ForceWait: Message.ForceWait, Button1Action: Message.Button1Action, Button2Action: Message.Button2Action, Button3Action: Message.Button3Action);
         }
-        private static string CurrentLoginValidation(int kind) =>
-            (McLoginType)kind == McLoginType.Nide ? "请在账号页重新选择登录方式。" : ValidateLoginData(kind, ReadLoginInput(kind, false));
-
-        private static string ValidateLoginData(int kind, McLoginData data) => (McLoginType)kind switch {
-            McLoginType.Ms => LauncherAccountSession.ValidateMicrosoft((McLoginMs)data),
-            McLoginType.Legacy => LauncherAccountSession.ValidateOffline((McLoginLegacy)data),
-            McLoginType.Auth => ((McLoginServer)data).SkinSite is not null ? "" : "请先在账号页选择外置登录角色。",
-            McLoginType.Nide => "请在账号页重新选择登录方式。",
-            _ => "未知的登录方式"
-        };
-
-        private static McLoginData ReadLoginInput(int kind, bool skin) => (McLoginType)kind switch {
-            McLoginType.Legacy => LauncherAccountSession.OfflineLaunchInput(),
-            McLoginType.Ms => LauncherAccountSession.MicrosoftLaunchInput(),
-            McLoginType.Auth when GlassSkinSites.CurrentForLaunch() is { } character => new McLoginServer(McLoginType.Auth) {
-                SkinSite = character, Token = "Auth", UserName = character.Account.Username,
-                BaseUrl = global::PCLCS.AuthlibEndpoint.ForServer(character.Site.Server), Description = "外置登录"
-            },
-            McLoginType.Auth => new McLoginServer(McLoginType.Auth) { Token = "Auth", Description = "外置登录" },
-            _ => null
-        };
-
         private static global::PCLCS.LegacyLaunchDevicePrompt CreateDevicePrompt(global::Newtonsoft.Json.Linq.JObject Prepared)
         {
             var Converter = new global::PCL.ModMain.MyMsgBoxConverter() { Content = Prepared, ForceWait = true, Type = global::PCL.ModMain.MyMsgBoxType.Login };
@@ -839,10 +804,6 @@ namespace PCL
                 return global::PCL.ModNet.NetRequestByClientMultiple(Request.Url, Request.Method, ThreadCount: Request.ThreadCount.GetValueOrDefault(3), Content: Request.Content, ContentType: Request.ContentType, Headers: Request.Headers, RequireJson: Request.RequireJson, Encoding: Request.Encoding);
             }
             return global::PCL.ModNet.NetRequestByClientRetry(Request.Url, Request.Method, Content: Request.Content, ContentType: Request.ContentType, Headers: Request.Headers, RequireJson: Request.RequireJson, Encoding: Request.Encoding);
-        }
-        private static global::PCLCS.LegacyLaunchSize LauncherPixelSize()
-        {
-            return new global::PCLCS.LegacyLaunchSize(global::PCL.ModBase.GetPixelSize(global::PCL.ModMain.FrmMain.GlassView.BodyFrame.ActualWidth), global::PCL.ModBase.GetPixelSize(global::PCL.ModMain.FrmMain.GlassView.BodyFrame.ActualHeight));
         }
         private static global::PCLCS.LegacyLaunchDependencyContext DependencyContext(global::PCL.ModMinecraft.McInstance Instance, global::System.String JavaVersion, global::System.String ModsFolder)
         {
@@ -940,22 +901,6 @@ namespace PCL
                 Install = new Func<global::System.Threading.CancellationToken, global::System.Int32>(Token => global::PCL.ModDependencyAutoFill.Install(Plan, Token))
             };
         }
-        private static global::System.Int32 ConfirmDependencies(global::PCLCS.LegacyLaunchDependencyReport Report, global::PCLCS.LegacyLaunchDependencyPlan Plan, global::System.Boolean AfterRepair)
-        {
-            var report = (ModDependencyInspector.InspectionReport)Report.Source;
-            var plan = AfterRepair ? null : (ModDependencyAutoFill.Plan)Plan.Source;
-            string caption = AfterRepair ? "前置已处理，仍有模组问题需要核对。" : "请检查以下模组问题。";
-            string action = AfterRepair ? "返回 Mod 管理" : plan.ActionText;
-            const string title = "启动前模组检查";
-            return LaunchDependencyCheck.Confirm(Report, review => ModMain.MyMsgBoxConfirmContent(caption, title, action,
-                () => new GlassModDependencyCheckView(caption, report, plan, review), "取消启动", "仍然启动", WarningButton: 3));
-        }
-        private static void OpenDependencyMods(global::PCL.ModMinecraft.McInstance Instance)
-        {
-            global::PCL.LauncherInstanceContext.Instance = Instance;
-            global::PCL.ModMain.FrmMain.PageChange((global::PCL.FormMain.PageStackData)global::PCL.FormMain.PageType.InstanceSetup, global::PCL.FormMain.PageSubType.InstanceMod);
-        }
-
         public static global::System.Boolean McLaunchStart(global::PCL.ModLaunch.McLaunchOptions Options = null)
         {
             return LauncherApplicationServices.Launch.Start(Options);

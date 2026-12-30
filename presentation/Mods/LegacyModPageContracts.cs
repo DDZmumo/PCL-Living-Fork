@@ -11,13 +11,11 @@ namespace PCLLF.Presentation.Mods;
 
 public enum LegacyModFilter { All, Enabled, Disabled, CanUpdate, Duplicate, Locked }
 public delegate void LegacyModSelectionBar(int count,ref int previous,bool animate);
-public sealed class LegacyModPageView {
+public sealed partial class LegacyModPageView {
     public Func<FrameworkElement> Root = null!, Back = null!, Empty = null!;
-    public Func<ItemsControl?> List = null!;
     public Func<string> Search = null!;
     public Action<string> SetSearch = null!, SetSelectionText = null!;
     public Action ScrollHome = null!, FocusBack = null!;
-    public Action? BeforeReload;
     public Action<bool> EnableIndex = null!;
     public Action<string> IndexText = null!;
     public Action<bool, bool>? ShowLockActions;
@@ -51,6 +49,7 @@ public sealed class LegacyModPageHost<TMod,TProject,TVersion,TItem,TInstance,TDo
     public Func<List<TMod>?> Output = null!;
     public Func<TInstance?> Instance = null!, GlobalInstance = null!;
     public Func<TInstance,string> GameFolder = null!, InstanceName = null!;
+    public Func<TInstance, McVersion?> GameVersion = _ => null;
     public Func<TInstance,bool> Modable = null!, Locked = null!;
     public Func<bool> AnyLocked = null!;
     public Action ResetIndexLookups = null!;
@@ -98,6 +97,8 @@ public sealed class LegacyModPageHost<TMod,TProject,TVersion,TItem,TInstance,TDo
     public Func<TInstance,CancellationToken,PackDependencyOrigin> ReadPackOrigin = null!;
     public Func<TInstance,IReadOnlyDictionary<string,string>,bool,CancellationToken,IReadOnlyList<ModUpdateDependencyFinding>> CheckUpdateDependencies = null!;
     public Func<TInstance,string?> UpdateRefusal = null!;
+    public Action<TInstance,string> EnsureModGameFolder = null!;
+    public Action<TInstance,Action> WithModWriteLock = null!;
     public Action<TInstance,Action> WithUpdateLock = null!;
     public Func<TInstance,string?> GameBlockReason = null!;
     public Action<TInstance,string,CancellationToken> CaptureHistory = null!;

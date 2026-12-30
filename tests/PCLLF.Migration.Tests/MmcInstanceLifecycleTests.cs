@@ -112,8 +112,10 @@ internal static class MmcInstanceLifecycleTests {
     private static void KilledProducer(){
         foreach(string phase in new[]{"prepared","decided"}){
             using Fixture fixture=new();var source=fixture.Import();string ready=Path.Combine(fixture.Root,"ready.txt");
-            var start=new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
-            foreach(string value in new[]{"--mmc-lifecycle-child",fixture.Source,fixture.Target,source.Definition!.InstanceId.ToString("D"),MmcSavedSourceStore.ReadPrimary(source.Paths!).Sha256,phase,ready})start.ArgumentList.Add(value);
+            var start = Program.CreateChildStartInfo([
+                "--mmc-lifecycle-child", fixture.Source, fixture.Target, source.Definition!.InstanceId.ToString("D"),
+                MmcSavedSourceStore.ReadPrimary(source.Paths!).Sha256, phase, ready
+            ], redirectOutput: true);
             using var child=Process.Start(start)??throw new IOException("Owned lifecycle child did not start.");var output=child.StandardOutput.ReadToEndAsync();var errors=child.StandardError.ReadToEndAsync();
             try{
                 var timer=Stopwatch.StartNew();while(!File.Exists(ready)){if(child.HasExited)throw new IOException("Lifecycle child exited: "+errors.GetAwaiter().GetResult());if(timer.ElapsedMilliseconds>20000)throw new TimeoutException("Lifecycle child did not reach its exact boundary.");Thread.Sleep(2);}

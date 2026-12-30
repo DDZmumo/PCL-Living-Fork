@@ -104,14 +104,14 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         SelectResource(null);
     }
 
-    private IResourcePageBackupGroup<TInstance> BackupGroup(string name) {
+    private IResourcePageBackupGroup<TInstance> BackupGroup(string name, ILookup<string?, JObject> pointsByWorld) {
         if (!BackupGroups.TryGetValue(name, out IResourcePageBackupGroup<TInstance>? group)) {
             group = View.CreateBackupGroup(BackupSelectionChanged, () => View.CommitBackupSettings());
             if (View.AttachBackupToggle is null)
                 group.Element.Margin = new Thickness(View.ToolbarWrapsContent ? 24 : 39, 5, 0, 10);
             BackupGroups.Add(name, group);
         }
-        group.Bind(Owner!, name, WorldBackupPoints.Where(point => string.Equals(point["world"]?.ToString(), name, StringComparison.OrdinalIgnoreCase)).ToList());
+        group.Bind(Owner!, name, pointsByWorld[name].ToList());
         return group;
     }
 
@@ -131,9 +131,10 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         OrphanBackupCard = null;
     }
 
-    private void RenderWorldGroups(List<TEntry> visible, string query) {
-        List<UIElement> desired = new();
+    private void RenderWorldGroups(List<TEntry> visible, string query, HashSet<string> existingPaths) {
+        List<UIElement> desired = new(visible.Count);
         HashSet<string> visibleGroups = new(StringComparer.OrdinalIgnoreCase);
+        var pointsByWorld = WorldBackupPoints.ToLookup(point => point["world"]?.ToString(), StringComparer.OrdinalIgnoreCase);
         foreach (TEntry entry in visible) {
             if (!Rows.TryGetValue(entry.FullPath!, out IResourcePageRow<TEntry, TOnline>? row)) {
                 row = CreateResourceRow();
@@ -147,19 +148,23 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
             }
             MoveInto(panel, row.Element);
             if (Owner is not null) {
-                var group = BackupGroup(entry.Name!);
+                var group = BackupGroup(entry.Name!, pointsByWorld);
                 View.AttachBackupToggle?.Invoke(row.Element, group);
                 MoveInto(panel, group.Element);
                 visibleGroups.Add(entry.Name!);
             }
             desired.Add(panel);
         }
-        List<string> names = WorldBackupPoints.Select(point => point["world"]?.ToString())
-            .Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(name => !Entries.Any(entry => string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase)) &&
-                (query == "" || name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)).OrderBy(name => name).ToList();
-        if (names.Count > 0 && Owner is not null) {
+        List<string> names = [];
+        if (Owner is not null && pointsByWorld.Count > 0) {
+            // Filtering a world out of the list must not turn its backups into orphans.
+            var existing = Entries.Select(entry => entry.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            names = pointsByWorld.Select(group => group.Key)
+                .Where(name => !string.IsNullOrWhiteSpace(name) && !existing.Contains(name) &&
+                    (query == "" || name.Contains(query, StringComparison.OrdinalIgnoreCase)))
+                .Select(name => name!).OrderBy(name => name).ToList();
+        }
+        if (names.Count > 0) {
             if (OrphanBackupCard is null) {
                 OrphanBackupPanel = new StackPanel { Margin = new Thickness(15, 40, 15, 8) };
                 OrphanBackupCard = View.CreateBackupCard(OrphanBackupPanel);
@@ -173,7 +178,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
                     ReferenceEquals(group.Element.Parent, OrphanBackupPanel) && !names.Contains(group.FolderName, StringComparer.OrdinalIgnoreCase)).ToList())
                 OrphanBackupPanel!.Children.Remove(old.Element);
             foreach (string worldName in names) {
-                IResourcePageBackupGroup<TInstance> group = BackupGroup(worldName);
+                IResourcePageBackupGroup<TInstance> group = BackupGroup(worldName, pointsByWorld);
                 group.PrefixTitle(worldName);
                 MoveInto(OrphanBackupPanel!, group.Element);
                 visibleGroups.Add(worldName);
@@ -191,21 +196,18 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
                 if (margin.Bottom != gap) group.Margin = new Thickness(margin.Left, margin.Top, margin.Right, gap);
             }
         }
-        foreach (UIElement element in View.PanWorlds.Children.OfType<UIElement>().Where(item => !desired.Contains(item)).ToList())
-            View.PanWorlds.Children.Remove(element);
-        for (int index = 0; index < desired.Count; index++) {
-            UIElement element = desired[index];
-            if (View.PanWorlds.Children.IndexOf(element) == index) continue;
-            View.PanWorlds.Children.Remove(element);
-            View.PanWorlds.Children.Insert(index, element);
-        }
+        ReconcileChildren(View.PanWorlds.Children, desired);
         foreach (IResourcePageBackupGroup<TInstance> group in BackupGroups.Values)
             if (!visibleGroups.Contains(group.FolderName)) group.ClearSelection(false);
-        foreach (string key in WorldHosts.Keys.Where(value => !Entries.Any(entry => SamePath(entry.FullPath!, value))).ToList()) {
+        // Keep the host's path normalization for alternate spellings, e.g. an extended Windows path.
+        foreach (string key in WorldHosts.Keys.Where(value => !existingPaths.Contains(value) &&
+                !Entries.Any(entry => SamePath(entry.FullPath!, value))).ToList()) {
             WorldHosts.Remove(key);
             Rows.Remove(key);
         }
     }
+
+    partial void UpdateSelectionMargin(int count);
 
     private void RefreshBackupActions() {
         List<string> ids = SelectedBackupIds();
@@ -220,6 +222,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         }
         int count = isBackup ? ids.Count : SelectedPaths.Count;
         View.LabSelect.Text = isBackup ? "已选择 " + count + " 份存档备份" : "已选择 " + count + " 个资源";
+        UpdateSelectionMargin(count);
         BottomBarShownCount = View.RefreshSelectionBar(count, BottomBarShownCount, View.Root.IsLoaded && Host.AnimationEnabled());
     }
 

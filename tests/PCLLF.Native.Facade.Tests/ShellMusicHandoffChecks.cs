@@ -1,4 +1,5 @@
 extern alias classicPresentation;
+using System.Windows.Controls;
 using PCLCS;
 using PCLLF.Presentation.Shell;
 using ClassicMusicHost = classicPresentation::PCLLF.Presentation.Shell.MusicHost;
@@ -79,6 +80,7 @@ internal static class ShellMusicHandoffChecks {
         CheckRepeat(modernRuntime, modernRuntime.RestoreShellAudio, modernRuntime.CaptureShellAudio, modernRuntime.ControlNext);
         CheckRepeat(classicRuntime, classicRuntime.RestoreShellAudio, classicRuntime.CaptureShellAudio, classicRuntime.ControlNext);
         CheckManualTrackSelection(environment);
+        CheckPlaylistUpdates(modernRuntime, classicRuntime, modern, saved);
 
         void CheckRepeat(object runtime, Action<ShellMusicSnapshot> restore, Func<ShellMusicSnapshot> capture, Action next) {
             repeat = true;
@@ -99,6 +101,102 @@ internal static class ShellMusicHandoffChecks {
         }
         Console.WriteLine("PASS music mode cycle, natural repeat, manual skip and queue preservation in both players.");
         Console.WriteLine("PASS music handoff: both runtimes preserve track, position and queue, retire stale requests and keep stopped audio stopped.");
+    }
+
+    private static void CheckPlaylistUpdates(MusicRuntime runtime, ClassicMusicRuntime classic, Transport host, ShellMusicSnapshot saved) {
+        // The hosts only enqueue workers. No audio device or user music directory is touched.
+        var tracks = Enumerable.Range(0, 1000).Select(i => $@"playlist\album-{i}\track.wav").ToArray();
+        tracks[0] = saved.Path;
+        var initial = saved with { Tracks = tracks, Queue = tracks[1..], State = ShellMusicState.Play };
+        runtime.RestoreShellAudio(initial);
+        var original = runtime.Playlist;
+        var stale = Native.Get(runtime, "playbackRequest")!;
+        Native.Check(original.CurrentIndex == 0 && original.Tracks is IList<string> { IsReadOnly: true } &&
+            original.Tracks is not string[] && ReferenceEquals(original.Tracks, runtime.Tracks) &&
+            ReferenceEquals(original.Tracks, runtime.CaptureShellAudio().Tracks),
+            "The player did not reuse an immutable folder snapshot.");
+
+        using var view = new PCLLF.Wpf.Glass.GlassLauncherView();
+        var player = new PCL.GlassMusicPlayer(view);
+        var header = Native.Method(player.GetType(), "RefreshHeader").CreateDelegate<Action<MusicPlaylistSnapshot>>(player);
+        var card = Native.Method(player.GetType(), "RefreshCard").CreateDelegate<Action<MusicPlaylistSnapshot>>(player);
+        var list = (StackPanel)Native.Get(player, "_list")!;
+        var mark = (System.Windows.Shapes.Path)Native.Get(player, "_mark")!;
+        var place = (TextBlock)Native.Get(player, "_place")!;
+        void Refresh() {
+            var snapshot = runtime.Playlist;
+            header(snapshot);
+            card(snapshot);
+        }
+        Refresh();
+        var rows = list.Children.Cast<Button>().ToArray();
+        bool Unchanged() => rows.SequenceEqual(list.Children.Cast<Button>()) &&
+            runtime.Playlist.Revision == original.Revision && ReferenceEquals(original.Tracks, runtime.Tracks);
+        bool Active(int index) => ((Grid)rows[index].Content).Children.Contains(mark);
+        Native.Check(rows.Length == 1000 && Active(0), "Initial music selection or playlist length was incorrect.");
+        var playing = mark.Data;
+        for (int i = 0; i < 10; i++) Refresh();
+        const int refreshes = 256;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < refreshes; i++) Refresh();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Native.Check(allocated < (long)refreshes * tracks.Length * IntPtr.Size && Unchanged(),
+            $"Static playlist refresh allocated {allocated} B or replaced existing rows.");
+
+        Native.Check(runtime.Pause(), "Could not pause the synthetic music request.");
+        Refresh();
+        Native.Check(Unchanged() && Active(0) && mark.Data.ToString() != playing.ToString() && place.Text.StartsWith("已暂停"),
+            "Pause rebuilt the playlist or lost its selection indicator.");
+        classic.RestoreShellAudio(runtime.CaptureShellAudio());
+        var received = classic.Playlist;
+        Native.Check(received.CurrentIndex == 0 && received.Tracks.SequenceEqual(tracks) &&
+            ReferenceEquals(received.Tracks, classic.Tracks) && classic.Resume() &&
+            classic.Playlist.Revision == received.Revision && ReferenceEquals(received.Tracks, classic.Tracks),
+            "The classic player lost the ordered playlist or rebuilt it on resume.");
+        var classicHost = (ClassicMusicHost)Native.Get(classic, "host")!;
+        var dispatch = classicHost.Ui;
+        try {
+            var callbacks = new List<Action>();
+            classicHost.Ui = callbacks.Add;
+            var request = Native.Get(classic, "playbackRequest")!;
+            foreach (double progress in new[] { .25, .25, .5 })
+                Native.Call(classic.GetType(), "ReportClassicProgress", classic, request, progress);
+            Native.Check(callbacks.Count == 2 && ReferenceEquals(callbacks[0], callbacks[1]),
+                "Classic progress scheduled a duplicate or allocated a new callback for the same track.");
+            classic.SetShellAudioActive(false);
+            callbacks[0](); // A retired request must not touch the unbound classic button.
+        } finally {
+            classicHost.Ui = dispatch;
+            classic.SetShellAudioActive(true);
+        }
+
+        runtime.PlayTrack(tracks[^1]);
+        runtime.Reshuffle();
+        Refresh();
+        Native.Check(Unchanged() && !Active(0) && Active(999) && mark.Data.ToString() == playing.ToString() &&
+            place.Text.Contains("1000 / 1000"), "Switching tracks rebuilt rows or did not move the selection.");
+        runtime.RestoreShellAudio(initial);
+        Native.Check(Unchanged(), "Restoring identical paths invalidated the folder snapshot.");
+        runtime.RestoreShellAudio(initial with { Tracks = tracks.Reverse().ToArray(), Queue = [tracks[1], saved.Path] });
+        var reordered = runtime.Playlist;
+        Native.Check(reordered.Revision > original.Revision && reordered.CurrentIndex == 999 &&
+            reordered.Tracks[0] == tracks[^1] && original.Tracks[0] == saved.Path, "Same-length reorder was lost or mutated a previous view.");
+        bool Remove(object request) => (bool)Native.Call(runtime.GetType(), "RemoveFailedTrack", runtime, request)!;
+        Native.Check(!Remove(stale) && runtime.Playlist.Revision == reordered.Revision,
+            "A retired worker removed a track from the restored playlist.");
+        Native.Check(Remove(Native.Get(runtime, "playbackRequest")!) && runtime.Playlist.Revision > reordered.Revision &&
+            runtime.Playlist.CurrentIndex == -1 && runtime.Tracks.Count == 999 && reordered.Tracks.Count == 1000 &&
+            runtime.CaptureShellAudio().Queue.SequenceEqual([tracks[1]]), "Failed music was not removed from both the playlist and queue.");
+        host.All = [tracks[1], saved.Path];
+        Refresh();
+        Native.Check(list.Children.Count == 2 && ((Grid)((Button)list.Children[1]).Content).Children.Contains(mark),
+            "Replacing the legacy folder list did not refresh the visible selection.");
+        host.All = [saved.Path, tracks[1]];
+        Refresh();
+        Native.Check(list.Children.Count == 2 && ((Grid)((Button)list.Children[0]).Content).Children.Contains(mark),
+            "A same-length legacy list replacement left a stale highlight.");
+        Console.WriteLine($"PASS music playlist: {refreshes} stable header/card refreshes of 1000 tracks allocated {allocated} B, " +
+            "0 rows replaced on pause or track change, reorder and failed-track eviction verified.");
     }
 
     private static void CheckManualTrackSelection(FixtureEnvironment environment) {

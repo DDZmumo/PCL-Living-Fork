@@ -9,9 +9,11 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Newtonsoft.Json.Linq;
 using PCL;
 using PCLCS;
 using Controller = PCLCS.ResourcePageController<PCL.ModMinecraft.McInstance, PCL.InstanceResourceEntry, PCL.InstanceResourceOnlineInfo>;
+using ResourceHost = PCLCS.ResourcePageHost<PCL.ModMinecraft.McInstance, PCL.InstanceResourceEntry, PCL.InstanceResourceOnlineInfo>;
 using View = PCLCS.ResourcePageView<PCL.ModMinecraft.McInstance, PCL.InstanceResourceEntry, PCL.InstanceResourceOnlineInfo>;
 
 namespace PCLLF.Native.Facade.Tests;
@@ -120,13 +122,13 @@ internal static class ResourceSortChecks
     {
         var instance = BackupResourceChecks.Instance(Path.Combine(root, "backup-ui"));
         string folder = Path.Combine(instance.PathIndie, "saves");
-        const string world = "新的世界";
+        const string world = "新的世界-A";
         WriteWorld(folder, world, Time(2026), Time(2026));
         WriteWorld(folder, "生存世界", Time(2025), Time(2025));
         using var page = new GlassLocalResourcesPage(owner, InstanceResourceKind.Saves);
         var (controller, view, _) = Parts(page);
         controller.Owner = instance;
-        controller.WorldBackupPoints.Add(new Newtonsoft.Json.Linq.JObject {
+        controller.WorldBackupPoints.Add(new JObject {
             ["world"] = world, ["id"] = new string('a', 32), ["created"] = Time(2026),
             ["reason"] = "手动备份", ["archiveBytes"] = 45367013L
         });
@@ -191,6 +193,37 @@ internal static class ResourceSortChecks
             controller.ShowResources(folder, folder, entries);
             Native.Check(toggle.Parent is GlassLocalResourceRow restored && restored.Entry.Name == world,
                 "Restoring a world did not return its backup toggle to the row.");
+            var older = new JObject {
+                ["world"] = world.ToLowerInvariant(), ["id"] = new string('b', 32), ["created"] = Time(2024)
+            };
+            controller.WorldBackupPoints.Insert(0, older);
+            controller.WorldBackupPoints.Add(new JObject {
+                ["world"] = world, ["id"] = new string('b', 32), ["created"] = Time(2027)
+            });
+            controller.WorldBackupPoints.Add(new JObject { ["world"] = " " });
+            controller.WorldBackupPoints.Add(new JObject());
+            controller.ShowResources(folder, folder, entries);
+            var points = (List<JObject>)Native.Get(group, "_points")!;
+            Native.Check(view.PanWorlds.Children.Count == 2 && points.Count == 2 &&
+                ReferenceEquals(points[0], controller.WorldBackupPoints[1]) && ReferenceEquals(points[1], older),
+                "Case-insensitive grouping changed the first matching backup, its order or the orphan count.");
+            var first = view.PanWorlds.Children[0];
+            var backend = (ResourceHost)Native.Get(controller, "Host")!;
+            var samePath = backend.SamePath;
+            int comparisons = 0;
+            backend.SamePath = (left, right) => { comparisons++; return samePath(left, right); };
+            try { controller.SearchChanged(); }
+            finally { backend.SamePath = samePath; }
+            Native.Check(comparisons == 0 && ReferenceEquals(first, view.PanWorlds.Children[0]) &&
+                ReferenceEquals(points, Native.Get(group, "_points")),
+                "Refreshing unchanged worlds normalized paths again or rebuilt their rows or backup list.");
+            controller.FilterChanged(2);
+            Native.Check(view.PanWorlds.Children.Count == 0, "Filtering out a world created an orphan backup card.");
+            controller.FilterChanged(0);
+            controller.WorldBackupPoints.Clear();
+            controller.SearchChanged();
+            Native.Check(view.PanWorlds.Children.Count == 2 && AutomationProperties.GetName(toggle).Contains('0'),
+                "Clearing all backups removed a world or kept stale backup counts.");
             Console.WriteLine("PASS inline world backups: 44 DIP collapsed, empty, expand, narrow actions and orphan round trip.");
         } finally { window.Content = null; window.Close(); VisualAssetChecks.Drain(); }
     }

@@ -923,7 +923,7 @@ public final class GameMain {
         Process? child = null; Task<string>? stdout = null, stderr = null; bool stopped = false;
         try {
             string output = Path.Combine(root, "output");
-            Native.Call(typeof(Program), "CopyOutput", null, AppContext.BaseDirectory, output, true);
+            Program.CopyOutput(AppContext.BaseDirectory, output);
             var start = new ProcessStartInfo(Path.Combine(output, Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location) + ".exe")) {
                 UseShellExecute = false, WorkingDirectory = root, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
             };

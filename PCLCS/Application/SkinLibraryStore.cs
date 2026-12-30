@@ -23,6 +23,11 @@ public sealed class SkinLibraryStore(string rootDirectory, Action<byte[]> decode
     private const int MaximumCapePixels = 4 * 1024 * 1024;
     private static readonly byte[] PngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
     private readonly object gate = new();
+    private readonly record struct AssignmentStamp(long Length, DateTime Written, DateTime Created, long? Changed);
+    // A missing file is a stable state too. Distinguish it from a store that has not yet been read.
+    private (AssignmentStamp? Stamp, Dictionary<string, OfflineSkinAppearance> Players)? displayAssignments;
+    private int offlineAppearanceRevision;
+    public int OfflineAppearanceRevision => Volatile.Read(ref offlineAppearanceRevision);
     public string RootDirectory { get; } = Path.GetFullPath(rootDirectory);
     private string AssignmentsFile => Path.Combine(RootDirectory, "OfflineAppearances.json");
 
@@ -157,9 +162,34 @@ public sealed class SkinLibraryStore(string rootDirectory, Action<byte[]> decode
         }
     }
 
+    // The UI polls this while the library is open. Share only immutable player records,
+    // never the dictionary itself. Launch and write operations always read the file afresh.
     public OfflineSkinAppearance GetOfflineAppearance(string player) {
         if (string.IsNullOrWhiteSpace(player)) return new();
-        lock (gate) return ReadAssignments().GetValueOrDefault(player.Trim()) ?? new();
+        lock (gate) {
+            var stamp = AssignmentFileStamp();
+            if (displayAssignments is { } snapshot && snapshot.Stamp == stamp)
+                return snapshot.Players.GetValueOrDefault(player.Trim()) ?? new();
+            var players = ReadAssignments();
+            if (stamp == AssignmentFileStamp()) {
+                // A local writer already published a revision and discarded the previous snapshot.
+                // An external edit can affect another card even when this player's own skin is unchanged.
+                bool changed = displayAssignments.HasValue;
+                displayAssignments = (stamp, players);
+                if (changed) Interlocked.Increment(ref offlineAppearanceRevision);
+            }
+            return players.GetValueOrDefault(player.Trim()) ?? new();
+        }
+    }
+
+    private AssignmentStamp? AssignmentFileStamp() {
+        RequireOrdinary(RootDirectory);
+        var file = new FileInfo(AssignmentsFile);
+        if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0) {
+            RequireOrdinary(file.FullName);
+            return null;
+        }
+        return new(file.Length, file.LastWriteTimeUtc, file.CreationTimeUtc, ModArchiveChangeStamp.Read(file.FullName));
     }
 
     public void SetOfflineTexture(string player, SkinTextureKind kind, string? id) {
@@ -178,8 +208,9 @@ public sealed class SkinLibraryStore(string rootDirectory, Action<byte[]> decode
     }
 
     public OfflineSkinTextures? ReadOfflineTextures(string player) {
+        if (string.IsNullOrWhiteSpace(player)) return null;
         lock (gate) {
-            var appearance = GetOfflineAppearance(player);
+            if (!ReadAssignments().TryGetValue(player.Trim(), out var appearance)) return null;
             var skin = appearance.SkinId is { } skinId ? ReadIfPresent(skinId, SkinTextureKind.Skin) : null;
             var cape = appearance.CapeId is { } capeId ? ReadIfPresent(capeId, SkinTextureKind.Cape)?.Png : null;
             return skin is null && cape is null ? null : new(skin, cape);
@@ -187,8 +218,12 @@ public sealed class SkinLibraryStore(string rootDirectory, Action<byte[]> decode
     }
 
     public string? FindOfflineSkinFile(string player) {
+        lock (gate) return FindOfflineSkinFile(GetOfflineAppearance(player));
+    }
+
+    public string? FindOfflineSkinFile(OfflineSkinAppearance appearance) {
         lock (gate) {
-            if (GetOfflineAppearance(player).SkinId is not { } id) return null;
+            if (appearance.SkinId is not { } id) return null;
             string path = EntryPath(id, SkinTextureKind.Skin);
             return File.Exists(path) ? path : null;
         }
@@ -213,8 +248,11 @@ public sealed class SkinLibraryStore(string rootDirectory, Action<byte[]> decode
         throw new IOException("离线皮肤库档案格式无效。");
     }
 
-    private void WriteAssignments(Dictionary<string, OfflineSkinAppearance> assignments) =>
+    private void WriteAssignments(Dictionary<string, OfflineSkinAppearance> assignments) {
         LocalGameDataStore.AtomicWrite(AssignmentsFile, JsonSerializer.SerializeToUtf8Bytes(assignments), null, false);
+        displayAssignments = null;
+        Interlocked.Increment(ref offlineAppearanceRevision);
+    }
 
     private static bool ReplaceAssignments(Dictionary<string, OfflineSkinAppearance> assignments, string old, string? updated, SkinTextureKind kind) {
         string[] affected = assignments.Where(pair => string.Equals(kind == SkinTextureKind.Skin ? pair.Value.SkinId : pair.Value.CapeId,

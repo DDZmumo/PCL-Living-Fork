@@ -4,7 +4,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #nullable enable
-using System.Net.Http;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -47,18 +46,14 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
     private readonly MyCard _gridCard;
     private readonly WrapPanel _grid = new() { Margin = new Thickness(13, 6, 0, 4) };
     private readonly StackPanel _empty = new() { Margin = new Thickness(13, 6, 13, 8), Visibility = Visibility.Collapsed };
-    private readonly Dictionary<string, (uint[] Pixels, BitmapSource Texture, SkinModel Model)> _skins = new();
-    private readonly Dictionary<string, BitmapSource> _capes = new();
+    private readonly SkinGallery _gallery;
     // The skin the cape page dresses: read once per source (see SkinLibraryApplicationService.WornSkinSource).
     private (string Source, uint[]? Pixels, SkinModel Model)? _worn;
-    private readonly HashSet<string> _preloading = new();
-    private static readonly HttpClient CapeHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
-    private static readonly Dictionary<Uri, BitmapSource> RemoteCapes = new();
     private SkinLibraryEntry[] _entries = [];
     private IReadOnlyList<MicrosoftCape>? _microsoftCapes;
     private SkinLibraryAccount _account = new(null, null, false, new(), null);
     private string? _selectedSkin, _selectedCape, _offlinePlayer;
-    private string _accountKey = "";
+    private bool _closed;
     private CancellationTokenSource? _work;
     private long _selectionRevision;
     private bool _busy, _capesRequested, _syncing, _opened;
@@ -67,6 +62,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
     {
         _kind = capes ? SkinTextureKind.Cape : SkinTextureKind.Skin;
         _source = source;
+        _gallery = new(_grid, RefreshViewer);
 
         // ---------- Preview ----------
         var (previewCard, preview) = ClassicAccountsPage.Card(capes ? LauncherText.Get("披风预览") : LauncherText.Get("皮肤预览"));
@@ -137,34 +133,53 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
 
     public void Refresh()
     {
-        if (!_opened) { _opened = true; RefreshAccount(updateContent: false); Reload(); return; }
+        if (!_opened) { _opened = true; _closed = false; RefreshAccount(updateContent: false); Reload(); return; }
         RefreshAccount();
         // The account's own skin can finish loading after the page opened; the cape preview is dressed in it.
         if (_kind == SkinTextureKind.Cape && _worn is { } worn && WornSource() is { } source && source != worn.Source) RefreshViewer();
     }
 
-    public void Leave() => _work?.Cancel();
+    public void Leave()
+    {
+        if (_closed) return;
+        _closed = true;
+        _opened = false;
+        _selectionRevision++;
+        _work?.Cancel();
+        _work?.Dispose();
+        _work = null;
+        _gallery.Close();
+        _grid.Children.Clear();
+        _viewer.Show(null, SkinModel.Classic, null);
+        _worn = null;
+        _entries = [];
+        _offlinePlayer = null;
+        _microsoftCapes = null;
+        _account = new(null, null, false, new(), null);
+    }
 
     private void RefreshAccount(bool updateContent = true)
     {
-        SkinLibraryTarget? previous = _account.Target;
+        var previous = _account;
         try { _account = _library.ReadAccount(_offlinePlayer); }
         catch (Exception error) { Logger.Warn(error, "读取皮肤库账号失败"); return; }
-        if (_account.Target is not { Provider: AccountProvider.Offline } role || role.Name != _offlinePlayer) _offlinePlayer = null;
-        bool offlineChanged = previous != _account.Target &&
-            (previous?.Provider == AccountProvider.Offline || _account.Target?.Provider == AccountProvider.Offline);
-        if (offlineChanged)
-        {
+        if (_account.Target is not { Provider: AccountProvider.Offline } role || role.Name != _offlinePlayer)
+            _offlinePlayer = null;
+        if (previous == _account) return;
+
+        bool targetChanged = previous.Target != _account.Target;
+        bool bindingsChanged = previous.OfflineAppearance != _account.OfflineAppearance;
+        bool offlineChanged = targetChanged &&
+            (previous.Target?.Provider == AccountProvider.Offline || _account.Target?.Provider == AccountProvider.Offline);
+        // Follow external changes to the worn item without replacing a different manual preview.
+        if (offlineChanged || bindingsChanged && (_selectedSkin is null || _selectedSkin == previous.OfflineAppearance.SkinId))
             _selectedSkin = _account.OfflineAppearance.SkinId;
+        if (offlineChanged || bindingsChanged && (_selectedCape is null || _selectedCape == previous.OfflineAppearance.CapeId))
             _selectedCape = _account.OfflineAppearance.CapeId;
-        }
-        string key = _account.Target is { } target ? target.Provider + "|" + target.Name + "|" + target.ProfileId : "";
-        if (key == _accountKey) return;
-        _accountKey = key;
-        _selectionRevision++;
-        _microsoftCapes = null; _capesRequested = false;
+        _worn = null;
+        if (targetChanged) _microsoftCapes = null;
         if (!updateContent) return;
-        if (offlineChanged || _kind == SkinTextureKind.Cape) Reload(); else RefreshSide();
+        if (targetChanged || bindingsChanged) Reload(); else RefreshSide();
     }
 
     private bool MicrosoftCapes => _kind == SkinTextureKind.Cape && _account.Target?.Provider == AccountProvider.Microsoft;
@@ -177,22 +192,32 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
 
     private void RefreshGallery(bool refreshMicrosoftCapes)
     {
+        if (_closed) return;
         _work?.Cancel();
+        _work?.Dispose();
         _work = new CancellationTokenSource();
         CancellationToken token = _work.Token;
-        if (MicrosoftCapes) { _ = LoadMicrosoftCapes(token, refreshMicrosoftCapes); return; }
+        _gallery.Begin(_library, token, refreshMicrosoftCapes);
+        _capesRequested = false;
+        if (refreshMicrosoftCapes) _worn = null;
+        if (MicrosoftCapes)
+        {
+            _entries = [];
+            _ = LoadMicrosoftCapes(token, refreshMicrosoftCapes);
+            return;
+        }
         try { _entries = _library.List(_kind).ToArray(); }
         catch (Exception error) { Logger.Warn(error, "读取皮肤库失败"); _entries = Array.Empty<SkinLibraryEntry>(); }
         if (_kind == SkinTextureKind.Skin && (_selectedSkin is null || _entries.All(entry => entry.Id != _selectedSkin)))
             _selectedSkin = _account.OfflineAppearance.SkinId is { } used && _entries.Any(entry => entry.Id == used) ? used : _entries.FirstOrDefault()?.Id;
         if (_kind == SkinTextureKind.Cape && _selectedCape is not null && _entries.All(entry => entry.Id != _selectedCape)) _selectedCape = null;
-        BuildTiles(token);
+        BuildTiles();
         RefreshSide();
     }
 
     // ---------- Tiles ----------
 
-    private void BuildTiles(CancellationToken token)
+    private void BuildTiles()
     {
         string title = _kind == SkinTextureKind.Skin ? LauncherText.Get("皮肤库") : LauncherText.Get("披风库");
         _gridCard.Title = _entries.Length == 0 ? title : $"{title} ({_entries.Length})";
@@ -209,10 +234,10 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         }
         if (_kind == SkinTextureKind.Cape && _account.Target?.Provider == AccountProvider.Offline)
             _grid.Children.Add(NoCapeTile(_account.OfflineAppearance.CapeId is null, () => ApplyOfflineCape(null)));
-        foreach (SkinLibraryEntry entry in _entries) _grid.Children.Add(EntryTile(entry, token));
+        foreach (SkinLibraryEntry entry in _entries) _grid.Children.Add(EntryTile(entry));
     }
 
-    private FrameworkElement EntryTile(SkinLibraryEntry entry, CancellationToken token, uint[]? cachedPixels = null)
+    private FrameworkElement EntryTile(SkinLibraryEntry entry)
     {
         bool skin = entry.Kind == SkinTextureKind.Skin;
         bool inUse = skin ? _account.OfflineAppearance.SkinId == entry.Id : _account.OfflineAppearance.CapeId == entry.Id;
@@ -230,10 +255,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         menu.Items.Add(MenuItem(LauncherText.Get("删除"), ModBase.Logo.IconButtonDelete, () => Remove(entry)));
         tile.Tag = entry.Id;
         tile.ContextMenu = menu;
-        _ = SkinGallery.LoadAsync(_library, entry, tile, picture, token, _skins, _capes, () =>
-        {
-            if (entry.Id == (skin ? _selectedSkin : _selectedCape)) RefreshViewer();
-        }, cachedPixels);
+        _gallery.Track(tile, picture, entry);
         return tile;
     }
 
@@ -286,17 +308,22 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
             if (refresh || capes is null) capes = await _library.GetMicrosoftCapesAsync(target, token);
             if (token.IsCancellationRequested || _account.Target != target) return;
             _microsoftCapes = capes;
-            ShowMicrosoftCapes(target, token);
+            ShowMicrosoftCapes(target);
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
         {
-            if (!token.IsCancellationRequested && _account.Target == target) ModMain.Hint(LauncherText.Format("读取正版披风失败：{0}", error.Message), ModMain.HintType.Red);
+            if (!token.IsCancellationRequested && _account.Target == target)
+            {
+                if (_microsoftCapes is not null) ShowMicrosoftCapes(target);
+                ModMain.Hint(LauncherText.Format("读取正版披风失败：{0}", error.Message), ModMain.HintType.Red);
+            }
         }
     }
 
-    private void ShowMicrosoftCapes(SkinLibraryTarget target, CancellationToken token)
+    private void ShowMicrosoftCapes(SkinLibraryTarget target)
     {
+        _gallery.ClearTiles();
         _grid.Children.Clear();
         IReadOnlyList<MicrosoftCape> capes = _microsoftCapes ?? Array.Empty<MicrosoftCape>();
         _gridCard.Title = LauncherText.Format("正版披风 ({0})", capes.Count);
@@ -305,28 +332,12 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         {
             var picture = new Image { Width = 60, Height = 96, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
             RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.NearestNeighbor);
-            if (cape.Texture is { } uri) _ = LoadRemoteCape(uri, picture, token);
             MicrosoftCape chosen = cape;
-            _grid.Children.Add(Tile(picture, cape.Name, cape.Active ? LauncherText.Get("使用中") : LauncherText.Get("正版披风"), cape.Active, () => _ = ApplyMicrosoftCape(target, chosen.Id)));
+            var tile = Tile(picture, cape.Name, cape.Active ? LauncherText.Get("使用中") : LauncherText.Get("正版披风"), cape.Active, () => _ = ApplyMicrosoftCape(target, chosen.Id));
+            _grid.Children.Add(tile);
+            if (cape.Texture is { } uri) _gallery.Track(tile, picture, remote: uri);
         }
         RefreshSide();
-    }
-
-    private async Task LoadRemoteCape(Uri uri, Image? picture, CancellationToken token)
-    {
-        try
-        {
-            if (!RemoteCapes.TryGetValue(uri, out BitmapSource? image))
-            {
-                byte[] bytes = await CapeHttp.GetByteArrayAsync(uri, token);
-                var bitmap = new BitmapImage();
-                bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad; bitmap.StreamSource = new System.IO.MemoryStream(bytes); bitmap.EndInit(); bitmap.Freeze();
-                RemoteCapes[uri] = image = bitmap;
-            }
-            if (picture is not null) picture.Source = GlassSkinTexture.CapeFront(image);
-            RefreshViewer();
-        }
-        catch (Exception error) { Logger.Info(error, "读取正版披风图片失败"); }
     }
 
     // ---------- Preview card ----------
@@ -365,6 +376,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
 
     private void RefreshSide()
     {
+        if (_closed) return;
         SkinLibraryEntry? entry = SelectedEntry;
         RefreshViewer();
         bool skin = _kind == SkinTextureKind.Skin;
@@ -426,17 +438,12 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
 
     private void RefreshViewer()
     {
-        (uint[] Pixels, SkinModel Model)? skin = _kind == SkinTextureKind.Skin ? LibrarySkin(_selectedSkin ?? _account.OfflineAppearance.SkinId) : WornSkin();
+        if (_closed) return;
+        var skin = _kind == SkinTextureKind.Skin
+            ? _gallery.Skin(_selectedSkin ?? _account.OfflineAppearance.SkinId, SelectedEntry?.Model)
+            : WornSkin();
         if (skin is { } shown) _viewer.Show(shown.Pixels, shown.Model, ViewerCape());
         else _viewer.Show(null, SkinModel.Classic, ViewerCape());
-    }
-
-    private (uint[] Pixels, SkinModel Model)? LibrarySkin(string? id)
-    {
-        if (id is null) return null;
-        lock (_skins) { if (_skins.TryGetValue(id, out var skin)) return (skin.Pixels, skin.Model); }
-        if (_kind != SkinTextureKind.Skin || !_entries.Any(entry => entry.Id == id)) _ = PreloadSkin(id);
-        return null;
     }
 
     // The cape page has no skin selection of its own (its library lists capes): capes are shown on the player as they look
@@ -466,68 +473,29 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
     // Microsoft previews mirror the account's equipped cape. Local cape previews can also show a library selection.
     private BitmapSource? ViewerCape()
     {
-        bool capePage = _kind == SkinTextureKind.Cape;
-        if (_account.Target?.Provider == AccountProvider.Microsoft)
+        if (_account.Target is { Provider: AccountProvider.Microsoft } target)
         {
-            if (_microsoftCapes is null) {
-                if (!MicrosoftCapes && _account.Target is { } target) _ = PreloadMicrosoftCapes(target);
-                return null;
-            }
-            if (_microsoftCapes.FirstOrDefault(cape => cape.Active)?.Texture is not { } uri) return null;
-            if (RemoteCapes.TryGetValue(uri, out BitmapSource? remote)) return remote;
-            _ = LoadRemoteCape(uri, null, CancellationToken.None);
-            return null;
+            if (_microsoftCapes is null && !MicrosoftCapes && _work is not null)
+                _ = PreloadMicrosoftCapes(target, _work.Token);
+            return _gallery.Cape(remote: _microsoftCapes?.FirstOrDefault(cape => cape.Active)?.Texture);
         }
-        if (capePage && _selectedCape is { } picked && _capes.TryGetValue(picked, out BitmapSource? chosen)) return chosen;
-        if (_account.OfflineAppearance.CapeId is { } worn)
-        {
-            if (_capes.TryGetValue(worn, out BitmapSource? cape)) return cape;
-            _ = PreloadCape(worn);
-        }
-        return null;
+        return _gallery.Cape(_kind == SkinTextureKind.Cape && _selectedCape is { } picked
+            ? picked : _account.OfflineAppearance.CapeId);
     }
 
-    private async Task PreloadMicrosoftCapes(SkinLibraryTarget target)
+    private async Task PreloadMicrosoftCapes(SkinLibraryTarget target, CancellationToken token)
     {
         if (_capesRequested) return;
         _capesRequested = true;
         try
         {
-            var capes = await _library.GetMicrosoftCapesAsync(target, CancellationToken.None);
-            if (_account.Target != target || _microsoftCapes is not null) return;
+            var capes = await _library.GetMicrosoftCapesAsync(target, token);
+            if (token.IsCancellationRequested || _account.Target != target || _microsoftCapes is not null) return;
             _microsoftCapes = capes;
             RefreshViewer();
         }
+        catch (OperationCanceledException) { }
         catch (Exception error) { Logger.Info(error, "读取正版披风失败"); }
-    }
-
-    private async Task PreloadCape(string id)
-    {
-        if (!_preloading.Add("cape:" + id)) return;
-        try
-        {
-            _capes[id] = await Task.Run(() => _library.LoadPreview(id, SkinTextureKind.Cape).Texture);
-            RefreshViewer();
-        }
-        catch (Exception) { }
-        finally { _preloading.Remove("cape:" + id); }
-    }
-
-    private async Task PreloadSkin(string id)
-    {
-        if (!_preloading.Add(id)) return;
-        try
-        {
-            await Task.Run(() =>
-            {
-                SkinLibraryPreview preview = _library.LoadPreview(id, SkinTextureKind.Skin);
-                uint[] pixels = GlassSkinTexture.Normalise(preview.Texture);
-                lock (_skins) _skins[id] = (pixels, preview.Texture, preview.Model);
-            });
-            RefreshViewer();
-        }
-        catch (Exception) { }
-        finally { _preloading.Remove(id); }
     }
 
     private void SetModel(SkinLibraryEntry entry, SkinModel model)
@@ -541,16 +509,8 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
 
         _selectionRevision++;
         _entries[index] = updated;
-        uint[]? pixels = null;
-        lock (_skins)
-        {
-            if (_skins.TryGetValue(entry.Id, out var cached))
-            {
-                pixels = cached.Pixels;
-                _skins[entry.Id] = (pixels, cached.Texture, model);
-            }
-        }
-        var replacement = EntryTile(updated, _work?.Token ?? CancellationToken.None, pixels);
+        _gallery.Remove((FrameworkElement)_grid.Children[index]);
+        var replacement = EntryTile(updated);
         _grid.Children.RemoveAt(index);
         _grid.Children.Insert(index, replacement);
         if (_selectedSkin == entry.Id) RefreshSide();
@@ -567,7 +527,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
             SkinLibraryEntry renamed = _library.Rename(entry.Id, value.Trim(), entry.Kind);
             if (_selectedSkin == entry.Id) _selectedSkin = renamed.Id;
             if (_selectedCape == entry.Id) _selectedCape = renamed.Id;
-            _accountKey = ""; RefreshAccount(updateContent: false); Reload();
+            RefreshAccount(updateContent: false); Reload();
         }
         catch (Exception error) { ModMain.Hint(LauncherText.Format("重命名失败：{0}", error.Message), ModMain.HintType.Red); }
     }
@@ -580,14 +540,12 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         if (entry.Kind == SkinTextureKind.Skin)
         {
             if (_selectedSkin == entry.Id) _selectedSkin = null;
-            lock (_skins) _skins.Remove(entry.Id);
         }
         else
         {
             if (_selectedCape == entry.Id) _selectedCape = null;
-            _capes.Remove(entry.Id);
         }
-        _accountKey = ""; RefreshAccount(updateContent: false); Reload();
+        RefreshAccount(updateContent: false); Reload();
     }
 
     private void Import()
@@ -602,7 +560,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         long revision = ++_selectionRevision;
         return SkinGallery.ImportAsync(_library, files, kind, id =>
         {
-            if (_kind != kind || _work?.IsCancellationRequested == true) return;
+            if (_closed || _kind != kind) return;
             // Keep completed imports visible, but only the most recent user action may select.
             if (_selectionRevision == revision)
             {
@@ -677,7 +635,8 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         catch (OperationCanceledException) { ModMain.Hint(LauncherText.Get("应用超时，请稍后再试"), ModMain.HintType.Red); }
         catch (Exception error) { ModMain.Hint(LauncherText.Format("应用失败：{0}", error.Message), ModMain.HintType.Red); }
         finally { SetBusy(false); }
-        _accountKey = ""; RefreshAccount(updateContent: false); Reload();
+        if (_closed || _account.Target != target) return;
+        RefreshAccount(updateContent: false); Reload();
     }
 
     private void ResetOfflineSkin()
@@ -691,7 +650,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
             ModMain.Hint(LauncherText.Format("已恢复 {0} 的默认皮肤", target.Name), ModMain.HintType.Green);
         }
         catch (Exception error) { ModMain.Hint(LauncherText.Format("恢复失败：{0}", error.Message), ModMain.HintType.Red); }
-        _accountKey = ""; RefreshAccount(updateContent: false); Reload();
+        RefreshAccount(updateContent: false); Reload();
     }
 
     private void ApplyOfflineCape(string? id)
@@ -704,7 +663,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
             ModMain.Hint(id is null ? LauncherText.Format("已隐藏 {0} 的披风", target.Name) : LauncherText.Get("已应用披风，启动游戏后生效"), ModMain.HintType.Green);
         }
         catch (Exception error) { ModMain.Hint(LauncherText.Format("应用失败：{0}", error.Message), ModMain.HintType.Red); }
-        _accountKey = ""; RefreshAccount(updateContent: false); Reload();
+        RefreshAccount(updateContent: false); Reload();
     }
 
     private async Task ApplyMicrosoftCape(SkinLibraryTarget target, string? capeId)
@@ -714,10 +673,12 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         try
         {
             using var cancel = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-            _microsoftCapes = await _library.ApplyMicrosoftCapeAsync(target, capeId, cancel.Token);
+            var capes = await _library.ApplyMicrosoftCapeAsync(target, capeId, cancel.Token);
             RefreshAccountSkin(target.Provider);
             ModMain.Hint(capeId is null ? LauncherText.Get("已隐藏正版披风") : LauncherText.Get("已更换正版披风"), ModMain.HintType.Green);
-            ShowMicrosoftCapes(target, CancellationToken.None);
+            if (_closed || _account.Target != target) return;
+            _microsoftCapes = capes;
+            if (MicrosoftCapes) ShowMicrosoftCapes(target);
         }
         catch (Exception error) { ModMain.Hint(LauncherText.Format("更换披风失败：{0}", error.Message), ModMain.HintType.Red); }
         finally { SetBusy(false); }

@@ -40,7 +40,9 @@ internal static class SkinLibraryChecks {
         var preview = (SkinLibraryPreview)Native.Call(typeof(SkinLibraryApplicationService), "Preview", null, store.ReadTexture(first.Id), SkinTextureKind.Skin)!;
         Native.Check(preview.Texture.IsFrozen && preview.Avatar is { IsFrozen: true } && preview.Model == SkinModel.Slim, "WPF preview did not reuse the head renderer and model.");
         CheckThumbnailErrors(store, first);
+        CheckViewportCancellation(environment);
         CheckOfflineRolePicker(store, first.Id, duplicate.Id);
+        CheckPreviewOwnership(store, first, capeEntry);
         CheckHighResolutionCapeSelection(store, first.Id);
         CheckSameNamedSkinAndCapePreservesSlimModel(environment);
 
@@ -69,16 +71,8 @@ internal static class SkinLibraryChecks {
         var service = (SkinLibraryApplicationService)Activator.CreateInstance(typeof(SkinLibraryApplicationService), Native.Flags, null, [store], null)!;
         using var library = (IDisposable)Activator.CreateInstance(type, Native.Flags, null,
             [(Func<bool>)(() => false), (Action)(() => { }), null, service], null)!;
-        var skin = service.LoadPreview(skinId);
-        var skinPixels = (uint[])Native.Static("PCL.GlassSkinTexture", "Normalise", skin.Texture)!;
-        var skinCache = (Dictionary<string, (uint[], BitmapSource, SkinModel)>)Native.Get(library, "_skins")!;
-        skinCache[skinId] = (skinPixels, skin.Texture, skin.Model);
         Native.Set(library, "_selectedSkin", skinId);
         Native.Set(library, "_kind", SkinTextureKind.Cape);
-        Native.Set(library, "_entries", new[] { entry });
-        var capeCache = (Dictionary<string, BitmapSource>)Native.Get(library, "_capes")!;
-        // Match the library's background decode, including a PNG decoder owned by a different thread.
-        capeCache[entry.Id] = Task.Run(() => service.LoadPreview(entry.Id, SkinTextureKind.Cape).Texture).GetAwaiter().GetResult();
 
         var settings = Native.Field(typeof(Settings), "Backend").GetValue(null)!;
         var settingsHost = Native.Get(settings, "host")!;
@@ -91,7 +85,9 @@ internal static class SkinLibraryChecks {
                 "LoginLegacyName" => null,
                 _ => readRegistry(folder, key, fallback)
             }));
+            Native.Call(type, "Reload", library, false);
             Native.Call(type, "Select", library, entry);
+            VisualAssetChecks.Pump(() => HasCapeMesh(library) && RightArmWidth(library) == 3, "Selected HD cape and Slim skin");
             Native.Check(Equals(Native.Get(library, "_selectedCape"), entry.Id) && ((TextBlock)Native.Get(library, "_name")!).Text == entry.Name,
                 "Selecting a high-resolution cape did not update the library selection and label.");
             BitmapSource selectedTexture = CheckCapeMaterial("with a selected skin");
@@ -191,6 +187,13 @@ internal static class SkinLibraryChecks {
             Native.Check(!AvatarPixel("Explorer").SequenceEqual(AvatarPixel("Second")), "The saved roles displayed the same head.");
 
             Select("Explorer");
+            store.SetOfflineTexture("Explorer", SkinTextureKind.Skin, second);
+            Native.Call(type, "Refresh", library);
+            Native.Check(Equals(Native.Get(library, "_selectedSkin"), second), "An external rebind of the same role did not refresh the gallery.");
+            VisualAssetChecks.Pump(() => RightArmWidth(library) == 4, "Updated offline skin's classic arms");
+            store.SetOfflineTexture("Explorer", SkinTextureKind.Skin, first);
+            Native.Call(type, "Refresh", library);
+            VisualAssetChecks.Pump(() => RightArmWidth(library) == 3, "Restored offline skin's slim arms");
             ((Button)Native.Get(library, "_resetOfflineSkin")!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Native.Check(store.GetOfflineAppearance("Explorer").SkinId is null && store.GetOfflineAppearance("Second").SkinId == second,
                 "Restoring one role's default skin changed another role.");
@@ -199,6 +202,54 @@ internal static class SkinLibraryChecks {
             if (previousProvider is null) providerCache.Remove(""); else providerCache[""] = previousProvider;
             if (previousNames is null) namesCache.Remove(""); else namesCache[""] = previousNames;
             Native.Set(host, "OfflineLibrarySkin", previousLookup);
+        }
+    }
+
+    private static void CheckPreviewOwnership(SkinLibraryStore store, SkinLibraryEntry skin, SkinLibraryEntry cape) {
+        var host = Native.Get(Native.Field(typeof(Settings), "Backend").GetValue(null)!, "host")!;
+        var read = Native.Get(host, "ReadRegistry");
+        var before = new[] { "LoginType", "LoginLegacyName", "CacheMsV2Name", "CacheMsV2Uuid", "CacheMsV2OAuthRefresh" }
+            .ToDictionary(key => key, key => Settings.Entries[key].ValueCache.GetValueOrDefault(""));
+        string key = "PCL" + ((Func<string>)Native.Get(host, "Identify")!)();
+        string Encoded(string value) => LegacySettingsCrypto.Encrypt(value, key);
+        var provider = ModLaunch.McLoginType.Legacy;
+        string profile = Guid.NewGuid().ToString("N");
+        // Deliberately use the same player name for two distinct providers.
+        using var library = new GlassSkinLibrary(() => false, () => { },
+            (_, _) => Task.FromResult<IReadOnlyList<MicrosoftCape>>([]), new SkinLibraryApplicationService(store));
+        try {
+            Native.Set(host, "ReadRegistry", new Func<string, string, string?, string?>((_, field, fallback) => field switch {
+                LfRegistryStorage.LoginTypeName => ((int)provider).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "LoginLegacyName" or "CacheMsV2Name_LF" => Encoded("Current"),
+                "CacheMsV2Uuid_LF" => Encoded(profile),
+                "CacheMsV2OAuthRefresh_LF" => Encoded("fixture-session"),
+                _ => fallback
+            }));
+            library.Open();
+            Native.Call(typeof(GlassSkinLibrary), "Select", library, skin);
+            Native.Set(library, "_kind", SkinTextureKind.Cape);
+            Native.Call(typeof(GlassSkinLibrary), "Reload", library, false);
+            Native.Call(typeof(GlassSkinLibrary), "Select", library, cape);
+            library.Close();
+            CheckReleased(library);
+            library.Open();
+            Native.Check(Equals(Native.Get(library, "_selectedSkin"), skin.Id) && Equals(Native.Get(library, "_selectedCape"), cape.Id),
+                "Reopening the same role lost its manual skin or cape preview.");
+            library.Close();
+            provider = ModLaunch.McLoginType.Ms;
+            library.Open();
+            var account = (SkinLibraryAccount)Native.Get(library, "_account")!;
+            Native.Check(account.Target is { Provider: AccountProvider.Microsoft, Name: "Current" } && account.Target.ProfileId == profile &&
+                Native.Get(library, "_selectedSkin") is null && Native.Get(library, "_selectedCape") is null &&
+                Native.Get(Native.Get(library, "_gallery")!, "_skin") is null,
+                "The Microsoft cape page loaded the previous offline role's manual preview.");
+        } finally {
+            library.Close();
+            Native.Set(host, "ReadRegistry", read);
+            foreach (var (name, value) in before) {
+                if (value is null) Settings.Entries[name].ValueCache.TryRemove("", out _);
+                else Native.Cache(name, value);
+            }
         }
     }
 
@@ -243,13 +294,6 @@ internal static class SkinLibraryChecks {
         using var library = (IDisposable)Activator.CreateInstance(type, Native.Flags, null,
             [(Func<bool>)(() => false), (Action)(() => { }), null, service], null)!;
 
-        var loadedSkin = service.LoadPreview(skinEntry.Id);
-        var skinPixels = (uint[])Native.Static("PCL.GlassSkinTexture", "Normalise", loadedSkin.Texture)!;
-        var skinCache = (Dictionary<string, (uint[], BitmapSource, SkinModel)>)Native.Get(library, "_skins")!;
-        lock (skinCache) skinCache[skinEntry.Id] = (skinPixels, loadedSkin.Texture, loadedSkin.Model);
-        var capeCache = (Dictionary<string, BitmapSource>)Native.Get(library, "_capes")!;
-        capeCache[capeEntry.Id] = service.LoadPreview(capeEntry.Id, SkinTextureKind.Cape).Texture;
-
         var settings = Native.Field(typeof(Settings), "Backend").GetValue(null)!;
         var settingsHost = Native.Get(settings, "host")!;
         var readRegistry = (Func<string, string, string?, string?>)Native.Get(settingsHost, "ReadRegistry")!;
@@ -263,14 +307,14 @@ internal static class SkinLibraryChecks {
             }));
 
             Native.Call(type, "Open", library);
-            Native.Check(Math.Abs(RightArmWidth() - 4d) < 0.001, "Initial classic skin preview did not render 4-unit arms.");
+            VisualAssetChecks.Pump(() => RightArmWidth(library) == 4, "Initial classic skin preview's 4-unit arms");
 
-            // Switch the cached skin from Classic to Slim via SetModel and verify _skins stays updated immediately.
+            // Switching models reuses the selected pixels and updates the preview immediately.
             var work = Native.Get(library, "_work");
             var grid = (WrapPanel)Native.Get(library, "_grid")!;
             Native.Call(type, "SetModel", library, skinEntry, SkinModel.Slim);
             Native.Check(ReferenceEquals(work, Native.Get(library, "_work")), "Changing one model restarted the entire skin gallery.");
-            Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001, "Switching skin to Slim did not render 3-unit arms on Skin tab.");
+            Native.Check(Math.Abs(RightArmWidth(library) - 3d) < 0.001, "Switching skin to Slim did not render 3-unit arms on Skin tab.");
 
             // Switch to Cape tab where a same-named cape ("Set.png") lives in _entries with Classic default model.
             var offline = new SkinLibraryTarget(AccountProvider.Offline, "Explorer", "", "");
@@ -278,12 +322,13 @@ internal static class SkinLibraryChecks {
             ClickTab("披风");
             Native.Check(grid.Children.Count == 2 && ((Border)grid.Children[0]).BorderThickness.Left == 2,
                 "An offline account without a cape should highlight the no-cape card.");
-            Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001,
+            Native.Check(Math.Abs(RightArmWidth(library) - 3d) < 0.001,
                 "Switching to Cape tab with a same-named cape reset Slim arms to Classic.");
 
             // Selecting the same-named cape must keep Slim arms and render the cape.
             Native.Call(type, "Select", library, capeEntry);
-            Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001 && HasCapeMesh(),
+            VisualAssetChecks.Pump(() => HasCapeMesh(library), "Same-named cape loaded");
+            Native.Check(Math.Abs(RightArmWidth(library) - 3d) < 0.001 && HasCapeMesh(library),
                 "Selecting the same-named cape reset Slim arms or dropped the cape mesh.");
 
             void CheckCapeSelection() {
@@ -296,7 +341,7 @@ internal static class SkinLibraryChecks {
 
             // Switching back to Skin tab keeps Slim arms and persisted Slim model.
             ClickTab("皮肤");
-            Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001 && store.ReadTexture(skinEntry.Id).Model == SkinModel.Slim,
+            Native.Check(Math.Abs(RightArmWidth(library) - 3d) < 0.001 && store.ReadTexture(skinEntry.Id).Model == SkinModel.Slim,
                 "Returning to Skin tab lost Slim arms or persisted Slim model.");
             string[] files = Enumerable.Range(0, 37).Select(i => {
                 string file = Path.Combine(environment.Data, $"glass-skin-{i:D2}.png");
@@ -319,11 +364,10 @@ internal static class SkinLibraryChecks {
                 }).Task.Unwrap();
                 VisualAssetChecks.Pump(() => import.IsCompleted, "Modern batch import");
                 import.GetAwaiter().GetResult();
-                VisualAssetChecks.Pump(() => skinCache.Count == 38, "Modern gallery thumbnail cache");
-                Native.Check(skinCache.Values.Count(item => item.Item3 == SkinModel.Slim) == 21 &&
-                    store.List().Count(item => item.Model == SkinModel.Slim) == 21, "Modern model switches did not persist.");
+                VisualAssetChecks.Pump(() => RightArmWidth(library) == 3, "Modern gallery selected model");
+                Native.Check(store.List().Count(item => item.Model == SkinModel.Slim) == 21, "Modern model switches did not persist.");
                 Console.WriteLine("PASS modern batch import: 37 additional skins and 20 model switches.");
-                CheckScrollingGallery(window, grid, 37, 100);
+                CheckScrollingGallery(window, grid, 37, 100, slimCount: 20);
 
                 // Complete two imports in reverse order. The older batch must still appear
                 // in the grid without taking the selection away from the more recent one.
@@ -341,6 +385,11 @@ internal static class SkinLibraryChecks {
                 }).Task.Unwrap();
                 VisualAssetChecks.Pump(() => ordered.IsCompleted, "Out-of-order skin imports");
                 ordered.GetAwaiter().GetResult();
+                Native.Call(type, "Close", library);
+                CheckReleased(library);
+                Native.Call(type, "Open", library);
+                VisualAssetChecks.Pump(() => RightArmWidth(library) > 0, "Reopened library preview");
+                Native.Check(grid.Children.Count == 40, "Reopening lost the gallery.");
             } finally { window.Close(); }
             Console.WriteLine("PASS skin library same-named skin/cape: Slim arm width (3) preserved across SetModel, Cape tab, cape selection and return.");
         } finally {
@@ -357,24 +406,34 @@ internal static class SkinLibraryChecks {
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
 
-        double RightArmWidth() {
-            object viewer = Native.Get(library, "_viewer")!;
-            var visual = (ModelVisual3D)Native.Get(viewer, "_visual")!;
-            var rightArmRotation = (AxisAngleRotation3D)Native.Get(viewer, "_rightArm")!;
-            var rightArm = (visual.Content as Model3DGroup)?.Children.OfType<Model3DGroup>()
-                .SingleOrDefault(part => part.Transform is RotateTransform3D rotation && ReferenceEquals(rotation.Rotation, rightArmRotation))
-                ?? throw new InvalidOperationException("The 3D preview did not build the right arm.");
-            var innerMesh = (MeshGeometry3D)((GeometryModel3D)rightArm.Children[0]).Geometry;
-            return innerMesh.Bounds.SizeX;
-        }
+    }
 
-        bool HasCapeMesh() {
-            object viewer = Native.Get(library, "_viewer")!;
-            var visual = (ModelVisual3D)Native.Get(viewer, "_visual")!;
-            var swing = (AxisAngleRotation3D)Native.Get(viewer, "_capeSwing")!;
-            return (visual.Content as Model3DGroup)?.Children.OfType<Model3DGroup>()
-                .SingleOrDefault(part => part.Transform is RotateTransform3D rotation && ReferenceEquals(rotation.Rotation, swing)) is not null;
-        }
+    internal static double RightArmWidth(object library) {
+        object viewer = Native.Get(library, "_viewer")!;
+        var visual = (ModelVisual3D)Native.Get(viewer, "_visual")!;
+        var rotation = (AxisAngleRotation3D)Native.Get(viewer, "_rightArm")!;
+        var arm = (visual.Content as Model3DGroup)?.Children.OfType<Model3DGroup>()
+            .SingleOrDefault(part => part.Transform is RotateTransform3D transform && ReferenceEquals(transform.Rotation, rotation));
+        return arm is null ? 0 : ((GeometryModel3D)arm.Children[0]).Geometry.Bounds.SizeX;
+    }
+
+    internal static bool HasCapeMesh(object library) {
+        object viewer = Native.Get(library, "_viewer")!;
+        var visual = (ModelVisual3D)Native.Get(viewer, "_visual")!;
+        var swing = (AxisAngleRotation3D)Native.Get(viewer, "_capeSwing")!;
+        return (visual.Content as Model3DGroup)?.Children.OfType<Model3DGroup>()
+            .SingleOrDefault(part => part.Transform is RotateTransform3D rotation && ReferenceEquals(rotation.Rotation, swing)) is not null;
+    }
+
+    internal static void CheckReleased(object library) {
+        VisualAssetChecks.Drain();
+        object gallery = Native.Get(library, "_gallery")!;
+        var grid = (WrapPanel)Native.Get(library, "_grid")!;
+        var viewer = (ModelVisual3D)Native.Get(Native.Get(library, "_viewer")!, "_visual")!;
+        Native.Check(grid.Children.Count == 0 && viewer.Content is null &&
+            Native.Get(gallery, "_skin") is null && Native.Get(gallery, "_cape") is null && Native.Get(gallery, "_scroll") is null &&
+            ((System.Collections.IDictionary)Native.Get(gallery, "_tiles")!).Count == 0,
+            "Closing retained the gallery's tiles, scroll subscription, or 3D textures.");
     }
 
     private static IEnumerable<Button> Buttons(DependencyObject root) {
@@ -471,26 +530,80 @@ internal static class SkinLibraryChecks {
     }
 
     private static void CheckThumbnailErrors(SkinLibraryStore store, SkinLibraryEntry entry) {
-        var service = new SkinLibraryApplicationService(store);
-        var picture = new Image();
-        var tile = new Border { Child = picture, Tag = entry.Id };
-        var panel = new WrapPanel { Children = { tile } };
-        var skins = new Dictionary<string, (uint[], BitmapSource, SkinModel)>();
-        var capes = new Dictionary<string, BitmapSource>();
-        Task Load() => SkinGallery.LoadAsync(service, entry, tile, picture, CancellationToken.None, skins, capes, () => { });
-        var pending = Load();
-        tile.Tag = null; // Deleted, still attached for the exit animation.
-        VisualAssetChecks.Pump(() => pending.IsCompleted, "Removed skin thumbnail");
-        pending.GetAwaiter().GetResult();
-        Native.Check(tile.Parent == panel && picture.Source is null && skins.Count == 0, "Removed skin was republished during exit.");
+        var panel = new WrapPanel();
+        var gallery = new SkinGallery(panel, () => { });
+        gallery.Begin(new SkinLibraryApplicationService(store), CancellationToken.None, false);
+        (Border Card, Image Picture) Add(SkinLibraryEntry item) {
+            var image = new Image { Width = 64, Height = 120 };
+            var card = new Border { Child = image, Tag = item.Id };
+            panel.Children.Add(card);
+            gallery.Track(card, image, item);
+            return (card, image);
+        }
+        var removed = Add(entry);
+        removed.Card.Tag = null; // Deleted, still attached for the exit animation.
+        var failed = Add(entry with { Id = "missing.png" });
+        var window = GalleryWindow(new ScrollViewer { Content = panel });
+        try {
+            VisualAssetChecks.Pump(() => failed.Picture.Source is DrawingImage, "Missing skin thumbnail indicator");
+            Native.Check(removed.Card.Parent == panel && removed.Picture.Source is null, "Removed skin was republished during exit.");
+            Native.Check(failed.Picture.ToolTip != null && AutomationProperties.GetHelpText(failed.Card).Length > 0,
+                "An unreadable skin did not show an accessible error.");
+        } finally { gallery.Close(); window.Close(); }
+    }
 
-        tile.Tag = "missing.png";
-        var failed = SkinGallery.LoadAsync(service, entry with { Id = "missing.png" }, tile, picture,
-            CancellationToken.None, skins, capes, () => { });
-        VisualAssetChecks.Pump(() => failed.IsCompleted, "Missing skin thumbnail indicator");
-        failed.GetAwaiter().GetResult();
-        Native.Check(picture.Source is DrawingImage && picture.ToolTip != null && AutomationProperties.GetHelpText(tile).Length > 0,
-            "An unreadable skin did not show an accessible error.");
+    private static void CheckViewportCancellation(FixtureEnvironment environment) {
+        using var firstPair = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var selected = Png(128, 64, 180);
+        int reads = 0;
+        var store = new SkinLibraryStore(Path.Combine(environment.Data, "ViewportCapes"), bytes => {
+            if (bytes.AsSpan().SequenceEqual(selected)) return;
+            var gate = Interlocked.Increment(ref reads) <= 2 ? firstPair : release;
+            if (!gate.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("The gate for stale thumbnails did not open.");
+        });
+        var png = Png(1280, 640, 170);
+        string folder = Directory.CreateDirectory(store.DirectoryFor(SkinTextureKind.Cape)).FullName;
+        File.WriteAllBytes(Path.Combine(folder, "selected.png"), selected);
+        var grid = new WrapPanel();
+        var gallery = new SkinGallery(grid, () => { });
+        gallery.Begin(new SkinLibraryApplicationService(store), CancellationToken.None, false);
+        var images = new List<Image>();
+        for (int i = 0; i < 500; i++) {
+            string id = $"{i:D3}.png";
+            File.WriteAllBytes(Path.Combine(folder, id), png);
+            var image = new Image { Width = 60, Height = 96 };
+            var card = new Border { Child = image, Tag = id, Width = 144, Height = 180 };
+            grid.Children.Add(card);
+            gallery.Track(card, image, new(id, id, SkinTextureKind.Cape, 1280, 640, SkinModel.Classic, DateTime.UtcNow));
+            images.Add(image);
+        }
+        var scroll = new ScrollViewer { Content = grid, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var window = GalleryWindow(scroll);
+        try {
+            VisualAssetChecks.Pump(() => Volatile.Read(ref reads) == 2, "Two bounded thumbnail workers");
+            gallery.Cape("selected.png");
+            firstPair.Set();
+            VisualAssetChecks.Pump(() => gallery.Cape("selected.png")?.PixelWidth == 128, "Selected preview ahead of queued thumbnails");
+            VisualAssetChecks.Pump(() => Volatile.Read(ref reads) == 4, "Second pair blocked before scrolling");
+            scroll.ScrollToEnd();
+            window.UpdateLayout();
+            VisualAssetChecks.Drain();
+            release.Set();
+            VisualAssetChecks.Pump(() => images[^1].Source is BitmapSource, "Last viewport after canceled decodes");
+            Native.Check(images.Take(450).All(image => image.Source is null) && reads <= 32,
+                $"Offscreen work finished after a jump or more than one row was prefetched ({reads} reads).");
+            Native.Check(images[^1].Source is BitmapSource { PixelWidth: 120, PixelHeight: 192, IsFrozen: true } and not CroppedBitmap,
+                "A cape thumbnail retained the full-resolution PNG or exceeded the thumbnail limit.");
+            scroll.ScrollToTop();
+            window.UpdateLayout();
+            VisualAssetChecks.Pump(() => images[0].Source is BitmapSource, "Canceled tiles reloaded when visible");
+            Native.Check(images[^1].Source is null && reads <= 62, "Returning to the first viewport retained distant capes.");
+            gallery.Close();
+            VisualAssetChecks.Drain();
+            Native.Check(images.All(image => image.Source is null), "A late decode repopulated a closed gallery.");
+            Console.WriteLine($"PASS 500 HD capes, prioritized selection, jumped to end and back with {reads} thumbnail reads.");
+        } finally { firstPair.Set(); release.Set(); gallery.Close(); window.Close(); }
     }
 
     internal static Window GalleryWindow(FrameworkElement content) {
@@ -501,7 +614,7 @@ internal static class SkinLibraryChecks {
         return window;
     }
 
-    internal static void CheckScrollingGallery(Window window, WrapPanel grid, int count, int firstRed) {
+    internal static void CheckScrollingGallery(Window window, WrapPanel grid, int count, int firstRed, int slimCount = 0) {
         static Image? Picture(DependencyObject parent) {
             if (parent is Image image) return image;
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
@@ -516,13 +629,10 @@ internal static class SkinLibraryChecks {
         Native.Check(scroll.ScrollableHeight > 0 && grid.Children.Count >= count, "Missing gallery rows.");
         int rows = 0;
         var images = grid.Children.Cast<Border>().Take(count).Select(tile => Picture(tile)!).ToArray();
-        VisualAssetChecks.Pump(() => images.All(image => image?.Source is BitmapSource), "All imported skin images");
+        VisualAssetChecks.Pump(() => images[0].Source is BitmapSource, "First imported skin thumbnail");
+        Native.Check(images[^1].Source is null, "Distant thumbnails were decoded before scrolling.");
         for (int i = 0; i < count; i++) {
             var picture = images[i];
-            var source = (BitmapSource)picture.Source;
-            var pixel = new byte[4];
-            source.CopyPixels(new Int32Rect(source.PixelWidth / 2, source.PixelHeight / 2, 1, 1), pixel, 4, 0);
-            Native.Check(pixel[2] == firstRed + i, $"Thumbnail {i} has another skin's pixels ({pixel[2]}).");
             Point Center() => picture.TranslatePoint(new Point(picture.ActualWidth / 2, picture.ActualHeight / 2), scroll);
             if (i == 0 || Center().Y > scroll.ViewportHeight - picture.ActualHeight / 2) {
                 scroll.ScrollToVerticalOffset(scroll.VerticalOffset + Center().Y - picture.ActualHeight / 2 - 10);
@@ -530,12 +640,24 @@ internal static class SkinLibraryChecks {
                 VisualAssetChecks.Drain();
                 rows++;
             }
+            VisualAssetChecks.Pump(() => picture.Source is BitmapSource, $"Skin {i} thumbnail in viewport");
+            var source = (BitmapSource)picture.Source;
+            var pixel = new byte[4];
+            source.CopyPixels(new Int32Rect(source.PixelWidth / 2, source.PixelHeight / 2, 1, 1), pixel, 4, 0);
+            Native.Check(pixel[2] == firstRed + i, $"Thumbnail {i} has another skin's pixels ({pixel[2]}).");
+            // The fourth arm column is transparent on Slim, solid on Classic for these opaque fixtures.
+            source.CopyPixels(new Int32Rect(9, 120, 1, 1), pixel, 4, 0);
+            Native.Check((pixel[3] == 0) == (i < slimCount), $"Thumbnail {i} used an outdated arm model.");
             var hit = scroll.InputHitTest(Center()) as DependencyObject;
             while (hit is Visual && !ReferenceEquals(hit, grid.Children[i])) hit = VisualTreeHelper.GetParent(hit);
             Native.Check(picture.IsVisible && picture.ActualHeight > 0 && ReferenceEquals(hit, grid.Children[i]),
                 $"Skin {i} is not reachable at {Center()}, offset {scroll.VerticalOffset} of {scroll.ScrollableHeight}.");
         }
-        Native.Check(rows > 1, "Scroll test never left the first viewport.");
+        Native.Check(rows > 1 && images[0].Source is null, "Scroll test never left or retained the first viewport.");
+        scroll.ScrollToTop();
+        window.UpdateLayout();
+        VisualAssetChecks.Pump(() => images[0].Source is BitmapSource, "Reloaded first viewport");
+        Native.Check(images[^1].Source is null, "Returning to the top retained the last viewport.");
         Console.WriteLine($"PASS {count} distinct thumbnails visible and hit-tested in {rows} viewports.");
     }
 

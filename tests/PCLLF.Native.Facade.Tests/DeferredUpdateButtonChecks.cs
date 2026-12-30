@@ -1,5 +1,8 @@
 extern alias classic;
 using System.Collections;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
 using Newtonsoft.Json.Linq;
 using PCLCS;
 using ClassicSettings = classic::PCL.Settings;
@@ -16,6 +19,36 @@ internal static class DeferredUpdateButtonChecks
             "The actual native workbench is missing its body surface.");
         CheckSharedDeferredOffer();
         environment.AssertNoForbiddenIo();
+    }
+
+    private static void CheckSourcePrompts(string tag) {
+        var modern = new ModernUpdate.UpdatePromptView(tag, ModernUpdate.PreferredUpdateSource());
+        Native.Check(((PCL.IGlassDialogContent)modern).PreferredWidth == 570 &&
+            modern.SourcePicker.Style == PCL.GlassDialogControls.Style("GlassPresentationComboBox") &&
+            AutomationProperties.GetName(modern.SourcePicker) == LauncherText.Get("本次下载源") &&
+            modern.SelectedSource == ModernUpdate.UpdateSource.GitHub,
+            "The modern update prompt lost its dialog style, accessible name or preferred source.");
+        modern.SourcePicker.SelectedIndex = 0;
+        Native.Check(modern.SelectedSource == ModernUpdate.UpdateSource.Cnb &&
+            ModernUpdate.PreferredUpdateSource() == ModernUpdate.UpdateSource.GitHub,
+            "The modern prompt did not keep its source selection local to this download.");
+
+        var resources = Application.Current.Resources;
+        try {
+            Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
+            var legacy = new ClassicUpdate.UpdatePromptView(tag, ClassicUpdate.PreferredUpdateSource());
+            Native.Check(legacy.PreferredWidth == 570 && legacy.SourcePicker.Items.Count == 2 &&
+                legacy.SourcePicker.Items[1] is classic::PCL.MyComboBoxItem { Content: "GitHub Releases" } &&
+                legacy.SelectedSource == ClassicUpdate.UpdateSource.GitHub &&
+                ((TextBlock)legacy.Children[0]).Text == ((TextBlock)modern.Children[0]).Text,
+                "Classic lost its source picker, preferred source or shared update version text.");
+            legacy.SourcePicker.SelectedIndex = 0;
+            Native.Check(legacy.SelectedSource == ClassicUpdate.UpdateSource.Cnb &&
+                ClassicUpdate.PreferredUpdateSource() == ClassicUpdate.UpdateSource.GitHub,
+                "The classic prompt did not keep its source selection local to this download.");
+        } finally {
+            Application.Current.Resources = resources;
+        }
     }
 
     private static void CheckSharedDeferredOffer() {
@@ -73,6 +106,7 @@ internal static class DeferredUpdateButtonChecks
 
             var githubCheck = ModernUpdate.CaptureDeferredUpdateCheck();
             ClassicUpdate.RememberDeferredUpdate(githubCheck, new JObject { ["tag_name"] = classicTag }, ClassicUpdate.UpdateSource.GitHub);
+            CheckSourcePrompts(classicTag);
             Native.Check(ModernUpdate.ReadDeferredUpdate()?.Source == (int)ModernUpdate.UpdateSource.GitHub, "The preferred source was not retained.");
             SetBoth(channelKey, (int)ModernUpdate.UpdateChannel.StableAndPrerelease);
             Native.Check(ClassicUpdate.ReadDeferredUpdate() is null && ClassicUpdate.DeferredUpdateTag() == ignoredTag,

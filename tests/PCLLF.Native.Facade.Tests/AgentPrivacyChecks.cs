@@ -101,6 +101,7 @@ internal static class AgentPrivacyChecks
         File.WriteAllText(path, encrypted[..^8]);
         Native.Check(LauncherAgentChatHistoryStore.ReadHistory(path, migrate: true) is null &&
             File.ReadAllText(path) == encrypted[..^8], "Damaged history must not be replaced by an empty list.");
+        CheckOrderedHistory(Path.Combine(environment.Root, "queued-history"));
 
         // #112: Model & Search API keys must be stored with Windows CurrentUser DPAPI, auto-migrate legacy keys,
         // preserve other settings if unreadable, and never re-read old values after explicit clearing.
@@ -367,6 +368,139 @@ internal static class AgentPrivacyChecks
                 Native.Check(handler.RequestToken.IsCancellationRequested, "Cancellation did not reach HTTP at " + context);
         }
         environment.AssertNoForbiddenIo();
+    }
+
+    private static void CheckOrderedHistory(string root)
+    {
+        static T Finish<T>(Task<T> task) => task.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+        var history = new LauncherAgentChatHistoryStore(root);
+        var reopened = new LauncherAgentChatHistoryStore(Path.Combine(root, "."));
+        string path = Path.Combine(root, "chat-history.json");
+        var message = new AgentChatMessageRecord {
+            Text = "private message", ToolSummaries = ["first tool"],
+            Actions = [new() { Progress = "first step", State = AgentActionState.Running }],
+            Attachments = [new() { Name = "first.txt", ThumbnailBase64 = "fixture" }]
+        };
+        var thread = new AgentChatThreadRecord { Id = "Example", Title = "draft", Messages = [message] };
+        var first = history.SaveThreadAsync(thread);
+        var opening = reopened.LoadAllAsync();
+        message.Text = "completed";
+        message.ToolSummaries.Clear();
+        message.Actions[0].State = AgentActionState.Completed;
+        message.Attachments[0].Name = "changed.txt";
+        thread.Messages.Add(new() { Role = "assistant", Text = "reply" });
+        var last = history.SaveThreadAsync(thread);
+        var earlier = Finish(opening).Single();
+        var original = earlier.Messages.Single();
+        Native.Check(Finish(first) && Finish(last) && original.Text == "private message" &&
+            original.ToolSummaries.Single() == "first tool" && original.Actions.Single().State == AgentActionState.Running &&
+            original.Attachments.Single().Name == "first.txt", "Queued chat data changed with the live view.");
+
+        earlier.Title = "private title";
+        earlier.TitleAutoNamed = true;
+        var naming = reopened.SaveTitleAsync(earlier);
+        earlier.Title = "later edit";
+        var latest = history.LoadAll().Single();
+        Native.Check(Finish(naming) && latest.Title == "private title" && latest.TitleAutoNamed &&
+            latest.UpdatedAt == thread.UpdatedAt && latest.Messages.Count == 2 &&
+            latest.Messages[0].Text == "completed" && latest.Messages[1].Text == "reply",
+            "Late title overwrote newer messages or moved the conversation.");
+        string encrypted = File.ReadAllText(path);
+        Native.Check(encrypted.StartsWith("PCLLF-CHAT-DPAPI-1:", StringComparison.Ordinal) &&
+            !encrypted.Contains("private title") && !encrypted.Contains("completed"), "Queued save exposed chat data.");
+
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+            Native.Check(!Finish(history.DeleteThreadAsync(thread.Id)) && File.ReadAllText(path) == encrypted,
+                "Failed chat replacement discarded the current archive.");
+            try {
+                reopened.ClearAllAsync().WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+                throw new InvalidOperationException("Clear silently succeeded on a locked archive.");
+            } catch (IOException) { }
+        }
+        Native.Check(Finish(history.SaveThreadAsync(latest)), "A failed clear invalidated the live chat or stopped the queue.");
+        var deletion = reopened.DeleteThreadAsync("EXAMPLE");
+        var stale = history.SaveThreadAsync(thread);
+        Native.Check(Finish(deletion) && !Finish(stale) && !Finish(history.SaveTitleAsync(earlier)) &&
+            reopened.LoadAll().Count == 0, "Deleted conversation reappeared after a late reply or title.");
+
+        var active = new AgentChatThreadRecord { Id = thread.Id, Title = "different conversation" };
+        var saving = history.SaveThreadAsync(active);
+        var clearing = reopened.ClearAllAsync();
+        var afterClear = history.SaveThreadAsync(active);
+        history.FlushAsync().WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+        Native.Check(Finish(saving) && clearing.IsCompletedSuccessfully && !Finish(afterClear) &&
+            !Finish(history.SaveTitleAsync(active)) && !File.Exists(path), "Late write recreated cleared history.");
+        var fresh = new AgentChatThreadRecord { Id = thread.Id, Title = "after clear" };
+        history.SaveThread(fresh);
+        Native.Check(!Finish(reopened.SaveTitleAsync(earlier)) && reopened.LoadAll().Single().Title == "after clear",
+            "An old view renamed a new conversation with the same ID.");
+
+        var reply = new AgentChatMessageRecord { Role = "assistant" };
+        fresh.Messages.Add(reply);
+        var closing = history.SaveThreadAsync(fresh, interruptedStatus: "stopped");
+        SimulateExit(closing);
+        Native.Check(reply.Text == "" &&
+            reopened.LoadAll().Single().Messages.Single().Text == "stopped",
+            "Exit lost the last queued save or recovery text leaked into the live thread.");
+
+        string beforeTools = File.ReadAllText(path);
+        reply.Text = "private streaming draft";
+        reply.Actions.Add(new() { Tool = "fs_read", Started = 10, State = AgentActionState.Running });
+        history.StageInterruptedTurn(fresh, 20, "stopped");
+        reply.Actions[0].State = AgentActionState.Completed;
+        reply.Actions[0].DurationMs = 65;
+        reply.Actions.Add(new() { State = AgentActionState.Denied, DurationMs = 7 });
+        reply.Actions.Add(new() { State = AgentActionState.Approval, Started = 90 });
+        history.StageInterruptedTurn(fresh, 120, "stopped");
+        reply.Actions[0].Target = "later mutation";
+        history.FlushAsync().WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+        Native.Check(File.ReadAllText(path) == beforeTools, "Tool updates rewrote the archive before exit.");
+        SimulateExit(closing);
+        var recovered = reopened.LoadAll().Single().Messages.Single();
+        Native.Check(recovered.Text == "stopped" && recovered.ElapsedMs >= 120 &&
+            recovered.Actions.Count == 3 && recovered.Actions[0] is { State: AgentActionState.Completed, DurationMs: 65, Target: "" } &&
+            recovered.Actions[1] is { State: AgentActionState.Denied, DurationMs: 7 } &&
+            recovered.Actions[2].State == AgentActionState.Interrupted && recovered.Actions[2].DurationMs == recovered.ElapsedMs - 90 &&
+            reply.Actions[2].State == AgentActionState.Approval, "Interrupted tool progress was stale or exposed an unfinished draft.");
+        history.StageInterruptedTurn(fresh, 150, "stopped");
+        reply.Text = "final answer";
+        reply.Actions.Clear();
+        SimulateExit(history.SaveThreadAsync(fresh));
+        Native.Check(reopened.LoadAll().Single().Messages.Single() is { Text: "final answer", Actions.Count: 0 },
+            "An older checkpoint replaced the completed turn.");
+
+        string damaged = encrypted[..^8];
+        File.WriteAllText(path, damaged);
+        Native.Check(!Finish(history.SaveThreadAsync(fresh)) && !Finish(reopened.DeleteThreadAsync(fresh.Id)) &&
+            File.ReadAllText(path) == damaged, "Queued mutation replaced an unreadable archive.");
+        foreach (string malformed in new[] {
+            """[{"Messages":null}]""", """[{"Messages":[null]}]""",
+            """[{"Messages":[{"ToolSummaries":null}]}]""", """[{"Messages":[{"ToolSummaries":[null]}]}]""",
+            """[{"Messages":[{"Actions":null}]}]""", """[{"Messages":[{"Actions":[null]}]}]""",
+            """[{"Messages":[{"Attachments":null}]}]""", """[{"Messages":[{"Attachments":[null]}]}]"""
+        }) {
+            File.WriteAllText(path, malformed);
+            Native.Check(LauncherAgentChatHistoryStore.ReadHistory(path, migrate: true) == null &&
+                !Finish(history.SaveThreadAsync(fresh)) && File.ReadAllText(path) == malformed,
+                "Malformed collections were migrated or replaced.");
+            File.WriteAllText(path, encrypted);
+            var invalid = JsonSerializer.Deserialize<List<AgentChatThreadRecord>>(malformed,
+                new JsonSerializerOptions { RespectNullableAnnotations = false })!.Single();
+            Native.Check(!Finish(history.SaveThreadAsync(invalid)) && File.ReadAllText(path) == encrypted,
+                "An invalid live snapshot crashed the sender or replaced readable history.");
+        }
+        history.ClearAll();
+    }
+
+    private static void SimulateExit(Task<bool> saving)
+    {
+        bool flushed = false, wouldExit = false;
+        PCLCS.Startup.LegacyMainTermination.EndProgramForce(0, new PCLCS.Startup.LegacyMainTerminationHost {
+            MarkEnding = () => { }, DisableAnimations = () => { }, SaveAll = () => { }, DescribeCode = _ => "fixture",
+            FlushLog = () => flushed = saving.IsCompletedSuccessfully && saving.Result,
+            Kill = () => wouldExit = true
+        });
+        Native.Check(flushed && wouldExit, "The last submitted save was not drained before log flush.");
     }
 
     // Cancel after the valid reply has been fully read, before the bridge can publish the account.

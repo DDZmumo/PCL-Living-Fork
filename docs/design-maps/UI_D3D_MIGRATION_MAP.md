@@ -127,7 +127,7 @@ flowchart LR
 
 ### 5　合成动画与交互
 
-**入口**　[工作台转场](../../modern/Main/Glass/GlassLauncherView.xaml.cs) · [平滑滚动](../../PCLLF.WPF.Core/Motion/SmoothScroll.cs) · [动画回归](../../tests/PCLLF.Native.Facade.Tests/GlassMotionChecks.cs)
+**入口**　[工作台转场](../../modern/Main/Glass/GlassLauncherView.PageTransitions.cs) · [平滑滚动](../../PCLLF.WPF.Core/Motion/SmoothScroll.cs) · [动画回归](../../tests/PCLLF.Native.Facade.Tests/GlassMotionChecks.cs)
 
 先试独立背景层的平移、透明度和缩放，再逐项判断侧栏、换页、弹窗是否适合迁移。由 WPF 维护选中项、目标布局、键盘导航与焦点。合成层只接收可独立呈现的视觉状态。不得用每帧整窗截图替代实时控件。
 

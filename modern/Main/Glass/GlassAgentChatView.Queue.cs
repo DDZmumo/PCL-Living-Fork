@@ -34,7 +34,11 @@ internal sealed partial class GlassAgentChatView
     private readonly StackPanel _queuePanel = new();
     private const double QueueRowHeight = 42;
     private bool _finishingTurn;
-    private TaskCompletionSource? _turnIdle;
+    // A cleared turn still owns the single request slot until its provider returns.
+    // Its callbacks cannot touch the replacement conversation or consume a new draft.
+    private int? _turnHistoryVersion;
+    private bool StoppingClearedTurn => _turnHistoryVersion is int version && version != _historyVersion;
+    private bool TurnViewDetached => _disposed || StoppingClearedTurn;
 
     private static bool CheckSendConfig()
     {
@@ -47,21 +51,23 @@ internal sealed partial class GlassAgentChatView
 
     private async Task RunTurnsAsync(QueuedInput current)
     {
-        if (_isBusy || _disposed) return;
-        _turnIdle = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (_isBusy || _disposed || ActiveHistoryChanging) return;
+        _turnHistoryVersion = _historyVersion;
         SetBusyUi(true);
         try {
             while (!_disposed) {
                 _finishingTurn = false;
-                if (!await RunOneTurnAsync(current)) {
+                bool completed = await RunOneTurnAsync(current);
+                if (TurnViewDetached) break;
+                if (!completed) {
                     // A stop, error or endpoint change must not silently launch another request.
-                    if (!_disposed) foreach (var waiting in PendingInputs) {
+                    foreach (var waiting in PendingInputs) {
                         waiting.Priority = false;
                         waiting.Paused = true;
                     }
                     break;
                 }
-                if (_disposed || _clearingHistory || !LauncherAgentConfigStore.Current.Enabled) break;
+                if (_clearingHistory || !LauncherAgentConfigStore.Current.Enabled) break;
                 var next = PendingInputs.FirstOrDefault(item => item.Priority)
                     ?? PendingInputs.FirstOrDefault(item => !item.Paused);
                 if (next is null) break;
@@ -71,8 +77,7 @@ internal sealed partial class GlassAgentChatView
             }
         } finally {
             _finishingTurn = false;
-            _turnIdle?.TrySetResult();
-            _turnIdle = null;
+            _turnHistoryVersion = null;
             if (!_disposed) {
                 SetBusyUi(false);
                 RenderQueue();
@@ -82,7 +87,7 @@ internal sealed partial class GlassAgentChatView
 
     private async Task SendNowAsync(QueuedInput item)
     {
-        if (_disposed || _clearingHistory || item.Priority || !PendingInputs.Contains(item) || !CheckSendConfig()) return;
+        if (_disposed || ActiveHistoryChanging || item.Priority || !PendingInputs.Contains(item) || !CheckSendConfig()) return;
         if (!_isBusy) {
             PendingInputs.Remove(item);
             RenderQueue();
@@ -108,25 +113,26 @@ internal sealed partial class GlassAgentChatView
 
     private async Task<List<(string Caption, IReadOnlyList<AgentChatAttachmentRecord> Attachments)>?> ReconcileInjectionsAsync(bool finishing)
     {
-        if (_injections.Count == 0 || _session is not { } session || _disposed) return null;
+        if (_injections.Count == 0 || _session is not { } session || TurnViewDetached) return null;
         var batch = _injections.ToArray();
         List<(string Caption, IReadOnlyList<AgentChatAttachmentRecord> Attachments)>? delivered = null;
         foreach (var item in batch) {
             try { await item.Injection!; }
             catch (Exception) {
+                if (TurnViewDetached) return null;
                 // Keep the original bubble available for retry if the SDK rejected it.
                 _injections.Remove(item);
                 item.Injection = null;
                 item.Priority = false;
                 item.Paused = true;
-                if (!_disposed) AgentUi.Hint("插话未发送，已保留在队列中。", ModMain.HintType.Blue);
+                AgentUi.Hint("插话未发送，已保留在队列中。", ModMain.HintType.Blue);
             }
         }
-        if (_disposed) return null;
+        if (TurnViewDetached) return null;
         bool changed = false;
         try {
             var pending = await session.PendingSteeringIdsAsync(reclaim: finishing);
-            if (_disposed) return null;
+            if (TurnViewDetached) return null;
             foreach (var item in batch) {
                 if (item.Injection == null) { changed = true; continue; }
                 bool waiting = pending.Contains(item.Prompt.MessageId!);
@@ -139,7 +145,7 @@ internal sealed partial class GlassAgentChatView
                 (delivered ??= new()).Add((item.Caption, item.Attachments));
             }
         } catch (Exception) {
-            if (!finishing) return null;
+            if (TurnViewDetached || !finishing) return null;
             // Delivery is uncertain. Do not replay in this or a later model session.
             foreach (var item in _injections) {
                 item.Priority = false;

@@ -401,8 +401,7 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
     internal Task ClearAgentHistoryAsync()
     {
         if (_agentChatView != null) return _agentChatView.ClearAllHistoryAsync();
-        _history.ClearAll();
-        return Task.CompletedTask;
+        return _history.ClearAllAsync();
     }
     internal void AppendLaunchLog(string text) => _launchLog?.AppendText(text);
 

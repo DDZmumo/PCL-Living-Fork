@@ -64,7 +64,7 @@ internal static class MmcGtnhAcceptance {
         string fixture = Path.Combine(Path.GetTempPath(), "PclNativeFacade-" + Guid.NewGuid().ToString("N"));
         string nonce = Guid.NewGuid().ToString("N"); Directory.CreateDirectory(fixture); Program.ValidateRoot(fixture);
         File.WriteAllText(Path.Combine(caseRoot, "fixture-location.json"), JsonSerializer.Serialize(new { SchemaVersion = 1, Root = fixture, CaseRoot = caseRoot, Nonce = nonce, Keep = true }));
-        string output = Path.Combine(fixture, "output"); Native.Call(typeof(Program), "CopyOutput", null, AppContext.BaseDirectory, output);
+        string output = Path.Combine(fixture, "output"); Program.CopyOutput(AppContext.BaseDirectory, output);
         var start = new ProcessStartInfo(Path.Combine(output, Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location) + ".exe")) {
             UseShellExecute = false, WorkingDirectory = fixture, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
