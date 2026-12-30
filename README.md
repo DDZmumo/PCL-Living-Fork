@@ -35,7 +35,9 @@
 [CNB 国内镜像](https://cnb.cool/ddzmumo/PCL-Living-Fork/-/releases) ·
 [历史版本](https://github.com/DDZmumo/PCL-Living-Fork/releases) ·
 [问题反馈](https://github.com/DDZmumo/PCL-Living-Fork/issues/new/choose) ·
-[加入 QQ 群](https://qm.qq.com/q/MX1RivlHeE)
+[加入 QQ 群](https://qm.qq.com/q/MX1RivlHeE)<br>
+[Code signing policy · 代码签名政策](https://pcllf.ddzmumo.top/code-signing/) ·
+[Privacy policy · 隐私政策](https://pcllf.ddzmumo.top/privacy/)
 
 </div>
 
@@ -183,6 +185,12 @@ dotnet restore .\PCL-Living-Fork.Modern.slnx
 - 源码不含实际 Client ID / API Key，本地可通过环境变量 `PCL_MS_CLIENT_ID`、`PCL_CURSEFORGE_API_KEY` 在构建时加密嵌入。
 - 地图/投影所需的原生与区块生成组件已随仓库预置嵌入，常规编译无需 Zig / VC++ / JDK 工具链；本地回归检查入口为 `python scripts/Test-LocalCi.py`。
 - 更多工程文档：[现代构建与测试](docs/BUILDING_MODERN.md) · [Core 与 WPF 架构边界](docs/ARCHITECTURE.md) · [WPF 工作台设计](docs/GLASS_UI.md) · [模组依赖检查](docs/MOD_DEPENDENCY_CHECKS.md) · [离线皮肤库](docs/SKIN_LIBRARY_BACKEND.md) · [公开发布约定](docs/PUBLISHING.md) · [外观与更新通道](docs/theme-and-update-channels.md)
+
+## Code signing policy · 代码签名与隐私
+
+[代码签名政策](docs/CODE_SIGNING.md)说明审批人员、签名范围和核验方式。正式签名仍在申请中，已完成的测试签名仅用于验证构建流程。请以各版本的发布说明和文件签名为准。
+
+下载前请阅读[隐私政策](docs/PRIVACY.md)。自动检查更新和启动前模组依赖检查默认开启，可分别在「设置 → 更新」和启动选项中关闭。隐私问题请联系 [ddzmumo@qq.com](mailto:ddzmumo@qq.com)，请勿在公开 Issue 中提交令牌或未经处理的私人日志。
 
 ## 来源与许可
 
