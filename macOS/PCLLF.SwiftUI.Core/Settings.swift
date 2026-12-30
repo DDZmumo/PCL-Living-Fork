@@ -55,6 +55,14 @@ struct SettingsPage:View {
                 Toggle("面板磨砂",isOn:transparencyDisabled ? .constant(false):$store.settings.material)
                     .labelsHidden().toggleStyle(GlassSwitch()).disabled(transparencyDisabled)
             }
+            if WorkbenchStyle.supportsLiquidGlass {
+                Divider()
+                SettingsRow(title:"液态玻璃",note:transparencyDisabled ? "当前视觉或系统设置已暂停透明效果。" :
+                    (store.settings.material ? "为侧栏、启动按钮和浮动工具栏使用 macOS 原生玻璃效果。":"请先开启面板磨砂。")) {
+                    Toggle("液态玻璃",isOn:style.glass ? store.optionalSetting(\.liquidGlass,true):.constant(false))
+                        .labelsHidden().toggleStyle(GlassSwitch()).disabled(!style.glass)
+                }
+            }
         }
         SettingsGroup(title:"选中颜色") {
             VisualColorPicker(selection:$store.settings.selectionTone).disabled(contrast == .increased)

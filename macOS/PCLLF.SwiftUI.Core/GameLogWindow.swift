@@ -132,7 +132,8 @@ struct GameLogView:View {
     private var style:WorkbenchStyle {
         let effects = store.settings.visualPreset != .performance && contrast != .increased
         return WorkbenchStyle(dark:dark,glass:effects && store.settings.material && !solid,
-                              motion:effects && !reduced && store.settings.effects,strength:store.settings.transparency)
+                              motion:effects && !reduced && store.settings.effects,strength:store.settings.transparency,
+                              wantsLiquidGlass:store.settings.liquidGlass != false)
     }
     private var title:String {store.running ?? store.lastRun?.id ?? store.current?.id ?? ""}
     private var live:Bool {store.gamePID != nil && store.running != nil}

@@ -70,9 +70,17 @@ struct HomePanel:View {
                             .contentTransition(.opacity)
                     }
                     .frame(width:190,height:48)
-                    .foregroundStyle(style.dark ? Color(white:0.09):.white)
-                    .background(style.dark ? Color(white:0.93):Color(white:0.14),
-                                in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                    .foregroundStyle(style.dark && !style.liquidGlass ? Color(white:0.09):.white)
+                    .background {
+                        if style.liquidGlass {
+                            let blue = Color(red:0.02,green:0.335,blue:0.73)
+                            WorkbenchGlass(radius:24,tint:blue.opacity(style.dark ? 0.78:0.89),
+                                           interactive:style.motion && store.homeAction != .scan)
+                        } else {
+                            RoundedRectangle(cornerRadius:12,style:.continuous)
+                                .fill(style.dark ? Color(white:0.93):Color(white:0.14))
+                        }
+                    }
                     .opacity(hovering ? 0.86:1)
                 }.buttonStyle(Feedback()).onHover{hovering = $0}
                     .guideAnchor(.launch)

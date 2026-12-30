@@ -54,6 +54,7 @@ struct Preferences: Codable, Equatable {
     var javaImports:[String]?
     var theme = Theme.dark
     var material = true
+    var liquidGlass:Bool?
     var effects = true
     var expanded = false
     var hiddenNavigation:Set<String>?

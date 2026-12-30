@@ -209,6 +209,13 @@ import SwiftUI
         store.sample(items)
         try require(store.homeAction == .play,"可启动实例主操作")
         try await capture("home")
+        if WorkbenchStyle.supportsLiquidGlass {
+            store.settings.liquidGlass = false
+            try await capture("home-frosted")
+            store.settings.liquidGlass = true
+            try await capture("home-liquid")
+            try require(store.nav.page == .home && store.homeAction == .play,"切换玻璃样式保留当前实例和操作")
+        }
         store.settings.homeContent=HomeConfiguration(source:.preset)
         try await capture("homepage")
         store.settings.homeContent=nil

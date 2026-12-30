@@ -148,6 +148,14 @@ import SwiftUI
         try verify(WallpaperPalette.rail(settings:preferences,dark:true,picture:poster) == nil,"零染色强度")
         let bounds = CGSize(width:480,height:300)
         let normal=WorkbenchStyle(dark:true,glass:true,motion:true,strength:0.85)
+        let solid=WorkbenchStyle(dark:true,glass:false,motion:false,strength:0.85,wantsLiquidGlass:true)
+        var native=normal
+        native.wantsLiquidGlass=true
+        try verify(!normal.liquidGlass && !solid.liquidGlass && solid.backdropDensity==1,
+                   "关闭材质时保持不透明，原有磨砂可单独使用")
+        try verify(native.liquidGlass == WorkbenchStyle.supportsLiquidGlass,"仅支持的系统开启液态玻璃")
+        let still=WorkbenchStyle(dark:true,glass:true,motion:false,strength:0.85,wantsLiquidGlass:true)
+        try verify(still.liquidGlass == native.liquidGlass,"减少动态效果不改变材质偏好")
         try verify(WallpaperPalette.rail(settings:Preferences(),dark:true,picture:nil)==nil,"未设置壁纸时没有取色来源")
         try verify(WallpaperScene.selected(Preferences(),image:poster,size:bounds,style:normal)==nil,"清除后不保留上次壁纸")
         var customized=Preferences()

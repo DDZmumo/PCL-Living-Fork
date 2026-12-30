@@ -116,15 +116,20 @@ struct SelectionDock:View {
         }
         .foregroundStyle(style.ink)
         .background {
-            ZStack {
-                SceneFrost()
-                style.paper.opacity(style.glass ? (style.dark ? 0.48:0.6)*style.strength+0.22:1)
-            }.clipShape(shape).allowsHitTesting(false)
+            if style.liquidGlass {
+                WorkbenchGlass(radius:22).allowsHitTesting(false)
+            } else {
+                ZStack {
+                    SceneFrost()
+                    style.paper.opacity(style.glass ? (style.dark ? 0.48:0.6)*style.strength+0.22:1)
+                }.clipShape(shape)
+                .overlay(shape.strokeBorder(LinearGradient(colors:[
+                    style.ink.opacity(style.dark ? 0.33:0.13),style.ink.opacity(style.dark ? 0.15:0.22)
+                ],startPoint:.top,endPoint:.bottom)))
+                .allowsHitTesting(false)
+            }
         }
-        .overlay(shape.strokeBorder(LinearGradient(colors:[
-            style.ink.opacity(style.dark ? 0.33:0.13),style.ink.opacity(style.dark ? 0.15:0.22)
-        ],startPoint:.top,endPoint:.bottom)).allowsHitTesting(false))
-        .shadow(color:.black.opacity(0.19),radius:12,y:7)
+        .shadow(color:.black.opacity(style.liquidGlass ? 0:0.19),radius:12,y:7)
         .accessibilityElement(children:.contain)
     }
 }

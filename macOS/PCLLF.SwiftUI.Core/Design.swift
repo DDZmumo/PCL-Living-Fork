@@ -7,6 +7,14 @@ struct WorkbenchStyle {
     let glass:Bool
     let motion:Bool
     let strength:Double
+    var wantsLiquidGlass = false
+    static var supportsLiquidGlass:Bool {
+        #if compiler(>=6.2) && canImport(SwiftUI, _version: 7.0)
+        if #available(macOS 26.0,*) {return true}
+        #endif
+        return false
+    }
+    var liquidGlass:Bool {glass && wantsLiquidGlass && Self.supportsLiquidGlass}
     var ink:Color {dark ? Color(white:0.957) : Color(red:0.125,green:0.169,blue:0.227)}
     // GlassTheme.Main, GlassLauncherView.ApplyPalette and ApplySidebarTint.
     var paper:Color {dark ? Color(white:24.0/255):Color(red:241.0/255,green:243.0/255,blue:246.0/255)}
@@ -15,6 +23,7 @@ struct WorkbenchStyle {
     var backdropDensity:Double {
         guard glass else {return 1}
         let level=min(1,max(0,strength)),low=max(0,1-2*level)
+        if liquidGlass {return (dark ? 0.34:0.26) + 0.34*level}
         return dark ? 0.83+0.02*level-0.11*low:0.70+0.04*level-0.10*low
     }
     var selectionTone:SelectionTone?
@@ -105,17 +114,50 @@ struct Vibrancy:NSViewRepresentable {
     }
 }
 
+// Only the backdrop changes with the material. Keep the controls in their
+// original hierarchy for AppKit hit testing and SwiftUI focus retention.
+struct WorkbenchGlass:View {
+    @Environment(\.workbench) private var style
+    let radius:CGFloat
+    var tint:Color?
+    var interactive = false
+    var body:some View {
+        #if compiler(>=6.2) && canImport(SwiftUI, _version: 7.0)
+        if #available(macOS 26.0,*) {
+            let shape = RoundedRectangle(cornerRadius:radius,style:.continuous)
+            // Apply color to the shape separately. Glass.tint can erase
+            // surrounding layers when AppKit caches a clipped SwiftUI view.
+            shape.fill(tint ?? .clear)
+                .glassEffect(.regular.interactive(interactive),in:shape)
+                .overlay {
+                    // Keep a visible edge when the window is inactive.
+                    shape.strokeBorder(LinearGradient(colors:[.white.opacity(style.dark ? 0.25:0.8),
+                        style.ink.opacity(0.06),style.ink.opacity(0.14)],
+                        startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:0.8)
+                }
+        }
+        #else
+        EmptyView()
+        #endif
+    }
+}
+
 private struct Frosted:ViewModifier {
     @Environment(\.wallpaperScene) private var scene
     @Environment(\.workbench) private var style
     let rail:Bool
+    let navigation:Bool
     let radius:CGFloat
     func body(content:Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius:radius,style:.continuous)
+        let liquid = (rail || navigation) && style.liquidGlass
+        let corners = liquid ? max(radius,18):radius
+        let shape = RoundedRectangle(cornerRadius:corners,style:.continuous)
         content.background {
             ZStack {
-                if rail {
-                    if style.glass {Vibrancy(material:.sidebar,dark:style.dark)}
+                if rail && style.glass {Vibrancy(material:.sidebar,dark:style.dark)}
+                if liquid {
+                    WorkbenchGlass(radius:corners,tint:style.railTint?.opacity(0.35))
+                } else if rail {
                     style.rail.opacity(!style.glass ? 1:style.railTint == nil ? 0.48:0.94)
                 } else if scene == nil {
                     // The window already supplies the desktop material.
@@ -127,11 +169,13 @@ private struct Frosted:ViewModifier {
                 }
             }.allowsHitTesting(false)
         }.clipShape(shape)
-        .overlay(shape.strokeBorder(style.border,lineWidth:1).allowsHitTesting(false))
+        .overlay {if !liquid {shape.strokeBorder(style.border,lineWidth:1).allowsHitTesting(false)}}
     }
 }
 extension View {
-    func frosted(rail:Bool = false,radius:CGFloat = 12) -> some View {modifier(Frosted(rail:rail,radius:radius))}
+    func frosted(rail:Bool = false,navigation:Bool = false,radius:CGFloat = 12) -> some View {
+        modifier(Frosted(rail:rail,navigation:navigation,radius:radius))
+    }
 }
 
 struct Feedback:ButtonStyle {

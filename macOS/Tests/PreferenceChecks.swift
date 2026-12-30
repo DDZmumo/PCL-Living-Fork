@@ -12,6 +12,7 @@ import Foundation
         let profile=ProfileStorage(directory:base)
         var prefs=Preferences()
         prefs.theme = .light
+        prefs.liquidGlass = false
         prefs.transfers=TransferPreferences(files:.official,catalog:.mirror,threads:4,speed:21)
         prefs.defaultJava="/not-shared/JDK"
         prefs.playerID="not-shared-account"
@@ -39,6 +40,8 @@ import Foundation
         try profile.save(local)
         try check((try? SettingsPreview.read(alias,current:local)) == nil,"设置文件拒绝链接")
         let plan=try SettingsPreview.read(url,current:local)
+        try check(local.liquidGlass == nil && plan.names.contains("液态玻璃") && plan.after.liquidGlass == false,
+                  "旧设置保留系统默认，新设置可导入关闭液态玻璃的选择")
         try check(plan.names.contains("外观主题") && plan.names.contains("下载源和限速") && plan.after.theme == .light &&
                   plan.after.transfers?.threads==4 && plan.after.resourceNaming==4,"设置差异预览")
         try check((try profile.load()) == local && plan.after.playerID==local.playerID &&
@@ -116,12 +119,13 @@ import Foundation
         try check((try approvals.read())==LaunchFields() && store.settings.width==Preferences().width &&
                   store.settings.language==before.language && store.settings.transfers==before.transfers,"启动页重置仅清除全局启动项")
         store.settings.effects=false
+        store.settings.liquidGlass=false
         store.settings.fastLaunch=true
         store.settings.worldPolicy=PointPolicy()
         store.settings.debugMode=true
         for page in [SettingsPane.resources,.backup,.general,.appearance,.experiments] {try store.resetPage(page)}
         try check(store.settings.cache == nil && store.settings.debugMode == nil && store.settings.worldPolicy == nil &&
-                  store.settings.effects && store.settings.fastLaunch == nil && store.settings.transfers == nil &&
+                  store.settings.effects && store.settings.liquidGlass == nil && store.settings.fastLaunch == nil && store.settings.transfers == nil &&
                   store.settings.playerID==before.playerID && store.settings.overrides==before.overrides &&
                   store.settings.gameRoot==before.gameRoot,"六页重置保留账号、实例和本机目录")
         try check((try? store.resetPage(.storage)) == nil,"不提供重置游戏目录的入口")

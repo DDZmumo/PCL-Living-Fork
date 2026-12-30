@@ -14,7 +14,7 @@ struct SettingsPreview:Identifiable {
     let names:[String]
     private static let keys=[
         "theme":"外观主题","visualPreset":"视觉效果","effects":"界面动画","expanded":"展开侧栏",
-        "skipWindowMotion":"窗口动效","transparency":"面板不透明度","material":"面板磨砂",
+        "skipWindowMotion":"窗口动效","transparency":"面板不透明度","material":"面板磨砂","liquidGlass":"液态玻璃",
         "selectionTone":"选中颜色","pictureOpacity":"背景不透明度","pictureBlur":"背景模糊","pictureFit":"背景布局",
         "gameWindowSize":"游戏窗口模式","width":"窗口宽度","height":"窗口高度","memory":"内存",
         "launcherVisibility":"启动器可见性","openLog":"启动日志","checkDependencies":"模组检查",

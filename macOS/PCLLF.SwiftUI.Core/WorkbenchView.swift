@@ -21,6 +21,7 @@ struct WorkbenchView:View {
         WorkbenchStyle(dark:dark, glass:store.settings.material && store.settings.visualPreset != .performance && !reduceTransparency && contrast != .increased,
                        motion:store.settings.effects && store.settings.visualPreset != .performance && !reduceMotion && contrast != .increased,
                        strength:store.settings.transparency,
+                       wantsLiquidGlass:store.settings.liquidGlass != false,
                        selectionTone:contrast == .increased ? nil:(tonePreview ?? store.settings.selectionTone),
                        railTint:contrast == .increased ? nil:WallpaperPalette.rail(settings:store.settings,dark:dark,picture:video?.poster ?? customPicture))
     }
@@ -59,7 +60,7 @@ struct WorkbenchView:View {
         .frame(minWidth:950,minHeight:560)
         .background(Color.clear)
         .animation(palette.motion ? WorkbenchMotion.side:nil,value:store.nav.accountsVisible)
-        .overlay(alignment:.topTrailing) {chrome}
+        .overlay(alignment:.topTrailing) {chrome(palette)}
         .disabled(store.panel != nil || store.updatingApplication)
         .accessibilityHidden(store.panel != nil)
         .overlay {
@@ -130,16 +131,21 @@ struct WorkbenchView:View {
             if !Task.isCancelled {customPicture = bytes.flatMap(NSImage.init(data:))}
         }
     }
-    private var chrome:some View {
+    private func chrome(_ style:WorkbenchStyle)->some View {
         WindowControls(dark:dark,motion:style.motion) {store.settings.theme = dark ? .light:.dark}
             .frame(width:128,height:48)
             .background {
-                ZStack {
-                    if style.glass {Rectangle().fill(.ultraThinMaterial)}
-                    style.rail.opacity(style.glass ? 0.72:1)
-                }.clipShape(RoundedRectangle(cornerRadius:12))
+                if style.liquidGlass {
+                    WorkbenchGlass(radius:24).allowsHitTesting(false)
+                } else {
+                    ZStack {
+                        if style.glass {Rectangle().fill(.ultraThinMaterial)}
+                        style.rail.opacity(style.glass ? 0.72:1)
+                    }.clipShape(RoundedRectangle(cornerRadius:12))
+                        .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(style.border))
+                        .allowsHitTesting(false)
+                }
             }
-            .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(style.border).allowsHitTesting(false))
     }
 
 }
@@ -155,8 +161,18 @@ private struct NavigationRail:View {
             // first, then fits the six navigation rows to the available space.
             let fixed:CGFloat = (wide ? 116:64) + 12 + 79 + 8 + 42 + 8
             let rowGap = min(10,max(0,(bounds.size.height-fixed-6*42)/5))
-            rail(spacing:rowGap).frame(width:bounds.size.width,height:bounds.size.height)
+            groupedRail(spacing:rowGap).frame(width:bounds.size.width,height:bounds.size.height)
         }
+    }
+    @ViewBuilder private func groupedRail(spacing:CGFloat)->some View {
+        #if compiler(>=6.2) && canImport(SwiftUI, _version: 7.0)
+        if #available(macOS 26.0,*) {
+            // Render both panes together while preserving the 12 pt gap.
+            GlassEffectContainer(spacing:6) {rail(spacing:spacing)}
+        } else {rail(spacing:spacing)}
+        #else
+        rail(spacing:spacing)
+        #endif
     }
     private func rail(spacing:CGFloat)->some View {
         VStack(spacing:12) {
@@ -209,10 +225,10 @@ private struct RailButton:View {
             }.frame(maxWidth:.infinity,minHeight:42)
             .background {
                 if active {
-                    RoundedRectangle(cornerRadius:9,style:.continuous)
+                    RoundedRectangle(cornerRadius:style.liquidGlass ? 16:9,style:.continuous)
                         .fill(style.selection).matchedGeometryEffect(id:"tab",in:selection)
                 } else if hovered {
-                    RoundedRectangle(cornerRadius:9,style:.continuous).fill(style.ink.opacity(0.07))
+                    RoundedRectangle(cornerRadius:style.liquidGlass ? 16:9,style:.continuous).fill(style.ink.opacity(0.07))
                 }
             }
         }.buttonStyle(Feedback()).help(title).accessibilityLabel(title)
@@ -256,7 +272,7 @@ private struct Workspace:View {
                             if page == .tools(.tasks) {TaskMeter()}
                             else {Sidebar(page:page)}
                         }.id(page.sidebarID)
-                            .frame(width:side).frosted()
+                            .frame(width:side).frosted(navigation:true)
                             .transition(transition)
                     }.frame(width:side).padding(.leading,inset).padding(.vertical,inset)
                     VStack(alignment:.leading,spacing:0) {

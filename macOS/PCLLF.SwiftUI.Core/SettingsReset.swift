@@ -33,7 +33,7 @@ extension Preferences {
         case .backup:
             historyPolicy=nil; worldPolicy=nil
         case .appearance:
-            theme=defaults.theme; material=defaults.material; transparency=defaults.transparency
+            theme=defaults.theme; material=defaults.material; liquidGlass=nil; transparency=defaults.transparency
             effects=defaults.effects; expanded=defaults.expanded; wallpaper=defaults.wallpaper
             selectionTone=nil; visualPreset=nil; skipWindowMotion=nil; wallpaperEffects=nil
             pictureFit=nil; pictureOpacity=nil; pictureBlur=nil; videoWallpaper=nil; videoPaused=nil
