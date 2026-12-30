@@ -267,7 +267,7 @@ public sealed partial class WorkspaceHost
             pane.Children.Clear();
             pane.Children.Add(pages[index]);
             for (int i = 0; i < tabButtons.Count; i++)
-                tabButtons[i].Classes.Set("activeAgentTab", i == index);
+                tabButtons[i].Classes.Set("activeSegment", i == index);
             viewer.Offset = default;
             var pose = new Pose(pages[index]);
             var motion = new Motion(pages[index], 0, .32, .93, t => pose.Apply(t, (1 - t) * 16));

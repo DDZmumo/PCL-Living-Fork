@@ -23,7 +23,7 @@ public sealed partial class WorkspaceHost
         return new Image { Width = size, Height = size, Source = bitmap, Stretch = Stretch.UniformToFill };
     }
 
-    // The same artwork and stroked symbols used by modern/Main/Glass/GlassAboutPage.
+    // The same artwork and stroked symbols used by the shared WPF About view.
     private const string AboutHeart = "M10,17 L2.7,9.8 C-2,4.5 5,-1 10,4.2 C15,-1 22,4.5 17.3,9.8 Z";
     private const string AboutArrow = "M3,15 L15,3 M5,3 H15 V13";
     private const string AboutRefresh = "M17,8 A7.5,7.5 0 1 0 16.5,14 M17,2 V8 H11";
@@ -98,8 +98,8 @@ public sealed partial class WorkspaceHost
         row.Children.Add(name);
         if (person.Action?.Address is string url)
         {
-            var action = person == AboutContent.Author ? AboutCommand(person.Action.Caption, AboutHeart, () => Visit(url))
-                : Symbol(AboutArrow, person.Action.Caption, () => Visit(url));
+            var action = person == AboutContent.Author ? AboutCommand(person.Action.Caption, AboutHeart, () => OpenInformationSite(url))
+                : Symbol(AboutArrow, person.Action.Caption, () => OpenInformationSite(url));
             if (person != AboutContent.Author) action.Width = action.Height = 30;
             Grid.SetColumn(action, 2);
             row.Children.Add(action);
@@ -126,7 +126,7 @@ public sealed partial class WorkspaceHost
         name.Spacing = 4;
         var info = Stack(Leading(brand, name, 14), Text("基于 PCL 的第三方修改版", 13),
             Row(AboutCommand("检查更新", AboutRefresh, () => Go(Route.Updates), true),
-                AboutCommand(AboutContent.Repository.Caption, AboutArrow, () => Visit(Repository))));
+                AboutCommand(AboutContent.Repository.Caption, AboutArrow, () => OpenInformationSite(Repository))));
         var artwork = Skyline();
         var middle = new Grid { ColumnDefinitions = new("3*,2*") };
         middle.ColumnDefinitions[1].MaxWidth = 240;
@@ -192,7 +192,7 @@ public sealed partial class WorkspaceHost
         }
         Control[] ContentRows(IEnumerable<string> paragraphs, IEnumerable<AboutContent.Link> links) =>
             [.. paragraphs.Select(line => (Control)Text(line, 13)),
-                .. links.Where(l => l.Address?.StartsWith("https://") == true).Select(l => Btn(l.Caption, () => Visit(l.Address!)))];
+                .. links.Where(l => l.Address?.StartsWith("https://") == true).Select(l => Btn(l.Caption, () => OpenInformationSite(l.Address!)))];
         Disclosure("原项目鸣谢", AboutPeople, () => AboutContent.Credits.Select(c => CreditRow(c)).ToArray());
         Disclosure("项目说明", AboutInfo, () => ContentRows(AboutContent.ProjectText, AboutContent.ProjectLinks));
         Disclosure("隐私与法律", AboutPrivacy, () => ContentRows(AboutContent.LegalText, AboutContent.LegalLinks));

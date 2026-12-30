@@ -467,11 +467,7 @@ public sealed partial class WorkspaceHost
                     Row(Btn("实时日志", () => vm.LogVisible = true), Btn("上次启动", () => { raw = previous; Filter(); }),
                         Btn("打开目录", () => Open(Path.GetDirectoryName(last)!))));
                 break;
-            case Route.Links:
-                foreach (var (name, url) in new[] { ("PCL Living Fork", Repository), ("Minecraft", "https://www.minecraft.net/"),
-                    ("Modrinth", "https://modrinth.com/"), ("Fabric", "https://fabricmc.net/"), ("Terracotta", "https://github.com/burningtnt/Terracotta") })
-                    Add(Card(Pair(Caption(name, url), Btn("访问", () => Visit(url)))));
-                break;
+            case Route.Links: LinksPage(); break;
             case Route.About: AboutPage(); break;
         }
     }
