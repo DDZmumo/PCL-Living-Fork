@@ -12,8 +12,7 @@ public partial class PageSetupSystem : GlassWorkspacePage
 {
     private bool _bindingMode;
     private bool _threadWarningQueued;
-    private bool _multiPathReading;
-    private readonly DispatcherTimer _multiPathTimer;
+    private readonly DispatcherTimer _settingsRefreshTimer;
 
     public PageSetupSystem()
     {
@@ -33,18 +32,16 @@ public partial class PageSetupSystem : GlassWorkspacePage
         BtnSystemSettingExp.Click += (_, _) => ModMain.Hint(LauncherText.Get("该功能尚在开发中！"), Log: false);
         BtnSystemSettingImp.Click += (_, _) => ModMain.Hint(LauncherText.Get("该功能尚在开发中！"), Log: false);
         RefreshBackupRetention();
-        _multiPathTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(500) };
-        _multiPathTimer.Tick += (_, _) => { RefreshMultiPathLive(); RefreshLocalReuseLog(); };
-        RefreshMultiPathControls();
+        _settingsRefreshTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(500) };
+        _settingsRefreshTimer.Tick += (_, _) => RefreshLocalReuseLog();
         Loaded += (_, _) => {
             PanBack.ScrollToTop();
             Reload();
             RefreshBackupStorage();
-            _multiPathTimer.Start();
-            RefreshMultiPathLive();
+            _settingsRefreshTimer.Start();
             RefreshLocalReuseLog();
         };
-        Unloaded += (_, _) => _multiPathTimer.Stop();
+        Unloaded += (_, _) => _settingsRefreshTimer.Stop();
     }
 
     public void Reload()
@@ -55,7 +52,6 @@ public partial class PageSetupSystem : GlassWorkspacePage
             SettingService.RefreshSettings(this);
             RefreshModpackSwitch();
             RefreshBackupRetention();
-            RefreshMultiPathControls();
         }
         finally { ModAnimation.AniControlEnabled--; }
     }
@@ -86,10 +82,10 @@ public partial class PageSetupSystem : GlassWorkspacePage
     private FormMain.PageSubType? _section;
 
     private FrameworkElement[] SectionGroups(FormMain.PageSubType? section) => section switch {
-        FormMain.PageSubType.SetupDownload => new FrameworkElement[] { GroupDownload, GroupMultiPath, GroupCommunity },
+        FormMain.PageSubType.SetupDownload => new FrameworkElement[] { GroupDownload, GroupResourceReuse, GroupCommunity },
         FormMain.PageSubType.SetupBackup => new FrameworkElement[] { CardBackupSettings },
         FormMain.PageSubType.SetupSystem => new FrameworkElement[] { GroupAccessibility, GroupLauncher, CardDebug },
-        _ => new FrameworkElement[] { GroupDownload, GroupMultiPath, CardBackupSettings, GroupCommunity, GroupAccessibility, GroupLauncher, CardDebug }
+        _ => new FrameworkElement[] { GroupDownload, GroupResourceReuse, CardBackupSettings, GroupCommunity, GroupAccessibility, GroupLauncher, CardDebug }
     };
 
     /// <summary>Shows only the groups of <paramref name="section"/> (SetupDownload, SetupBackup or SetupSystem).</summary>
@@ -149,60 +145,6 @@ public partial class PageSetupSystem : GlassWorkspacePage
         var hint = new GlassPageResources.SliderDragHint(slider);
         hint.SetText(format((int)slider.Value));
         slider.ValueChanged += (_, _) => hint.SetText(format((int)slider.Value));
-    }
-
-    private void RefreshMultiPathControls()
-    {
-        _multiPathReading = true;
-        try
-        {
-            SelectByTag(ComboMultiPathShards, Settings.Get<int>(Ipv6SettingKeys.DownloadShards));
-            SelectByTag(ComboMultiPathTimeout, Settings.Get<int>(Ipv6SettingKeys.DownloadTimeout));
-        }
-        finally { _multiPathReading = false; }
-        static void SelectByTag(ComboBox combo, int value)
-        {
-            combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().FirstOrDefault(item => int.TryParse(item.Tag?.ToString(), out int tag) && tag == value) ?? combo.Items[0];
-        }
-    }
-
-    private void MultiPathOptionChanged(object sender, SelectionChangedEventArgs args)
-    {
-        if (_multiPathReading || !IsLoaded || sender is not ComboBox { SelectedItem: ComboBoxItem item } || !int.TryParse(item.Tag?.ToString(), out int value)) return;
-        Settings.Set(ReferenceEquals(sender, ComboMultiPathShards) ? Ipv6SettingKeys.DownloadShards : Ipv6SettingKeys.DownloadTimeout, value);
-    }
-
-    private async void MultiPathDiagnose_Click(object sender, RoutedEventArgs args)
-    {
-        if (!Uri.TryCreate(TextMultiPathDiagnosticUrl.Text.Trim(), UriKind.Absolute, out Uri? target) || target.Scheme is not ("http" or "https"))
-        { LabMultiPathDiagnostic.Text = "请输入有效的 HTTP 或 HTTPS 文件地址。"; return; }
-        BtnMultiPathDiagnose.IsEnabled = false; LabMultiPathDiagnostic.Text = "正在逐条绑定公网源并探测目标，请稍候…";
-        try
-        {
-            MultiPathDiagnosticReport report = await MultiPathNetworkDiagnostics.RunAsync(target, Ipv6SettingKeys.ReadDownloadOptions());
-            LabMultiPathDiagnostic.Text = report.Summary + Environment.NewLine + string.Join(Environment.NewLine,
-                report.Paths.Select(path => $"{(path.Reachable ? "可达" : "失败")} · {path.Family} {path.SourceAddress} · 延迟 {path.AverageLatencyMs:0.0} ms · 抖动 {path.JitterMs:0.0} ms · 成功 {path.Successes}/{path.Samples} · 评分 {path.Score:0.0}" + (path.Error is null ? "" : " · " + path.Error)));
-        }
-        catch (Exception error) { Logger.Warn(error, "多路径网络诊断失败"); LabMultiPathDiagnostic.Text = "诊断失败：" + error.Message; }
-        finally { BtnMultiPathDiagnose.IsEnabled = true; }
-    }
-
-    private void MultiPathNetworkDetails_Click(object sender, RoutedEventArgs args) => ModMain.FrmMain?.PageChange(FormMain.PageType.Other, FormMain.PageSubType.OtherIpv6);
-
-    private void RefreshMultiPathLive()
-    {
-        if (LabMultiPathLive is null) return;
-        SegmentedDownloadStatus status = Ipv6SegmentedDownloadService.Current;
-        string header = $"{status.Phase} · {status.Message}";
-        if (status.Phase == SegmentedDownloadPhase.Idle) { LabMultiPathLive.Text = header + "；当前没有多路径传输任务在运行。"; return; }
-        string sources = status.DistinctSources.Count == 0 ? "尚无已绑定路径" : string.Join(" / ", status.DistinctSources);
-        var lines = new System.Collections.Generic.List<string> {
-            header,
-            $"实际绑定 {status.DistinctSources.Count} 个不同公网源：{sources}；总速度 {status.BytesPerSecond / 1024d / 1024d:0.00} MiB/s；重试 {status.RetryCount} 次" + (status.DegradedSingleSource ? "；当前为同源多线程降级，不是多 IP 加速" : status.UsesMultiplePublicSources ? "；正在使用多 IP 多路径" : "")
-        };
-        foreach (SegmentedShardStatus shard in status.Shards ?? Array.Empty<SegmentedShardStatus>())
-            lines.Add($"分片 {shard.Index + 1}: {shard.SourceAddress} -> {(status.Source?.Authority ?? "目标")} · {shard.State} · {shard.BytesReceived}/{shard.Length} 字节 · {shard.BytesPerSecond / 1024d / 1024d:0.00} MiB/s · 尝试 {shard.Attempts} · 绑定={shard.SourceBound}" + (shard.LastError is null ? "" : " · " + shard.LastError));
-        LabMultiPathLive.Text = string.Join(Environment.NewLine, lines);
     }
 
     private void ClearLocalReuseLog_Click(object sender, RoutedEventArgs args) { LocalResourceReuseService.ClearReuseList(); RefreshLocalReuseLog(); }

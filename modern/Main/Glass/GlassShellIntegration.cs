@@ -48,7 +48,6 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     private string _wallpaperOptions = "";
     private string _navigationSignature = "";
     private (FormMain.PageType Route, FormMain.PageSubType Selection, int Options)? _staticSidebar;
-    private bool _linkIpv6Active;
     private ModMinecraft.McInstance? _sidebarInstance;
     private bool _attached, _disposed, _refreshing;
     private GlassAccountWorkspace? _accountWorkspace;
@@ -87,7 +86,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         return page is FormMain.PageType.Launch or FormMain.PageType.TaskManager or FormMain.PageType.Link or FormMain.PageType.ResourceDetail or FormMain.PageType.InstanceSelect ||
             IsBrowserRoute(page, subPage) || IsLocalResourceRoute(page, subPage) || IsJavaRoute(page, subPage, target.Additional) || IsWorkspaceRoute(page, subPage) ||
             page == FormMain.PageType.HelpDetail && target.Additional is object[] { Length: > 0 } args && args[0] is ModMain.HelpEntry ||
-            page == FormMain.PageType.Other && subPage is FormMain.PageSubType.OtherHelp or FormMain.PageSubType.OtherAbout or FormMain.PageSubType.OtherSchematics or FormMain.PageSubType.OtherWorldExplorer or FormMain.PageSubType.OtherLogs or FormMain.PageSubType.OtherAgent or FormMain.PageSubType.OtherPresets or FormMain.PageSubType.OtherTemplates or FormMain.PageSubType.OtherIpv6 ||
+            page == FormMain.PageType.Other && subPage is FormMain.PageSubType.OtherHelp or FormMain.PageSubType.OtherAbout or FormMain.PageSubType.OtherSchematics or FormMain.PageSubType.OtherWorldExplorer or FormMain.PageSubType.OtherLogs or FormMain.PageSubType.OtherAgent or FormMain.PageSubType.OtherPresets or FormMain.PageSubType.OtherTemplates ||
             page == FormMain.PageType.Setup && subPage is FormMain.PageSubType.SetupUpdate or FormMain.PageSubType.SetupUI;
     }
     internal void RequestPageRefresh() => QueuePageRefresh();
@@ -370,6 +369,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     private void OnStartupInterfaceShown() {
         RevealBackdrop();
         if (!_startupPreload) return;
+        View.TryPlayStartupRotationEasterEgg();
         // The guide's tour and greeting come first; the automatic dialogs wait until it is over.
         if (_onboarding is { IsRunning: true } guide) {
             guide.Finished += ReleaseStartupDialogs;
@@ -611,8 +611,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             View.SetPageContent(TaskManager);
             View.SetSidebarProgress(TaskManager.Metrics.HasActiveTasks ? TaskManager.Metrics.Progress : null);
         } else if (route.Page == FormMain.PageType.Link) {
-            if (_linkIpv6Active) { _ipv6Network ??= new GlassIpv6NetworkPage(); _ipv6Network.Open(); View.SetPageContent(_ipv6Network); }
-            else { TerracottaPage.Open(); View.SetPageContent(TerracottaPage); }
+            TerracottaPage.Open(); View.SetPageContent(TerracottaPage);
         } else if (IsBrowserRoute(route.Page, route.SubPage)) {
             OpenResourceBrowser(route.Page, route.SubPage);
         } else if (route.Page == FormMain.PageType.ResourceDetail) {
@@ -774,10 +773,10 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             folders ? GameFolderSidebar() :
             instance ? _owner.GlassInstanceNavigation.Sidebar() :
             more ? MoreSidebar() :
-            _owner.GlassPageCode == (int)FormMain.PageType.Link ? TerracottaPage.SidebarItems(SelectLinkMode, _linkIpv6Active) :
+            _owner.GlassPageCode == (int)FormMain.PageType.Link ? TerracottaPage.SidebarItems() :
             Array.Empty<GlassSidebarItem>();
         var sidebarInstance = instance ? LauncherInstanceContext.Instance : null;
-        string signature = route + ":" + (_linkIpv6Active ? "ipv6:" : "") + string.Join("|", items.Select(item =>
+        string signature = route + ":" + string.Join("|", items.Select(item =>
             item.Label + ":" + item.ToolTip + ":" + item.IsSelected + ":" + item.IsEnabled + ":" + item.IsHeader + ":" + item.Actions.Count));
         if (!ReferenceEquals(_sidebarInstance, sidebarInstance) || signature != _navigationSignature) {
             View.SetSidebar(items);
@@ -787,10 +786,6 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         _staticSidebar = staticSidebar;
     }
 
-    private void SelectLinkMode(bool ipv6) {
-        if (_linkIpv6Active == ipv6) return;
-        _linkIpv6Active = ipv6; _staticSidebar = null; _directPage = null; _owner.PageNameRefresh(); RequestPageRefresh();
-    }
 
     private static readonly (string Name, FormMain.PageType Route)[] HeaderRoutes = [
             ("NavDownload", FormMain.PageType.Download), ("NavFavorites", FormMain.PageType.Favorites),

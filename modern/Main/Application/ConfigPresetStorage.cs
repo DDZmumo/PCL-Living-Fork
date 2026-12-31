@@ -24,11 +24,23 @@ internal static class ConfigPresetStorage
 
     internal static string BackupPath(ModMinecraft.McInstance instance, string presetName) => Path.Combine(instance.PathIndie, "config-" + SafeName(presetName));
     internal static string ActivePath(ModMinecraft.McInstance instance) => Path.Combine(instance.PathIndie, "config");
+    internal const string MarkerFileName = "PCLLF.txt";
+
+    internal static void WriteMarker(string configFolder, string presetName) { Directory.CreateDirectory(configFolder); File.WriteAllText(Path.Combine(configFolder, MarkerFileName), presetName, new System.Text.UTF8Encoding(false)); }
+    internal static string? ReadMarker(string configFolder) { try { string file = Path.Combine(configFolder, MarkerFileName); return File.Exists(file) ? File.ReadAllText(file).Trim() : null; } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; } }
+    internal static string? FindByMarker(ModMinecraft.McInstance instance, string presetName, bool includeActive = true)
+    {
+        if (!Directory.Exists(instance.PathIndie)) return null;
+        return Directory.EnumerateDirectories(instance.PathIndie, "config*", SearchOption.TopDirectoryOnly)
+            .Where(folder => includeActive || !Path.GetFileName(folder).Equals("config", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(folder => string.Equals(ReadMarker(folder), presetName, StringComparison.Ordinal));
+    }
 
     internal static void Snapshot(ModMinecraft.McInstance instance, string presetName)
     {
         string source = ActivePath(instance); if (!Directory.Exists(source)) return;
         string target = BackupPath(instance, presetName); if (Path.GetFullPath(source).Equals(Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) return;
+        WriteMarker(source, presetName);
         string stage = target + ".snapshot-" + Guid.NewGuid().ToString("N")[..8];
         try
         {
@@ -49,42 +61,49 @@ internal static class ConfigPresetStorage
     internal static void Switch(ModMinecraft.McInstance instance, string? previousPreset, string targetPreset)
     {
         if (!string.IsNullOrEmpty(previousPreset) && string.Equals(previousPreset, targetPreset, StringComparison.Ordinal)) return;
-        string active = ActivePath(instance), target = BackupPath(instance, targetPreset);
+        string active = ActivePath(instance);
         if (!string.IsNullOrEmpty(previousPreset)) Snapshot(instance, previousPreset!);
+        string? found = FindByMarker(instance, targetPreset, includeActive: false);
+        string target = found ?? BackupPath(instance, targetPreset);
+        if (Path.GetFullPath(target).Equals(Path.GetFullPath(active), StringComparison.OrdinalIgnoreCase)) { WriteMarker(active, targetPreset); return; }
         if (!Directory.Exists(target))
         {
             // First activation of a newly-created environment: start it from the currently active config and snapshot
             // that baseline under the new preset name. Later edits are saved back before every switch.
             if (Directory.Exists(active)) CopyDirectory(active, target);
             else Directory.CreateDirectory(target);
+            WriteMarker(target, targetPreset);
         }
-        if (!Directory.Exists(active)) { Directory.Move(target, active); return; }
+        if (!Directory.Exists(active)) { Directory.Move(target, active); WriteMarker(active, targetPreset); return; }
         string swap = active + ".switch-" + Guid.NewGuid().ToString("N")[..8];
         Directory.Move(active, swap);
         try { Directory.Move(target, active); }
         catch { if (!Directory.Exists(active) && Directory.Exists(swap)) Directory.Move(swap, active); throw; }
         TryDelete(swap);
+        WriteMarker(active, targetPreset);
         Logger.Info($"预设 Config 切换完成：{previousPreset ?? "(无)"} → {targetPreset}；非活动配置保存在 config-{SafeName(targetPreset)}。");
     }
 
     internal static void RenameBackup(ModMinecraft.McInstance instance, string oldName, string newName)
     {
-        string oldPath = BackupPath(instance, oldName), newPath = BackupPath(instance, newName);
+        string oldPath = FindByMarker(instance, oldName, includeActive: false) ?? BackupPath(instance, oldName), newPath = BackupPath(instance, newName);
+        if (string.Equals(ReadMarker(ActivePath(instance)), oldName, StringComparison.Ordinal)) WriteMarker(ActivePath(instance), newName);
         if (!Directory.Exists(oldPath) || Path.GetFullPath(oldPath).Equals(Path.GetFullPath(newPath), StringComparison.OrdinalIgnoreCase)) return;
         if (Directory.Exists(newPath)) throw new IOException("目标预设的 Config 备份已存在，拒绝覆盖。");
         Directory.Move(oldPath, newPath);
+        WriteMarker(newPath, newName);
     }
 
     internal static void DuplicateBackup(ModMinecraft.McInstance instance, string sourceName, string copyName)
     {
-        string source = BackupPath(instance, sourceName); if (!Directory.Exists(source)) return;
+        string source = FindByMarker(instance, sourceName, includeActive: false) ?? BackupPath(instance, sourceName); if (!Directory.Exists(source)) return;
         string target = BackupPath(instance, copyName); if (Directory.Exists(target)) throw new IOException("复制目标的 Config 备份已存在。");
-        CopyDirectory(source, target);
+        CopyDirectory(source, target); WriteMarker(target, copyName);
     }
 
     internal static void RetireBackup(ModMinecraft.McInstance instance, string presetName)
     {
-        string source = BackupPath(instance, presetName); if (!Directory.Exists(source)) return;
+        string source = FindByMarker(instance, presetName, includeActive: false) ?? BackupPath(instance, presetName); if (!Directory.Exists(source)) return;
         string retired = source + ".deleted-" + DateTime.Now.ToString("yyyyMMddHHmmss");
         Directory.Move(source, retired);
         Logger.Info("删除预设时保留 Config 备份：" + retired);

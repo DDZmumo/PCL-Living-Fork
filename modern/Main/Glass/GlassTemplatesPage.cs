@@ -3,27 +3,25 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using Newtonsoft.Json;
-using PCLCS;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 
 namespace PCL;
 
-/// <summary>Local instance template library and installer hand-off. Beta.</summary>
+/// <summary>Instance templates are local .mrpack archives. Creating an instance delegates to ModpackInstall.</summary>
 internal sealed class GlassTemplatesPage : GlassWorkspacePage
 {
-    private readonly StackPanel _sections = new() { Margin = new Thickness(0, 10, 0, 18) };
-    private readonly OnboardingBackend _backend = new();
-    private string? _editingId;
-    private bool _busy;
+    private readonly StackPanel _sections = new() { Margin = new Thickness(0, 10, 0, 20) };
+    private string? _selectedId;
+    private bool _remoteIndex = true, _includeSaves, _busy;
     private string _status = "";
-    private TextBlock? _statusText;
 
     internal GlassTemplatesPage()
     {
@@ -35,227 +33,65 @@ internal sealed class GlassTemplatesPage : GlassWorkspacePage
 
     private void Refresh()
     {
-        _sections.Children.Clear(); _statusText = null;
-        _sections.Children.Add(GlassDialogControls.Notice(
-            "Beta：模板实例保存的是创建配方，不是正在运行的实例。创建出的实例完全独立，之后修改它不会回写模板；模板也不会跟随实例变化。", DialogTone.Information));
-        IReadOnlyList<InstanceTemplate> templates;
-        try { templates = TemplateInstanceService.List(); }
-        catch (Exception error) { Fail(error, "读取模板失败"); return; }
-        InstanceTemplate? editing = templates.FirstOrDefault(item => item.Id == _editingId);
-        if (_editingId is not null && editing is null) _editingId = null;
-
-        if (_busy || _status.Length > 0)
-        {
-            var status = GlassSettingRows.Group(_sections, LauncherText.Get("创建实例进度 · Beta"));
-            _statusText = Theme.Text(_status.Length == 0 ? "正在准备…" : _status);
-            _statusText.TextWrapping = TextWrapping.Wrap;
-            GlassSettingRows.Row(status, LauncherText.Get("当前状态"), _statusText.Text, null, wide: true).AddBelow(_statusText);
-            if (_busy) GlassSettingRows.Row(status, LauncherText.Get("安装任务"), LauncherText.Get("游戏安装沿用现有下载任务系统；请等待完成，不要同时启动同一实例。"), null);
-        }
-
-        var library = GlassSettingRows.Group(_sections, LauncherText.Get("模板库 · Beta"));
+        _sections.Children.Clear();
+        _sections.Children.Add(GlassDialogControls.Notice("实例模板使用标准 Modrinth .mrpack（ZIP）保存：根目录必须包含 formatVersion=1 的 modrinth.index.json，可从 CDN 下载的资源记录精确版本、SHA-1/SHA-512、下载地址与文件大小，其余本地文件和配置放在 overrides/。创建实例直接调用现有整合包导入器。", DialogTone.Information));
+        var actions = new UniformGrid { Columns = 2, Margin = new Thickness(0, 12, 0, 4) };
+        Button create = GlassControls.Command("创建模板", () => _ = CreateTemplateAsync(), GlassControls.Tone.Primary); create.Height = 68; create.FontSize = 17; create.Margin = new Thickness(0, 0, 8, 0); actions.Children.Add(create);
+        Button choose = GlassControls.Command("选取模板创建实例", () => { _status = "请在分隔线下方选择一个已有模板。"; Refresh(); }, GlassControls.Tone.Normal); choose.Height = 68; choose.FontSize = 17; choose.Margin = new Thickness(8, 0, 0, 0); actions.Children.Add(choose);
+        _sections.Children.Add(actions);
+        _sections.Children.Add(new Border { Height = 1, Margin = new Thickness(0, 18, 0, 16), Background = (System.Windows.Media.Brush)Resources["GlassPresentationSeparator"] });
+        IReadOnlyList<MrpackTemplateInfo> templates;
+        try { templates = MrpackTemplateService.List(); } catch (Exception error) { Logger.Warn(error, "读取实例模板失败"); templates = Array.Empty<MrpackTemplateInfo>(); _status = error.Message; }
         if (templates.Count == 0)
-            GlassSettingRows.Row(library, LauncherText.Get("还没有模板"), LauncherText.Get("可以在下方从零创建，也可以先选择游戏实例，再把当前配置保存为模板。"), null);
-        foreach (InstanceTemplate template in templates)
         {
-            string mods = template.Mods.Count == 0 ? "无预装模组" : $"预装模组 {template.Mods.Count} 项";
-            string memory = template.DefaultMemoryMb is { } mb ? mb + " MB" : "跟随默认内存";
-            string loader = template.Loader + (template.LoaderVersion.Length > 0 ? " " + template.LoaderVersion : "");
-            string summary = $"Minecraft {template.GameVersion} · {loader} · {memory} · {mods}" + (template.Description.Length > 0 ? " · " + template.Description : "");
-            var row = GlassSettingRows.Row(library, template.Name, summary, GlassControls.Command("编辑", () => { _editingId = template.Id; Refresh(); }, GlassControls.Tone.Normal, GlassControls.Size.Compact));
-            var actions = new WrapPanel();
-            void Action(string label, Action run, GlassControls.Tone tone = GlassControls.Tone.Normal)
-            { var button = GlassControls.Command(label, run, tone, GlassControls.Size.Compact); button.Margin = new Thickness(0, 0, 7, 6); actions.Children.Add(button); }
-            Action("按此模板创建", () => { _editingId = template.Id; Refresh(); });
-            Action("复制", () => Act(() => { InstanceTemplate copy = TemplateInstanceService.Duplicate(template.Id); _editingId = copy.Id; ModMain.Hint("已复制模板。", ModMain.HintType.Green); }, "复制模板失败"));
-            Action("删除", () => Act(() =>
-            {
-                if (ModMain.MyMsgBox($"删除模板“{template.Name}”？已创建的普通实例不受影响。", "删除模板", "删除", "取消", IsWarn: true) != 1) return;
-                TemplateInstanceService.Delete(template.Id); ModMain.Hint("已删除模板。", ModMain.HintType.Green);
-            }, "删除模板失败"), GlassControls.Tone.Danger);
-            row.AddBelow(actions);
+            var empty = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 36, 0, 30) };
+            empty.Children.Add(new TextBlock { Text = "还没有实例模板", FontSize = 19, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Foreground = (System.Windows.Media.Brush)Resources["GlassPresentationText"] });
+            empty.Children.Add(new TextBlock { Text = _busy ? "正在收集当前实例并生成 .mrpack…" : (_status.Length > 0 ? _status : "点击上方“创建模板”，从当前实例的游戏版本、加载器与资源生成符合规范的压缩包。"), Margin = new Thickness(0, 8, 0, 0), Opacity = .72, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Foreground = (System.Windows.Media.Brush)Resources["GlassPresentationSecondary"] });
+            _sections.Children.Add(empty); return;
         }
-
-        BuildEditor(editing, templates.Count == 0);
+        if (_selectedId is null || templates.All(item => item.Id != _selectedId)) _selectedId = templates[0].Id;
+        var list = GlassSettingRows.Group(_sections, $"已有模板（{templates.Count}）");
+        if (_busy || _status.Length > 0) GlassSettingRows.Row(list, _busy ? "正在生成 .mrpack…" : "状态", _status, null, wide: true);
+        foreach (MrpackTemplateInfo item in templates)
+        {
+            string deps = $"Minecraft {item.GameVersion} · {item.Loader}" + (item.LoaderVersion.Length > 0 ? " " + item.LoaderVersion : "");
+            string counts = $"索引下载 {item.IndexedFiles.Count} 项 · overrides {item.OverrideFiles.Count} 项 · {item.ArchiveBytes / 1024d:0.0} KiB";
+            var row = GlassSettingRows.Row(list, item.Name, deps + Environment.NewLine + (item.Summary.Length > 0 ? item.Summary + " · " : "") + counts,
+                GlassControls.Command(item.Id == _selectedId ? "已选择" : "选择模板", () => { _selectedId = item.Id; Refresh(); }, item.Id == _selectedId ? GlassControls.Tone.Primary : GlassControls.Tone.Normal));
+            var buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            Button launch = GlassControls.Command("从此模板创建实例", () => CreateInstance(item), GlassControls.Tone.Primary, GlassControls.Size.Compact); launch.Margin = new Thickness(0, 0, 8, 6); buttons.Children.Add(launch);
+            Button copy = GlassControls.Command("复制", () => Act(() => { MrpackTemplateInfo made = MrpackTemplateService.Duplicate(item.Id); _selectedId = made.Id; _status = $"已复制为“{made.Name}”。"; }, "复制模板失败"), GlassControls.Tone.Normal, GlassControls.Size.Compact); copy.Margin = new Thickness(0, 0, 8, 6); buttons.Children.Add(copy);
+            Button delete = GlassControls.Command("删除", () => Act(() => { if (ModMain.MyMsgBox($"删除实例模板“{item.Name}”？已创建的实例不受影响。", "删除模板", "删除", "取消", IsWarn: true) != 1) return; MrpackTemplateService.Delete(item.Id); _selectedId = null; _status = "已删除模板。"; }, "删除模板失败"), GlassControls.Tone.Danger, GlassControls.Size.Compact); delete.Margin = new Thickness(0, 0, 8, 6); buttons.Children.Add(delete);
+            row.AddBelow(buttons);
+        }
     }
 
-    private void BuildEditor(InstanceTemplate? editing, bool first)
+    private async Task CreateTemplateAsync()
     {
-        InstanceTemplate draft = editing ?? new InstanceTemplate { GameVersion = first ? "1.20.1" : "", Loader = first ? "Fabric" : "Vanilla" };
-        var group = GlassSettingRows.Group(_sections, editing is null ? "新建自定义模板 · Beta" : "编辑模板 · Beta");
-        var actions = new StackPanel { Orientation = Orientation.Horizontal };
-        var captureName = GlassDialogControls.TextBox(editing?.Name ?? ""); captureName.Width = 260; captureName.Margin = new Thickness(0, 0, 8, 0); captureName.MaxLength = 50;
-        AutomationProperties.SetName(captureName, "从当前实例保存的模板名称");
-        actions.Children.Add(GlassDialogControls.WithPlaceholder(captureName, LauncherText.Get("从当前实例保存为模板…")));
-        Button capture = GlassControls.Command("保存当前配置为模板", null, GlassControls.Tone.Primary); capture.IsEnabled = !_busy;
-        capture.Click += (_, _) => Act(() =>
-        {
-            ModMinecraft.McInstance? instance = LauncherInstanceContext.Instance ?? ModMinecraft.McInstanceSelected;
-            if (instance is null) throw new InvalidOperationException("请先选择一个游戏实例。");
-            if (string.IsNullOrWhiteSpace(captureName.Text)) throw new ArgumentException("请填写模板名称。");
-            InstanceTemplate made = TemplateInstanceService.Create(TemplateInstanceService.Capture(instance, captureName.Text));
-            _editingId = made.Id; ModMain.Hint($"已把当前配置保存为模板“{made.Name}”。", ModMain.HintType.Green);
-        }, "保存模板失败");
-        actions.Children.Add(capture);
-        GlassSettingRows.Row(group, LauncherText.Get("从现有实例提取"), LauncherText.Get("记录游戏版本、加载器、内存、JVM 参数和当前启用的模组文件名。仅有文件名且未填写 Modrinth 项目标识的模组不会自动联网下载，可稍后编辑模板补充。"), null, wide: true).AddBelow(actions);
-
-        var name = GlassDialogControls.TextBox(draft.Name); name.MaxLength = 50;
-        GlassSettingRows.Row(group, LauncherText.Get("模板名称"), LauncherText.Get("例如：1.20.1 Fabric 测试模板。"), name);
-        var game = GlassDialogControls.TextBox(draft.GameVersion); game.MaxLength = 80;
-        GlassSettingRows.Row(group, LauncherText.Get("游戏版本"), LauncherText.Get("Minecraft 的版本标识，例如 1.20.1。"), game);
-        var loader = new ComboBox { Style = Theme.Style("GlassPresentationComboBox") };
-        foreach (string value in new[] { "Vanilla", "Fabric", "Forge", "NeoForge", "Quilt" }) loader.Items.Add(new ComboBoxItem { Content = value, Style = Theme.Style("GlassPresentationComboItem") });
-        loader.SelectedItem = loader.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Content, draft.Loader)) ?? loader.Items[0];
-        GlassSettingRows.Row(group, LauncherText.Get("加载器"), LauncherText.Get("Quilt 当前不能由安装后端自动安装，会在创建前明确拒绝；Fabric、Forge、NeoForge 使用现有安装器。"), loader);
-        var loaderVersion = GlassDialogControls.TextBox(draft.LoaderVersion); loaderVersion.MaxLength = 80;
-        GlassSettingRows.Row(group, LauncherText.Get("加载器版本"), LauncherText.Get("留空时使用现有下载后端为该游戏版本推荐的稳定版本。"), GlassDialogControls.WithPlaceholder(loaderVersion, "推荐版本"));
-        var memory = GlassDialogControls.TextBox(draft.DefaultMemoryMb?.ToString(CultureInfo.InvariantCulture) ?? ""); memory.MaxLength = 6;
-        GlassSettingRows.Row(group, LauncherText.Get("默认内存（MB）"), LauncherText.Get("可留空；128–131072。创建实例时写入其独立内存设置，不修改模板或原实例。"), GlassDialogControls.WithPlaceholder(memory, "跟随默认内存策略"));
-        var jvm = GlassDialogControls.TextBox(draft.DefaultJvmArguments); jvm.MaxLength = 4000;
-        var jvmRow = GlassSettingRows.Row(group, LauncherText.Get("默认 JVM 参数"), LauncherText.Get("只写入基于此模板创建的新实例。"), null, wide: true);
-        var jvmHost = GlassDialogControls.WithPlaceholder(jvm, LauncherText.Get("例如 -XX:+UseG1GC")); jvmHost.Margin = new Thickness(0, 6, 0, 2); jvmRow.AddBelow(jvmHost);
-        var description = GlassDialogControls.TextBox(draft.Description); description.MaxLength = 1000; description.AcceptsReturn = true; description.TextWrapping = TextWrapping.Wrap; description.MinHeight = 76;
-        var descRow = GlassSettingRows.Row(group, LauncherText.Get("模板描述"), LauncherText.Get("说明这个环境适用于什么测试；最多 1000 字符。"), null, wide: true);
-        var descHost = GlassDialogControls.WithPlaceholder(description, LauncherText.Get("可选描述")); descHost.Margin = new Thickness(0, 6, 0, 2); descRow.AddBelow(descHost);
-        string modsText = string.Join(Environment.NewLine, draft.Mods.Select(mod => $"{mod.Name}|{mod.ProjectId}|{mod.Version}"));
-        var mods = GlassDialogControls.TextBox(modsText); mods.AcceptsReturn = true; mods.TextWrapping = TextWrapping.NoWrap; mods.MinHeight = 100; mods.MaxLength = 20000;
-        var modsRow = GlassSettingRows.Row(group, LauncherText.Get("预装模组"), LauncherText.Get("每行一项：显示名称|Modrinth 项目标识|可选版本。例：Sodium|sodium|、Iris|iris|。项目标识留空时只保存名称，不会联网下载；创建时会先检查全部兼容性，再交给现有模组下载器。"), null, wide: true);
-        modsRow.AddBelow(mods);
-
-        var footer = new WrapPanel();
-        Button save = GlassControls.Command(editing is null ? "保存为新模板" : "保存模板修改", null, GlassControls.Tone.Primary); save.Margin = new Thickness(0, 0, 8, 8); save.IsEnabled = !_busy;
-        save.Click += (_, _) => Act(() =>
-        {
-            InstanceTemplate value = ReadEditor(name, game, loader, loaderVersion, memory, jvm, description, mods); value.Id = editing?.Id ?? "";
-            if (editing is null) _editingId = TemplateInstanceService.Create(value).Id; else TemplateInstanceService.Update(value);
-            ModMain.Hint("模板已保存在本机。", ModMain.HintType.Green);
-        }, "保存模板失败");
-        footer.Children.Add(save);
-        if (editing is not null)
-        {
-            var instanceName = GlassDialogControls.TextBox(editing.Name + " 实例"); instanceName.Width = 230; instanceName.Margin = new Thickness(0, 0, 8, 8); instanceName.MaxLength = 120;
-            AutomationProperties.SetName(instanceName, "新实例名称");
-            var wrapName = GlassDialogControls.WithPlaceholder(instanceName, LauncherText.Get("新实例名称")); wrapName.Margin = new Thickness(0, 0, 8, 8); footer.Children.Add(wrapName);
-            Button create = GlassControls.Command("创建实例并准备模组", null, GlassControls.Tone.Primary); create.Margin = new Thickness(0, 0, 8, 8); create.IsEnabled = !_busy;
-            create.Click += (_, _) => _ = CreateFromTemplateAsync(editing, instanceName.Text); footer.Children.Add(create);
-        }
-        GlassSettingRows.Row(group, LauncherText.Get("模板操作"), editing is null ? "保存后即可在模板库看到它。" : "创建会先下载并安装游戏/加载器，再设置独立内存与 JVM，最后预检并调用现有模组下载器。", null, wide: true).AddBelow(footer);
-    }
-
-    private InstanceTemplate ReadEditor(TextBox name, TextBox game, ComboBox loader, TextBox loaderVersion, TextBox memory, TextBox jvm, TextBox description, TextBox mods)
-    {
-        int? memoryMb = null;
-        if (!string.IsNullOrWhiteSpace(memory.Text))
-        {
-            if (!int.TryParse(memory.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int parsed)) throw new FormatException("默认内存必须是整数 MB，或留空。 ");
-            memoryMb = parsed;
-        }
-        var requirements = new List<TemplateModRequirement>();
-        foreach (string raw in mods.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
-        {
-            string line = raw.Trim(); if (line.Length == 0 || line.StartsWith('#')) continue;
-            string[] parts = line.Split('|');
-            if (parts.Length > 3) throw new FormatException("预装模组每行最多三个字段：名称|Modrinth 项目标识|可选版本。 ");
-            requirements.Add(new TemplateModRequirement { Name = parts[0].Trim(), ProjectId = parts.Length > 1 ? parts[1].Trim() : "", Version = parts.Length > 2 ? parts[2].Trim() : "", Source = "modrinth" });
-        }
-        return new InstanceTemplate { Name = name.Text, GameVersion = game.Text, Loader = (loader.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Vanilla", LoaderVersion = loaderVersion.Text, DefaultMemoryMb = memoryMb, DefaultJvmArguments = jvm.Text, Description = description.Text, Mods = requirements };
-    }
-
-    private async Task CreateFromTemplateAsync(InstanceTemplate template, string instanceName)
-    {
-        if (_busy) return;
-        instanceName = (instanceName ?? "").Trim();
-        string error = new ValidateFolderName().Validate(instanceName);
-        if (error.Length > 0) { _status = "实例名称无效：" + error; Refresh(); return; }
-        if (template.Loader == "Quilt") { _status = "当前下载后端不支持自动安装 Quilt，请改用 Fabric、Forge、NeoForge 或 Vanilla。"; Refresh(); return; }
-        _busy = true; _status = "正在查询游戏与加载器元数据…"; Refresh();
-        try
-        {
-            OnboardingLoaderVersion? loaderVersion = null;
-            if (template.Loader != "Vanilla")
-            {
-                OnboardingLoader loader = Enum.Parse<OnboardingLoader>(template.Loader, ignoreCase: false);
-                IReadOnlyList<OnboardingLoaderVersion> builds = await _backend.ListLoaderVersionsAsync(loader, template.GameVersion, default);
-                loaderVersion = template.LoaderVersion.Length == 0 ? builds.FirstOrDefault(item => item.Recommended) ?? builds.FirstOrDefault()
-                    : builds.FirstOrDefault(item => string.Equals(item.Version, template.LoaderVersion, StringComparison.OrdinalIgnoreCase));
-                if (loaderVersion is null) throw new InvalidOperationException($"没有找到兼容 Minecraft {template.GameVersion} 的 {template.Loader} {template.LoaderVersion} 版本。");
-            }
-            IOnboardingInstall install = _backend.InstallGame(new OnboardingGameVersion(template.GameVersion, template.GameVersion, "模板创建", true), loaderVersion, instanceName);
-            while (!install.IsFinished)
-            {
-                _status = install.Status + (double.IsFinite(install.Progress) ? $"  {install.Progress * 100:0}%" : ""); if (_statusText is not null) _statusText.Text = _status;
-                await Task.Delay(300);
-            }
-            if (!install.Succeeded) throw new InvalidOperationException(install.Error ?? "游戏安装失败。 ");
-            _status = "游戏与加载器已安装，正在准备新实例的独立配置和模组列表…"; if (_statusText is not null) _statusText.Text = _status;
-            string root = ModMinecraft.McFolderSelected;
-            if (string.IsNullOrWhiteSpace(root)) throw new InvalidOperationException("当前没有选择游戏文件夹。");
-            string folder = Path.Combine(root, "versions", instanceName);
-            var instance = new ModMinecraft.McInstance(folder);
-            instance.Load();
-            if (template.DefaultMemoryMb is { } mb)
-            {
-                Settings.SetInstanceUserPreference("VersionRamType", 1, instance);
-                Settings.SetInstanceUserPreference("VersionRamCustom", Math.Max(1, (int)Math.Ceiling(mb / 1024d)), instance);
-            }
-            Settings.SetInstanceUserPreference("VersionAdvanceJvm", template.DefaultJvmArguments ?? "", instance);
-            ModPlan plan = await Task.Run(() => ResolveMods(instance, template));
-            if (plan.Problems.Count > 0) WritePending(instance, template, plan.Problems);
-            foreach ((ResourceProject project, ResourceVersion version) in plan.Ready)
-                ModDownloadInstaller.Start(project, version, version.FileName, PCLCS.ResourceDownloadReason.Standalone, instance);
-            ModMinecraft.McInstanceListForceRefresh = true;
-            _status = $"实例“{instanceName}”已创建。" + (plan.Ready.Count > 0 ? $" {plan.Ready.Count} 个模组已交给现有下载任务。" : "") + (plan.Problems.Count > 0 ? " 未自动处理的模组：" + string.Join("；", plan.Problems) : "") + " 新实例可独立修改。";
-        }
-        catch (Exception errorCaught)
-        {
-            Logger.Warn(errorCaught, "按模板创建实例失败"); _status = "创建失败：" + errorCaught.Message;
-        }
+        if (_busy) return; ModMinecraft.McInstance? instance = LauncherInstanceContext.Instance ?? ModMinecraft.McInstanceSelected;
+        if (instance is null) { _status = "请先选择要作为模板来源的游戏实例。"; Refresh(); return; }
+        string defaultName = instance.Name + " 模板";
+        string? name = ModMain.MyMsgBoxInput("创建实例模板", "填写模板名称。将从当前实例读取游戏版本、加载器精确版本及 mods、resourcepacks、shaderpacks、config 文件。", defaultName);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        string? summary = ModMain.MyMsgBoxInput("模板简介", "可填写模板用途或说明。", "由 " + instance.Name + " 创建");
+        bool remote = ModMain.MyMsgBox("是否优先查询 Modrinth 并把可下载资源保存为索引条目？\r\n选择“仅索引”体积更小但安装需联网；选择“本地覆盖”直接把全部内容放入 overrides，体积大但导入快。", "模板资源保存方式", "仅索引（可下载项）", "全部写入 overrides", IsWarn: false) == 1;
+        _busy = true; _status = ""; Refresh();
+        try { MrpackTemplateInfo made = await Task.Run(() => MrpackTemplateService.CreateFromInstance(instance, name, summary ?? "", remote, false)); _selectedId = made.Id; _status = $"已生成 {System.IO.Path.GetFileName(made.ArchivePath)}：索引 {made.IndexedFiles.Count}，overrides {made.OverrideFiles.Count}。"; ModMain.Hint("实例模板 .mrpack 已生成。", ModMain.HintType.Green); }
+        catch (Exception error) { Logger.Warn(error, "创建实例模板失败"); _status = "创建失败：" + error.Message; ModMain.Hint(_status, ModMain.HintType.Red); }
         finally { _busy = false; Refresh(); }
     }
 
-    private sealed record ModPlan(List<(ResourceProject Project, ResourceVersion Version)> Ready, List<string> Problems);
-
-    private static ModPlan ResolveMods(ModMinecraft.McInstance instance, InstanceTemplate template)
-    {
-        var ready = new List<(ResourceProject, ResourceVersion)>(); var problems = new List<string>();
-        foreach (TemplateModRequirement item in template.Mods)
-        {
-            if (string.IsNullOrWhiteSpace(item.ProjectId)) { problems.Add($"{item.Name} 未填写 Modrinth 项目标识，仅记录在待处理清单"); continue; }
-            try
-            {
-                ResourceProject project = ResourceProject.FromProjectId(item.ProjectId, ResourcePlatforms.Modrinth);
-                IEnumerable<ResourceVersion> files = ResourceVersion.FromProjectId(project.Id, ResourcePlatforms.Modrinth, LoadDependencies: false)
-                    .Where(file => file.DownloadUrls is { Count: > 0 } && ModDownloadInstaller.MatchesEnvironment(file, instance.Version.VanillaName, instance.Version.ModLoaders, project.ModLoaders));
-                if (item.Version.Length > 0) files = files.Where(file => string.Equals(file.Id, item.Version, StringComparison.OrdinalIgnoreCase) || string.Equals(file.Display, item.Version, StringComparison.OrdinalIgnoreCase));
-                ResourceVersion? chosen = files.OrderByDescending(file => file.ReleaseDate).FirstOrDefault();
-                if (chosen is null) problems.Add($"{item.Name} 不兼容 Minecraft {instance.Version.VanillaName} / {template.Loader}"); else ready.Add((project, chosen));
-            }
-            catch (Exception error)
-            {
-                Logger.Warn(error, "预检模板模组失败：" + item.Name); problems.Add($"{item.Name} 查询失败（可能是网络或项目标识错误）");
-            }
-        }
-        return new(ready, problems);
-    }
-
-    private static void WritePending(ModMinecraft.McInstance instance, InstanceTemplate template, IReadOnlyList<string> problems)
+    private void CreateInstance(MrpackTemplateInfo template)
     {
         try
         {
-            string file = Path.Combine(instance.PathVersion, "template-mods.pending.json");
-            File.WriteAllText(file, JsonConvert.SerializeObject(new { templateId = template.Id, templateName = template.Name, createdAtUtc = DateTime.UtcNow, pending = template.Mods, problems }, Formatting.Indented));
+            string? name = ModMain.MyMsgBoxInput($"从“{template.Name}”创建实例", "输入新实例名称。创建将直接调用 PCL 现有整合包导入器；导入后的实例完全独立。", template.Name + " 实例", new Collection<Validate> { new ValidateFolderName() });
+            if (string.IsNullOrWhiteSpace(name)) return;
+            var installer = MrpackTemplateService.Import(template, name); ModLoader.LoaderTaskbarAdd(installer); ModMain.FrmMain?.RefreshTaskButton(pulse: true);
+            _status = $"已把模板“{template.Name}”交给现有整合包导入器，目标实例：{name}。"; ModMain.Hint(_status, ModMain.HintType.Green); Refresh();
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Logger.Warn(error, "无法写入模板模组待处理清单。 "); }
+        catch (Exception error) { Logger.Warn(error, "从实例模板导入失败"); _status = "导入失败：" + error.Message; ModMain.Hint(_status, ModMain.HintType.Red); Refresh(); }
     }
 
-    private void Act(Action action, string caption)
-    {
-        try { action(); Refresh(); }
-        catch (Exception error) { Fail(error, caption); }
-    }
-
-    private void Fail(Exception error, string caption)
-    {
-        Logger.Warn(error, caption); ModMain.Hint(caption + "：" + error.Message, ModMain.HintType.Red);
-    }
+    private void Act(Action action, string caption) { try { action(); Refresh(); } catch (Exception error) { Logger.Warn(error, caption); _status = caption + "：" + error.Message; ModMain.Hint(_status, ModMain.HintType.Red); Refresh(); } }
 }

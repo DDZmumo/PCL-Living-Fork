@@ -102,6 +102,7 @@ namespace PCL
             this.ResourcePages = new global::System.Collections.Generic.Dictionary<global::PCL.FormMain.PageSubType, global::PCL.PageInstanceResources>();
             this.NavigationView = new global::PCLCS.InstanceNavigationView<global::PCL.MyListItem>();
             this.InitializeComponent();
+            this.ItemPresets.Click += (_, _) => ClassicAdvancedHub.Show("presets");
             this._ordinaryModifyLogo = this.ItemModify.Logo;
             this._ordinaryModifyLogoScale = this.ItemModify.LogoScale;
             this.ItemPackUpdate.Logo = ModBase.Logo.IconButtonRefresh;

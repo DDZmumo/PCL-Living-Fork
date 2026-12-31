@@ -97,6 +97,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private bool _accountOpen;
     private bool _layoutPending;
     private bool _disposed;
+    private DispatcherTimer _rotationEasterEgg;
     private bool _keyboardInteraction;
     private double _homeProgress = 1;
     private PageSlot _currentPage, _alternatePage;
@@ -175,6 +176,25 @@ public partial class GlassLauncherView : UserControl, IDisposable
     internal bool IsAwaitingPageContent => _awaitingPageContent;
     public Geometry SurfaceClip => FrameClip;
     public Brush SurfaceOpacityMask => FrameMask;
+
+    /// <summary>0.67% startup easter egg: pages load in reverse while the shell spins, then returns upright.</summary>
+    internal void TryPlayStartupRotationEasterEgg()
+    {
+        if (_disposed || !IsLoaded || _state.ReduceMotion || PerformanceMode || !MotionPreferences.AllowsAnimation || SystemParameters.HighContrast) return;
+        double roll = new Random(Guid.NewGuid().GetHashCode()).NextDouble(); if (roll >= .0067d) return;
+        int direction = Guid.NewGuid().GetHashCode() % 2 == 0 ? 1 : -1, turns = new Random(Guid.NewGuid().GetHashCode()).Next(1, 4);
+        var rotation = new RotateTransform(0, ActualWidth / 2, ActualHeight / 2); var reverse = new ScaleTransform(1, -1);
+        ShellRoot.RenderTransformOrigin = new Point(.5, .5); ShellRoot.RenderTransform = rotation; WorkspaceContentLayer.RenderTransformOrigin = new Point(.5, .5); WorkspaceContentLayer.RenderTransform = reverse;
+        IsHitTestVisible = false; Logger.Info($"启动彩蛋触发：概率 0.67%，{(direction > 0 ? "顺时针" : "逆时针")}旋转 {turns} 圈并倒序加载页面。");
+        long started = System.Diagnostics.Stopwatch.GetTimestamp(); const double duration = 3.2;
+        _rotationEasterEgg?.Stop(); _rotationEasterEgg = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
+        _rotationEasterEgg.Tick += (_, _) => {
+            double t = Math.Clamp(Stopwatch.GetElapsedTime(started).TotalSeconds / duration, 0, 1), eased = t * t * (3 - 2 * t);
+            rotation.Angle = direction * turns * 360 * eased; reverse.ScaleY = -1 + 2 * eased;
+            if (t < 1 || _disposed) return;
+            _rotationEasterEgg.Stop(); ShellRoot.RenderTransform = Transform.Identity; WorkspaceContentLayer.RenderTransform = Transform.Identity; IsHitTestVisible = true;
+        }; _rotationEasterEgg.Start();
+    }
 
     public void SetLeftExpansionAllowance(double allowance)
     {
@@ -643,6 +663,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void ReleaseTitles()
     {
         _titleFallback?.Stop();
+        _rotationEasterEgg?.Stop();
         if (!_titlesPending) return;
         _titlesPending = false;
         ApplyTitles();

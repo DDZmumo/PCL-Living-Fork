@@ -35,9 +35,11 @@ namespace PCL
             __LfAttachOwnHandles();
             this.PageID = PCL.FormMain.PageSubType.DownloadInstall;
             this.InitializeComponent();
+            ItemInstanceTemplates.Click += (_, _) => ClassicAdvancedHub.Show("templates");
             if (FavoritePage is not null) {
                 // No mixed "all favorites" list: favorites open straight into one resource type, starting with Mod.
                 ItemInstall.Visibility = Visibility.Collapsed;
+                ItemInstanceTemplates.Visibility = Visibility.Collapsed;
                 foreach (MyListItem item in PanItem.Children.OfType<MyListItem>()) item.Buttons = Array.Empty<MyIconButton>();
                 foreach (TextBlock label in PanItem.Children.OfType<TextBlock>()) label.Text = LauncherText.Get("收藏资源");
                 PageID = FormMain.PageSubType.DownloadMod;

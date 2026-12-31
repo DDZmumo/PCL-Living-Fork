@@ -55,6 +55,8 @@
                     </x:Array>
                 </local:MyListItem.Buttons>
             </local:MyListItem>
+            <TextBlock Text="{lang:Tr '实例模板'}" Margin="13,20,5,4" Opacity="0.6" FontSize="12" />
+            <local:MyListItem x:Name="ItemInstanceTemplates" Type="Clickable" IsScaleAnimationEnabled="False" Height="36" VerticalAlignment="Top" Title="实例模板 · Beta" LogoScale="0.85" Logo="M3,2 H21 V22 H3 Z M5,4 V20 H19 V4 Z M8,8 H16 V10 H8 Z M8,12 H16 V14 H8 Z M8,16 H14 V18 H8 Z" />
         </StackPanel>
     </local:MyScrollViewer>
 </local:MyPageLeft>

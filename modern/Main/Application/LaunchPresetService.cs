@@ -96,6 +96,18 @@ internal static class LaunchPresetService
         }
     }
 
+    internal static void Rename(ModMinecraft.McInstance instance, string presetId, string newName)
+    {
+        newName = ValidateName(newName);
+        lock (Gate)
+        {
+            LaunchPresetDocument document = Load(); LaunchPreset target = Find(document, instance, presetId); EnsureUniqueName(Normalize(document, instance), newName, presetId);
+            EnsureWritable();
+            if (!string.Equals(target.Name, newName, StringComparison.Ordinal)) ConfigPresetStorage.RenameBackup(instance, target.Name, newName);
+            target.Name = newName; target.UpdatedUtc = DateTime.UtcNow; Save(document);
+        }
+    }
+
     internal static void Edit(ModMinecraft.McInstance instance, LaunchPreset edited)
     {
         lock (Gate)

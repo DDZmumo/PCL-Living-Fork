@@ -33,42 +33,13 @@
                 <local:GlassSettingItem Title="{lang:Tr '下载目标文件夹'}" Description="{lang:Tr '在 启动 → 版本选择 → 文件夹列表 中更改。在文件夹或游戏版本上右键即可打开对应文件夹。'}" />
             </local:GlassSettingGroup>
 
-            <local:GlassSettingGroup x:Name="GroupMultiPath" Title="多 IP 多路径下载 · Beta" Margin="0,15,0,22">
-                <local:GlassSettingItem Title="启用多 IP 多路径下载" Description="优先使用可绑定的公网 IPv6，也支持公网 IPv4。只有不同公网源实际绑定成功并传输，才计为多 IP 加速；只有一条路径时会明确降级。">
-                    <CheckBox Style="{DynamicResource GlassPresentationSwitch}" x:Name="CheckMultiPathEnabled" local:SettingService.Key="UiIpv6DownloadEnabled" />
-                </local:GlassSettingItem>
-                <local:GlassSettingItem Title="并行分片路径" Description="分片会先对实际下载目标做逐路径诊断，再优先分配给延迟低、抖动小、连通稳定的源地址。">
-                    <ComboBox Style="{DynamicResource GlassPresentationComboBox}" x:Name="ComboMultiPathShards" SelectionChanged="MultiPathOptionChanged">
-                        <ComboBoxItem Content="2 个（保守）" Tag="2" /><ComboBoxItem Content="4 个（推荐）" Tag="4" /><ComboBoxItem Content="6 个" Tag="6" /><ComboBoxItem Content="8 个（诊断后自动限流）" Tag="8" />
-                    </ComboBox>
-                </local:GlassSettingItem>
-                <local:GlassSettingItem Title="每连接超时" Description="单分片连接或读取超时后只重试该分片尚未完成的字节区间。">
-                    <ComboBox Style="{DynamicResource GlassPresentationComboBox}" x:Name="ComboMultiPathTimeout" SelectionChanged="MultiPathOptionChanged">
-                        <ComboBoxItem Content="10 秒" Tag="10" /><ComboBoxItem Content="20 秒" Tag="20" /><ComboBoxItem Content="30 秒" Tag="30" /><ComboBoxItem Content="60 秒" Tag="60" /><ComboBoxItem Content="120 秒" Tag="120" />
-                    </ComboBox>
-                </local:GlassSettingItem>
-                <local:GlassSettingItem Title="强制使用 IPv6" Description="开启后不会回退 IPv4；没有可达公网 IPv6 时给出明确错误。">
-                    <CheckBox Style="{DynamicResource GlassPresentationSwitch}" x:Name="CheckMultiPathForceIpv6" local:SettingService.Key="UiIpv6DownloadForceIpv6" />
-                </local:GlassSettingItem>
-                <local:GlassSettingItem Title="允许回退 IPv4" Description="未强制 IPv6 时，可同时使用本机绑定的公网 IPv4；NAT 内网地址不会被当作公网路径。">
-                    <CheckBox Style="{DynamicResource GlassPresentationSwitch}" x:Name="CheckMultiPathAllowIpv4" local:SettingService.Key="UiIpv6DownloadAllowIpv4Fallback" />
-                </local:GlassSettingItem>
-                <local:GlassSettingItem Title="本地资源复用" Description="创建实例、安装模板内容或下载资源前，按文件哈希在所有已知实例与缓存中查找完全一致的文件；只比对文件名相同不会复用。">
+            <local:GlassSettingGroup x:Name="GroupResourceReuse" Title="本地资源复用" Margin="0,15,0,22">
+                <local:GlassSettingItem Title="启用本地资源复用" Description="创建实例、安装模板内容或下载模组前，按提供方哈希与文件长度查找本机完全一致的文件；只比对文件名相同不会复用。">
                     <CheckBox Style="{DynamicResource GlassPresentationSwitch}" x:Name="CheckLocalResourceReuse" local:SettingService.Key="ToolLocalResourceReuse" />
                 </local:GlassSettingItem>
-                <local:GlassSettingItem Title="本次复用清单" Description="每次实际复用时记录操作、来源、目标、校验算法与完整哈希；网络下载失败回退或未通过哈希校验的资源不会出现在这里。">
+                <local:GlassSettingItem Title="本次复用清单" Description="每次实际复用时记录操作、来源、目标、校验算法与完整哈希；未通过哈希校验或回退网络下载的资源不会出现在这里。">
                     <Button Style="{DynamicResource GlassPresentationButton}" x:Name="BtnClearLocalReuseLog" Content="清空本次清单" Click="ClearLocalReuseLog_Click" />
                     <local:GlassSettingItem.Extra><TextBlock x:Name="LabLocalReuseLog" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource GlassPresentationSecondary}" /></local:GlassSettingItem.Extra>
-                </local:GlassSettingItem>
-                <local:GlassSettingItem Title="路径诊断" Description="对每条候选源地址绑定本地接口并探测下载目标，记录连通性、平均延迟、抖动和评分；不会把失败或未绑定地址计为可用路径。">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBox Style="{DynamicResource GlassPresentationTextBox}" x:Name="TextMultiPathDiagnosticUrl" Width="310" Height="36" Text="https://speed.cloudflare.com/__down?bytes=1048576" ToolTip="用于诊断的实际 HTTPS 文件地址；目标需允许 Range。" />
-                        <Button Style="{DynamicResource GlassPresentationButton}" x:Name="BtnMultiPathDiagnose" Content="开始诊断" Margin="8,0,0,0" Click="MultiPathDiagnose_Click" />
-                    </StackPanel>
-                    <local:GlassSettingItem.Extra><TextBlock x:Name="LabMultiPathDiagnostic" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource GlassPresentationSecondary}" Margin="0,8,0,0" /></local:GlassSettingItem.Extra>
-                </local:GlassSettingItem>
-                <local:GlassSettingItem Title="当前路径与实时速度" Description="显示实际已绑定的本地公网源、目标、分片速度、重试次数与降级状态；只有 SourceBound 的路径计入不同 IP 数量。">
-                    <TextBlock x:Name="LabMultiPathLive" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource GlassPresentationSecondary}" />
                 </local:GlassSettingItem>
             </local:GlassSettingGroup>
 

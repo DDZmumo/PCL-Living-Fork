@@ -20,7 +20,6 @@ internal sealed partial class GlassShellIntegration
     private GlassAgentSettingsPage? _agentSettings;
     private GlassLaunchPresetsPage? _launchPresets;
     private GlassTemplatesPage? _templates;
-    private GlassIpv6NetworkPage? _ipv6Network;
 
     private void OpenMorePage(Page route, Sub sub)
     {
@@ -61,12 +60,6 @@ internal sealed partial class GlassShellIntegration
             _templates.Open();
             View.SetPageContent(_templates);
         }
-        else if (sub == Sub.OtherIpv6)
-        {
-            _ipv6Network ??= new GlassIpv6NetworkPage();
-            _ipv6Network.Open();
-            View.SetPageContent(_ipv6Network);
-        }
         else if (sub == Sub.OtherWorldExplorer)
         {
             _worldExplorer = new GlassWorldExplorerPage(request: _owner.PageCurrent.Additional as WorldSeedRequest);
@@ -97,8 +90,6 @@ internal sealed partial class GlassShellIntegration
     {
         var items = new List<GlassSidebarItem> { new() { Label = LauncherText.Get("工具"), IsHeader = true } };
         items.Add(Item("LivingAgent", Sub.OtherAgent, GlassSidebarIcons.Agent));
-        // IPv6联机 is a peer of the existing 联机 module below, not an isolated More-only feature. The More link remains only as
-        // a direct compatibility shortcut for manual source addresses; the primary entry is installed beside Terracotta.
         items.Add(Item(LauncherText.Get("投影管理"), Sub.OtherSchematics, ResourceBrowserCatalog.Find(Sub.DownloadDataPack)!.Icon));
         items.Add(Item(LauncherText.Get("种子探索器"), Sub.OtherWorldExplorer, ResourceBrowserCatalog.Find(Sub.DownloadMap)!.Icon));
         if (FormMain.ShowMorePage(Sub.OtherTest)) items.Add(Item(LauncherText.Get("工具百宝箱"), Sub.OtherTest, GlassSidebarIcons.Toolbox));

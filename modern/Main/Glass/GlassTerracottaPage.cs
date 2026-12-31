@@ -113,24 +113,22 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
         return button;
     }
 
-    internal IReadOnlyList<GlassSidebarItem> SidebarItems(Action<bool>? selectLinkMode = null, bool ipv6Active = false)
+    internal IReadOnlyList<GlassSidebarItem> SidebarItems()
     {
         bool enabled = Controller.CanChooseFlow, lobby = Controller.Section == TerracottaLobbyController.LobbySection.Lobby;
         return [
-            new() { Label = LauncherText.Get("陶瓦联机"), IsHeader = true },
             new() {
                 Label = LauncherText.Get("创建房间"), IconData = "F0 M3,3 H21 V21 H3 Z M5,5 V19 H19 V5 Z M11,7 H13 V11 H17 V13 H13 V17 H11 V13 H7 V11 H11 Z",
-                IsEnabled = enabled, IsSelected = !ipv6Active && lobby && enabled && Controller.Flow == TerracottaLobbyController.LobbyFlow.Create, Invoked = () => { selectLinkMode?.Invoke(false); Controller.ChooseFlow(TerracottaLobbyController.LobbyFlow.Create); }
+                IsEnabled = enabled, IsSelected = lobby && enabled && Controller.Flow == TerracottaLobbyController.LobbyFlow.Create, Invoked = () => Controller.ChooseFlow(TerracottaLobbyController.LobbyFlow.Create)
             },
             new() {
                 Label = LauncherText.Get("加入房间"), IconData = "M11,3 H21 V21 H11 V19 H19 V5 H11 Z M2,11 H12 L8.5,7.5 L10,6 L16,12 L10,18 L8.5,16.5 L12,13 H2 Z",
-                IsEnabled = enabled, IsSelected = !ipv6Active && lobby && enabled && Controller.Flow == TerracottaLobbyController.LobbyFlow.Join, Invoked = () => { selectLinkMode?.Invoke(false); Controller.ChooseFlow(TerracottaLobbyController.LobbyFlow.Join); }
+                IsEnabled = enabled, IsSelected = lobby && enabled && Controller.Flow == TerracottaLobbyController.LobbyFlow.Join, Invoked = () => Controller.ChooseFlow(TerracottaLobbyController.LobbyFlow.Join)
             },
             new() {
                 Label = LauncherText.Get("组件更新"), IconData = "M11,3 H13 V13.2 L16.6,9.6 L18,11 L12,17 L6,11 L7.4,9.6 L11,13.2 Z M4,19 H20 V21 H4 Z",
-                IsEnabled = !_disposed, IsSelected = !ipv6Active && !lobby, Invoked = () => { selectLinkMode?.Invoke(false); Controller.ShowSection(TerracottaLobbyController.LobbySection.Updates); }
-            },
-            new() { Label = LauncherText.Get("IPv6 联机 · Beta"), IconData = GlassSidebarIcons.Agent, IsSelected = ipv6Active, Invoked = () => selectLinkMode?.Invoke(true) }
+                IsEnabled = !_disposed, IsSelected = !lobby, Invoked = () => Controller.ShowSection(TerracottaLobbyController.LobbySection.Updates)
+            }
         ];
     }
 
