@@ -64,9 +64,10 @@ public sealed partial class WpfShellHost {
     public bool Open(Application app) {
         app.Dispatcher.VerifyAccess();
         if (application != null) throw new InvalidOperationException("宿主已启动。");
+        if (preview?.CanOpen() == false) return false;
         application = app;
         resources.Add(bootstrap.Kind, app.Resources);
-        var selected = CanSwitch ? bootstrap.ChooseInitialShell() : bootstrap.Kind;
+        var selected = preview?.Initial ?? (CanSwitch ? bootstrap.ChooseInitialShell() : bootstrap.Kind);
         if (!selected.HasValue) return false;
         var kind = modules.ContainsKey(selected.Value) ? selected.Value : bootstrap.Kind;
         Session.InitializeShell(kind);
@@ -78,6 +79,7 @@ public sealed partial class WpfShellHost {
         opened.Add(kind);
         bootstrap.RecordOpening(kind, null);
         first.Commit(false);
+        preview?.Start(app.Dispatcher);
         Logger.Info($"[Shell] Opened {first.Kind}");
         return true;
     }
@@ -108,7 +110,7 @@ public sealed partial class WpfShellHost {
             app.Dispatcher.InvokeAsync(() => RequestSwitch(kind), DispatcherPriority.Input);
             return;
         }
-        if (!modules.ContainsKey(kind) || PackGuard.ProtectsSetting("UiShellStyle")) return;
+        if (preview?.Parked == true || !modules.ContainsKey(kind) || PackGuard.ProtectsSetting("UiShellStyle")) return;
         var transition = BeginSwitch(kind);
         if (transition == null) return;
         var queued = app.Dispatcher.InvokeAsync(() => SwitchAsync(transition), DispatcherPriority.Input);
@@ -118,7 +120,7 @@ public sealed partial class WpfShellHost {
 
     public Task<bool> SwitchAsync(ShellKind kind) {
         application?.Dispatcher.VerifyAccess();
-        if (application is null || shutdown.IsCancellationRequested || !modules.ContainsKey(kind) ||
+        if (application is null || shutdown.IsCancellationRequested || preview?.Parked == true || !modules.ContainsKey(kind) ||
             PackGuard.ProtectsSetting("UiShellStyle") || BeginSwitch(kind) is not { } change)
             return Task.FromResult(false);
         return SwitchAsync(change);

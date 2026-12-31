@@ -21,6 +21,7 @@
     <IncludeClassic Condition="'$(ShellFlavor)' == 'Both' or '$(ShellFlavor)' == 'ClassicOnly'">true</IncludeClassic>
     <DefineConstants Condition="'$(IncludeModern)' == 'true'">$(DefineConstants);HAS_MODERN</DefineConstants>
     <DefineConstants Condition="'$(IncludeClassic)' == 'true'">$(DefineConstants);HAS_CLASSIC</DefineConstants>
+    <DefineConstants Condition="'$(WorkbenchPreview)' == 'true' and '$(ShellFlavor)' == 'Both'">$(DefineConstants);WORKBENCH_PREVIEW</DefineConstants>
   </PropertyGroup>
   <Import Project="../Shared/Main/CredentialBuild.targets" />
   <ItemGroup>

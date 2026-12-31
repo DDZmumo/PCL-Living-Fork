@@ -16,7 +16,10 @@ namespace PCLLF.Native.Facade.Tests;
 
 /// <summary>Run the production transaction against both compiled windows in a dedicated offline facade child.</summary>
 internal static partial class ShellRoundtripChecks {
-    internal static void Run(FixtureEnvironment environment) {
+    internal static void Run(FixtureEnvironment environment) => RunCore(environment, false);
+    internal static void CheckPreview(FixtureEnvironment environment) => RunCore(environment, true);
+
+    private static void RunCore(FixtureEnvironment environment, bool preview) {
         VisualAssetChecks.VerifyChild(environment);
         var app = Application.Current;
         Native.Check(OperatingSystem.IsWindows() && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA &&
@@ -27,7 +30,10 @@ internal static partial class ShellRoundtripChecks {
             var replay = new Replay(ports);
             try {
                 // SwitchAsync must capture the same DispatcherSynchronizationContext as a real settings click.
-                app.Dispatcher.Invoke(() => replay.Run(environment));
+                app.Dispatcher.Invoke(() => {
+                    if (preview) replay.CheckPreview();
+                    else replay.Run(environment);
+                });
             } finally {
                 replay.Close();
                 VisualAssetChecks.Drain();
@@ -48,6 +54,7 @@ internal static partial class ShellRoundtripChecks {
         private readonly List<(ShellKind Kind, string Text)> delivered = [];
         private readonly OfflinePorts ports;
         private int restores, closes, openings, errors, starts;
+        private bool expectPreviewExit, previewExitRequested;
         private long revision;
         private ApplicationTaskHandle job = null!;
         private readonly WpfShellHost host;
@@ -65,6 +72,59 @@ internal static partial class ShellRoundtripChecks {
                 entered.Set();
                 if (!finish.Wait(55000)) throw new TimeoutException("The shell fixture did not release its loader.");
             }) { InterruptOnCancel = false };
+        }
+
+        private sealed class Commands : System.IO.TextReader {
+            private readonly System.Collections.Concurrent.BlockingCollection<string> lines = new();
+            public override string? ReadLine() => lines.TryTake(out var command, Timeout.Infinite) ? command : null;
+            public void Send(string command) => lines.Add(command);
+            public void End() => lines.CompleteAdding();
+        }
+
+        internal void CheckPreview() {
+            using var commands = new Commands();
+            using var replies = new System.IO.StringWriter();
+            host.ConnectPreview(ShellKind.Modern, commands, replies);
+            try {
+                Native.Check(host.Open(app), "Preview failed to open.");
+                Window? savedWindow = null;
+                FrameworkElement? savedTile = null;
+                foreach (var (kind, next) in new (ShellKind, string?)[] {
+                    (ShellKind.Modern, "modern"), (ShellKind.Modern, "classic"),
+                    (ShellKind.Classic, "classic"), (ShellKind.Classic, null)
+                }) {
+                    VisualAssetChecks.Pump(() => replies.ToString().Contains("pcllf-preview:active") &&
+                        !session.IsSwitching && live[app.MainWindow].IsPageMounted, "activate " + kind);
+                    VisualAssetChecks.Drain();
+                    var source = app.MainWindow;
+                    Native.Check(live[source].Kind == kind && source.IsVisible, "Wrong preview window");
+                    // The offline fixture disables input to all its off-screen HWNDs by default.
+                    source.IsEnabled = true;
+                    source.UpdateLayout();
+                    var tile = GlassFeedbackChecks.Visuals(source).OfType<FrameworkElement>()
+                        .Single(item => item.IsVisible && System.Windows.Automation.AutomationProperties.GetName(item) == "Avalonia");
+                    if (savedWindow != null)
+                        Native.Check(source == savedWindow && tile == savedTile, "Resuming the same shell rebuilt its window or page");
+                    if (tile is Button button) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    else ((System.Windows.Automation.Provider.IInvokeProvider)
+                        System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(tile)!).Invoke();
+                    VisualAssetChecks.Pump(() => !source.IsVisible && replies.ToString().Contains("pcllf-preview:parked"),
+                        "return to Avalonia from " + kind);
+                    replies.GetStringBuilder().Clear();
+                    if (next == null) break;
+                    var resume = savedWindow == null;
+                    savedWindow = resume ? source : null;
+                    savedTile = resume ? tile : null;
+                    commands.Send(next);
+                }
+                Native.Check(errors == 0 && live.Count == 1, "Failed to complete a preview handoff");
+                expectPreviewExit = true;
+            } finally {
+                commands.End();
+                VisualAssetChecks.Pump(() => !host.HasPreview, "disconnect the preview host");
+            }
+            Native.Check(previewExitRequested, "The parked WPF companion did not request a clean exit.");
+            Console.WriteLine("PASS both WPF personalization pages preserved the same windows and tiles, then requested exit.");
         }
 
         internal void Run(FixtureEnvironment environment) {
@@ -301,6 +361,7 @@ internal static partial class ShellRoundtripChecks {
                     replay.session.Tasks.SubscriberCount == replay.initialSubscribers + 2,
                     "The two real task subscriptions did not overlap until the destination mounted.");
                 product.Restore(state);
+                if (replay.job == null) return;
                 int attempt = ++replay.restores;
                 replay.worker.Progress = .2 + attempt / 100d;
                 replay.session.Tasks.Refresh();
@@ -310,14 +371,19 @@ internal static partial class ShellRoundtripChecks {
             }
 
             public string? SwitchBlockReason() => product.SwitchBlockReason();
-            public void SetActive(bool active) => product.SetActive(active);
+            private bool active;
+            public void SetActive(bool value) { product.SetActive(value); active = value; }
             public void PrepareEnter() => product.PrepareEnter();
             public Task AnimateAsync(bool entering) => product.AnimateAsync(entering);
             public void ResetAnimation() => product.ResetAnimation();
             public void RefreshStyle() => product.RefreshStyle();
             public void Commit(bool introduction) => product.Commit(introduction);
             public bool HandleException(DispatcherUnhandledExceptionEventArgs args) => product.HandleException(args);
-            public void EndSession(bool confirm) => throw new InvalidOperationException("An isolated handoff attempted process exit.");
+            public void EndSession(bool confirm) {
+                Native.Check(replay.expectPreviewExit && active && !Window.IsVisible && !replay.previewExitRequested &&
+                    !confirm, "Unexpected exit request or inactive exit timer.");
+                replay.previewExitRequested = true;
+            }
             public ShellMusicSnapshot? CaptureAudio() => product.CaptureAudio();
             public void RestoreAudio(ShellMusicSnapshot audio) => product.RestoreAudio(audio);
             public async ValueTask DisposeAsync() {

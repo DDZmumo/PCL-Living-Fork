@@ -9,6 +9,11 @@ namespace PCLLF.Modern;
 
 public partial class Workbench : ObservableObject
 {
+    // Only the opt-in Windows comparison host supplies legacy workbenches.
+    public Action<PCLCS.Applications.ShellKind>? OpenWindowsShell { get; set; }
+    internal bool CanLeaveWorkbench => !Running && !Working && !Scanning && !runtime.HasActiveWork &&
+        CancelDeviceLogin == null && JobQueue.Current == null &&
+        runtime.Multiplayer.ReadSnapshot().CanChangeComponent && !Lifetime.IsCancellationRequested;
     public Func<(int Width, int Height)> LauncherSize { get; set; } = () => (1080, 660);
     public event Action<bool, int>? VisibilityRequested;
     public event Action? GameLogRequested;

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <DefineConstants Condition="'$(WorkbenchPreview)' == 'true'">$(DefineConstants);WORKBENCH_PREVIEW</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="PCLLF.Desktop.Tests" />

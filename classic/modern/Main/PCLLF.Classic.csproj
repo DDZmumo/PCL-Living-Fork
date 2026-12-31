@@ -438,6 +438,7 @@
     <Compile Include="../../../desktop/Shared/Main/Glass/UpdateAmbience.cs">
       <Link>Glass/UpdateAmbience.cs</Link>
     </Compile>
+    <Compile Include="../../../desktop/Shared/Main/Glass/ShellStyleLayout.cs" Link="Glass/ShellStyleLayout.cs" />
     <Compile Include="../../../desktop/Shared/Main/Glass/ShellStyleThumbnail.cs">
       <Link>Glass/ShellStyleThumbnail.cs</Link>
     </Compile>

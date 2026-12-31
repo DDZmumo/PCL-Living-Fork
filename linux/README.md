@@ -36,6 +36,19 @@ Windows 预览的配置和数据位于 `%APPDATA%\PCLLF\ModernPreview`，缓存�
 
 请从解压目录运行 EXE，保留旁边的 DLL 和资源文件。按实例列表中的齿轮进入实例管理。在「设置 → 内存分配」切到「自定义」后可以拖动滑块，选择「跟随全局」可恢复继承。实例「导出」提供 ZIP 和 MRPACK 两种格式，暂不附带启动器。私人备份可能包含账号信息，请勿对外分享。
 
+### Windows 三界面对照预览（可选）
+
+仅供本地对照。安装 .NET 10 SDK 和 Windows 桌面运行时后，从仓库根目录执行以下命令。重新构建时可用 `--output` 指定另一个新目录。
+
+```powershell
+python -B linux/windows_preview.py
+& .\linux\artifacts\WindowsWorkbenchPreview\PCLLF.Desktop.Windows.exe --workbenches
+```
+
+`--workbenches` 直接进入「设置 → 个性化 → 界面样式」，省略后从主页启动。选择 WPF 现代版或 PCL 经典版，待窗口就绪后 Avalonia 隐藏。从 WPF 的「界面样式」选择 Avalonia 即可返回。再选同一界面会恢复原窗口。两种 WPF 界面继续沿用原有的切换和偏好设置。直接关闭 WPF 会结束该次 WPF 会话。
+
+请保留预览目录中的 `Wpf` 子目录。两个进程各有一套会话，账号、未完成任务和配置不会跨进程传递。游戏、任务、登录或联机占用期间请先完成操作再切换。普通发布脚本 `package.py` 不包含 WPF。本实验用于迁移期间的对照，路线图 A6 仍要求两套原生 Avalonia 前端共用同一个 Application 和业务会话。
+
 ### 实例资源页
 
 模组、资源包、光影包及投影共用搜索栏、筛选、排序和分页控件。默认每页 30 项，可以在底部切换显示数量或选「全部」。需要检查更新时，点击工具栏的刷新图标。仅向 Modrinth 查询未锁定文件的版本，不会自动安装。

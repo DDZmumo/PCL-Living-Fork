@@ -21,7 +21,7 @@ internal static partial class Program
     private static int result = 1;
 
     [STAThread]
-    public static int Main()
+    public static int Main(string[] args)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Requires an interactive Windows desktop.");
         var jdk = Environment.GetEnvironmentVariable("JAVA_HOME") ?? throw new IOException("Set JAVA_HOME to JDK 21.");
@@ -32,8 +32,11 @@ internal static partial class Program
             Environment.SetEnvironmentVariable("PCLLF_PREVIEW_HOME", profile);
             Prepare(profile, jdk);
             Elapsed.Start();
-            WindowsHost.Build().AfterSetup(_ => Dispatcher.UIThread.Post(() => Run(profile, jdk), DispatcherPriority.Background))
-                .StartWithClassicDesktopLifetime([]);
+            var builder = WindowsHost.Build();
+            var preview = args is ["--workbench-switch", _];
+            if (preview) builder.AfterSetup(b => PCLLF.Host.Windows.WindowsWorkbenchLink.Attach(b, Path.GetFullPath(args[1])));
+            builder.AfterSetup(_ => Dispatcher.UIThread.Post(() => Run(profile, jdk, preview), DispatcherPriority.Background))
+                .StartWithClassicDesktopLifetime(preview ? ["--workbenches"] : []);
             return result;
         }
         finally { temp.Delete(true); }
@@ -91,7 +94,7 @@ internal static partial class Program
         }
     }
 
-    private static async void Run(string profile, string jdk)
+    private static async void Run(string profile, string jdk, bool preview)
     {
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime lifetime)
             throw new InvalidOperationException("Desktop lifetime missing");
@@ -103,6 +106,12 @@ internal static partial class Program
             await Until(() => !vm.Scanning && vm.Selected != null && window.Bounds.Width > 0, "scan instance");
             Console.WriteLine($"Win32 main window and selection {Elapsed.ElapsedMilliseconds} ms, scaling {window.RenderScaling:P0}");
             Check(vm.Selected is { Id: "1.21.1", Problem: null } && vm.Root == Path.Combine(profile, "game"), "empty profile selection");
+            if (preview) {
+                await CheckWorkbenchSwitch((MainWindow)window, vm, profile);
+                result = 0;
+                return;
+            }
+            Check(vm.OpenWindowsShell == null, "normal ModernOnly build must not advertise WPF");
             await Task.Delay(800);
             Snapshot(window, "windows-home");
             await CheckShell(window, vm);

@@ -23,10 +23,12 @@ internal static class ClassicShellStyleCard
     {
         if (originalRow is not null) originalRow.Visibility = Visibility.Collapsed;
         var card = new MyCard { Title = LauncherText.Get("界面样式"), Margin = new Thickness(0, 15, 0, 0) };
-        var choices = new UniformGrid { Columns = 2, Margin = new Thickness(25, 42, 25, 18) };
+        var preview = ClassicShellFactory.Host?.HasPreview == true;
+        var choices = new UniformGrid { Columns = preview ? 3 : 2, Margin = new Thickness(25, 42, 25, 18) };
         var palette = new ShellStylePalette("ColorBrush7", "ColorBrush8", "ColorBrush3", "ColorBrush6");
         var refreshers = new List<Action>();
-        foreach (var (id, title, note) in new[] { (1, "现代工作台", "窄导航栏、磨砂面板与分栏布局"), (0, "经典界面", "顶部标题栏、左侧栏与卡片布局") })
+        var styles = ShellStyleThumbnail.Choices(preview);
+        foreach (var (id, title, note) in styles)
         {
             FrameworkElement picture = ShellStyleThumbnail.Build(id == 0, palette);
             picture.Height = 104;
@@ -39,13 +41,15 @@ internal static class ClassicShellStyleCard
             };
             badge.SetResourceReference(Border.BorderBrushProperty, "ColorBrush3");
             ((TextBlock)badge.Child).SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush3");
+            Panel heading = preview ? new WrapPanel() : new StackPanel { Orientation = Orientation.Horizontal };
+            heading.Children.Add(name);
+            heading.Children.Add(badge);
             var tile = new Tile {
                 CornerRadius = new CornerRadius(ClassicTheme.CardRadius), BorderThickness = new Thickness(1.5), Padding = new Thickness(14, 14, 14, 12),
-                Margin = new Thickness(id == 1 ? 0 : 7, 0, id == 1 ? 7 : 0, 0), Cursor = System.Windows.Input.Cursors.Hand,
-                Child = new StackPanel { Children = { picture, new StackPanel { Orientation = Orientation.Horizontal, Children = { name, badge } }, caption } }
+                Margin = new Thickness(id == 1 ? 0 : 7, 0, id == styles[^1].Id ? 0 : 7, 0), Cursor = System.Windows.Input.Cursors.Hand,
+                Child = new StackPanel { Children = { picture, heading, caption } }
             };
-            int value = id;
-            bool Current() => value == 0; // this card lives in the classic window
+            bool Current() => id == 0; // this card lives in the classic window
             void Paint()
             {
                 bool current = Current();
@@ -58,7 +62,8 @@ internal static class ClassicShellStyleCard
             {
                 if (Current()) return;
                 Logger.Info("选择界面样式：" + title);
-                PCLLF.Classic.ClassicFrontend.TryRequestStyle(value.ToString());
+                if (id is int value) PCLLF.Classic.ClassicFrontend.TryRequestStyle(value.ToString());
+                else ClassicShellFactory.Host?.ReturnToPreview();
             }
             tile.Loaded += (_, _) => PCLCS.PackPolicyPanel.ApplySetting(tile, "UiShellStyle");
             tile.Activate = Choose;

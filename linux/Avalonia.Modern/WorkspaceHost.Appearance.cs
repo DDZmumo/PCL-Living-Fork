@@ -39,6 +39,7 @@ public sealed partial class WorkspaceHost
         var motion = Toggle("页面切换动画", Data.Motion && Data.VisualMode != 2, v => Data.Motion = v);
         motion.IsEnabled = Data.VisualMode != 2;
         // GlassPersonalizationPage only shows the shell picker on hosts that can switch.
+        if (vm.OpenWindowsShell != null) Add(WorkbenchChoices());
         Add(VisualProfilesCard(),
             SectionBox("基础",
                 Setting("外观主题", "启动器使用浅色或深色界面。", themes),
@@ -55,6 +56,55 @@ public sealed partial class WorkspaceHost
     }
 
     private int? refocusProfile;
+
+    private Control WorkbenchChoices()
+    {
+        var tiles = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 10 };
+        AddTile(0, "WPF 现代版", "磨砂分栏", PCLCS.Applications.ShellKind.Modern);
+        AddTile(1, "PCL 经典版", "顶部导航", PCLCS.Applications.ShellKind.Classic);
+        AddTile(2, "Avalonia", "正在使用", null);
+        var picker = Lines(10, tiles, Hint("预览版与 WPF 分别保存设置和账号。可在目标窗口的「个性化」中切回。"));
+        picker.Margin = new Thickness(0, 14);
+        return SectionBox("界面样式", picker);
+
+        void AddTile(int index, string name, string description, PCLCS.Applications.ShellKind? target)
+        {
+            bool current = target == null;
+            var tile = new Button {
+                Classes = { "row" }, Padding = default, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                HorizontalAlignment = HorizontalAlignment.Stretch, Focusable = !current
+            };
+            AutomationProperties.SetName(tile, name);
+            AutomationProperties.SetAutomationId(tile, "Workbench." + (target?.ToString() ?? "Avalonia"));
+            AutomationProperties.SetItemStatus(tile, current ? LauncherText.Get("正在使用") : "");
+            var diagram = new Canvas { Width = PCL.ShellStyleLayout.Width, Height = PCL.ShellStyleLayout.Height };
+            var palette = new PCL.ShellStylePalette("GlassTrack", "Picked", "GlassAccent", "GlassFocusEdge");
+            PCL.ShellStyleLayout.Draw(target == PCLCS.Applications.ShellKind.Classic, palette, (x, y, w, h, r, key) =>
+            {
+                var block = new Border { Width = w, Height = h, CornerRadius = new CornerRadius(r) };
+                block.Bind(Border.BackgroundProperty, new DynamicResourceExtension(key));
+                Canvas.SetLeft(block, x);
+                Canvas.SetTop(block, y);
+                diagram.Children.Add(block);
+            });
+            var page = new Viewbox { Child = diagram, Height = 94, Stretch = Avalonia.Media.Stretch.Uniform,
+                IsHitTestVisible = false };
+            var frame = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(10),
+                BorderThickness = new Thickness(1.5), Child = Lines(6, page, Text(name, 14, true), Hint(description)) };
+            frame.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Field"));
+            frame.Bind(Border.BorderBrushProperty, new DynamicResourceExtension(current ? "GlassAccent" : "Picked"));
+            tile.Content = frame;
+            if (target is { } kind) tile.Click += (_, _) => vm.OpenWindowsShell?.Invoke(kind);
+            Grid.SetColumn(tile, index);
+            tiles.Children.Add(tile);
+        }
+    }
+
+    internal bool PreviewBusy => livingView?.Busy == true;
+    internal void PausePreviewAudio()
+    {
+        if (audio?.Playing == true) audio.Pause(true);
+    }
 
     private Control VisualProfilesCard()
     {

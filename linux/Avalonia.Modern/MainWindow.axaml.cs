@@ -148,6 +148,15 @@ public sealed partial class MainWindow : Window
     private bool closing, finishing;
     private int closeAttempt;
 
+    public bool CanLeaveWorkbench => !closing && !finishing && !Host.PreviewBusy &&
+        OwnedWindows.All(window => !window.IsVisible) && DataContext is Workbench { CanLeaveWorkbench: true };
+
+    public void ParkWorkbench()
+    {
+        Host.PausePreviewAudio();
+        Hide();
+    }
+
     private void RestoreWindow()
     {
         if (!IsVisible) Show();

@@ -4,6 +4,7 @@ internal static partial class FacadeTestRegistry
 {
     private static void RegisterExplicit(Dictionary<string, Action<FixtureEnvironment>> cases)
     {
+        cases.Add("shell-preview", ShellRoundtripChecks.CheckPreview);
         cases.Add("glass-resource-switch", ModFavoriteChecks.ResourceSwitch);
         cases.Add("world-worker", WorldGenerationChecks.Run);
         cases.Add("world-gpu", WorldGpuChecks.Run);

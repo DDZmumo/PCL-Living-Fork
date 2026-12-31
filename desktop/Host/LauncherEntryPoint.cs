@@ -42,6 +42,12 @@ internal static class LauncherEntryPoint {
         ];
         LogExportServices.Backend = new LogExportBackend(() => WindowsLauncherDiagnostics.Read(Primary.BuildType));
         var host = new WpfShellHost(session, factories);
+#if WORKBENCH_PREVIEW
+        var requested = Environment.GetEnvironmentVariable("PCLLF_PREVIEW_SHELL");
+        Environment.SetEnvironmentVariable("PCLLF_PREVIEW_SHELL", null);
+        if (requested is "classic" or "modern" && Console.IsInputRedirected && Console.IsOutputRedirected)
+            host.ConnectPreview(requested == "classic" ? ShellKind.Classic : ShellKind.Modern, Console.In, Console.Out);
+#endif
         int released = 0;
         void OnProcessExit(object? sender, EventArgs eventArgs) => Release();
         void Release() {

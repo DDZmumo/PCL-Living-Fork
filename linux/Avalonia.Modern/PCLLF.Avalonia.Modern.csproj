@@ -9,6 +9,7 @@
     <AvaloniaResource Include="../../desktop/Shared/Main/Images/Branding/DefaultBackground*.png;../../modern/Main/Images/Branding/PCLLF.png" Link="Assets/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../modern/Main/Images/Branding/PCLLF.Logo.xaml" LogicalName="PCLLF.Logo" />
     <Compile Include="../../desktop/Shared/Features/Controls/GlassSidebarIcons.cs" Link="Shared/GlassSidebarIcons.cs" />
+    <Compile Include="../../desktop/Shared/Main/Glass/ShellStyleLayout.cs" Link="Shared/ShellStyleLayout.cs" />
     <AvaloniaResource Include="../../desktop/Shared/Main/Images/Heads/*.png;../../desktop/Shared/Main/Images/Heads/*.jpg" Link="Assets/Heads/%(Filename)%(Extension)" />
     <AvaloniaResource Include="../../desktop/Shared/Main/Images/Links/*.png;../../desktop/Shared/Main/Images/Links/*.ico" Link="Assets/Links/%(Filename)%(Extension)" />
     <Compile Include="../../desktop/Shared/Features/Multiplayer/TerracottaDiagnostics.cs" Link="Shared/TerracottaDiagnostics.cs" />

@@ -14,7 +14,11 @@ internal static class Program
             return args.Length == 2 ? PCLLF.Desktop.Backend.LaunchScriptExport.RunAsync(args[1]).GetAwaiter().GetResult() : 1;
         if (args is [PCLLF.Desktop.Platform.MediaVideoWorker.Command])
             return PCLLF.Desktop.Platform.MediaVideoWorker.Serve();
-        return Build().StartWithClassicDesktopLifetime(args);
+        var builder = Build();
+#if WORKBENCH_PREVIEW
+        builder.AfterSetup(WindowsWorkbenchLink.Attach);
+#endif
+        return builder.StartWithClassicDesktopLifetime(args);
     }
 
     internal static AppBuilder Build() => AppBuilder.Configure<App>().UseSkia().UseHarfBuzz().UseWin32();

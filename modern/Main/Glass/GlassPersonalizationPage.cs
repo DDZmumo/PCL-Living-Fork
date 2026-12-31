@@ -356,8 +356,10 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
     {
         var group = GlassSettingRows.Group(_sections, LauncherText.Get("界面样式"));
         var palette = new ShellStylePalette("GlassPresentationTrack", "GlassPresentationEdge", "GlassPresentationAccent", "GlassPresentationSecondary");
-        var choices = new UniformGrid { Columns = 2, Margin = new Thickness(0, 10, 0, 6) };
-        foreach (var (id, title, note) in new[] { (1, "现代工作台", "窄导航栏、磨砂面板与分栏布局"), (0, "经典界面", "顶部标题栏、左侧栏与卡片布局") }) {
+        var preview = LauncherShellSession.Host?.HasPreview == true;
+        var choices = new UniformGrid { Columns = preview ? 3 : 2, Margin = new Thickness(0, 10, 0, 6) };
+        var styles = ShellStyleThumbnail.Choices(preview);
+        foreach (var (id, title, note) in styles) {
             var frame = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1.5), Padding = new Thickness(14, 14, 14, 12) };
             frame.SetResourceReference(Border.BackgroundProperty, "GlassPresentationField");
             var picture = ShellStyleThumbnail.Build(id == 0, palette);
@@ -373,17 +375,22 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
             var badge = new Border { Child = badgeText, CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 2, 8, 3),
                 BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 12, 0, 0) };
             badge.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationAccent");
-            var heading = new StackPanel { Orientation = Orientation.Horizontal, Children = { name, badge } };
+            Panel heading = preview ? new WrapPanel() : new StackPanel { Orientation = Orientation.Horizontal };
+            heading.Children.Add(name);
+            heading.Children.Add(badge);
             frame.Child = new StackPanel { Children = { picture, heading, caption } };
             var tile = new Button { Content = frame, Style = _resources.Style("GlassPresentationRowButton"), Padding = new Thickness(0),
-                Margin = new Thickness(id == 1 ? 0 : 6, 0, id == 1 ? 6 : 0, 0), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+                Margin = new Thickness(id == 1 ? 0 : 6, 0, id == styles[^1].Id ? 0 : 6, 0), HorizontalContentAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetName(tile, LauncherText.Get(title));
-            int value = id;
             // The page lives in the workbench, so the workbench is the style in use.
             _readers.Add(() => PCLCS.PackPolicyPanel.ApplySetting(tile, "UiShellStyle"));
-            tile.Click += (_, _) => { if (_active && value != 1) LauncherShellSession.RequestSwitch(value); };
+            tile.Click += (_, _) => {
+                if (!_active || id == 1) return;
+                if (id is int value) LauncherShellSession.RequestSwitch(value);
+                else LauncherShellSession.Host?.ReturnToPreview();
+            };
             // This view only exists in the modern shell. DynamicResource already tracks theme changes.
-            bool current = value == 1;
+            bool current = id == 1;
             frame.SetResourceReference(Border.BorderBrushProperty, current ? "GlassPresentationAccent" : "GlassPresentationEdge");
             badge.Visibility = current ? Visibility.Visible : Visibility.Collapsed;
             choices.Children.Add(tile);
