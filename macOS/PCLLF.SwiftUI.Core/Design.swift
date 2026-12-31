@@ -23,14 +23,19 @@ struct WorkbenchStyle {
     var backdropDensity:Double {
         guard glass else {return 1}
         let level=min(1,max(0,strength)),low=max(0,1-2*level)
-        if liquidGlass {return (dark ? 0.08:0.12) + 0.24*level}
+        if liquidGlass {return (dark ? 0.04:0.06) + 0.08*level}
         return dark ? 0.83+0.02*level-0.11*low:0.70+0.04*level-0.10*low
     }
     var selectionTone:SelectionTone?
     var railTint:Color?
-    var ambientRail = false
+    var navigationRail = false
+    // A fully opaque AppKit material below clear glass hides the window behind it.
+    var windowDensity:CGFloat {liquidGlass ? 0.10 + (dark ? 0.33:0.24)*min(1,max(0,strength)):1}
+    var glassShade:Color {
+        (dark ? Color.black:Color.white).opacity((dark ? 0.16:0.11) + 0.13*min(1,max(0,strength)))
+    }
     var glassAccent:Color {selectionTone?.color ?? Color(red:0.20,green:0.51,blue:0.99)}
-    var glassLight:Double {(dark ? 0.70:0.48)*min(1,max(0,strength))}
+    var glassLight:Double {(dark ? 0.47:0.36)*min(1,max(0,strength))}
     var selection:Color {
         guard let tone = selectionTone else {return ink.opacity(dark ? 0.15 : 0.085)}
         return tone.color.opacity(dark ? 0.36 : 0.25)
@@ -103,6 +108,7 @@ struct Vibrancy:NSViewRepresentable {
     }
     let material:NSVisualEffectView.Material
     let dark:Bool
+    var density:CGFloat = 1
     func makeNSView(context:Context) -> Layer {
         let effect = Layer()
         effect.blendingMode = .behindWindow
@@ -112,6 +118,7 @@ struct Vibrancy:NSViewRepresentable {
     }
     func updateNSView(_ view:Layer,context:Context) {
         view.material = material
+        view.alphaValue = density
         let name:NSAppearance.Name = dark ? .darkAqua : .aqua
         if view.appearance?.name != name {view.appearance = NSAppearance(named:name)}
     }
@@ -131,11 +138,13 @@ struct WorkbenchGlass:View {
             // Apply color to the shape separately. Glass.tint can erase
             // surrounding layers when AppKit caches a clipped SwiftUI view.
             shape.fill(tint ?? .clear)
-                .glassEffect(.regular.interactive(interactive),in:shape)
+                .glassEffect(.clear.interactive(interactive),in:shape)
                 .overlay {
-                    // Keep a visible edge when the window is inactive.
-                    shape.strokeBorder(LinearGradient(colors:[.white.opacity(style.dark ? 0.50:0.88),
-                        .white.opacity(0.09),style.ink.opacity(0.06),.white.opacity(style.dark ? 0.24:0.62)],
+                    shape.fill(LinearGradient(stops:[.init(color:.white.opacity(0.12),location:0),
+                        .init(color:.clear,location:0.24),.init(color:.clear,location:0.8),
+                        .init(color:.white.opacity(0.06),location:1)],startPoint:.top,endPoint:.bottom))
+                    shape.strokeBorder(LinearGradient(colors:[.white.opacity(0.81),.white.opacity(0.16),
+                        .white.opacity(0.06),.white.opacity(0.55)],
                         startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:1)
                 }
         }
@@ -151,23 +160,33 @@ private struct Frosted:ViewModifier {
     let rail:Bool
     let navigation:Bool
     let radius:CGFloat
+    let panel:Bool
     func body(content:Content) -> some View {
         let liquid = (rail || navigation) && style.liquidGlass
-        let corners = liquid ? max(radius,18):radius
+        let corners = liquid ? max(radius,22):radius
         let shape = RoundedRectangle(cornerRadius:corners,style:.continuous)
         content.background {
             ZStack {
-                if rail && style.glass {Vibrancy(material:.sidebar,dark:style.dark)}
+                if rail && style.glass {Vibrancy(material:.sidebar,dark:style.dark,density:style.windowDensity)}
                 if liquid {
-                    if rail && style.ambientRail {
-                        LinearGradient(colors:[style.glassAccent.opacity(0.72),.clear,
-                            Color(red:0.08,green:0.74,blue:0.77).opacity(0.29)],
-                            startPoint:.topTrailing,endPoint:.bottomLeading)
-                            .opacity(style.glassLight)
+                    if rail && style.navigationRail {
+                        if let scene,scene.spansRail {WallpaperRegion(scene:scene,frosted:false)}
+                        else if style.railTint == nil {
+                            LinearGradient(colors:[style.glassAccent.opacity(0.58),.clear,
+                                Color(red:0.08,green:0.74,blue:0.77).opacity(0.26)],
+                                startPoint:.topTrailing,endPoint:.bottomLeading)
+                                .opacity(style.glassLight)
+                        }
                     }
-                    WorkbenchGlass(radius:corners,tint:style.railTint?.opacity(0.35))
+                    if rail,let color=style.railTint {color.opacity(scene?.spansRail == true ? 0.12:0.35)}
+                    WorkbenchGlass(radius:corners,tint:style.glassShade)
                 } else if rail {
                     style.rail.opacity(!style.glass ? 1:style.railTint == nil ? 0.48:0.94)
+                } else if style.liquidGlass && panel {
+                    // Let reading surfaces pick up the same backdrop without
+                    // adding a new dynamic glass effect for every list row.
+                    if scene != nil {SceneFrost()}
+                    style.paper.opacity((style.dark ? 0.19:0.18) + 0.27*style.strength)
                 } else if scene == nil {
                     // The window already supplies the desktop material.
                     style.card.opacity(style.glass ? 224.0/255*style.strength:1)
@@ -178,12 +197,17 @@ private struct Frosted:ViewModifier {
                 }
             }.allowsHitTesting(false)
         }.clipShape(shape)
-        .overlay {if !liquid {shape.strokeBorder(style.border,lineWidth:1).allowsHitTesting(false)}}
+        .overlay {
+            if !liquid {
+                shape.strokeBorder(panel && style.liquidGlass ? .white.opacity(0.24):style.border,lineWidth:1)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 }
 extension View {
-    func frosted(rail:Bool = false,navigation:Bool = false,radius:CGFloat = 12) -> some View {
-        modifier(Frosted(rail:rail,navigation:navigation,radius:radius))
+    func frosted(rail:Bool = false,navigation:Bool = false,radius:CGFloat = 12,panel:Bool = false) -> some View {
+        modifier(Frosted(rail:rail,navigation:navigation,radius:radius,panel:panel))
     }
 }
 
@@ -255,7 +279,7 @@ struct Surface<Content:View>:View {
             if !title.isEmpty {Text(NativeText.message(title)).font(.system(size:15,weight:.semibold)).padding(.horizontal,10).padding(.vertical,3)
                 .background {CaptionFrost()}}
             VStack(alignment:.leading,spacing:14) {content}
-                .frame(maxWidth:.infinity,alignment:.leading).padding(16).frosted()
+                .frame(maxWidth:.infinity,alignment:.leading).padding(16).frosted(panel:true)
         }
     }
 }

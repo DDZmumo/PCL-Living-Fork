@@ -25,14 +25,14 @@ struct WorkbenchView:View {
                        selectionTone:contrast == .increased ? nil:(tonePreview ?? store.settings.selectionTone),
                        railTint:contrast == .increased ? nil:WallpaperPalette.rail(settings:store.settings,dark:dark,picture:video?.poster ?? customPicture))
     }
-    var body:some View {
-        let palette = style
+    private func panes(_ palette:WorkbenchStyle,shared:WallpaperScene?)->some View {
         HStack(spacing:12) {
             NavigationRail()
-                .transformEnvironment(\.workbench) { $0.ambientRail = customPicture == nil && video == nil }
+                .transformEnvironment(\.workbench) { $0.navigationRail = true }
+                .environment(\.wallpaperScene,shared)
                 .frame(width:store.settings.expanded ? 168:64)
             GeometryReader { proxy in
-                let scene=WallpaperScene.selected(store.settings,image:customPicture,video:video,size:proxy.size,style:palette)
+                let scene=shared ?? WallpaperScene.selected(store.settings,image:customPicture,video:video,size:proxy.size,style:palette)
                 ZStack {
                     WorkbenchBackdrop(style:palette,scene:scene)
                     MusicSpectrumLayer().allowsHitTesting(false)
@@ -56,6 +56,13 @@ struct WorkbenchView:View {
                 .environment(\.wallpaperScene,scene)
                 .coordinateSpace(name:"WallpaperViewport")
             }
+        }.coordinateSpace(name:"WallpaperWindow")
+    }
+    var body:some View {
+        let palette = style
+        GeometryReader { canvas in
+            panes(palette,shared:WallpaperScene.spanning(store.settings,image:customPicture,video:video,
+                                                        size:canvas.size,style:palette))
         }
         .padding(.vertical,10).padding(.trailing,10)
         .frame(minWidth:950,minHeight:560)
@@ -137,7 +144,7 @@ struct WorkbenchView:View {
             .frame(width:128,height:48)
             .background {
                 if style.liquidGlass {
-                    WorkbenchGlass(radius:24).allowsHitTesting(false)
+                    WorkbenchGlass(radius:24,tint:style.glassShade).allowsHitTesting(false)
                 } else {
                     ZStack {
                         if style.glass {Rectangle().fill(.ultraThinMaterial)}

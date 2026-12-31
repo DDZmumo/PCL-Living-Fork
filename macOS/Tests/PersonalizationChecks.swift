@@ -156,8 +156,12 @@ import SwiftUI
         try verify(native.liquidGlass == WorkbenchStyle.supportsLiquidGlass,"仅支持的系统开启液态玻璃")
         let still=WorkbenchStyle(dark:true,glass:true,motion:false,strength:0.85,wantsLiquidGlass:true)
         try verify(still.liquidGlass == native.liquidGlass,"减少动态效果不改变材质偏好")
+        try verify(normal.windowDensity == 1 && solid.windowDensity == 1,
+                   "原有磨砂和不透明模式保留原来的窗后材质")
         if native.liquidGlass {
             let lightest=WorkbenchStyle(dark:true,glass:true,motion:true,strength:0,wantsLiquidGlass:true)
+            try verify(lightest.windowDensity < native.windowDensity && native.windowDensity < 0.60,
+                       "透明玻璃下的 AppKit 窗后层随滑块变化且不遮住背景")
             try verify(lightest.backdropDensity < native.backdropDensity &&
                        native.backdropDensity < 0.40 && native.backdropDensity < normal.backdropDensity,
                        "液态玻璃的深色底保留窗后颜色并响应浓度调节")
@@ -170,6 +174,20 @@ import SwiftUI
         customized.wallpaper="/tmp/用户指定.png"
         try verify(WallpaperScene.selected(customized,image:poster,size:bounds,style:normal)?.opacity==0.748,"自选壁纸按现代版默认透明度显示")
         try verify(WallpaperScene.selected(customized,image:nil,size:bounds,style:normal)==nil,"丢失壁纸回退到窗后磨砂")
+        let shared=WallpaperScene.spanning(customized,image:poster,video:nil,size:bounds,style:native)
+        try verify((shared?.spansRail == true) == native.liquidGlass &&
+                   WallpaperScene.spanning(customized,image:poster,video:nil,size:bounds,style:normal)==nil,
+                   "仅透明玻璃模式共享静态壁纸坐标")
+        for source in [WallpaperEffects.Tint.Source.theme,.custom] {
+            var separate=customized
+            separate.wallpaperEffects=WallpaperEffects(rail:.init(source:source))
+            try verify(WallpaperScene.spanning(separate,image:poster,video:nil,size:bounds,style:native)==nil,
+                       "主题及自定义侧栏不铺设壁纸")
+        }
+        var noTint=customized
+        noTint.wallpaperEffects=WallpaperEffects(strength:0)
+        try verify(WallpaperScene.spanning(noTint,image:poster,video:nil,size:bounds,style:native)==nil,
+                   "零取色强度不铺设侧栏壁纸")
         print("PASS modern default backdrop and empty, cleared, missing and selected wallpaper")
         for position in WallpaperPosition.allCases {
             let scene = WallpaperScene(picture:poster,texture:poster,size:bounds,fit:.positioned,opacity:1,blur:0,
@@ -179,6 +197,8 @@ import SwiftUI
         let url = base.appendingPathComponent("silent.mov")
         try await VideoWallpaperChecks.makeSilentMovie(url)
         let video = try await VideoWallpaper(url:url,motion:true)
+        try verify(WallpaperScene.spanning(customized,image:poster,video:video,size:bounds,style:native)==nil,
+                   "播放视频时保留单一视频图层")
         let scene = WallpaperScene(picture:video.poster,texture:video.poster,size:bounds,fit:.tile,
                                    opacity:1,blur:0,identity:"video",player:video.player)
         try verify(scene.layout.tile != nil && !WallpaperPalette.samples(video.poster).isEmpty,"视频首帧与平铺")

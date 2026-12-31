@@ -65,6 +65,16 @@ struct LauncherGlyph:View {
 
 struct WallpaperScene {
     static let defaultOpacity=0.748
+    // One set of coordinates for the two rail panes and the workspace.
+    // A video retains its single player layer in the workspace.
+    @MainActor static func spanning(_ settings:Preferences,image:NSImage?,video:VideoWallpaper?,
+                                    size:CGSize,style:WorkbenchStyle)->Self? {
+        let effects=settings.wallpaperEffects ?? WallpaperEffects()
+        guard style.liquidGlass,video == nil,effects.rail.source == .wallpaper,effects.strength>0,
+              var scene=selected(settings,image:image,size:size,style:style) else {return nil}
+        scene.spansRail=true
+        return scene
+    }
     @MainActor static func selected(_ settings:Preferences,image:NSImage?,video:VideoWallpaper?=nil,
                                     size:CGSize,style:WorkbenchStyle)->Self? {
         let poster=video?.poster
@@ -91,6 +101,7 @@ struct WallpaperScene {
     var paused = false
 
     var position = WallpaperPosition.center
+    var spansRail = false
 
     struct Layout {
         let frame:CGSize
@@ -173,9 +184,18 @@ struct WorkbenchBackdrop:View {
     let scene:WallpaperScene?
     var body:some View {
         ZStack {
-            if style.glass {Vibrancy(material:.underWindowBackground,dark:style.dark)}
+            if style.glass {Vibrancy(material:.underWindowBackground,dark:style.dark,density:style.windowDensity)}
+            #if compiler(>=6.2) && canImport(SwiftUI, _version: 7.0)
+            if #available(macOS 26.0,*),style.liquidGlass,scene == nil {
+                // Diffuse small details behind the window before laying out text.
+                Color.clear.glassEffect(.clear,in:RoundedRectangle(cornerRadius:12))
+            }
+            #endif
             style.paper.opacity(scene==nil ? style.backdropDensity:1)
-            if let scene {scene.layer(false).transition(.opacity)}
+            if let scene {
+                if scene.spansRail {WallpaperRegion(scene:scene,frosted:false)}
+                else {scene.layer(false).transition(.opacity)}
+            }
             else if style.liquidGlass {
                 // The desktop can be completely neutral. Give the native glass
                 // a small amount of local color without replacing the live backdrop.
@@ -205,29 +225,34 @@ extension EnvironmentValues {
     }
 }
 
+struct WallpaperRegion:View {
+    let scene:WallpaperScene
+    let frosted:Bool
+    @Environment(\.workbench) var style
+    var body:some View {
+        GeometryReader {proxy in
+            let frame = proxy.frame(in:.named(scene.spansRail ? "WallpaperWindow":"WallpaperViewport"))
+            // Invert the presentation scale before sampling a receding card.
+            let local = proxy.size
+            let sx = local.width / max(1,frame.width)
+            let sy = local.height / max(1,frame.height)
+            ZStack(alignment:.topLeading) {
+                style.paper
+                scene.layer(frosted)
+                    .scaleEffect(x:sx,y:sy,anchor:.topLeading)
+                    .offset(x:-frame.minX*sx,y:-frame.minY*sy)
+                    .frame(width:local.width,height:local.height,alignment:.topLeading)
+            }.frame(width:local.width,height:local.height).clipped()
+        }.allowsHitTesting(false)
+    }
+}
+
 struct SceneFrost:View {
     @Environment(\.wallpaperScene) var scene
     @Environment(\.workbench) var style
     var body:some View {
-        // For a running movie the native material samples the current frame.
-        // Still images use the geometry-aligned cached texture.
         if let scene,style.glass,scene.player == nil {
-            GeometryReader {proxy in
-                let frame = proxy.frame(in:.named("WallpaperViewport"))
-                // The viewport is in window coordinates. The clip is local.
-                // Invert the presentation scale before sampling so a receding
-                // deck card does not clip its texture a second time.
-                let local = proxy.size
-                let sx = local.width / max(1,frame.width)
-                let sy = local.height / max(1,frame.height)
-                ZStack(alignment:.topLeading) {
-                    style.paper
-                    scene.layer(true)
-                        .scaleEffect(x:sx,y:sy,anchor:.topLeading)
-                        .offset(x:-frame.minX*sx,y:-frame.minY*sy)
-                        .frame(width:local.width,height:local.height,alignment:.topLeading)
-                }.frame(width:local.width,height:local.height).clipped()
-            }.allowsHitTesting(false)
+            WallpaperRegion(scene:scene,frosted:true)
         } else if style.glass {
             Rectangle().fill(.regularMaterial)
         } else {style.paper}
@@ -244,6 +269,9 @@ struct CaptionFrost:View {
                 style.paper.opacity(0.54)
             }.clipShape(RoundedRectangle(cornerRadius:9)).opacity(style.glass ? 0.88:1)
                 .allowsHitTesting(false)
+        } else if style.liquidGlass {
+            style.paper.opacity(style.dark ? 0.36:0.28)
+                .clipShape(RoundedRectangle(cornerRadius:9)).allowsHitTesting(false)
         }
     }
 }

@@ -13,7 +13,7 @@ struct SettingsGroup<Content: View>: View {
                 .accessibilityAddTraits(.isHeader)
             VStack(alignment:.leading,spacing:0) {content}
                 .frame(maxWidth:.infinity,alignment:.leading)
-                .padding(.horizontal,16).padding(.vertical,2).frosted(radius:12)
+                .padding(.horizontal,16).padding(.vertical,2).frosted(panel:true)
         }
     }
 }

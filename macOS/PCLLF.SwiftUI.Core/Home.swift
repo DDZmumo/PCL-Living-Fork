@@ -74,7 +74,7 @@ struct HomePanel:View {
                     .background {
                         if style.liquidGlass {
                             let blue = Color(red:0.02,green:0.335,blue:0.73)
-                            WorkbenchGlass(radius:24,tint:blue.opacity(style.dark ? 0.78:0.89),
+                            WorkbenchGlass(radius:24,tint:blue.opacity(style.dark ? 0.60:0.73),
                                            interactive:style.motion && store.homeAction != .scan)
                         } else {
                             RoundedRectangle(cornerRadius:12,style:.continuous)
