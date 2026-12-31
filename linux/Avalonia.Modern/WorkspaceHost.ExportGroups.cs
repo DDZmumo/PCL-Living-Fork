@@ -192,7 +192,6 @@ public sealed partial class WorkspaceHost
         var actions = Row(count, arrow);
         actions.Spacing = 12;
         header.Content = Pair(Leading(art, Lines(2, heading, subtitle), 10), actions);
-        header.Padding = new Thickness(0, 9);
         AutomationProperties.SetName(header, title + " · 查看文件");
         previous.Click += (_, _) => { page--; Render(); Cascade(rows.Children); };
         next.Click += (_, _) => { page++; Render(); Cascade(rows.Children); };
@@ -252,6 +251,8 @@ public sealed partial class WorkspaceHost
             bool on = required || chosen.Length > 0;
             toggle.IsChecked = on;
             bool expandable = members.Length > 0 && group != ExportGroup.Servers;
+            // Non-expandable WPF headers have 6 DIP margins around a 36 DIP row.
+            header.Padding = new Thickness(0, expandable && on ? 9 : 6);
             header.IsHitTestVisible = expandable || group == ExportGroup.Servers;
             header.Focusable = header.IsHitTestVisible;
             header.Opacity = on ? 1 : .72;

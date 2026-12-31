@@ -136,8 +136,10 @@
             </local:Wallpaper>
           </Grid>
           <Border Background="#40201C1F" IsVisible="{Binding Dark}" IsHitTestVisible="False"/>
-          <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,15,11" Spacing="1" IsHitTestVisible="False">
-            <TextBlock Text="DevEdition" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+          <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,10" IsHitTestVisible="False">
+            <Viewbox MaxWidth="63" StretchDirection="DownOnly" HorizontalAlignment="Right">
+              <TextBlock Text="DevEdition" FontSize="13" FontWeight="SemiBold"/>
+            </Viewbox>
             <TextBlock Text="基线版本 1.8.4" FontSize="9" HorizontalAlignment="Right"/>
             <TextBlock Text="{Binding BuildLabel}" FontSize="9" Opacity="0.84" HorizontalAlignment="Right"/>
           </StackPanel>
@@ -293,13 +295,8 @@
             </Grid>
           </Border>
           <local:WorkspaceHost x:Name="Host" Margin="25,25,68,25"/>
-          <Button IsVisible="{Binding ShowTaskButton}" Command="{Binding TasksCommand}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                  Margin="20" Background="{DynamicResource Sheet}" Padding="14">
-            <StackPanel Spacing="6" Width="208">
-              <TextBlock Text="{Binding JobTitle}" TextTrimming="CharacterEllipsis"/>
-              <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding Indeterminate}" Height="4"/>
-            </StackPanel>
-          </Button>
+          <StackPanel x:Name="FloatingTools" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                      Margin="0,0,14,50" Spacing="12"/>
           <Border x:Name="LogLayer" IsVisible="False" Background="#68050915" Padding="48,50,48,36">
             <Border Classes="glass" Background="{DynamicResource Sheet}" Padding="20">
               <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">

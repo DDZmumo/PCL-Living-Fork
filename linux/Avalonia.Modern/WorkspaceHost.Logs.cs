@@ -147,7 +147,9 @@ public sealed partial class WorkspaceHost
                     duration.TotalHours < 1 ? $"{(int)duration.TotalMinutes} 分钟" : $"{(int)duration.TotalHours} 小时 {duration.Minutes} 分钟";
                 var chip = LogChip(time, tone);
                 chip.VerticalAlignment = VerticalAlignment.Top;
-                gameCard.Children.Add(Pair(head, chip));
+                var heading = Pair(head, chip);
+                heading.ColumnSpacing = 12;
+                gameCard.Children.Add(heading);
             }
             else gameCard.Children.Add(head);
             if (recorded)
@@ -307,10 +309,16 @@ public sealed partial class WorkspaceHost
             Stroke = Tint(Colors.White, 90), StrokeThickness = 1.5, HorizontalAlignment = side };
         line.Children.Add(Dot(HorizontalAlignment.Left));
         if (ended) line.Children.Add(Dot(HorizontalAlignment.Right));
-        var end = Lines(0, Hint(ended ? "结束" : "仍在运行"), Text(run.EndedAt is { } stop ? Stamp(stop) : ended ? "未记录" : "—", 13, true));
+        static StackPanel Stop(string label, string time)
+        {
+            var caption = Hint(label);
+            caption.FontSize = 11;
+            return Lines(0, caption, Text(time, 13, true));
+        }
+        var end = Stop(ended ? "结束" : "仍在运行", run.EndedAt is { } stop ? Stamp(stop) : ended ? "未记录" : "—");
         foreach (var label in end.Children.OfType<TextBlock>()) label.TextAlignment = TextAlignment.Right;
         var grid = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto"), Margin = new Thickness(0, 16, 0, 0) };
-        grid.Children.Add(Lines(0, Hint("启动"), Text(run.StartedAt is { } start ? Stamp(start) : "未知", 13, true)));
+        grid.Children.Add(Stop("启动", run.StartedAt is { } start ? Stamp(start) : "未知"));
         Grid.SetColumn(line, 1);
         Grid.SetColumn(end, 2);
         grid.Children.Add(line);
@@ -333,7 +341,8 @@ public sealed partial class WorkspaceHost
         frame.Margin = new Thickness(0, 16, 0, 0);
         Control Item(LogFileInfo file)
         {
-            var row = new Grid { ColumnDefinitions = new("96,*,Auto"), Margin = new Thickness(8, 6, 10, 6) };
+            var row = new Grid { ColumnDefinitions = new("96,*,Auto"), RowDefinitions = new("Auto,Auto"),
+                Margin = new Thickness(8, 6, 10, 6) };
             ToolTip.SetTip(row, file.FullPath);
             var kind = LogChip(file.Kind, file.Kind.Contains("崩溃") || file.Kind.Contains("错误") ? LogRed :
                 file.Kind.Contains("脚本") ? LogAmber : file.Kind.Contains("本次") ? LogBlue : null);
@@ -348,6 +357,26 @@ public sealed partial class WorkspaceHost
             Grid.SetColumn(name, 1);
             Grid.SetColumn(meta, 2);
             row.Children.AddRange([kind, name, meta]);
+            // On narrow layouts the date and size can consume the entire filename
+            // column. Wrap that metadata as a unit, preserving the normal 96 DIP lane.
+            double required = 0;
+            row.SizeChanged += (_, e) =>
+            {
+                if (e.PreviousSize.Width == e.NewSize.Width) return;
+                if (required == 0)
+                {
+                    meta.Measure(Size.Infinity);
+                    name.Measure(Size.Infinity);
+                    const double lane = 96;
+                    required = lane + meta.DesiredSize.Width + Math.Min(lane + name.Margin.Left + name.Margin.Right, name.DesiredSize.Width);
+                }
+                bool wrap = e.NewSize.Width < required;
+                if (wrap == (Grid.GetRow(meta) == 1)) return;
+                Grid.SetColumn(meta, wrap ? 1 : 2);
+                Grid.SetRow(meta, wrap ? 1 : 0);
+                Grid.SetColumnSpan(meta, wrap ? 2 : 1);
+                meta.Margin = wrap ? new Thickness(6, 2, 0, 0) : default;
+            };
             return row;
         }
         foreach (var file in files.Take(5)) rows.Children.Add(Item(file));

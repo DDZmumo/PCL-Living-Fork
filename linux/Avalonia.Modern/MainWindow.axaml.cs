@@ -38,6 +38,7 @@ public sealed partial class MainWindow : Window
         Wallpaper.Attach(this, vm);
         DataContext = vm;
         Host.BindCustomHome(HomeContent, vm);
+        Host.AttachFloatingTools(FloatingTools, vm);
         Host.AttachMedia(this, vm);
         PrimaryIcon.Child = Host.InstanceIcon(vm.Selected, 64);
         Classes.Set("reducedMotion", !vm.Data.Motion);

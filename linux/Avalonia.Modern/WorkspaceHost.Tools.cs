@@ -84,12 +84,14 @@ public sealed partial class WorkspaceHost
                 !ct.IsCancellationRequested) OpenInformationSite(SymbioLauncherSwitch.Repository);
         });
         surprise.Classes.Add("toolDanger");
+        // GlassPageLayout.Command replaces the XAML's 35/36 DIP heights and
+        // 140 DIP widths with standard commands. Only the folder picker is fixed.
         var actions = new Grid { ColumnSpacing = 15, RowSpacing = 8 };
         foreach (var b in new[] { luck, optimize, cleanup, surprise })
         {
             b.HorizontalAlignment = HorizontalAlignment.Stretch;
-            b.Height = 36;
-            b.Padding = new Thickness(4, 0);
+            b.MinWidth = 88;
+            b.Height = 34;
             actions.Children.Add(b);
         }
         void ArrangeActions(int count)
@@ -104,11 +106,15 @@ public sealed partial class WorkspaceHost
             }
         }
         ArrangeActions(4);
-        actions.SizeChanged += (_, e) =>
+        void FitActions(double available)
         {
-            if (e.NewSize.Width != e.PreviousSize.Width)
-                ArrangeActions(e.NewSize.Width >= 475 ? 4 : e.NewSize.Width >= 240 ? 2 : 1);
-        };
+            if (available <= 0) return;
+            foreach (var command in actions.Children) command.Measure(Size.Infinity);
+            double cell = actions.Children.Max(command => command.DesiredSize.Width);
+            int fits = (int)((available + actions.ColumnSpacing) / (cell + actions.ColumnSpacing));
+            ArrangeActions(fits >= 4 ? 4 : fits >= 2 ? 2 : 1);
+        }
+        actions.SizeChanged += (_, e) => { if (e.NewSize.Width != e.PreviousSize.Width) FitActions(e.NewSize.Width); };
         var tools = Stack(Text("工具百宝箱", 15, true), actions);
         tools.Spacing = 12;
         body.Margin = new Thickness(0, 10);
@@ -117,6 +123,7 @@ public sealed partial class WorkspaceHost
 
         var url = Edit("");
         var folder = Edit("", Path.IsPathFullyQualified(Data.DownloadFolder) ? Data.DownloadFolder : Path.Combine(DesktopPaths.Data, "MyDownload"));
+        ToolTip.SetTip(folder, folder.Text);
         var filename = Edit("");
         var pick = AsyncBtn("选择", async () =>
         {
@@ -125,10 +132,10 @@ public sealed partial class WorkspaceHost
         });
         pick.Width = 60;
         pick.MinHeight = pick.Height = 30;
-        var start = new Button { Content = LauncherText.Get("开始下载"), Width = 140, Height = 35, Classes = { "slim" } };
+        var start = new Button { Content = LauncherText.Get("开始下载"), MinWidth = 88, Height = 34, Classes = { "slim" } };
         var open = Btn("打开文件夹", () => Open(folder.Text!.Trim()));
-        open.Width = 140;
-        open.Height = 35;
+        open.MinWidth = 88;
+        open.Height = 34;
         start.Margin = new Thickness(0, 0, 12, 0);
         var buttons = new WrapPanel { Children = { start, open } };
         buttons.HorizontalAlignment = HorizontalAlignment.Center;
@@ -136,13 +143,17 @@ public sealed partial class WorkspaceHost
         var form = Stack(Text("下载自定义文件", 15, true),
             Text("使用 PCL 的多线程下载引擎下载文件。需要登录或不提供直链的网站可能无法下载。", 13));
         form.Spacing = 12;
+        Grid.SetIsSharedSizeScope(form, true);
         void Field(string label, TextBox input, Button? button = null)
         {
             input.Height = 38;
             var name = Text(label, 13);
-            name.Width = 65;
+            name.MinWidth = 65;
             Avalonia.Automation.AutomationProperties.SetName(input, label);
-            form.Children.Add(Leading(name, button == null ? input : Pair(input, button), 10));
+            // Preserve the 75 DIP label lane unless a translation needs more room.
+            var field = Leading(name, button == null ? input : Pair(input, button), 10);
+            field.ColumnDefinitions[0].SharedSizeGroup = "ToolboxLabel";
+            form.Children.Add(field);
         }
         Field("下载地址", url);
         Field("保存到", folder, pick);
@@ -190,7 +201,11 @@ public sealed partial class WorkspaceHost
                 filename.Text = suggested = LegacyToolboxDownloadSession.SuggestName(url.Text);
             Validate();
         };
-        folder.TextChanged += (_, _) => Validate();
+        folder.TextChanged += (_, _) =>
+        {
+            ToolTip.SetTip(folder, folder.Text);
+            Validate();
+        };
         folder.LostFocus += (_, _) =>
         {
             if (ct.IsCancellationRequested || !open.IsEnabled) return;

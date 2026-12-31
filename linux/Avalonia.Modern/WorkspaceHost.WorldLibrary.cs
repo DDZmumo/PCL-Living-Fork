@@ -181,7 +181,9 @@ public sealed partial class WorkspaceHost
         count.TextChanged += (_, _) => { if (!binding && count.IsKeyboardFocusWithin) countDirty = true; };
         count.LostFocus += (_, _) => { if (countDirty) Save(); };
         Enter(count, () => { if (countDirty) Save(); return Task.CompletedTask; });
-        return FoldSection("存档自动备份", -1, panel, false);
+        var section = FoldSection("存档自动备份", -1, panel, false, 58);
+        section.Margin = new Thickness(0, 15, 0, 5);
+        return section;
     }
 
     private void SavedWorldsPage(Instance game)
@@ -231,6 +233,7 @@ public sealed partial class WorkspaceHost
         var menu = new ContextMenu { Classes = { "folderMenu" }, Placement = PlacementMode.Bottom };
         Button order = null!;
         order = Btn("", () => menu.Open(order));
+        order.MinWidth = 88;
         order.ContextMenu = menu;
         var allGlyph = Glyph(Filled(LegacyBaseIcons.IconButtonList));
         allGlyph.Width = allGlyph.Height = 14;
@@ -263,7 +266,7 @@ public sealed partial class WorkspaceHost
         })).ToArray();
         header.SizeChanged += (_, e) => { if (e.PreviousSize.Width == 0 || (e.NewSize.Width < 570) != (e.PreviousSize.Width < 570)) Fit(); };
         Fit();
-        var content = new GlassPanel { Child = Lines(0, header, list, empty), Padding = new Thickness(12), CornerRadius = new(14) };
+        var content = new GlassPanel { Child = Lines(0, header, list, EmptyResource(empty)), Padding = new Thickness(12.5), CornerRadius = new(14) };
         body.Children.Add(content);
         findVersion = () => { filter.Focus(); filter.SelectAll(); };
         escapeAction = () => { if (chosen.Count == 0) return false; Select(false); return true; };
@@ -296,7 +299,7 @@ public sealed partial class WorkspaceHost
                 : LocalResourceSort.ByName(matches, sort == 2, w => w.Name, w => w.Folder)).ToArray();
             chosen.IntersectWith(visible.Select(w => w.Folder));
             Selection();
-            empty.Text = all.Length == 0 ? "暂无存档。可以从本地文件安装，或在版本设置中检查版本隔离选项。" : "没有找到匹配的存档。";
+            empty.Text = all.Length == 0 ? "暂无存档，可以从本地文件安装 ZIP 存档。" : "没有找到匹配的存档。";
             empty.IsVisible = visible.Length == 0;
             selectAll.IsEnabled = visible.Length > 0;
             backup.IsEnabled = all.Length > 0;

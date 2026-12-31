@@ -4,6 +4,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using PCLCS;
 
 namespace PCLLF.Modern;
@@ -15,7 +17,7 @@ public sealed partial class WorkspaceHost
     private void ResourceList(Control search, WrapPanel commands, Control[] messages,
         Control banner, WrapPanel filters, Action<int> sortChanged, Control rows, TextBlock empty, ResourcePager? pager = null)
     {
-        body.Margin = new Thickness(0, 8, 0, 10);
+        body.Margin = new Thickness(0, 10, 0, 10);
         body.Spacing = 12;
         search.Classes.Add("resourceSearch");
         commands.Classes.Add("resourceCommands");
@@ -25,17 +27,13 @@ public sealed partial class WorkspaceHost
         tools.Spacing = 10;
         filters.ItemSpacing = 6;
         filters.LineSpacing = 2;
-        var title = Pair(filters, ResourceSort(sortChanged));
-        title.ColumnSpacing = 8;
-        title.MinHeight = 34;
-        empty.HorizontalAlignment = HorizontalAlignment.Center;
-        empty.Margin = new Thickness(8, 22);
-        var list = Stack(title, rows, empty);
+        var title = ResourceSort(filters, sortChanged);
+        var list = Stack(title, rows, EmptyResource(empty));
         list.Spacing = 3;
         if (pager != null) list.Children.Add(pager.Panel);
         static GlassPanel Plate(Control child) => new()
         {
-            Padding = new Thickness(12), CornerRadius = new CornerRadius(14), Child = child
+            Padding = new Thickness(12.5), CornerRadius = new CornerRadius(14), Child = child
         };
         body.Children.AddRange([Plate(tools), banner, Plate(list)]);
     }
@@ -48,6 +46,30 @@ public sealed partial class WorkspaceHost
         var row = Row(glyph, text);
         row.Spacing = gap;
         return row;
+    }
+
+    // Keep the glyph and the message in the same layout slot. A hidden glyph
+    // must not add an extra StackPanel gap to a populated or paged list.
+    private Control EmptyResource(TextBlock message)
+    {
+        var glyph = new ResourceEmptyGlyph();
+        message.MaxWidth = 420;
+        message.TextAlignment = TextAlignment.Center;
+        message.TextWrapping = TextWrapping.Wrap;
+        message.FontSize = 14;
+        message.Margin = new Thickness(0, 12, 0, 0);
+        message.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var content = Stack(glyph, message);
+        content.Margin = new Thickness(4, 2, 4, 0);
+        content.Spacing = 0;
+        content.IsVisible = message.IsVisible;
+        message.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != IsVisibleProperty) return;
+            content.IsVisible = message.IsVisible;
+            glyph.Show(content.IsVisible);
+        };
+        return content;
     }
 
     private static Button ResourceCommand(WrapPanel panel, Button button, string icon, bool leading = false)
@@ -128,7 +150,7 @@ public sealed partial class WorkspaceHost
         button.IsVisible = show || current;
     }
 
-    private Button ResourceSort(Action<int> changed)
+    private Grid ResourceSort(WrapPanel filters, Action<int> changed)
     {
         const string down = "F0 M3 15L0 12L1.4 10.6L2 11.2V1H4V11.2L4.6 10.6L6 12Z M8 2H16V4H8Z M8 7H14V9H8Z M8 12H12V14H8Z";
         const string up = "F0 M3 1L0 4L1.4 5.4L2 4.8V15H4V4.8L4.6 5.4L6 4Z M8 2H12V4H8Z M8 7H14V9H8Z M8 12H16V14H8Z";
@@ -141,11 +163,15 @@ public sealed partial class WorkspaceHost
         button.Classes.Add("resourceSort");
         button.ContextMenu = menu;
         button.VerticalAlignment = VerticalAlignment.Top;
-        var viewport = viewer;
+        var header = Pair(filters, button);
+        header.ColumnSpacing = 8;
+        header.MinHeight = 34;
         void Update()
         {
             string text = LauncherText.Get(titles[sort]);
-            bool compact = viewport.Bounds.Width is > 0 and < 570;
+            double width = header.Bounds.Width;
+            bool compact = width is > 0 and < 570;
+            button.MinWidth = width >= 420 ? 88 : 0;
             var label = SingleLine(text);
             label.IsVisible = !compact;
             button.Content = ResourceLabel(Arrow(sort), label, 16, 8);
@@ -160,12 +186,13 @@ public sealed partial class WorkspaceHost
             changed(index);
             return Task.CompletedTask;
         })).ToArray();
-        viewport.SizeChanged += (_, e) =>
+        header.SizeChanged += (_, e) =>
         {
-            if ((e.NewSize.Width < 570) != (e.PreviousSize.Width < 570) || e.PreviousSize.Width == 0) Update();
+            static int Layout(double width) => width switch { < 420 => 0, < 570 => 1, _ => 2 };
+            if (Layout(e.NewSize.Width) != Layout(e.PreviousSize.Width) || e.PreviousSize.Width == 0) Update();
         };
         Update();
-        return button;
+        return header;
     }
 
     private static CheckBox ResourceCheck(string name)
@@ -257,7 +284,7 @@ public sealed partial class WorkspaceHost
         }
 
         private void Clearance() =>
-            body.Margin = new Thickness(0, 8, 0, plate.IsVisible ? plate.Bounds.Height + 24 : 10);
+            body.Margin = new Thickness(0, 10, 0, plate.IsVisible ? plate.Bounds.Height + 24 : 10);
 
         private void Rule()
         {
@@ -287,7 +314,7 @@ public sealed partial class WorkspaceHost
         internal void Finish(Func<Task> delete, Action clear)
         {
             var remove = Command("删除", Filled(LegacyBaseIcons.IconButtonDelete), delete);
-            remove.Bind(Button.ForegroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("DangerInk"));
+            remove.Bind(Button.ForegroundProperty, new DynamicResourceExtension("DangerInk"));
             Rule();
             Command("取消选择", Filled(LegacyBaseIcons.IconButtonCross), () => { clear(); return Task.CompletedTask; });
         }

@@ -310,7 +310,7 @@ public sealed partial class WorkspaceHost
             rows.IsVisible = selectAll.IsEnabled = visible.Length > 0;
             empty.IsVisible = !rows.IsVisible;
             empty.Text = loading ? "正在读取游戏资源…" : all.Length != 0 ? "没有匹配的文件" :
-                $"还没有{library.Title}，可拖入文件或文件夹。";
+                $"暂无{library.Title}，可以从本地文件安装" + (kind == AssetKind.Screenshot ? "或拖入图片。" : "或拖入文件夹。");
             RefreshSelection();
         }
 

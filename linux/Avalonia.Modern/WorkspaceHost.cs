@@ -32,10 +32,16 @@ public sealed partial class WorkspaceHost : UserControl
         double windowWidth = TopLevel.GetTopLevel(this)?.ClientSize.Width ?? Bounds.Width + 86;
         double viewport = windowWidth - (vm.Expanded ? 104 : 0);
         var fraction = Math.Clamp((viewport - 900) / 60, 0, 1);
-        var margin = 17 + 8 * fraction;
-        Margin = new Thickness(margin, 25, 18 + 50 * fraction, 25);
-        double width = Math.Min(206 + 24 * fraction, Math.Max(148, viewport - 600));
-        if (ShellNavigation.IsAccount(vm.Page)) width = Math.Clamp(Bounds.Width - 420, 194, 280);
+        // GlassLauncherView.WorkspaceLayout keeps the two outside gutters fixed.
+        // Only the gap between columns and the secondary column itself interpolate.
+        var gap = 16 + 8 * fraction;
+        bool account = ShellNavigation.IsAccount(vm.Page);
+        double normal = account ? 260 + 20 * fraction : 206 + 24 * fraction;
+        if (account) columns.ColumnDefinitions[1].Width = new GridLength(gap);
+        else columns.ColumnSpacing = gap;
+        // The preview also permits small windows with the navigation rail expanded.
+        double width = Math.Clamp(viewport - 86 - 25 - 68 - gap - (account ? 292 : 332),
+            account ? 194 : 148, normal);
         if (width == sidebarWidth) return;
         sidebarWidth = width;
         columns.ColumnDefinitions[0].Width = new GridLength(width);
@@ -268,6 +274,8 @@ public sealed partial class WorkspaceHost : UserControl
 
     private void RenderPage()
     {
+        scrollHome = null;
+        if (backToTop != null) backToTop.IsVisible = false;
         if (vm.Page != Route.Help) helpTrail.Clear();
         if (!vm.IsHome) livingView?.Dismiss();
         document?.Cancel();
@@ -296,12 +304,10 @@ public sealed partial class WorkspaceHost : UserControl
             >= Route.Overview and <= Route.Clone => "版本设置 - " + vm.Selected?.Id,
             _ => group.Title
         };
-        var tabs = Stack(Text(group.Title, 20, true));
+        var tabs = Stack();
         tabs.UseLayoutRounding = false;
         tabs.VerticalAlignment = VerticalAlignment.Top;
         tabs.Spacing = 2;
-        tabs.Children[0].Height = 37;
-        tabs.Children[0].Margin = new Thickness(10, 7, 0, 12);
         if (current == Route.Favorites) FavoriteTabs(tabs);
         else if (current == Route.Instances) FolderTabs(tabs);
         else if (vm.Page is >= Route.Overview and <= Route.Clone && vm.Selected is { HasDataDirectory: false })
@@ -317,7 +323,7 @@ public sealed partial class WorkspaceHost : UserControl
             {
                 label = Section(tab.Page) ?? label;
                 if (vm.IsPageHidden(tab.Page)) continue;
-                if (label != null) tabs.Children.Add(SectionLabel(label, tabs.Children.Count == 1));
+                if (label != null) tabs.Children.Add(SectionLabel(label, tabs.Children.Count == 0));
                 label = null;
                 var button = SideTab(tab.Label, tab.Page, current == tab.Page, () => Go(tab.Page));
                 tabs.Children.Add(WithTabAction(tab.Page, button));
@@ -329,52 +335,78 @@ public sealed partial class WorkspaceHost : UserControl
         sidebarWidth = 0;
         UpdateWidth();
         grid.Children.Add(left);
-        var pane = new Grid { RowDefinitions = new(vm.Page is Route.Install or Route.Tools ? "74,*" : "70,*"),
-            MaxWidth = vm.Page switch { Route.Links => 1050, Route.About => 800, _ => 920 } };
-        var top = Symbol("M5,14 L12,7 19,14 M12,8 V21", "回到顶部", () => viewer.Offset = default);
-        top.IsVisible = false;
+        // WPF reserves an 88 DIP heading from the frame edge. The host already
+        // includes the 24 DIP top inset. Only the page, not its title, is centered.
+        var pane = new Grid { RowDefinitions = new("64,*") };
         var back = Symbol("M14,5 L7,12 14,19", "返回", () => { if (!BackFromHelp()) vm.Back(); });
+        back.Width = back.Height = 36;
+        back.Margin = new Thickness(0, 0, 4, 0);
         var title = Text(heading, 24, true);
+        title.Classes.Add("pageTitle");
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         title.MaxLines = 1;
         var shade = new Border { CornerRadius = new(10), IsHitTestVisible = false,
             Effect = Data.VisualMode == 2 ? null : new BlurEffect { Radius = 6 } };
         shade.Bind(Border.BackgroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("TitleShade"));
-        title.Margin = new Thickness(12, 6);
+        title.Height = 32;
+        title.Margin = new Thickness(12, 0);
         var backing = new Grid { Margin = new Thickness(-12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
             Children = { shade, title } };
         back.IsVisible = InHelpDetail || ShellNavigation.HasBack(vm.Page);
-        var headerRow = new Grid { Tag = heading, Margin = new Thickness(0, 0, 75, 0), ColumnDefinitions = new("Auto,*,Auto"),
-            HorizontalAlignment = HorizontalAlignment.Left };
+        var headerRow = new Grid { Tag = heading, Height = 36, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 16, 32, 0), ColumnDefinitions = new("Auto,*"), HorizontalAlignment = HorizontalAlignment.Left };
         Grid.SetColumn(backing, 1);
-        Grid.SetColumn(top, 2);
         headerRow.Children.Add(backing);
         headerRow.Children.Add(back);
-        headerRow.Children.Add(top);
         pane.Children.Add(headerRow);
         body = Stack();
+        body.Classes.Add("workspaceColumn");
         body.Spacing = 12;
         body.VerticalAlignment = VerticalAlignment.Top;
         body.Margin = new Thickness(0, 0, 0, 4);
         viewer = Scroll(body);
-        if (vm.Page is >= Route.Overview and <= Route.Clone && vm.Page != Route.GameAccount)
+        bool fixedColumn = vm.Page switch
+        {
+            Route.Java or Route.GameJava => false,
+            Route.Launch or Route.Sync or Route.DownloadSettings or Route.BackupSettings or Route.Appearance or Route.System or Route.Updates => true,
+            >= Route.Overview and <= Route.Clone => true,
+            _ => false
+        };
+        if (fixedColumn)
         {
             // Match GlassPageLayout.AlignSettingsColumn, including the scroll bar lane.
             var column = body;
             column.MaxWidth = 800;
             column.HorizontalAlignment = HorizontalAlignment.Left;
             column.Margin = new Thickness(0, 10, 0, 10);
-            if (vm.Page is Route.Overview or Route.Clone or Route.Export) column.Spacing = 22;
-            if (vm.Page == Route.GameOptions) column.Margin = new Thickness(0, 1, 0, 10);
+            column.Spacing = 22;
+            if (vm.Page is Route.GameOptions or Route.Launch or Route.GameAccount or Route.Sync)
+                column.Margin = new Thickness(0, 12, 0, 16);
+            if (vm.Page is Route.System or Route.DownloadSettings or Route.BackupSettings)
+                column.Margin = new Thickness(0, 25, 0, 10);
             viewer.SizeChanged += (_, e) =>
             {
                 if (e.NewSize.Width > 12) column.Width = Math.Min(800, e.NewSize.Width - 12);
             };
         }
+        else if (vm.Page is Route.Java or Route.GameJava)
+        {
+            body.Margin = new Thickness(0, 6, 0, 13);
+            body.Spacing = 14;
+        }
+        else if (vm.Page is Route.Language or Route.Experiments)
+        {
+            body.Margin = new Thickness(25, 16, 25, 20);
+            body.Spacing = 22;
+        }
         if (Data.VisualMode != 2) FadeScrollEdges(viewer);
-        SmoothScroll(viewer);
-        viewer.ScrollChanged += (sender, _) => top.IsVisible = sender is ScrollViewer scroll && scroll.Offset.Y > 160;
-        documentHost = new Grid { Children = { viewer } };
+        scrollHome = SmoothScroll(viewer);
+        viewer.ScrollChanged += (sender, _) =>
+        {
+            if (ReferenceEquals(sender, viewer) && backToTop != null) backToTop.IsVisible = viewer.Offset.Y > 160;
+        };
+        documentHost = new Grid { MaxWidth = 920, Children = { viewer } };
+        documentHost.Classes.Add("workspaceBody");
         Grid.SetRow(documentHost, 1);
         pane.Children.Add(documentHost);
         Grid.SetColumn(pane, 1);

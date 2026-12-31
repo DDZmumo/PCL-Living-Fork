@@ -51,14 +51,18 @@ public sealed partial class WorkspaceHost
                 Row(AsyncBtn("导出设置", Export), AsyncBtn("导入设置", Import))),
             Setting("启动器目录", DesktopPaths.Data, Row(Btn("配置", () => Open(DesktopPaths.Config)),
                 Btn("数据", () => Open(DesktopPaths.Data))))));
+        string os = System.Runtime.InteropServices.RuntimeInformation.OSDescription;
+        var platform = SingleLine(os);
+        platform.MaxWidth = 220;
+        ToolTip.SetTip(platform, os);
         var diagnostics = Stack(
             Setting("调试模式", "在操作失败的提示中显示异常类型。", Toggle("调试模式", Data.DebugDetails, value => Data.DebugDetails = value)),
             Divider(),
-            Setting("桌面会话", DesktopTarget.Current.Session, Text(System.Runtime.InteropServices.RuntimeInformation.OSDescription)),
+            Setting("桌面会话", DesktopTarget.Current.Session, platform),
             Divider(),
             Setting("应用日志", DesktopPaths.Logs, vm.IsPageHidden(Route.Logs)
                 ? Btn("打开文件夹", () => Open(DesktopPaths.Logs)) : Nav("查看日志", Route.Logs)));
-        diagnostics.Margin = new Thickness(18, 0, 18, 10);
+        diagnostics.Margin = new Thickness(16, 2, 16, 8);
         diagnostics.Spacing = 0;
         Add(SettingsFold("调试选项", diagnostics));
     }

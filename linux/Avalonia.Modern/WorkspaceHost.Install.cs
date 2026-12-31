@@ -39,8 +39,14 @@ public sealed partial class WorkspaceHost
         previous.IsVisible = source == null;
         var location = Symbol(Icon(Route.Instances), "更改游戏目录", () => Go(Route.Instances));
         var settings = Symbol(Icon(Route.DownloadSettings), "下载设置", () => Go(Route.DownloadSettings));
-        var nameCard = Card(Pair(Leading(Row(previous, icon), name),
-            original == null ? Row(restoreName, location, settings) : Row(oldName, restoreName)));
+        bool modifying = original != null;
+        var nameActions = modifying ? Row(oldName, restoreName) : Row(restoreName, location, settings);
+        var nameRow = Pair(Leading(Row(previous, icon), name), nameActions);
+        var nameCard = modifying
+            ? new GlassPanel { Child = nameRow, Padding = new Thickness(20), CornerRadius = new(14) }
+            : Card(nameRow);
+        if (modifying)
+            nameRow.SizeChanged += (_, e) => oldName.MaxWidth = Math.Clamp(e.NewSize.Width - 245, 0, 160);
         var issue = Hint("");
         issue.Classes.Remove("muted");
         issue.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("WarningInk"));
@@ -58,33 +64,37 @@ public sealed partial class WorkspaceHost
         form.Spacing = 16;
         if (original?.Pack != null) form.Children.Add(Card(Hint(original.Pack)));
         InstallPicker minecraft = null!, fabric = null!, api = null!;
-        var neo = UnavailableComponent("NeoForge");
+        var neo = UnavailableComponent("NeoForge", modifying);
         var caption = original == null ? "开始下载" : "开始修改";
         Button start = null!;
         var action = Text(caption, 14, true);
-        minecraft = new InstallPicker(this, "Minecraft", ShowMinecraft, null, RestoreMinecraft, token, compact: original != null);
-        fabric = new InstallPicker(this, "Fabric", ShowFabric, ClearFabric, RestoreFabric, token);
-        api = new InstallPicker(this, "Fabric API", ShowApi, ClearApi, RestoreApi, token);
+        minecraft = new InstallPicker(this, "Minecraft", ShowMinecraft, null, RestoreMinecraft, token, compact: modifying, modifying: modifying);
+        fabric = new InstallPicker(this, "Fabric", ShowFabric, ClearFabric, RestoreFabric, token, modifying: modifying);
+        api = new InstallPicker(this, "Fabric API", ShowApi, ClearApi, RestoreApi, token, modifying: modifying);
         form.Children.Add(minecraft.View);
         form.Children.Add(notice);
         if (original?.Notice != null) form.Children.Add(Card(Hint(original.Notice)));
         form.Children.Add(warning);
         // Keep the component order used by PageDownloadInstall. Unsupported
         // loaders remain non-interactive and never enter the installation request.
-        form.Children.Add(UnavailableComponent("Forge"));
+        form.Children.Add(UnavailableComponent("Forge", modifying));
         form.Children.Add(neo);
         form.Children.Add(fabric.View);
         form.Children.Add(api.View);
-        form.Children.Add(UnavailableComponent("OptiFine"));
-        form.Children.Add(summary);
+        form.Children.Add(UnavailableComponent("OptiFine", modifying));
+        form.Children.Add(modifying
+            ? new GlassPanel { Padding = new Thickness(18, 10), CornerRadius = new(14), Child = summary }
+            : summary);
         start = AsyncBtn(caption, Start, true);
         var save = Glyph(Filled(original == null ? LegacyBaseIcons.IconButtonSave : LegacyBaseIcons.IconButtonEdit));
         save.Width = save.Height = 16;
         save.Margin = default;
-        start.Content = Row(save, action);
-        start.Padding = new Thickness(24, 9);
-        start.MinHeight = 42;
-        start.CornerRadius = new CornerRadius(21);
+        var command = Row(save, action);
+        if (modifying) command.Spacing = 9;
+        start.Content = command;
+        start.Padding = modifying ? new Thickness(16, 6) : new Thickness(24, 9);
+        start.MinHeight = modifying ? 38 : 42;
+        start.CornerRadius = new CornerRadius(modifying ? 8 : 21);
         AutomationProperties.SetName(start, caption);
         bottom.Child = start;
         var previousEscape = escapeAction;
@@ -120,6 +130,11 @@ public sealed partial class WorkspaceHost
         {
             if (!form.IsEnabled) return;
             bool renamed = original != null && name.Text != source!.Id;
+            if (modifying)
+            {
+                nameActions.IsVisible = renamed;
+                nameRow.ColumnSpacing = renamed ? 10 : 0;
+            }
             oldName.IsVisible = renamed;
             restoreName.IsVisible = original == null ? name.Text != suggestion : renamed;
             bool changes = ComponentsChanged();

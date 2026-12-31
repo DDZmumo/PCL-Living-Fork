@@ -141,18 +141,21 @@ public sealed partial class WorkspaceHost
         var toggle = new ToggleButton { Classes = { "switch" }, IsChecked = enabled, IsVisible = !instance, IsEnabled = Idle() };
         AutomationProperties.SetName(toggle, "个人游戏设置同步");
         toggle.IsCheckedChanged += (_, _) => { enabled = toggle.IsChecked == true; RefreshStatus(); };
-        var glyph = Glyph(Icon(Route.Sync));
-        glyph.Width = glyph.Height = 24;
-        glyph.Margin = default;
-        glyph.HorizontalAlignment = HorizontalAlignment.Center;
-        var icon = Surface(glyph, "Picked", 26);
-        icon.Width = icon.Height = 52;
-        var hero = Leading(icon, Pair(Stack(Text("个人游戏设置同步", 20, true), status, summary), toggle), 16);
-        Add(Card(hero, Divider(), description, buttons));
+        var title = Stack(Text("个人游戏设置同步", 20, true), status, summary);
+        title.Spacing = 0;
+        status.Margin = new Thickness(0, 6, 0, 0);
+        status.FontSize = 13;
+        summary.Margin = new Thickness(0, 8, 0, 0);
+        description.FontSize = 12.5;
+        description.Margin = new Thickness(0, 0, 0, 10);
+        var footer = Stack(description, buttons);
+        footer.Spacing = 0;
+        Add(SettingsHero(Route.Sync, title, toggle, footer));
         var sourceName = (string?)profile["sourceKind"] == "custom" ? "自定义" :
             (string?)(profile["importSource"] as JObject)?["name"] ?? "来源未记录，请重新导入";
         var query = Edit("搜索基础按键、鼠标、视场角或音量设置");
         var groups = Stack();
+        groups.Spacing = 18;
         var expanded = new Dictionary<string, bool>();
         void Stage(PersonalOptionDefinition option, string next)
         {
@@ -174,8 +177,8 @@ public sealed partial class WorkspaceHost
                     || text == "视野" && item.Key == "fov").ToArray();
                 if (visible.Length == 0) continue;
                 var rows = Stack();
-                rows.Spacing = 2;
-                rows.Margin = new Thickness(16, 4, 16, 14);
+                rows.Spacing = 6;
+                rows.Margin = new Thickness(18, 6, 18, 10);
                 Control Selection(string label, IEnumerable<PersonalOptionDefinition> options)
                 {
                     var box = new CheckBox { Content = label, IsChecked = options.All(Selected), IsEnabled = Idle() };
@@ -188,9 +191,9 @@ public sealed partial class WorkspaceHost
                     };
                     return box;
                 }
-                Grid RowFor(Control label, Control current, Control global)
+                Grid RowFor(Control label, Control current, Control global, bool heading = false)
                 {
-                    var row = new Grid { ColumnDefinitions = new("1.2*,*,*"), ColumnSpacing = 10, MinHeight = 44 };
+                    var row = new Grid { ColumnDefinitions = new("1.2*,*,*"), ColumnSpacing = 12, MinHeight = heading ? 0 : 44 };
                     Grid.SetColumn(current, 1);
                     Grid.SetColumn(global, 2);
                     row.Children.AddRange([label, current, global]);
@@ -198,7 +201,8 @@ public sealed partial class WorkspaceHost
                 }
                 Control selection = instance ? Hint(group.All(Selected) ? "全局已启用" : "按全局选择同步") : Selection("同步此分类", group);
                 rows.Children.Add(RowFor(new Border(),
-                    Hint(instance ? "此版本" : "当前版本：" + (game?.Id ?? "未选择")), Hint(instance ? "全局设置（只读）" : "全局方案：" + sourceName)));
+                    Hint(instance ? "此版本" : "当前版本：" + (game?.Id ?? "未选择")), Hint(instance ? "全局设置（只读）" : "全局方案：" + sourceName),
+                    heading: true));
                 foreach (var item in visible)
                 {
                     var before = (string?)preview.Current[item.Key];
@@ -219,13 +223,24 @@ public sealed partial class WorkspaceHost
             }
             if (groups.Children.Count == 0) groups.Children.Add(Hint("没有符合筛选条件的设置。"));
         }
+        static Grid VersionRow(string caption, string note, string value, bool bold = false)
+        {
+            var text = SingleLine(value, 14, bold);
+            text.MaxWidth = 320;
+            ToolTip.SetTip(text, value);
+            var row = Setting(caption, note, text);
+            row.SizeChanged += (_, e) => text.MaxWidth = Math.Clamp(e.NewSize.Width - 166, 116, 320);
+            return row;
+        }
         Add(SectionBox("版本",
-            Setting(instance ? "当前游戏版本" : "当前选择的版本", "同步作用的游戏版本。", SingleLine(game?.Id ?? "尚未选择游戏版本", 14, true)),
+            VersionRow(instance ? "当前游戏版本" : "当前选择的版本", "同步作用的游戏版本。", game?.Id ?? "尚未选择游戏版本", true),
             instance ? Setting("此版本策略", "关闭同步后，这个版本保留自己的按键、鼠标、视野等设置。",
                 PersonalPolicy(local!, () => { RefreshStatus(); Build(); })) :
-                Setting("目前导入来源版本", "全局方案最近一次是从哪个版本导入的。", SingleLine(sourceName))));
-        Add(Card(Text(instance ? "本版本设置与全局设置对照" : "当前版本与全局设置对照", 16, true),
-            SearchBar(query, () => { Build(); return Task.CompletedTask; }, live: true)), groups);
+                VersionRow("目前导入来源版本", "全局方案最近一次是从哪个版本导入的。", sourceName)));
+        // GlassPageLayout promotes the search title to a heading above the field.
+        var search = SearchBar(query, () => { Build(); return Task.CompletedTask; }, live: true);
+        search.Margin = new Thickness(0, 12);
+        Add(SectionBox(instance ? "本版本设置与全局设置对照" : "当前版本与全局设置对照", search), groups);
         InputChanges.Coalesce(query, token, Build);
         RefreshStatus();
         Build();
@@ -265,6 +280,8 @@ public sealed partial class WorkspaceHost
             SmallChange = 1, LargeChange = 10, TickFrequency = 1, IsSnapToTickEnabled = true, IsEnabled = editable };
         AutomationProperties.SetName(slider, option.Title);
         var label = Hint(value == null ? missing : PersonalOptionsCatalog.SliderText(key, initial));
+        label.MinWidth = 48;
+        label.TextAlignment = Avalonia.Media.TextAlignment.Right;
         if (editable) SettingDragHint(slider, () => PersonalOptionsCatalog.SliderText(key, (int)slider.Value));
         slider.ValueChanged += (_, _) =>
         {
@@ -272,6 +289,8 @@ public sealed partial class WorkspaceHost
             label.Text = PersonalOptionsCatalog.SliderText(key, (int)slider.Value);
             stage(PersonalOptionsCatalog.FromSlider(key, (int)slider.Value));
         };
-        return Pair(slider, label);
+        var field = Pair(slider, label);
+        field.ColumnSpacing = 8;
+        return field;
     }
 }

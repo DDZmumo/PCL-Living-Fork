@@ -149,7 +149,6 @@ public sealed partial class WorkspaceHost
         Update();
         var sections = Stack(hero, heading, choices, details);
         sections.Spacing = 0;
-        sections.Margin = new Thickness(25, 16, 25, 12);
         Add(sections);
     }
 

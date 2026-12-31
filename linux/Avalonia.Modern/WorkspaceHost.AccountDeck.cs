@@ -123,8 +123,24 @@ public sealed partial class WorkspaceHost
         indicator.VerticalAlignment = VerticalAlignment.Top;
         indicator.Margin = new Thickness(0, 11, 0, 0);
         indicator.Padding = new Thickness(8, 0);
-        header.SizeChanged += (_, e) => indicator.HorizontalAlignment = e.NewSize.Width < 530 ?
-            HorizontalAlignment.Right : HorizontalAlignment.Center;
+        var heading = header.Children[0];
+        void AlignIndicator()
+        {
+            var width = header.Bounds.Width;
+            if (width <= 0) return;
+            var label = heading.DesiredSize.Width + 12;
+            var marker = indicator.DesiredSize.Width;
+            // Centre over the cards when possible. An expanded rail, a long
+            // translated heading or eleven dots may leave too little room.
+            bool stacked = width < label + marker;
+            bool centred = stacked || width >= 2 * Math.Max(label, 116) + marker;
+            Grid.SetRow(indicator, stacked ? 1 : 0);
+            indicator.HorizontalAlignment = centred ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+            indicator.Margin = stacked ? new Thickness(0, 0, 0, 8) : new Thickness(0, centred ? 11 : 16, 0, 0);
+        }
+        heading.SizeChanged += (_, _) => AlignIndicator();
+        header.SizeChanged += (_, _) => AlignIndicator();
+        indicator.SizeChanged += (_, _) => AlignIndicator();
         header.Children.Add(indicator);
         for (int i = 0; i <= last; i++)
         {
@@ -596,7 +612,7 @@ public sealed partial class WorkspaceHost
         }
         Enter(input, () => { SaveId(); return Task.CompletedTask; });
         var editor = Stack(Text("修改 UUID", 16, true), input, Hint("修改可能影响存档中玩家数据的识别。"),
-            Btn("恢复默认值", () => input.Text = OfflinePlayerUuid.GetDefault(profile.Name)), Row(Btn("取消", Close), Btn("保存", SaveId, true)));
+            Btn("恢复默认值", () => input.Text = OfflinePlayerUuid.GetDefault(profile.Name)), AccountCommands(Btn("取消", Close), Btn("保存", SaveId, true)));
         editor.Margin = new Thickness(15);
         foreach (var part in original) part.IsVisible = false;
         card.Content.Children.Add(editor);

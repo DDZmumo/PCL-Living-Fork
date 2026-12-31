@@ -63,8 +63,8 @@ public sealed partial class WorkspaceHost
         });
         header.Classes.Clear();
         header.Classes.Add("row");
-        header.MinHeight = 50;
-        header.Padding = new Thickness(16, 4);
+        header.MinHeight = summary == null ? 53 : 57;
+        header.Padding = new Thickness(summary == null ? 16 : 18, 4);
         header.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         header.Content = Pair(label, chevron);
         Avalonia.Automation.AutomationProperties.SetName(header, LauncherText.Get(title));
@@ -377,11 +377,12 @@ public sealed partial class WorkspaceHost
     private Control AdvancedSettings(GameSettings? local)
     {
         var fields = Stack();
-        fields.Margin = new Thickness(18, 0, 18, 14);
+        fields.Margin = new Thickness(16, 2, 16, 8);
+        fields.Spacing = 0;
         var jvm = Edit(local == null ? "默认" : "跟随全局设置", local?.JvmArguments ?? Data.JvmArguments);
         jvm.AcceptsReturn = true;
         jvm.TextWrapping = TextWrapping.Wrap;
-        jvm.MinHeight = 82;
+        jvm.MinHeight = 92;
         jvm.MaxHeight = 160;
         var game = Edit(local == null ? "默认" : "跟随全局设置", local?.GameArguments ?? Data.GameArguments);
         jvm.MaxLength = game.MaxLength = 4000;
@@ -422,13 +423,10 @@ public sealed partial class WorkspaceHost
         jvm.TextChanged += (_, _) => Changed();
         game.TextChanged += (_, _) => Changed();
         var reset = Btn("恢复默认", () => { jvm.Text = ""; Changed(); });
-        fields.Children.Add(Pair(Text("Java 虚拟机参数"), reset));
-        fields.Children.Add(Hint(AdvancedLaunchOptions.JvmHelp));
-        fields.Children.Add(jvm);
-        fields.Children.Add(Text("游戏参数"));
-        fields.Children.Add(Hint(AdvancedLaunchOptions.GameHelp));
-        fields.Children.Add(game);
-        fields.Children.Add(Pair(validation, Btn("应用", Apply, true)));
+        fields.Children.Add(WithSettingDetail(Setting("Java 虚拟机参数", AdvancedLaunchOptions.JvmHelp, reset), jvm));
+        fields.Children.Add(Divider());
+        var gameEditor = Stack(game, Pair(validation, Btn("应用", Apply, true)));
+        fields.Children.Add(WithSettingDetail(Setting("游戏参数", AdvancedLaunchOptions.GameHelp, new Border { IsVisible = false }), gameEditor));
         fields.Children.Add(Divider());
         string[] labels = ["尽量使用 ZGC", "尽量使用分代 ZGC", "标准 G1GC", "调优 G1GC", "不指定"];
         int[] values = [0, 1, 2, 4, 3];
@@ -446,8 +444,10 @@ public sealed partial class WorkspaceHost
         fields.Children.Add(Setting("内存管理", "Java 使用的垃圾回收器。OpenJ9 沿用虚拟机的默认策略。", gc));
         if (local != null)
         {
+            fields.Children.Add(Divider());
             fields.Children.Add(Setting("禁止更新 Mod", "检查更新时跳过此版本的 Mod。",
                 Toggle("禁止更新 Mod", local.DisableModUpdates, disabled => local.DisableModUpdates = disabled)));
+            fields.Children.Add(Divider());
             fields.Children.Add(Setting("显示模式", "仅对此实例生效。",
                 Choice(["跟随全局", "全屏", "窗口"], local.Fullscreen switch { true => 1, false => 2, _ => 0 },
                     v => local.Fullscreen = v switch { 1 => true, 2 => false, _ => null })));

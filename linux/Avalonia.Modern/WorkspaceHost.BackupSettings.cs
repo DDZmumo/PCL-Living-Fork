@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 
@@ -10,20 +11,46 @@ public sealed partial class WorkspaceHost
 {
     private void BackupSettingsPage()
     {
-        Control Count(string label, string note, int maximum, int current, Action<int> save)
+        Control Count(string label, string unit, string note, int maximum, int current, Action<int> save)
         {
-            var count = Choice(Enumerable.Range(1, maximum).Select(i => i.ToString()).ToArray(),
-                current - 1, index => save(index + 1));
+            var count = Edit(label, current.ToString());
+            count.Width = 72;
+            count.MaxLength = maximum.ToString().Length;
             Avalonia.Automation.AutomationProperties.SetName(count, label);
-            return Setting(label, note, count);
+            void Commit()
+            {
+                if (count.Text == current.ToString()) return;
+                if (!int.TryParse(count.Text, out int next) || next < 1 || next > maximum)
+                    vm.Notify($"{label}必须是 1 到 {maximum} 的整数。");
+                else if (current != next)
+                {
+                    save(next);
+                    if (vm.TrySave()) current = next;
+                    else save(current);
+                }
+                count.Text = current.ToString();
+            }
+            count.LostFocus += (_, _) => Commit();
+            Enter(count, () => { Commit(); return Task.CompletedTask; });
+            var value = Row(count, Hint(unit));
+            value.Spacing = 10;
+            return Setting(label, note, value);
         }
-        var worlds = Count("保留份数", "每个世界保留的自动备份数量，范围 1 到 50。", 50,
+        var worlds = Count("保留份数", "份", "每个世界保留的自动备份数量，范围 1 到 50。", 50,
             Data.WorldBackupRetention, n => Data.WorldBackupRetention = n);
         worlds.IsVisible = !Data.KeepAllWorlds;
-        var points = Count("保留个数", "每个实例保留的自动还原点数量，范围 1 到 100。", 100,
+        var points = Count("保留个数", "个", "每个实例保留的自动还原点数量，范围 1 到 100。", 100,
             Data.HistoryRetention, n => Data.HistoryRetention = n);
         points.IsVisible = Data.PruneHistory;
         string[] modes = ["全部保留", "保留最近若干份"];
+        var path = Edit("", DesktopPaths.Data);
+        path.IsReadOnly = true;
+        path.HorizontalAlignment = HorizontalAlignment.Stretch;
+        ToolTip.SetTip(path, DesktopPaths.Data);
+        Avalonia.Automation.AutomationProperties.SetName(path, "备份存储位置");
+        var locations = Row(Btn("存档备份", () => Open(Path.Combine(DesktopPaths.Data, "backups"))),
+            Btn("还原点", () => Open(Path.Combine(DesktopPaths.Data, "environment-history"))));
+        locations.Spacing = 8;
         Add(SectionBox("世界备份与环境还原点",
             Setting("自动备份存档", "启动前分别备份当前游戏目录下的世界。实例可以单独设置。备份可能占用较多时间与空间。",
                 Toggle("自动备份存档", Data.BackupWorlds, enabled => Data.BackupWorlds = enabled)),
@@ -35,9 +62,8 @@ public sealed partial class WorkspaceHost
             Setting("还原点保留策略", "只限制自动还原点的数量，手动还原点不计入。",
                 Choice(modes, Data.PruneHistory ? 1 : 0, i => { Data.PruneHistory = i == 1; Reveal(points, Data.PruneHistory); })),
             points,
-            Setting("存储位置", DesktopPaths.Data,
-                Row(Btn("存档备份", () => Open(Path.Combine(DesktopPaths.Data, "backups"))),
-                    Btn("还原点", () => Open(Path.Combine(DesktopPaths.Data, "environment-history")))))));
+            WithSettingDetail(Setting("存储位置", "世界备份和环境还原点实际存放的文件夹。",
+                Btn("打开文件夹", () => Open(DesktopPaths.Data))), Pair(path, locations))));
         if (vm.Selected is { HasDataDirectory: true } selected)
             Add(Card(Caption(selected.Id, "自动备份失败时会在启动日志中记录原因并继续启动。还原存档时会保留原存档。"),
                 Row(Nav("实例设置", Route.GameOptions), Nav("管理存档", Route.Saves), Nav("还原点", Route.Backups))));

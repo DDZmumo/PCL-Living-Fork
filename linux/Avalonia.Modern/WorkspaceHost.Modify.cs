@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Newtonsoft.Json.Linq;
 using PCLCS;
 using PCLCS.Applications;
@@ -125,7 +126,21 @@ public sealed partial class WorkspaceHost
         loading.Margin = new Thickness(0, Math.Max(0, (Bounds.Height - 196) / 2), 0, 0);
         var bottom = new Border { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(0, 0, 0, 14) };
-        documentHost.Children.Add(bottom);
+        // The instance form is capped at 800 DIP. Its floating command belongs to
+        // that column, even if the document viewport is wider than the column.
+        var host = documentHost;
+        var column = body;
+        void AlignCommand()
+        {
+            if (column.Bounds.Width <= 0 || host.Bounds.Width <= 0) return;
+            var gap = Math.Max(0, host.Bounds.Width - column.Bounds.Width);
+            var left = Math.Clamp(column.TranslatePoint(default, host)?.X ?? 0, 0, gap);
+            bottom.Margin = new Thickness(left, 0, gap - left, 14);
+        }
+        host.SizeChanged += (_, _) => AlignCommand();
+        column.SizeChanged += (_, _) => AlignCommand();
+        host.Children.Add(bottom);
+        AlignCommand();
         _ = LoadInto(stage, async () =>
         {
             var original = await Task.Run(() => ModifyBaseline.Read(game, progress, page), page);
@@ -137,7 +152,7 @@ public sealed partial class WorkspaceHost
         }, page, loading);
     }
 
-    private static GlassPanel UnavailableComponent(string component)
+    private static GlassPanel UnavailableComponent(string component, bool modifying = false)
     {
         var locked = Glyph("M6,10 V7 A6,6 0 0 1 18,7 V10 M4,10 H20 V22 H4 Z");
         locked.Width = locked.Height = 12;
@@ -145,13 +160,26 @@ public sealed partial class WorkspaceHost
         var label = SingleLine("当前版本暂不支持安装", 12.5);
         label.Classes.Add("muted");
         var status = Surface(Leading(locked, label, 6), "Picked", 12, false);
-        status.Padding = new Thickness(10, 4);
+        status.Padding = new Thickness(10, modifying ? 3 : 4);
         status.VerticalAlignment = VerticalAlignment.Center;
-        var row = Pair(SingleLine(component, 15, true), status);
-        row.Margin = new Thickness(10, 0);
-        row.MinHeight = 48;
+        Control trailing = status;
+        if (modifying)
+        {
+            var arrow = Glyph("M7,4 L15,12 7,20");
+            arrow.Width = arrow.Height = 10;
+            arrow.Margin = default;
+            var circle = Surface(arrow, "Picked", 13, false);
+            circle.Width = circle.Height = 26;
+            status.Background = Brushes.Transparent;
+            trailing = Row(status, circle);
+        }
+        var row = Pair(SingleLine(component, 15, true), trailing);
+        row.Opacity = modifying ? .55 : 1;
+        row.Margin = modifying ? default : new Thickness(10, 0);
+        row.MinHeight = modifying ? 36 : 48;
         row.SizeChanged += (_, e) => status.MaxWidth = Math.Clamp(e.NewSize.Width - 108, 70, 240);
-        var plate = new GlassPanel { Child = row, Padding = new Thickness(8, 5), Opacity = .7 };
+        var plate = new GlassPanel { Child = row, CornerRadius = new(modifying ? 14 : 12),
+            Padding = modifying ? new Thickness(18, 10) : new Thickness(8, 5), Opacity = modifying ? 1 : .7 };
         var description = component + " · " + LauncherText.Get("当前版本暂不支持安装");
         AutomationProperties.SetName(plate, description);
         ToolTip.SetTip(plate, description);

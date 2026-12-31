@@ -36,12 +36,12 @@ public sealed partial class WorkspaceHost
 
     // GlassMusicCapsule's 40 DIP progress disc. Share the same progress clock
     // with the compact button and avoid a second timer or per-frame layout.
-    private sealed class MusicRing : Control
+    private sealed class ProgressDisc : Control
     {
         private double fraction;
         private StreamGeometry? arc;
 
-        public MusicRing()
+        public ProgressDisc()
         {
             Width = Height = 40;
             IsHitTestVisible = false;
@@ -72,6 +72,47 @@ public sealed partial class WorkspaceHost
             using (context.PushOpacity(.2)) context.DrawEllipse(null, pen, new(20, 20), 18.9, 18.9);
             if (arc != null) context.DrawGeometry(null, pen, arc);
         }
+    }
+
+    private StackPanel? floatingTools;
+    private GlassPanel? backToTop;
+    private Action? scrollHome;
+
+    // This column sits outside the 920 DIP document. It must never remeasure a page,
+    // move the heading, or intercept clicks in the instance list or its selection dock.
+    internal void AttachFloatingTools(StackPanel stack, Workbench model)
+    {
+        floatingTools = stack;
+        GlassPanel Tool(string path, string name, Action invoke, Control? overlay = null)
+        {
+            var button = Symbol(path, PCLCS.LauncherText.Get(name), invoke);
+            button.Width = button.Height = 46;
+            button.CornerRadius = new(23);
+            button.Padding = default;
+            if (button.Content is Control icon) icon.Width = icon.Height = 21;
+            var layers = new Grid { Children = { button } };
+            if (overlay != null) layers.Children.Add(overlay);
+            var surface = new GlassPanel { Child = layers, CornerRadius = new(23), IsVisible = false };
+            stack.Children.Add(surface);
+            return surface;
+        }
+        backToTop = Tool("M4,3 H20 M5,14 L12,7 19,14 M12,8 V21", "返回顶部", () => scrollHome?.Invoke());
+        backToTop.Classes.Add("workspaceScrollHome");
+        var ring = new ProgressDisc { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var tasks = Tool(Icon(Route.Tasks), "任务管理", () => model.TasksCommand.Execute(null), ring);
+        var taskButton = (Button)((Grid)tasks.Child!).Children[0];
+        var hint = new TextBlock { MaxWidth = 260, TextWrapping = TextWrapping.Wrap };
+        ToolTip.SetTip(taskButton, hint);
+        void Progress()
+        {
+            tasks.IsVisible = model.ShowTaskButton;
+            if (!tasks.IsVisible) return;
+            ring.Set(model.Indeterminate ? 0 : Math.Clamp(model.Percent / 100, 0, 1));
+            hint.Text = model.Indeterminate ? model.JobTitle : $"{model.JobTitle} · {model.Percent:0}%";
+        }
+        model.JobProgressChanged += Progress;
+        model.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(model.ShowTaskButton)) Progress(); };
+        Progress();
     }
 
     internal void AttachMedia(MainWindow window, Workbench model)
@@ -189,7 +230,7 @@ public sealed partial class WorkspaceHost
             actions.Children.Add(button);
         }
         play.Bind(Button.BackgroundProperty, new DynamicResourceExtension("GlassSelected"));
-        var headerRing = new MusicRing();
+        var headerRing = new ProgressDisc();
         var disc = Symbol(NoteGlyph, "选择曲目", ToggleList);
         disc.Width = disc.Height = 32;
         disc.CornerRadius = new(16);
@@ -212,11 +253,18 @@ public sealed partial class WorkspaceHost
         launch.RightTapped += (_, e) => { PlayTrack(music.Next()); e.Handled = true; };
         launch.Width = launch.Height = 44;
         launch.CornerRadius = new(22);
-        var progress = new MusicRing();
+        var progress = new ProgressDisc();
         var compact = new GlassPanel { CornerRadius = new(22), Child = new Grid { Children = { launch, progress } } };
         var host = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
             IsVisible = false, Children = { panel, compact } };
         window.WallpaperStage.Children.Add(host);
+        void AlignTools()
+        {
+            if (floatingTools == null) return;
+            double lift = host.IsVisible ? host.Margin.Bottom + host.Bounds.Height + 12 : 50;
+            floatingTools.Margin = new Thickness(0, 0, 14, lift);
+        }
+        host.SizeChanged += (_, _) => AlignTools();
         host.RenderTransformOrigin = new(1, 1, RelativeUnit.Relative);
         var pose = new Pose(host);
         var motion = new Motion(host, 0, .42, .78, t => pose.Apply(t, (1 - t) * 9, .86 + t * .14));
@@ -258,8 +306,9 @@ public sealed partial class WorkspaceHost
             bool visible = window.IsVisible && window.WindowState != WindowState.Minimized && host.IsAttachedToVisualTree();
             bool animate = !host.IsVisible || panel.IsVisible != expanded;
             host.IsVisible = MediaMusic.Available && music.Tracks.Count != 0 && !model.LogVisible;
-            double bottom = model.ShowTaskButton ? 102 : 66;
-            host.Margin = new(0, 0, 16, bottom);
+            const double bottom = 50;
+            host.Margin = new(0, 0, 15, bottom);
+            AlignTools();
             tracks.MaxHeight = Math.Clamp(window.ClientSize.Height - bottom - 295, 80, 220);
             panel.IsVisible = expanded;
             compact.IsVisible = !expanded;

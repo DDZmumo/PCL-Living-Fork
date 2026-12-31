@@ -134,7 +134,7 @@ public sealed partial class WorkspaceHost
                 ShowSites();
             }), false);
             save.Padding = login.Padding = new Thickness(9, 0);
-            var actions = Row(save, login);
+            var actions = AccountCommands(save, login);
             actions.HorizontalAlignment = HorizontalAlignment.Center;
             form.Children.Add(actions);
         }
@@ -169,7 +169,7 @@ public sealed partial class WorkspaceHost
                 siteForm = focusedAccount = null;
                 vm.Redraw();
             }, true);
-            var options = Row(go);
+            var options = AccountCommands(go);
             options.Children.Add(RoundAction("M9,5 H4 V20 H19 V15 M13,4 H20 V11 M20,4 L10,14",
                 "在浏览器中打开验证服务器", () => Visit(server), 32, 14));
             if (known) options.Children.Add(RoundAction(AccountEdit, "重新登录", () => ShowSites(server), 32, 14));
@@ -179,7 +179,23 @@ public sealed partial class WorkspaceHost
             var title = SingleLine(new Uri(server).IdnHost, 16, true);
             var note = SingleLine(server, 12);
             ToolTip.SetTip(note, server);
-            var card = Card(Pair(Stack(title, note), options));
+            var info = Stack(title, note);
+            var content = new Grid { ColumnDefinitions = new("*,Auto"), RowDefinitions = new("Auto,Auto"),
+                Children = { info, options } };
+            Grid.SetColumn(options, 1);
+            content.SizeChanged += (_, e) =>
+            {
+                // Keep the server name and endpoint legible when the extra
+                // sign-in and delete commands would consume the whole row.
+                var commands = options.Children.Sum(b => b.DesiredSize.Width) + 6 * (options.Children.Count - 1);
+                bool narrow = e.NewSize.Width < commands + 144;
+                Grid.SetColumnSpan(info, narrow ? 2 : 1);
+                Grid.SetRow(options, narrow ? 1 : 0);
+                Grid.SetColumn(options, narrow ? 0 : 1);
+                Grid.SetColumnSpan(options, narrow ? 2 : 1);
+                options.Margin = narrow ? new Thickness(0, 10, 0, 0) : new Thickness(10, 0, 0, 0);
+            };
+            var card = Card(content);
             if (signed != null) ToolTip.SetTip(title, $"{signed.Roles.Count} 个角色");
             sites.Children.Add(card);
         }

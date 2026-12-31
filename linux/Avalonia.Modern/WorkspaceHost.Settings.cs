@@ -11,6 +11,41 @@ public sealed partial class WorkspaceHost
 {
     private const string Repository = "https://github.com/DDZmumo/PCL-Living-Fork";
 
+    private static GlassPanel SettingsHero(Route icon, Control labels, Control action, Control? footer = null)
+    {
+        var glyph = Glyph(Icon(icon));
+        glyph.Width = glyph.Height = 24;
+        glyph.Margin = default;
+        glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        var disc = Surface(glyph, "Picked", 26);
+        disc.Width = disc.Height = 52;
+        var header = new Grid { ColumnDefinitions = new("52,*,Auto"), ColumnSpacing = 16 };
+        Grid.SetColumn(labels, 1);
+        Grid.SetColumn(action, 2);
+        header.Children.AddRange([disc, labels, action]);
+        var content = Stack(header);
+        content.Spacing = 0;
+        if (footer != null)
+        {
+            var rule = Divider();
+            rule.Margin = new Thickness(0, 18, 0, 14);
+            content.Children.Add(rule);
+            content.Children.Add(footer);
+        }
+        return new GlassPanel { CornerRadius = new CornerRadius(16), Padding = new Thickness(22, 20), Child = content };
+    }
+
+    // GlassSettingRow.AddBelow spans the control and description columns without
+    // introducing a second setting title, separator or minimum-height row.
+    private static Grid WithSettingDetail(Grid row, Control detail)
+    {
+        Grid.SetRow(detail, 1);
+        Grid.SetColumnSpan(detail, 2);
+        detail.Margin = new Thickness(0, 10, 0, 0);
+        row.Children.Add(detail);
+        return row;
+    }
+
     private void LaunchSettings(GameSettings? local)
     {
         if (local == null)
@@ -45,17 +80,17 @@ public sealed partial class WorkspaceHost
                 Enter(field, () => { Commit(); return Task.CompletedTask; });
                 return field;
             }
-            var size = new Grid { ColumnDefinitions = new("*,Auto,*"), ColumnSpacing = 5 };
+            var size = new Grid { ColumnDefinitions = new("70,Auto,70"), ColumnSpacing = 10,
+                HorizontalAlignment = HorizontalAlignment.Right };
             var width = Dimension("宽", () => Data.WindowWidth, w => Data.WindowWidth = w);
             var height = Dimension("高", () => Data.WindowHeight, h => Data.WindowHeight = h);
             var times = Text("×");
             Grid.SetColumn(times, 1);
             Grid.SetColumn(height, 2);
             size.Children.AddRange([width, times, height]);
-            var custom = Setting("自定义尺寸", "游戏窗口的宽与高，单位为像素。", size);
-            custom.IsVisible = !Data.Fullscreen && Data.WindowMode == 3;
+            size.IsVisible = !Data.Fullscreen && Data.WindowMode == 3;
             var mode = Choice(["全屏", "默认", "与启动器尺寸一致", "自定义尺寸"], Data.Fullscreen ? 0 : Data.WindowMode,
-                v => { Data.Fullscreen = v == 0; Data.WindowMode = v; Reveal(custom, v == 3); });
+                v => { Data.Fullscreen = v == 0; Data.WindowMode = v; Reveal(size, v == 3); });
             Add(SectionBox("启动选项",
                 Setting("默认版本隔离", "新安装的版本据此决定存档、Mod 等是否与其他版本分开存放。", isolate),
                 Setting("游戏窗口标题", "留空则不修改。可以使用替换标记，详见“更多 → 帮助”。", title),
@@ -63,7 +98,7 @@ public sealed partial class WorkspaceHost
                 Setting("启动器可见性", "游戏运行期间启动器窗口如何处理。", visibility),
                 Setting("显示启动日志", "启动游戏时，在独立窗口中查看启动过程和 Minecraft 的实时输出。", Toggle("显示启动日志", vm.ShowLog, v => vm.ShowLog = v)),
                 Setting("进程优先级", "游戏进程占用处理器的优先程度。", priority),
-                Setting("游戏窗口尺寸", "设置游戏启动时的窗口大小。", mode), custom));
+                WithSettingDetail(Setting("窗口大小", "游戏窗口打开时的尺寸。", mode), size)));
         }
         else
         {
@@ -89,15 +124,15 @@ public sealed partial class WorkspaceHost
         }
         if (local != null) Add(InstanceServerSettings(local));
         Add(AdvancedSettings(local));
-        if (local != null && !vm.IsPageHidden(Route.Launch))
+        if (local != null ? !vm.IsPageHidden(Route.Launch) : vm.CanConfigure && !vm.IsFeatureHidden("UiHiddenFunctionSelect"))
         {
-            var jump = Nav("全局设置", Route.Launch);
+            var caption = local == null ? "版本独立设置" : "全局设置";
+            var jump = Nav(caption, local == null ? Route.GameOptions : Route.Launch);
             jump.HorizontalAlignment = HorizontalAlignment.Center;
-            jump.Content = Row(Text("全局设置"), Glyph("M4,12 H20 M14,6 L20,12 14,18"));
+            jump.Content = Row(Text(caption), Glyph("M4,12 H20 M14,6 L20,12 14,18"));
+            jump.Margin = new Thickness(0, 4, 0, 6);
             Add(Stack(jump));
         }
-        else if (local == null && vm.CanConfigure && !vm.IsFeatureHidden("UiHiddenFunctionSelect"))
-            Add(Nav("版本独立设置", Route.GameOptions));
     }
 
     private static readonly StringComparer JavaPaths = OperatingSystem.IsWindows()
@@ -155,7 +190,6 @@ public sealed partial class WorkspaceHost
                 $"已将 Java {runtime.Major} 设为首选。" : $"已添加 Java {runtime.Major}。当前实例仍需要 Java {expected}。");
         }
         viewer.AllowAutoHide = false;
-        body.Margin = new Thickness(0, 0, 2, 4);
         body.Spacing = 14;
         var runtimes = vm.Runtimes.DistinctBy(j => j.Path, JavaPaths).ToList();
         // The settings page can open before the first discovery has finished.
@@ -441,13 +475,23 @@ public sealed partial class WorkspaceHost
                 ExperimentalSettings();
                 break;
             case Route.Language:
-                var sample = Stack();
+                var welcome = Text("", 20, true);
+                var instruction = Hint("");
+                instruction.FontSize = 13;
+                var labels = Stack(welcome, instruction);
+                labels.Spacing = 6;
+                var locale = Text("", 12);
+                var chip = Surface(locale, "Picked", 10, false);
+                chip.VerticalAlignment = VerticalAlignment.Center;
+                chip.Padding = new Thickness(9, 3);
+                chip.Margin = new Thickness(0, 0, 6, 0);
+                var sample = Stack(Badge("示例文本"), SettingsHero(Route.Language, labels, chip));
+                sample.Spacing = 8;
                 void Preview()
                 {
-                    sample.Children.Clear();
-                    var text = PCLCS.LauncherText.Get("选择一个游戏实例，然后点击「启动游戏」。", Data.Language);
-                    sample.Children.Add(Badge("示例文本"));
-                    sample.Children.Add(Banner(Route.Language, Data.Language == "en-US" ? "Welcome to PCL-LF!" : "欢迎使用 PCL-LF！", text));
+                    welcome.Text = PCLCS.LauncherText.Get("欢迎使用 PCL-LF！", Data.Language);
+                    instruction.Text = PCLCS.LauncherText.Get("选择一个游戏实例，然后点击「启动游戏」。", Data.Language);
+                    locale.Text = Data.Language;
                 }
                 Preview();
                 var languages = Choice(["简体中文", "English"], Data.Language == "en-US" ? 1 : 0, n =>

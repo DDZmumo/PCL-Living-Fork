@@ -156,8 +156,8 @@ public sealed partial class WorkspaceHost
             button.Content = field;
             button.SizeChanged += (_, e) =>
             {
-                bool compact = e.NewSize.Width < 102;
-                button.Padding = compact ? new Thickness(4, 6) : new Thickness(14, 8);
+                bool compact = e.NewSize.Width < 81;
+                button.Padding = compact ? new Thickness(4, 6) : new Thickness(e.NewSize.Width < 98 ? 11 : 14, 8);
                 button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
                 line.Children[0].IsVisible = !compact;
                 value.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
@@ -174,7 +174,7 @@ public sealed partial class WorkspaceHost
         Count("截图", Route.Screenshots, "screenshots", p => Path.GetExtension(p).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg");
         var block = Stack(header, tiles);
         block.Spacing = 20;
-        var hero = new GlassPanel { CornerRadius = new(16), Padding = new Thickness(22,20), Child = block };
+        var hero = new GlassPanel { CornerRadius = new(16), Padding = new Thickness(22.8, 20.8), Child = block };
         Add(hero);
         _ = Guard(async () =>
         {

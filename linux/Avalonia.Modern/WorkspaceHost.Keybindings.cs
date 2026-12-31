@@ -94,8 +94,8 @@ public sealed partial class WorkspaceHost
         shared = Filter(true);
         ToolTip.SetTip(shared, "不同界面可能复用同一按键，同键占用不一定代表冲突。");
         ToolTip.SetTip(search, "点击右侧键位按钮后重新绑定，Esc 取消。模组归属依据本地语言资源识别。");
-        var bar = SearchBar(search, () => { Fill(true); return Task.CompletedTask; }, live: true);
-        bar.Margin = new(0, 15);
+        var bar = SearchBar(search, () => { Fill(true); return Task.CompletedTask; });
+        bar.Margin = new(0, 15, 0, 25);
         body.Spacing = 0;
         body.Margin = new(0, 10);
         body.Children.AddRange([bar, card]);

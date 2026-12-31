@@ -123,7 +123,8 @@ public sealed partial class WorkspaceHost
 
         internal Control Header()
         {
-            var header = new Grid { ColumnDefinitions = new("Auto,Auto,*,Auto"), Margin = new Thickness(4, 6, 4, 14) };
+            var header = new Grid { ColumnDefinitions = new("Auto,Auto,*,Auto"), RowDefinitions = new("Auto,Auto"),
+                Margin = new Thickness(4, 6, 4, 14) };
             var title = AccountHeading("皮肤库");
             title.Margin = new Thickness(0, 0, 6, 0);
             tabs.Spacing = 6;
@@ -141,11 +142,33 @@ public sealed partial class WorkspaceHost
             Grid.SetColumn(stripe, 1);
             Grid.SetColumn(actions, 3);
             header.Children.AddRange([title, stripe, actions]);
-            header.SizeChanged += (_, e) =>
+            // The 128 × 48 caption controls overlap the first 13 px of this
+            // workspace. Keep WPF's 116 px clearance or put the tools below
+            // the caption entirely. Measure the translated pills, not a fixed
+            // Chinese title width, when deciding whether the row still fits.
+            double titleWidth = 0;
+            void ArrangeTools()
             {
-                title.IsVisible = e.NewSize.Width >= 402;
-                actions.Margin = new Thickness(0, 0, Math.Clamp(e.NewSize.Width - 418, 0, 112), 0);
-            };
+                var width = header.Bounds.Width;
+                if (width <= 0 || stripe.Bounds.Width <= 0 || bar.Bounds.Width <= 0) return;
+                if (title.IsVisible) titleWidth = Math.Max(titleWidth, title.DesiredSize.Width);
+                const double clearance = 112; // 4 px outer margin + 112 px here
+                var tabWidth = stripe.DesiredSize.Width;
+                var toolWidth = bar.DesiredSize.Width + 8;
+                var oneLine = titleWidth + tabWidth + 8 + toolWidth;
+                bool belowCaption = width < oneLine + clearance;
+                bool stacked = width < tabWidth + 8 + toolWidth;
+                title.IsVisible = width >= (stacked ? titleWidth + tabWidth : oneLine);
+                header.Margin = new Thickness(4, belowCaption ? 18 : 6, 4, 14);
+                Grid.SetRow(actions, stacked ? 1 : 0);
+                Grid.SetColumn(actions, stacked ? 0 : 3);
+                Grid.SetColumnSpan(actions, stacked ? 4 : 1);
+                actions.HorizontalAlignment = stacked ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                actions.Margin = new Thickness(0, stacked ? 8 : 0, belowCaption ? 0 : clearance, 0);
+            }
+            header.SizeChanged += (_, _) => ArrangeTools();
+            stripe.SizeChanged += (_, _) => ArrangeTools();
+            bar.SizeChanged += (_, _) => ArrangeTools();
             return header;
         }
 

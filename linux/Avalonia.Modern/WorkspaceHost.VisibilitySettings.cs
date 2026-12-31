@@ -180,6 +180,6 @@ public sealed partial class WorkspaceHost
         Options("设置子页面", LauncherVisibility.Setup);
         Options("更多子页面", LauncherVisibility.More);
         Options("特定功能", LauncherVisibility.Features.Where(item => item.Key != "UiLauncherEmail").ToArray());
-        return Stack(Badge(vm.RevealHidden ? "功能隐藏 · 暂时显示中" : "功能隐藏"), Card(rows));
+        return SectionBox(vm.RevealHidden ? "功能隐藏 · 暂时显示中" : "功能隐藏", rows);
     }
 }

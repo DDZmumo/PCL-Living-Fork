@@ -28,25 +28,10 @@ public sealed partial class WorkspaceHost
         if (!page.IsCancellationRequested && ReferenceEquals(vm.Selected, game)) vm.Redraw();
     }
 
-    private static Grid CloneSetting(string title, string? description, Control editor)
-    {
-        var labels = Stack(Text(title, 14));
-        labels.Spacing = 3;
-        if (!string.IsNullOrEmpty(description)) labels.Children.Add(Hint(description));
-        editor.HorizontalAlignment = HorizontalAlignment.Right;
-        editor.VerticalAlignment = VerticalAlignment.Center;
-        Avalonia.Automation.AutomationProperties.SetName(editor, LauncherText.Get(title));
-        var row = Pair(labels, editor);
-        row.ColumnSpacing = 20;
-        row.Margin = new Thickness(0, 11);
-        row.MinHeight = 58;
-        if (editor is TextBox or ComboBox)
-        {
-            editor.Width = 220;
-            row.SizeChanged += (_, e) => editor.Width = Math.Clamp(e.NewSize.Width * .48, 96, 220);
-        }
-        return row;
-    }
+    // GlassSettingRowStack paints its separators inside the 80 DIP row pitch.
+    // Share the same editor widths and bottom clearance as the settings pages.
+    private static Grid CloneSetting(string title, string? description, Control editor) =>
+        Setting(title, description ?? "", editor);
 
     private static ToggleButton CloneSwitch(string label)
     {
@@ -71,8 +56,10 @@ public sealed partial class WorkspaceHost
         var owner = vm;
         Button? migrate = null;
         var catalog = vm.Versions;
-        var name = Edit("副本名称", game.Id[..Math.Min(game.Id.Length, 85)] + " - 测试");
+        var name = Edit("输入新的版本名称", game.Id[..Math.Min(game.Id.Length, 85)] + " - 测试");
         name.MaxLength = 100;
+        name.Height = 38;
+        name.Padding = new Thickness(12, 0);
         var saves = CloneSwitch("复制存档");
         var screens = CloneSwitch("复制截图");
         var servers = CloneSwitch("复制服务器列表");
@@ -99,7 +86,7 @@ public sealed partial class WorkspaceHost
         originPlate.BorderThickness = new Thickness(.7);
         originPlate.IsVisible = false;
         body.Spacing = 0;
-        body.Margin = new Thickness(0, 25, 0, 10);
+        body.Margin = new Thickness(0, 10, 0, 10);
         body.Children.Add(ExportStep(1, "创建测试副本", fields,
             "游戏本体、加载器、Mod、配置、按键、资源包和光影包会复制到独立目录。"));
         body.Children.Add(ExportStep(2, "在副本中测试", null,

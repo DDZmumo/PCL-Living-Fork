@@ -54,6 +54,25 @@ internal static partial class Program
         }
         Check(list.GetRealizedContainers().Any(c => list.IndexFromContainer(c) > 970), "last page");
         Check(list.BoundRows > list.CreatedContainers && list.CreatedContainers < 70, "recycled containers");
+        var last = list.GetRealizedContainers().MaxBy(c => list.IndexFromContainer(c))!;
+        var check = last.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Classes.Contains("resourceRowCheck"));
+        check.IsChecked = true;
+        window.UpdateLayout();
+        scroller.ScrollToEnd();
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        var dock = window.GetVisualDescendants().OfType<Control>().Single(c => c.Classes.Contains("resourceSelection") && c.IsEffectivelyVisible);
+        Check(pageSize.TranslatePoint(default, window)!.Value.Y + pageSize.Bounds.Height <=
+            dock.TranslatePoint(default, window)!.Value.Y + 1, "selection dock covers last page or pager");
+        var home = window.GetVisualDescendants().OfType<Control>().Single(c => c.Classes.Contains("workspaceScrollHome"));
+        Check(home.IsEffectivelyVisible && home.TranslatePoint(default, window)!.Value.X >=
+            scroller.TranslatePoint(default, window)!.Value.X + scroller.Bounds.Width,
+            "back-to-top action overlaps the resource viewport");
+        Snapshot(window, "windows-mods-end-selected");
+        check.IsChecked = false;
+        window.UpdateLayout();
+        Check(!dock.IsEffectivelyVisible, "last row deselection closes the toolbar");
+        home.GetVisualDescendants().OfType<Button>().Single().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Until(() => scroller.Offset.Y < 1 && !home.IsVisible, "return to list top and hide action");
         search.Text = "fixture";
         search.Text = "sample-00";
         search.Text = "sample-098";

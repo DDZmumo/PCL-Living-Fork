@@ -73,6 +73,7 @@ internal static partial class Program
             await Page(Route.Links);
             await Page(Route.BackupSettings);
             await CheckResourceLayout(window, vm, host);
+            await CheckWpfLayout(window, vm, host);
             window.Width = 810;
             window.Height = 620;
             await Page(Route.Overview, "快捷方式", "-compact");

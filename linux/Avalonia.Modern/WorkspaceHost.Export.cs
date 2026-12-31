@@ -18,11 +18,16 @@ namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
+    private const double StepRailWidth = 48;
+    private const double StepGap = 18;
+
     // Shared by export and clone, matching GlassStepCard's 48 DIP rail. The connector
     // spans the full measured content, including the gap below a collapsed section.
     private static Grid ExportStep(int step, string title, Control? content, string? description = null, Control? extra = null)
     {
-        var grid = new Grid { ColumnDefinitions = new("48,*") };
+        var grid = new Grid { ColumnDefinitions = new("Auto,*") };
+        grid.ColumnDefinitions[0].Width = new GridLength(StepRailWidth);
+        if (step == 1) grid.Margin = new Thickness(0, 15, 0, 0);
         if (step != 3)
         {
             var line = new Border { Width = 2, HorizontalAlignment = HorizontalAlignment.Center,
@@ -54,7 +59,7 @@ public sealed partial class WorkspaceHost
         }
         var radius = new CornerRadius(14);
         var card = new GlassPanel { CornerRadius = radius, Child = stack, Padding = new Thickness(21, 17, 21, 19) };
-        var frame = new Grid { Margin = new Thickness(0, 0, 0, 18), Children = { card } };
+        var frame = new Grid { Margin = new Thickness(0, 0, 0, StepGap), Children = { card } };
         double restingEdge = step == 1 ? .35 : 0;
         var edge = new Border { CornerRadius = radius, BorderThickness = new Thickness(1),
             Opacity = restingEdge, IsHitTestVisible = false };
@@ -78,14 +83,19 @@ public sealed partial class WorkspaceHost
     private void ExportPage(Instance game)
     {
         var token = Token;
-        documentHost.MaxWidth = 830;
-        documentHost.RowDefinitions = new("*,Auto");
+        // PanAllBack is centered at 830 DIP. The 800 DIP settings column and
+        // footer align to its left, not to the center of the full settings pane.
+        var viewport = documentHost;
+        var column = body;
+        viewport.MaxWidth = 830;
+        viewport.RowDefinitions = new("*,Auto");
         body.Spacing = 0;
-        // WorkspaceHost has already reserved the 12 DIP scrollbar lane in body.Width.
-        body.Margin = new Thickness(0, 25, 0, 0);
+        // PageInstanceExport reserves 10 DIP above the list and 15 above step one.
+        body.Margin = new Thickness(0, 10, 0, 0);
         var name = Edit(game.Id);
         var version = Edit("1.0.0");
         name.Height = version.Height = 38;
+        name.Padding = version.Padding = new Thickness(12, 0);
         name.MaxLength = 128;
         version.MaxLength = 64;
         name.GotFocus += (_, _) =>
@@ -157,6 +167,9 @@ public sealed partial class WorkspaceHost
             identity.RowSpacing = narrow ? 10 : 0;
         };
         var info = ExportStep(1, "整合包信息", identity, "设置整合包的名称和版本，不会修改当前实例。");
+        // The WPF two-line identity form measures 232 DIP at all standard widths.
+        // Keep it a minimum so wrapping or a stacked editor can grow the card.
+        info.MinHeight = 232 + StepGap;
         var list = Lines(0);
         var privateFolder = Path.Combine(DesktopPaths.Data, "exports", "private");
         var createBackup = AsyncBtn("备份实例目录", async () =>
@@ -175,7 +188,8 @@ public sealed partial class WorkspaceHost
         var backup = Card(Caption("私人备份", "单独备份整个实例目录，可能包含登录信息、配置和存档。请勿分享此 ZIP。"),
             Hint((game.Isolated ? "" : "不包含共用游戏目录。") + BackupLimits),
             new WrapPanel { Children = { createBackup, openBackup } });
-        backup.Margin = new Thickness(48, 0, 0, 10);
+        backup.Margin = new Thickness(StepRailWidth, 0, 0, 10);
+        backup.Padding = new Thickness(21, 17, 21, 19);
         body.Children.AddRange([info, list, backup]);
         Cascade([info]);
 
@@ -186,21 +200,22 @@ public sealed partial class WorkspaceHost
         glyph.Margin = default;
         var caption = Text("开始导出", 14, true);
         start.Content = Row(glyph, caption);
-        start.Padding = new Thickness(13, 6);
+        start.Padding = new Thickness(14, 6);
         AutomationProperties.SetName(start, "开始导出");
         var preview = SingleLine("", 14, true);
         var details = SingleLine("正在检查可导出的游戏文件…", 12);
         details.Classes.Add("muted");
         var labels = Lines(3, preview, details);
         var actions = Pair(labels, start);
+        actions.ColumnSpacing = 12;
         actions.RowDefinitions = new("Auto,Auto");
-        var footer = new GlassPanel { CornerRadius = new(14), Margin = new Thickness(48, 8, 12, 10),
+        var footer = new GlassPanel { CornerRadius = new(14), MinHeight = 58, Margin = new Thickness(StepRailWidth, 8, 12, 10),
             HorizontalAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(16, 10), Child = actions };
-        body.SizeChanged += (_, e) =>
+        void FitFooter()
         {
-            if (e.NewSize.Width <= 48) return;
-            footer.Width = e.NewSize.Width - 48;
+            if (column.Bounds.Width <= StepRailWidth || viewport.Bounds.Width <= 0) return;
+            footer.Width = column.Bounds.Width - StepRailWidth;
             bool narrow = footer.Width < 300;
             Grid.SetColumnSpan(labels, narrow ? 2 : 1);
             Grid.SetColumn(start, narrow ? 0 : 1);
@@ -208,9 +223,12 @@ public sealed partial class WorkspaceHost
             Grid.SetColumnSpan(start, narrow ? 2 : 1);
             start.HorizontalAlignment = narrow ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
             actions.RowSpacing = narrow ? 6 : 0;
-        };
+        }
+        // The viewport keeps resizing after the left-aligned column reaches 800.
+        column.SizeChanged += (_, _) => FitFooter();
+        viewport.SizeChanged += (_, _) => FitFooter();
         Grid.SetRow(footer, 1);
-        documentHost.Children.Add(footer);
+        viewport.Children.Add(footer);
         var owner = vm;
         void UpdateAvailability()
         {

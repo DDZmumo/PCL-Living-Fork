@@ -58,7 +58,7 @@ public sealed partial class WorkspaceHost
         AutomationProperties.SetLiveSetting(title, AutomationLiveSetting.Polite);
         var detail = Hint("点击“检查更新”读取最新正式版的发布信息。");
         detail.FontSize = 13;
-        detail.Margin = new Thickness(20, 4, 20, 0);
+        detail.Margin = new Thickness(32, 4, 32, 0);
         var checkedAt = Hint("");
         checkedAt.FontSize = 11.5;
         checkedAt.Opacity = .8;
@@ -122,8 +122,9 @@ public sealed partial class WorkspaceHost
                 var contents = Text(string.IsNullOrWhiteSpace(text) ? "此版本未提供更新说明。" : text, 13);
                 var rule = Surface(new Border(), "Action", 2, false);
                 rule.Width = 3;
-                notes.Children.Add(new GlassPanel { CornerRadius = new(16), Padding = new Thickness(24, 20),
-                    Child = Lines(12, Pair(Text(LauncherText.Format("{0} 更新内容", tag), 18, true), Chip("正式版", 12, true)),
+                contents.LineHeight = 21;
+                notes.Children.Add(new GlassPanel { CornerRadius = new(20), Padding = new Thickness(24, 20, 24, 22),
+                    Child = Lines(16, Pair(Text(LauncherText.Format("{0} 更新内容", tag), 18, true), Chip("正式版", 12, true)),
                         Leading(rule, contents, 16)) });
                 notes.IsVisible = true;
                 InformationRise(notes, 0);
@@ -148,13 +149,17 @@ public sealed partial class WorkspaceHost
         actions.Spacing = 12;
         foreach (Button command in actions.Children)
         {
-            command.CornerRadius = new(19);
-            command.MinHeight = 38;
-            command.MinWidth = 102;
+            command.CornerRadius = new(22);
+            command.Height = 44;
+            command.MinWidth = 150;
+            command.Padding = new Thickness(24, 0);
+            command.FontSize = 15;
+            command.FontWeight = FontWeight.SemiBold;
         }
         var hero = Lines(0, halo, product, subtitle, title, detail, actions, checkedAt);
         hero.Margin = new Thickness(0, 22, 0, 26);
-        var plate = new GlassPanel { Child = hero, CornerRadius = new(16), Padding = new Thickness(24, 20, 24, 22) };
+        hero.SizeChanged += (_, e) => actions.Orientation = e.NewSize.Width < 312 ? Orientation.Vertical : Orientation.Horizontal;
+        var plate = new GlassPanel { Child = hero, CornerRadius = new(20), Padding = new Thickness(24, 20, 24, 22) };
         Add(plate, notes);
         InstallTransition(halo, 0, 10);
     }

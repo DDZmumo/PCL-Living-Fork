@@ -41,7 +41,7 @@ public sealed partial class WorkspaceHost
         public bool Loading => request != null;
 
         public InstallPicker(WorkspaceHost host, string title, Action load, Action? remove, Action? reset, CancellationToken lifetime,
-            bool compact = false)
+            bool compact = false, bool modifying = false)
         {
             this.host = host;
             this.title = title;
@@ -67,8 +67,8 @@ public sealed partial class WorkspaceHost
             Grid.SetColumn(direction, 1);
             Grid.SetColumn(nextSide, 2);
             comparison.Children.AddRange([oldSide, direction, nextSide]);
-            badge = Surface(new Grid { Children = { state, comparison } }, "Picked", 12, false);
-            badge.Padding = new Thickness(10, 4);
+            badge = Surface(new Grid { Children = { state, comparison } }, "Picked", modifying ? 11 : 12, false);
+            badge.Padding = new Thickness(10, modifying ? 3 : 4);
             badge.VerticalAlignment = VerticalAlignment.Center;
             var arrow = Glyph("M7,4 L15,12 7,20");
             arrow.Width = arrow.Height = 10;
@@ -77,7 +77,7 @@ public sealed partial class WorkspaceHost
             arrow.RenderTransform = rotate;
             var circle = Surface(arrow, "Picked", 13, false);
             circle.Width = circle.Height = 26;
-            content.Margin = new Thickness(10, 0, 10, 10);
+            content.Margin = modifying ? new Thickness(0, 8, 0, 0) : new Thickness(10, 0, 10, 10);
             content.IsVisible = false;
             expansion = new Motion(arrow, 0, .25, .96, amount => rotate.Angle = 90 * Motion.Unit(amount));
             clear = host.Symbol("M5,5 L19,19 M19,5 L5,19", "取消选择 " + title, () => remove?.Invoke());
@@ -91,8 +91,8 @@ public sealed partial class WorkspaceHost
             });
             header.Classes.Clear();
             header.Classes.Add("row");
-            header.Height = 48;
-            header.Padding = new Thickness(10, 0);
+            header.Height = modifying ? 36 : 48;
+            header.Padding = modifying ? new Thickness(0, 4) : new Thickness(10, 0);
             header.Content = Pair(SingleLine(title, 15, true), Row(badge, circle));
             AutomationProperties.SetName(header, "选择 " + title + " 版本");
             var actions = Row(restore, clear);
@@ -105,7 +105,8 @@ public sealed partial class WorkspaceHost
             };
             var panel = Stack(row, content);
             panel.Spacing = 0;
-            View = new GlassPanel { Child = panel, Padding = compact ? new Thickness(8, 8) : new Thickness(8, 5) };
+            View = new GlassPanel { Child = panel, CornerRadius = new(modifying ? 14 : 12),
+                Padding = modifying ? new Thickness(18, 10) : compact ? new Thickness(8, 8) : new Thickness(8, 5) };
         }
 
         public void Update(string? id, string text, bool enabled, bool canClear, bool canRestore, string? before = null)
@@ -127,7 +128,7 @@ public sealed partial class WorkspaceHost
             header.IsEnabled = enabled;
             clear.IsVisible = canClear;
             restore.IsVisible = canRestore;
-            check.IsVisible = id != null;
+            check.IsVisible = !compact && id != null;
             locked.IsVisible = !enabled;
         }
 

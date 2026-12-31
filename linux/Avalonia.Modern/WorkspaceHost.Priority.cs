@@ -112,8 +112,12 @@ public sealed partial class WorkspaceHost
                     action.Height = 34;
                     if (action is Button { Content: Control glyph }) glyph.Width = glyph.Height = 14;
                 }
-                var line = Pair(choice, actions);
-                line.ColumnSpacing = 6;
+                // At 980 DIP the priority field is about 268 DIP wide. Keep the popup
+                // anchored to the field; move the toolbar below the text on smaller hosts.
+                bool stacked = list.Width < 240;
+                if (stacked) actions.HorizontalAlignment = HorizontalAlignment.Right;
+                Control line = stacked ? Lines(1, choice, actions) : Pair(choice, actions);
+                if (line is Grid columns) columns.ColumnSpacing = 6;
                 rows.Children.Add(line);
                 if (moved == i) focus = delta > 0 && down.IsEnabled ? down : delta < 0 && up.IsEnabled ? up : choice;
                 if (moved >= 0 && (moved == i || moved - delta == i))
@@ -141,7 +145,7 @@ public sealed partial class WorkspaceHost
         {
             // The Fluent flyout has its own scroll viewer. Fit all actions inside the field,
             // allowing only the runtime name and path to ellipsize.
-            list.Width = Math.Clamp(trigger.Bounds.Width - 12, 284, Math.Max(284, Bounds.Width - 18));
+            list.Width = Math.Max(144, trigger.Bounds.Width - 12);
             Populate();
         };
         flyout.Opened += (_, _) => reveal();

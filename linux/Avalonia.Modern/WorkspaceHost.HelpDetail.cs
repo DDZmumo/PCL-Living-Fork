@@ -54,7 +54,7 @@ public sealed partial class WorkspaceHost
             catch (Exception error) when (error is FormatException or ArgumentException) { return null; }
         }
         Control[] Elements() => node.Elements().Select(HelpElement).OfType<Control>().ToArray();
-        Control Children() => Lines(8, Elements());
+        Control Children() => Lines(0, Elements());
         switch (node.Name.LocalName)
         {
             case "MyCard":
@@ -68,20 +68,18 @@ public sealed partial class WorkspaceHost
                 return new GlassPanel { Child = title.Length == 0 ? Children() : Lines(12, Text(title, 15, true), Children()),
                     Padding = new Thickness(20), CornerRadius = new(14) };
             case "StackPanel":
-                if (Attr("Orientation") != "Horizontal") return Children();
-                var wrap = new WrapPanel();
-                foreach (var item in Elements()) { item.Margin = new Thickness(0, 0, 8, 4); wrap.Children.Add(item); }
-                return wrap;
-            case "Grid":
-                var cells = Elements();
-                if (cells.Length == 2 && node.Elements().Last().Name.LocalName == "MyImage")
+                // The card already provides its own padding and title. Preserve the
+                // spacing between the authored children, not the old title inset.
+                Panel panel = Attr("Orientation") == "Horizontal" ? new WrapPanel() : Lines(0);
+                foreach (var child in node.Elements())
                 {
-                    var grid = new Grid { ColumnDefinitions = new("2*,3*"), ColumnSpacing = 16 };
-                    Grid.SetColumn(cells[1], 1);
-                    grid.Children.AddRange(cells);
-                    return grid;
+                    if (HelpElement(child) is not { } item) continue;
+                    item.Margin = HomeInset((string?)child.Attribute("Margin") ?? "");
+                    panel.Children.Add(item);
                 }
-                return Lines(8, cells);
+                return panel;
+            case "Grid":
+                return HelpGrid(node);
             case "MyHint":
                 var warn = !string.Equals(Attr("IsWarn"), "False", StringComparison.OrdinalIgnoreCase);
                 var mark = Glyph(warn ? "M12,3 L22,21 H2 Z M12,9 V13 M12,17 V17.1" : Icon(Route.About));
@@ -105,7 +103,7 @@ public sealed partial class WorkspaceHost
                 var button = AsyncBtn(content, () => HelpAction(action, data), primary);
                 if (VectorIcon(Attr("Logo"), Math.Clamp(16 * Dimension("LogoScale", 1, 2), 12, 28)) is { } logo)
                 {
-                    button.Content = node.Name.LocalName == "MyIconButton" ? logo : Row(logo, Text(content, 14));
+                    button.Content = node.Name.LocalName == "MyIconButton" ? logo : Leading(logo, Text(content, 14), 7);
                 }
                 if (node.Name.LocalName == "MyIconButton")
                 {
@@ -118,23 +116,121 @@ public sealed partial class WorkspaceHost
                     button.Background = Brushes.Transparent;
                     button.BorderThickness = default;
                 }
+                if (node.Attribute("Padding") != null) button.Padding = HomeInset(Attr("Padding"));
+                if (node.Attribute("Width") != null) button.Width = Dimension("Width", double.NaN, 420);
+                if (node.Attribute("MinWidth") != null) button.MinWidth = Dimension("MinWidth", 0, 220);
                 button.Height = Dimension("Height", double.NaN, 72);
-                button.HorizontalAlignment = Align(HorizontalAlignment.Left);
+                button.HorizontalAlignment = Align(node.Attribute("Grid.Column") != null ? HorizontalAlignment.Stretch : HorizontalAlignment.Left);
                 AutomationProperties.SetName(button, content);
                 if (action.Length == 0) button.IsEnabled = false;
                 if (Attr("ToolTip").Length > 0) ToolTip.SetTip(button, Attr("ToolTip"));
                 return button;
             case "MyImage":
-                return HelpImage(Attr("Source"));
+                var picture = HelpImage(Attr("Source"));
+                if (picture != null)
+                {
+                    if (node.Attribute("Width") != null) picture.Width = Dimension("Width", double.NaN, 800);
+                    if (node.Attribute("Height") != null) picture.Height = Dimension("Height", double.NaN, 375);
+                    picture.HorizontalAlignment = Align(HorizontalAlignment.Stretch);
+                }
+                return picture;
             case "Label":
             case "TextBlock":
                 if (content.Length == 0) return null;
                 return new SelectableTextBlock { Text = content, TextWrapping = TextWrapping.Wrap,
                     HorizontalAlignment = Align(HorizontalAlignment.Stretch),
                     FontWeight = Attr("FontWeight") is "Bold" or "SemiBold" ? FontWeight.SemiBold : FontWeight.Normal,
+                    LineHeight = Dimension("LineHeight", double.NaN, 64),
                     FontSize = Math.Max(11, Dimension("FontSize", 14, 24)) };
             default: return null;
         }
+    }
+
+    private Control HelpGrid(XElement node)
+    {
+        var cells = node.Elements().Where(n => !n.Name.LocalName.StartsWith("Grid.", StringComparison.Ordinal))
+            .Select(n => (Node: n, View: HelpElement(n))).Where(pair => pair.View != null)
+            .Select(pair => (pair.Node, View: pair.View!)).ToArray();
+        var columns = node.Element("Grid.ColumnDefinitions")?.Elements("ColumnDefinition").ToArray() ?? [];
+        if (columns.Length > 0)
+        {
+            // The JSON help reference is an 11 by 4 table. Retain its row/column
+            // relationships even when a scrollbar is needed on narrow windows.
+            var grid = new Grid();
+            foreach (var column in columns)
+            {
+                var width = GridLength.Parse((string?)column.Attribute("Width") ?? "*");
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width, MinWidth = (double?)column.Attribute("MinWidth") ?? 0 });
+            }
+            foreach (var row in node.Element("Grid.RowDefinitions")?.Elements("RowDefinition") ?? [])
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Parse((string?)row.Attribute("Height") ?? "Auto") });
+            foreach (var (element, view) in cells)
+            {
+                Grid.SetColumn(view, (int?)element.Attribute("Grid.Column") ?? 0);
+                Grid.SetRow(view, (int?)element.Attribute("Grid.Row") ?? 0);
+                Grid.SetColumnSpan(view, (int?)element.Attribute("Grid.ColumnSpan") ?? 1);
+                Grid.SetRowSpan(view, (int?)element.Attribute("Grid.RowSpan") ?? 1);
+                view.Margin = HomeInset((string?)element.Attribute("Margin") ?? "");
+                grid.Children.Add(view);
+            }
+            var minWidth = grid.ColumnDefinitions.Sum(column => column.Width.IsAbsolute ? column.Width.Value :
+                Math.Max(column.MinWidth, 120));
+            var viewport = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                Content = grid
+            };
+            // Horizontal scrolling measures its child with an infinite width. Give
+            // star columns a finite remainder and only scroll below the minimum.
+            grid.Width = minWidth;
+            viewport.SizeChanged += (_, e) => grid.Width = Math.Max(minWidth, e.NewSize.Width);
+            return viewport;
+        }
+
+        // The illustrated guides use a 200 DIP text block and start their image
+        // at either 220 or 250. A fixed two-fifths split places the image much
+        // too far right on wide pages and squeezes the instructions on small ones.
+        if (cells.Length < 2 || (double?)cells[0].Node.Attribute("Width") is not > 0)
+            return Lines(8, cells.Select(cell => cell.View).ToArray());
+        var textWidth = (double)cells[0].Node.Attribute("Width")!;
+        var left = Lines(0);
+        var right = Lines(8);
+        left.VerticalAlignment = VerticalAlignment.Top;
+        double inset = 0;
+        foreach (var (element, view) in cells)
+        {
+            var margin = HomeInset((string?)element.Attribute("Margin") ?? "");
+            if (margin.Left >= textWidth)
+            {
+                inset = Math.Max(inset, margin.Left);
+                view.Margin = new Thickness(0, margin.Top, margin.Right, margin.Bottom);
+                right.Children.Add(view);
+            }
+            else
+            {
+                view.Margin = margin;
+                left.Children.Add(view);
+            }
+        }
+        if (right.Children.Count == 0) return left;
+        var layout = new Grid { RowDefinitions = new("Auto,Auto"), ColumnDefinitions = new("*,*") };
+        layout.Children.AddRange([left, right]);
+        void Arrange(bool stacked)
+        {
+            layout.ColumnDefinitions[0].Width = stacked ? GridLength.Star : new GridLength(textWidth);
+            layout.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : GridLength.Star;
+            layout.ColumnSpacing = stacked ? 0 : inset - textWidth;
+            layout.RowSpacing = stacked ? 8 : 0;
+            Grid.SetColumn(right, stacked ? 0 : 1);
+            Grid.SetRow(right, stacked ? 1 : 0);
+        }
+        Arrange(false);
+        layout.SizeChanged += (_, e) =>
+        {
+            if (e.NewSize.Width != e.PreviousSize.Width) Arrange(e.NewSize.Width < inset + textWidth);
+        };
+        return layout;
     }
 
     private readonly LauncherContentDownload helpImages = new();

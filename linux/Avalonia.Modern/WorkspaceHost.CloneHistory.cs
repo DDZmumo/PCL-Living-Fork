@@ -73,6 +73,8 @@ public sealed partial class WorkspaceHost
     private sealed class RestorePointPage(WorkspaceHost host, Instance game)
     {
         private readonly CancellationToken page = host.Token;
+        private readonly StackPanel column = host.body;
+        private readonly Thickness restingMargin = host.body.Margin;
         private readonly CloneService service = new();
         private readonly HashSet<string> selected = new(StringComparer.Ordinal);
         private readonly TextBox search = Edit("搜索还原点 / 版本 / 时间");
@@ -83,7 +85,7 @@ public sealed partial class WorkspaceHost
             Margin = new Thickness(20, 0, 20, 18), VerticalAlignment = VerticalAlignment.Bottom,
             HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false, IsHitTestVisible = false };
         private Motion dockMotion = null!;
-        private readonly GlassPanel list = new() { CornerRadius = new(10), MinHeight = 55,
+        private readonly GlassPanel list = new() { CornerRadius = new(10), MinHeight = 55, Margin = new Thickness(0, 0, 0, 14),
             Padding = new Thickness(16, 14), VerticalAlignment = VerticalAlignment.Top };
         private Button all = null!, healthy = null!, restore = null!, create = null!, selectAll = null!;
         private ViewportList<EnvironmentPoint> entries = null!;
@@ -116,7 +118,7 @@ public sealed partial class WorkspaceHost
             empty.Margin = new Thickness(5, 0, 5, 8);
             empty.Opacity = .65;
             entries = new ViewportList<EnvironmentPoint>(PointRow);
-            list.Child = Lines(0, Row(all, healthy), empty, entries);
+            list.Child = Lines(0, new WrapPanel { Children = { all, healthy }, ItemSpacing = 6 }, empty, entries);
             list.IsVisible = false;
             body.Children.Insert(0, Lines(0, toolbar, host.HistorySettings(game), list));
             restore = host.AsyncBtn("恢复", () => selected.Count == 1 ? Restore(Selected().Single()) : Task.CompletedTask);
@@ -151,9 +153,14 @@ public sealed partial class WorkspaceHost
             {
                 if (page.IsCancellationRequested) return;
                 dockPose.Apply(progress, 12 * (1 - progress), .96 + .04 * progress);
-                if (progress <= 0 && !dock.IsHitTestVisible) dock.IsVisible = false;
+                if (progress <= 0 && !dock.IsHitTestVisible)
+                {
+                    dock.IsVisible = false;
+                    DockClearance();
+                }
                 else if (dock.IsVisible) dock.SampleBackdrop();
             });
+            dock.SizeChanged += (_, _) => DockClearance();
             host.documentHost.Children.Add(dock);
             host.documentHost.Children.Add(status);
             status.HorizontalAlignment = HorizontalAlignment.Center;
@@ -256,11 +263,25 @@ public sealed partial class WorkspaceHost
             restore.IsEnabled = selected.Count == 1;
             bool show = selected.Count > 0;
             if (show) summary.Text = $"已选择 {selected.Count} 个还原点";
-            list.Margin = new Thickness(0, 0, 0, show ? 95 : 14);
             if (show == dock.IsHitTestVisible) return;
             dock.IsHitTestVisible = dock.IsEnabled = show;
-            if (show) dock.IsVisible = true;
+            if (show)
+            {
+                dock.IsVisible = true;
+                DockClearance();
+            }
             dockMotion.To(show ? 1 : 0, !host.Data.Motion || host.Data.VisualMode == 2);
+        }
+
+        private void DockClearance()
+        {
+            if (page.IsCancellationRequested) return;
+            // WPF reserves 95 DIP instead of 14 below its last list. This host also
+            // appends the archive section, so reserve the difference after that
+            // section and account for wrapped commands until the dock disappears.
+            var extra = dock.IsVisible ? Math.Max(95 - 14, dock.Bounds.Height + dock.Margin.Bottom + 8) : 0;
+            column.Margin = new Thickness(restingMargin.Left, restingMargin.Top,
+                restingMargin.Right, restingMargin.Bottom + extra);
         }
 
         private Control PointRow(EnvironmentPoint point)

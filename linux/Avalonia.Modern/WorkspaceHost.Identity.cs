@@ -54,7 +54,7 @@ public sealed partial class WorkspaceHost
         }
         if (vm.Page == Route.Login) accountKind = AccountKind.Microsoft;
         if (vm.Account is { } ms && !signedAccounts.Contains(ms)) signedAccounts.Add(ms);
-        var grid = new Grid { ColumnDefinitions = new("280,24,*"), RowDefinitions = new(vm.Page == Route.Skins ? "62,*" : "54,*") };
+        var grid = new Grid { ColumnDefinitions = new("280,24,*"), RowDefinitions = new("Auto,*") };
         columns = grid;
         sidebarWidth = 0;
         UpdateWidth();
@@ -65,7 +65,7 @@ public sealed partial class WorkspaceHost
         }
         var side = AccountPanel();
         Grid.SetRowSpan(side, 2);
-        var heading = new Grid();
+        var heading = new Grid { RowDefinitions = new("54,Auto") };
         var label = vm.Page switch
         {
             Route.Login => "添加正版账号",
@@ -251,7 +251,9 @@ public sealed partial class WorkspaceHost
         displayedIdentity = (accountKind, name);
         Grid.SetRow(middle, 1);
         layout.Children.Add(middle);
-        var actions = new Grid { ColumnDefinitions = new("38,*,38") };
+        // Only reserve the two corner buttons when they exist. In selection
+        // mode the translated cancel command needs the entire sidebar width.
+        var actions = new Grid { ColumnDefinitions = new(vm.PickingAccount == null ? "38,*,38" : "0,*,0") };
         var center = Row(RoundAction("M9,4 L12,6 L15,4 L20,7 L18,11 L16,10 V20 H8 V10 L6,11 L4,7 Z", "皮肤库", () => {
             skinName = local.Name;
             Go(Route.Skins);
@@ -304,7 +306,7 @@ public sealed partial class WorkspaceHost
         if (prompt != null && vm.CancelDeviceLogin != null)
         {
             form.Children.AddRange([Caption("在浏览器中完成 Microsoft 登录", prompt.Url),
-                Text(prompt.Code, 24, true), Row(AsyncBtn("复制代码", () => Copy(prompt.Code)),
+                Text(prompt.Code, 24, true), AccountCommands(AsyncBtn("复制代码", () => Copy(prompt.Code)),
                 Btn("打开浏览器", () => Visit(prompt.Url), true), Btn("取消", Cancel))]);
         }
         else if (vm.CancelDeviceLogin != null)
@@ -320,10 +322,16 @@ public sealed partial class WorkspaceHost
                 "此构建未配置 Microsoft 应用。请设置 PCL_MS_CLIENT_ID 后重新打开启动器。"), signIn]);
         }
         if (vm.CancelDeviceLogin == null)
-            form.Children.Add(Row(Nav("返回切换账号", Route.Accounts), AsyncBtn("登录网络诊断", LoginDiagnostics)));
+            form.Children.Add(AccountCommands(Nav("返回切换账号", Route.Accounts), AsyncBtn("登录网络诊断", LoginDiagnostics)));
         var card = Card(form);
         card.VerticalAlignment = VerticalAlignment.Center;
         return card;
     }
 
+    private static WrapPanel AccountCommands(params Button[] buttons)
+    {
+        var row = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+        row.Children.AddRange(buttons);
+        return row;
+    }
 }

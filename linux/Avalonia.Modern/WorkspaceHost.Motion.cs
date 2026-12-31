@@ -136,11 +136,24 @@ public sealed partial class WorkspaceHost
         panel.Children.Add(marker);
         panel.Children.Add(tabs);
         var list = Scroll(panel);
+        list.Classes.Add("sidebarScroll");
+        if (Data.VisualMode != 2) FadeScrollEdges(list);
         SmoothScroll(list);
         var ct = Token;
         var active = tabs.Children.FirstOrDefault(row => row.Classes.Contains("chosen"));
         if (active != null)
         {
+            void RevealSelection()
+            {
+                if (ct.IsCancellationRequested || active.Bounds.Height <= 0 || list.Viewport.Height <= 0) return;
+                // Leave room for the fade mask at either edge. BringIntoView alone
+                // can put the newly selected row entirely inside the bottom fade.
+                double inset = list.Viewport.Height * .06 + 2;
+                double low = active.Bounds.Bottom + inset - list.Viewport.Height;
+                double high = active.Bounds.Top - inset;
+                double offset = Math.Max(low, Math.Min(high, list.Offset.Y));
+                list.Offset = new Vector(0, Math.Clamp(offset, 0, Math.Max(0, list.Extent.Height - list.Viewport.Height)));
+            }
             active.Loaded += (_, _) =>
             {
                 if (ct.IsCancellationRequested) return;
@@ -154,14 +167,29 @@ public sealed partial class WorkspaceHost
                     if (!ct.IsCancellationRequested) selection[group] = translate.Y = y;
                 }).To(target, !moving || !Data.Motion);
                 if (scroll.TryGetValue(group, out var offset)) list.Offset = offset;
-                active.BringIntoView();
+                RevealSelection();
+            };
+            list.ScrollChanged += (_, e) =>
+            {
+                if (e.ViewportDelta.Y != 0 || e.ExtentDelta.Y != 0) RevealSelection();
             };
         }
         list.ScrollChanged += (_, _) => { if (!ct.IsCancellationRequested) scroll[group] = list.Offset; };
-        return new GlassPanel { Child = list, Padding = new Thickness(13, 13), Subtle = true };
+        // Only the WPF SideRail scrolls. The secondary heading is a sibling in
+        // the 70 DIP ContextStrip, so bringing a lower tab into view cannot hide it.
+        var title = Text(group.Title, 20, true);
+        title.Classes.Add("sidebarTitle");
+        title.MaxLines = 1;
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        title.VerticalAlignment = VerticalAlignment.Top;
+        title.Margin = new Thickness(10, 18, 10, 0);
+        var content = new Grid { RowDefinitions = new("70,*") };
+        Grid.SetRow(list, 1);
+        content.Children.AddRange([title, list]);
+        return new GlassPanel { Child = content, Padding = new Thickness(13, 1, 13, 13), Subtle = true };
     }
 
-    private void SmoothScroll(ScrollViewer view, CancellationToken? lifetime = null)
+    private Action SmoothScroll(ScrollViewer view, CancellationToken? lifetime = null)
     {
         Motion? motion = null;
         double destination = 0;
@@ -192,6 +220,13 @@ public sealed partial class WorkspaceHost
             motion?.To(destination, true);
             motion = null;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        return () =>
+        {
+            if (ct.IsCancellationRequested) return;
+            motion?.To(0, true);
+            motion = null;
+            view.Offset = default;
+        };
     }
 
     private static void FadeScrollEdges(ScrollViewer view)

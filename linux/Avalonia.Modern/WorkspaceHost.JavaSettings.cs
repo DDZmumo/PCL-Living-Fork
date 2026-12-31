@@ -32,13 +32,14 @@ public sealed partial class WorkspaceHost
         CancellationTokenSource? request = null;
         Button cancel = null!;
         cancel = Btn("取消", () => Stop("已取消搜索。"));
+        cancel.MinWidth = 88;
         cancel.IsVisible = false;
         var sections = Lines(14);
         var reveal = JavaReveal(sections);
         sections.Loaded += (_, _) => reveal();
         void Section(string title, string note, Control content)
         {
-            sections.Children.Add(new GlassPanel { Padding = new Thickness(20, 16), CornerRadius = new(16),
+            sections.Children.Add(new GlassPanel { Padding = new Thickness(20.7, 16.7), CornerRadius = new(16),
                 Child = Lines(12, Lines(3, Text(title, 16, true), Hint(note)), content) });
         }
         Button Tile(string name, Control content, Action choose)
@@ -47,7 +48,7 @@ public sealed partial class WorkspaceHost
             tile.Classes.Clear();
             tile.Classes.Add("row");
             tile.Padding = new Thickness(14, 12);
-            tile.CornerRadius = new(10);
+            tile.CornerRadius = new(8);
             tile.BorderThickness = new Thickness(1.2);
             tile.Margin = new Thickness(4);
             tile.VerticalAlignment = VerticalAlignment.Stretch;
@@ -77,7 +78,7 @@ public sealed partial class WorkspaceHost
                 throw new IOException(LauncherText.Format("请输入 {0} 至 {1} 的 Java 主版本。", JavaRuntimeCatalog.MinimumMajor, JavaRuntimeCatalog.MaximumMajor));
             return major;
         }
-        var majors = new UniformGrid { Columns = 4, Margin = new Thickness(-4) };
+        var majors = new UniformGrid { Columns = 4, Margin = new Thickness(-5) };
         var marks = new Dictionary<string, Action<bool>>();
         foreach (var (number, note) in new[] { ("8", "Minecraft 1.16.5 及更早"), ("17", "Minecraft 1.18 – 1.20.4"),
                      ("21", "Minecraft 1.20.5 及以上"), ("25", "最新的长期支持版") })
@@ -85,8 +86,10 @@ public sealed partial class WorkspaceHost
             var heading = Text(number, 24, true);
             heading.FontWeight = FontWeight.Bold;
             var caption = Hint("Java " + number);
+            caption.FontSize = 12.5;
             caption.Margin = new Thickness(0, 0, 0, 4);
             var tile = Tile("Java " + number, Lines(0, heading, caption, Hint(note)), () => version.Text = number);
+            tile.Margin = new Thickness(5);
             marks.Add(number, JavaTileSelection(tile, version.Text == number));
             majors.Children.Add(tile);
         }
@@ -96,8 +99,12 @@ public sealed partial class WorkspaceHost
             foreach (var pair in marks) pair.Value(pair.Key == version.Text?.Trim());
             Reset();
         };
+        var custom = Hint("其他主版本");
+        custom.FontSize = 13;
+        var customLine = Row(custom, version);
+        customLine.Spacing = 12;
         Section("Java 版本", "不同版本的 Minecraft 需要不同的 Java，选择与游戏对应的主版本。",
-            Lines(12, majors, Row(Hint("其他主版本"), version)));
+            Lines(12, majors, customLine));
 
         Control Choices(string title, string[] labels, Action<string> choose)
         {
@@ -112,9 +119,9 @@ public sealed partial class WorkspaceHost
                     choose(value);
                     Reset();
                 });
-                button.Padding = new Thickness(14, 5);
-                button.Margin = new Thickness(0, 0, 8, 5);
-                button.CornerRadius = new(16);
+                button.Padding = new Thickness(13, 4, 13, 5);
+                button.Margin = new Thickness(0, 0, 8, 8);
+                button.CornerRadius = new(15);
                 AutomationProperties.SetName(button, LauncherText.Get(title) + " " + caption);
                 selection.Add(value, JavaTileSelection(button, value == labels[0]));
                 options.Children.Add(button);
@@ -274,7 +281,7 @@ public sealed partial class WorkspaceHost
         controls.Spacing = 8;
         var header = Pair(Lines(3, Text("可下载的安装包", 16, true), status), controls);
         open.HorizontalAlignment = HorizontalAlignment.Left;
-        sections.Children.Add(new GlassPanel { Padding = new Thickness(20, 16), CornerRadius = new(16),
+        sections.Children.Add(new GlassPanel { Padding = new Thickness(20.7, 16.7), CornerRadius = new(16),
             Child = Lines(8, header, loading, results, open) });
         return sections;
     }

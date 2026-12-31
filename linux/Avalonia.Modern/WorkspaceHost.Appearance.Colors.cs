@@ -51,14 +51,16 @@ public sealed partial class WorkspaceHost
             {
                 Data.SidebarStrength = v;
                 scene?.ApplySettings();
-            }));
+            }), 300);
         string[] labels = [LauncherText.Get("跟随壁纸"), LauncherText.Get("主题原色"), LauncherText.Get("指定颜色")];
         var mode = Combo(labels);
         AutomationProperties.SetName(mode, LauncherText.Get("导航栏配色"));
         var summary = Pair(preview, undo);
         var suggestions = Stack(Text("壁纸取色", 13, true), samples);
         var edits = Stack(suggestions, Text("预设", 13, true), presets, picker);
-        var section = Stack(Badge("导航栏配色"), Card(summary, mode, edits, intensity));
+        var editorArea = Stack(summary, mode, edits);
+        editorArea.Margin = new Thickness(0, 14, 0, 12);
+        var section = SectionBox("导航栏配色", editorArea, intensity);
         bool syncing = false;
         bool? showPalette = null, showIntensity = null;
 

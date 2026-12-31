@@ -87,7 +87,9 @@ public sealed partial class WorkspaceHost
         body.Margin = new Thickness(0, 6, 0, 13);
         body.Spacing = 14;
         viewer.AllowAutoHide = false;
-        static GlassPanel Plate(Control content) => new() { Child = content, Padding = new Thickness(20, 16), CornerRadius = new(16) };
+        // GlassSurface measures its .7 DIP edge in addition to the Java padding.
+        // GlassPanel draws its edge inside the bounds without reserving any space.
+        static GlassPanel Plate(Control content) => new() { Child = content, Padding = new Thickness(20.7, 16.7), CornerRadius = new(16) };
         static StackPanel Heading(string title, string? hint = null)
         {
             var section = Lines(3, Text(title, 16, true));
@@ -136,14 +138,12 @@ public sealed partial class WorkspaceHost
             tools.Children.Add(button);
         }
         var chooser = Lines(0, Heading("使用的 Java"), pickLine, tools);
-        var folderTools = new WrapPanel();
         var browse = Btn("打开实例文件夹", () => { if (Current()) DesktopPaths.OpenFolder(game.Folder); });
         var selectFolder = AsyncBtn("选择实例中的 Java", Import);
-        foreach (var button in new[] { browse, selectFolder })
-        {
-            button.Margin = new Thickness(0, 0, 7, 5);
-            folderTools.Children.Add(button);
-        }
+        browse.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var folderTools = Pair(browse, selectFolder);
+        folderTools.ColumnSpacing = 7;
+        folderTools.Margin = new Thickness(0, 0, 7, 5);
         var revealRange = JavaReveal(rangeBox);
         var revealPicker = JavaReveal(chooser);
         var revealFolder = JavaReveal(folderTools);
@@ -164,7 +164,7 @@ public sealed partial class WorkspaceHost
             tile.Padding = new Thickness(14, 12);
             tile.Margin = new Thickness(i % 2 == 0 ? 0 : 5, 0, i % 2 == 0 ? 5 : 0, 10);
             tile.BorderThickness = new Thickness(1.2);
-            tile.CornerRadius = new(10);
+            tile.CornerRadius = new(8);
             tile.Content = Leading(ring, Lines(3, Text(title, 14, true), Hint(description)));
             AutomationProperties.SetName(tile, LauncherText.Get(title));
             AutomationProperties.SetAutomationId(tile, "Instance.Java.Mode." + i);

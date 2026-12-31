@@ -124,7 +124,7 @@ public sealed partial class WorkspaceHost
                             {
                                 if (expanded) helpExpanded.Add(category);
                                 else helpExpanded.Remove(category);
-                            });
+                            }, caption: Text(category, 15, true));
                         categories.Children.Add(new GlassPanel { Child = section, Padding = new Thickness(18, 10), CornerRadius = new(14) });
                     }
                     content.Children.AddRange([categories, results]);

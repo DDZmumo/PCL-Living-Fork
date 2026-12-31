@@ -175,7 +175,12 @@ public sealed partial class WorkspaceHost
         var brand = new BrandMark { Width = 56, Height = 56 };
         var version = Hint("基线版本 1.8.4");
         version.Margin = new Thickness(8, 0, 0, 0);
-        var build = new WrapPanel { Children = { Chip("开发版", 12, true), version } };
+        // GlassControls.GroupChip is taller than a resource-row tag.
+        var edition = Chip("开发版", 12, true);
+        edition.MinHeight = 22;
+        edition.CornerRadius = new CornerRadius(6);
+        edition.Padding = new Thickness(8, 2);
+        var build = new WrapPanel { Children = { edition, version } };
         var name = Lines(4, Text("PCL Living Fork", 23, true), build);
         var description = Note("基于 PCL 的第三方修改版");
         description.FontSize = 13;
@@ -231,8 +236,10 @@ public sealed partial class WorkspaceHost
         SectionRow("项目说明", AboutInfo, () => AboutText(AboutContent.ProjectText, AboutContent.ProjectLinks));
         SectionRow("隐私与法律", AboutPrivacy, () => AboutText(AboutContent.LegalText, AboutContent.LegalLinks));
         SectionRow("许可与版权声明", AboutDocument, LicenseList);
-        Add(new GlassPanel { Child = summary, Padding = new Thickness(18, 0), CornerRadius = new(14) },
-            new GlassPanel { Child = details, Padding = new Thickness(18, 3), CornerRadius = new(14) });
+        // GlassSurface measures its .7 DIP border in addition to AboutView's
+        // padding. Here the border is painted within the panel.
+        Add(new GlassPanel { Child = summary, Padding = new Thickness(18.7, .7), CornerRadius = new(14) },
+            new GlassPanel { Child = details, Padding = new Thickness(18.7, 3.7), CornerRadius = new(14) });
     }
 
     private StackPanel AboutText(IEnumerable<string> paragraphs, IEnumerable<AboutContent.Link> links, bool source = false)

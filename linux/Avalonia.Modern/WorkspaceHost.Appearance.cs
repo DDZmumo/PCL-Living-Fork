@@ -38,41 +38,20 @@ public sealed partial class WorkspaceHost
         });
         var motion = Toggle("页面切换动画", Data.Motion && Data.VisualMode != 2, v => Data.Motion = v);
         motion.IsEnabled = Data.VisualMode != 2;
-        Add(WorkbenchPreview(), VisualProfilesCard(),
+        // GlassPersonalizationPage only shows the shell picker on hosts that can switch.
+        Add(VisualProfilesCard(),
             SectionBox("基础",
                 Setting("外观主题", "启动器使用浅色或深色界面。", themes),
-                Setting("展开导航栏", "同时显示图标和页面名称。", expanded),
                 Setting("跳过启动和关闭动画", "打开或退出启动器时跳过窗口动画。",
                     Toggle("跳过启动和关闭动画", Data.SkipWindowAnimations, v => Data.SkipWindowAnimations = v)),
-                Setting("页面切换动画", "控制页面、列表与面板的过渡。", motion),
                 Setting("面板不透明度", "降低不透明度可更清楚地看到窗后的磨砂背景。文字和图标仍保持清晰。",
                     AppearanceSlider("面板不透明度", (int)Math.Round(vm.PanelOpacity * 1000), 1000,
-                        v => vm.PanelOpacity = Data.Opacity = v / 1000d))),
+                        v => vm.PanelOpacity = Data.Opacity = v / 1000d), 300),
+                Setting("展开导航栏", "同时显示图标和页面名称。", expanded),
+                Setting("页面切换动画", "控制页面、列表与面板的过渡。", motion)),
             WallpaperSettings());
         if (vm.BackgroundPath != null) Add(SidebarColorSettings());
         Add(MusicSettings(), CustomHomeSettings(), VisibilitySettings());
-    }
-
-    private static Control WorkbenchPreview()
-    {
-        var preview = new Grid { ColumnDefinitions = new("18,55,90"), ColumnSpacing = 6,
-            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8) };
-        for (int i = 0; i < 3; i++)
-        {
-            var mini = Stack();
-            mini.Spacing = 5;
-            for (int j = 0; j < (i == 0 ? 6 : 3); j++)
-                mini.Children.Add(Surface(new Border { Height = i == 0 ? 7 : j == 0 ? 19 : 24 },
-                    j == 1 ? "Picked" : "Hover", 4, false));
-            var plate = Surface(mini, "Picked", 5, false);
-            plate.Padding = new Thickness(4);
-            Grid.SetColumn(plate, i);
-            preview.Children.Add(plate);
-        }
-        var mode = Surface(Stack(preview, Row(Text("现代工作台", 14, true), Chip("正在使用")), Hint("窄导航栏、磨砂面板与分栏布局")));
-        mode.Padding = new Thickness(16);
-        mode.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Ink"));
-        return Stack(Badge("界面样式"), Card(mode));
     }
 
     private int? refocusProfile;
@@ -114,7 +93,15 @@ public sealed partial class WorkspaceHost
             glyph.Width = glyph.Height = 20;
             glyph.Margin = default;
             var label = SingleLine(names[i], 14, true);
-            item.Content = Row(glyph, label);
+            var face = Row(glyph, label);
+            face.Spacing = 7;
+            item.Content = face;
+            if (active)
+            {
+                item.Bind(Button.BackgroundProperty, new DynamicResourceExtension("GlassAccent"));
+                label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("GlassOnAccent"));
+                glyph.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, new DynamicResourceExtension("GlassOnAccent"));
+            }
             item.HorizontalAlignment = HorizontalAlignment.Stretch;
             item.Padding = new Thickness(4);
             item.Height = 40;
@@ -149,7 +136,12 @@ public sealed partial class WorkspaceHost
             Grid.SetColumn(item, i);
             look.Children.Add(item);
         }
-        return Stack(Badge("视觉效果"), Card(look, Hint(notes[selected])));
+        var note = Hint(notes[selected]);
+        note.FontSize = 12.5;
+        note.Margin = new Thickness(1, 0);
+        var picker = Stack(look, note);
+        picker.Margin = new Thickness(0, 16, 0, 14);
+        return SectionBox("视觉效果", picker);
     }
 
     private void ReopenAppearance()
@@ -163,7 +155,7 @@ public sealed partial class WorkspaceHost
     private Control AppearanceSlider(string name, int value, int maximum, Action<int> apply)
     {
         var label = Hint("");
-        label.MinWidth = 46;
+        label.MinWidth = 52;
         label.TextAlignment = Avalonia.Media.TextAlignment.Right;
         var slider = new Slider
         {
@@ -193,7 +185,7 @@ public sealed partial class WorkspaceHost
         slider.LostFocus += (_, _) => Flush();
         slider.DetachedFromVisualTree += (_, _) => Flush();
         var host = Pair(slider, label);
-        host.ColumnSpacing = 4;
+        host.ColumnSpacing = 0;
         return host;
     }
 
@@ -217,8 +209,14 @@ public sealed partial class WorkspaceHost
             ChangeWallpaper(path);
         });
         AutomationProperties.SetName(choose, LauncherText.Get("选择启动器壁纸图片或视频"));
-        var heading = Pair(Stack(Text("启动器壁纸"), name), Row(clear, choose));
-        heading.Margin = new Thickness(0, 14);
+        clear.MinWidth = choose.MinWidth = 72;
+        var captions = Stack(Text("启动器壁纸"), name);
+        captions.Spacing = 2;
+        var actions = Row(clear, choose);
+        actions.Spacing = 8;
+        var heading = Pair(captions, actions);
+        heading.ColumnSpacing = 16;
+        heading.Margin = new Thickness(0, 12);
         var rows = new List<Control> { heading };
         if (overridden) rows.Add(Hint("当前实例使用单独设置的背景。选择「跟随全局设置」后会显示这里的壁纸。"));
         else if (selected && vm.BackgroundPath == null) rows.Add(Hint("找不到壁纸文件，已显示默认背景。请重新选择文件。"));
@@ -239,14 +237,14 @@ public sealed partial class WorkspaceHost
                 {
                     Data.BackgroundOpacity = v;
                     Wallpaper.Scene(vm)?.ApplySettings();
-                })));
+                }), 300));
             var blur = AppearanceSlider("背景模糊", Data.BackgroundBlur, 40, v =>
             {
                 Data.BackgroundBlur = v;
                 Wallpaper.Scene(vm)?.ApplySettings();
             });
             blur.IsEnabled = Data.VisualMode != 2;
-            rows.Add(Setting("背景模糊", blur.IsEnabled ? "模糊背景图片，让前景内容更易阅读。" : "性能模式下暂停背景模糊，保留设置值。", blur));
+            rows.Add(Setting("背景模糊", blur.IsEnabled ? "模糊背景图片，让前景内容更易阅读。" : "性能模式下暂停背景模糊，保留设置值。", blur, 300));
         }
         return SectionBox("背景图片", rows.ToArray());
     }

@@ -20,7 +20,7 @@ public sealed partial class WorkspaceHost
     {
         var label = Surface(Text(title, 15, true), "TitleShade", 8, false);
         label.Padding = new Thickness(10, 0);
-        label.Height = 28;
+        label.Height = 27;
         label.HorizontalAlignment = HorizontalAlignment.Left;
         return label;
     }
@@ -31,12 +31,22 @@ public sealed partial class WorkspaceHost
         stack.Spacing = 0;
         foreach (var row in rows)
         {
-            if (stack.Children.Count > 0) stack.Children.Add(Divider());
+            if (stack.Children.Count > 0)
+            {
+                // Draw on the boundary like GlassSettingRowStack, never add a
+                // pixel to every row (which drifts farther on longer pages).
+                var line = Divider();
+                line.Margin = new Thickness(0, 0, 0, -1);
+                line.IsHitTestVisible = false;
+                stack.Children.Add(line);
+            }
             stack.Children.Add(row);
         }
-        var section = Stack(Badge(name), new GlassPanel { Child = stack, Padding = new Thickness(16, 2) });
+        var section = Stack(Badge(name), new GlassPanel { Child = stack, Padding = new Thickness(16, 2.8) });
+        // At 125% per-child rounding turns 58 + 11 + 11 into 80.8. Keep
+        // fractional edge insets inside each card instead of accumulating drift.
+        section.UseLayoutRounding = false;
         section.Spacing = 8;
-        section.Margin = new Thickness(0, 5, 0, 5);
         return section;
     }
 
@@ -48,11 +58,11 @@ public sealed partial class WorkspaceHost
         var labels = Stack(Text(text, 14), description);
         labels.Spacing = 3;
         var row = Pair(labels, control);
-        row.MinHeight = 79;
+        row.MinHeight = 58;
+        row.Margin = new Thickness(0, 11);
+        row.RowDefinitions = new("Auto,Auto");
         row.ColumnDefinitions[1].Width = GridLength.Auto;
         row.ColumnSpacing = 20;
-        // WPF leaves the spare space from its minimum below the editor.
-        labels.Margin = new Thickness(0, 10, 0, 26);
         if (control is ComboBox or TextBox or Slider or Grid)
         {
             control.Width = controlWidth;
@@ -68,7 +78,6 @@ public sealed partial class WorkspaceHost
         Avalonia.Automation.AutomationProperties.SetName(control, PCLCS.LauncherText.Get(text));
         control.VerticalAlignment = VerticalAlignment.Center;
         control.HorizontalAlignment = HorizontalAlignment.Right;
-        control.Margin = new Thickness(0, 9, 0, 25);
         return row;
     }
 
@@ -175,7 +184,7 @@ public sealed partial class WorkspaceHost
         return row;
     }
 
-    private Control FoldSection(string name, int count, Control content, bool expanded)
+    private Control FoldSection(string name, int count, Control content, bool expanded, double headerHeight = 50)
     {
         var arrow = Glyph("M7,4 L15,12 7,20");
         arrow.Width = arrow.Height = 9;
@@ -195,7 +204,7 @@ public sealed partial class WorkspaceHost
         });
         header.Classes.Clear();
         header.Classes.Add("row");
-        header.Height = 50;
+        header.Height = headerHeight;
         header.Padding = new Thickness(18, 0);
         header.Content = Pair(count < 0 ? Text(name, 15, true) : Row(Text(name, 15, true), Chip(count.ToString())), circle);
         Avalonia.Automation.AutomationProperties.SetName(header, count < 0 ? name : $"{name} ({count})");

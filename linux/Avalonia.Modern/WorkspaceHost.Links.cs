@@ -107,8 +107,10 @@ public sealed partial class WorkspaceHost
             buttons.Add(button);
             tabs.Children.Add(button);
         }
+        // WPF's pill includes the .8 DIP edge in its measured size. GlassPanel
+        // draws its edge inside the bounds, so include that inset here as well.
         var filter = new GlassPanel { Child = new Grid { Children = { thumb, tabs } },
-            CornerRadius = new(17), Padding = new Thickness(3) };
+            CornerRadius = new(17), Padding = new Thickness(3.8) };
         AutomationProperties.SetName(filter, LauncherText.Get("链接分类"));
         documentHost.RowDefinitions = new("Auto,*");
         Grid.SetRow(list, 1);
