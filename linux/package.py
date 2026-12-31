@@ -17,8 +17,9 @@ HOSTS = {
     "osx-arm64": ("Desktop.MacOS", "PCLLF.Desktop.MacOS", "Avalonia.Native.dll", "libSkiaSharp.dylib", "libAvaloniaNative.dylib"),
     "win-x64": ("Desktop.Windows", "PCLLF.Desktop.Windows", "Avalonia.Win32.dll", "libSkiaSharp.dll", "Avalonia.Win32.Automation.dll"),
 }
-COMMON = ("PCLLF.Avalonia.Modern.dll", "PCLLF.Avalonia.Shared.dll", "PCLLF.Desktop.Backend.dll",
-          "PCLLF.Desktop.Platform.dll", "PCLCS.dll", "PCLLF.Agent.Core.dll", "PCLLF.MMCC.Core.dll")
+CORE = ("PCLCS", "PCLLF.Agent.Core", "PCLLF.MMCC.Core", "PCLLF.WorldPreview.Core", "SchematicKit.Core")
+SHARED = ("PCLLF.Avalonia.Modern", "PCLLF.Avalonia.Shared", "PCLLF.Desktop.Backend", "PCLLF.Desktop.Platform", *CORE)
+COMMON = tuple(name + ".dll" for name in SHARED)
 
 
 def sha(path):
@@ -35,8 +36,7 @@ def verify_dependencies(deps):
     edges = {key.split("/", 1)[0]: set(row.get("dependencies", {})) for key, row in target.items()}
     hosts = {entry for _, entry, *_ in HOSTS.values()}
     native_ui = {"Avalonia.Win32", "Avalonia.Native", "Avalonia.Wayland", "Avalonia.X11"}
-    for root in ("PCLCS", "PCLLF.Agent.Core", "PCLLF.MMCC.Core", "PCLLF.Desktop.Platform",
-                 "PCLLF.Desktop.Backend", "PCLLF.Avalonia.Shared", "PCLLF.Avalonia.Modern"):
+    for root in SHARED:
         if root not in edges:
             raise ValueError(f"Missing shared project in runtime graph: {root}")
         seen, pending = set(), [root]
@@ -50,7 +50,7 @@ def verify_dependencies(deps):
                 raise ValueError(f"{root} depends on a desktop host or platform UI: {current}")
             if not root.startswith("PCLLF.Avalonia.") and current.startswith(("Avalonia", "PCLLF.Avalonia.")):
                 raise ValueError(f"{root} has an unexpected frontend dependency: {current}")
-            if root in {"PCLCS", "PCLLF.Agent.Core", "PCLLF.MMCC.Core"} and current.startswith("PCLLF.Desktop."):
+            if root in CORE and current.startswith("PCLLF.Desktop."):
                 raise ValueError(f"{root} depends on a desktop adapter: {current}")
             pending.extend(edges.get(current, set()) - seen)
 
@@ -59,7 +59,7 @@ def verify(path, rid):
     _, entry, *specific = HOSTS[rid]
     files = {f.name for f in path.rglob("*") if f.is_file()}
     required = {*COMMON, *specific, entry + ".dll", entry + ".deps.json", entry + ".runtimeconfig.json",
-                "Avalonia.Skia.dll", "Markdig.dll", "Markdig.txt"}
+                "Avalonia.Skia.dll", "Markdig.dll", "Markdig.txt", "fNbt.dll", "NAudio.dll", "NVorbis.dll"}
     if rid == "linux-x64":
         required.update((entry, "libcoreclr.so"))
     if rid == "win-x64":

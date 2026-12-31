@@ -32,7 +32,17 @@
 
 ## 验收矩阵
 
-2026-12-31 在合入 `39e70ddb` 后复测了桌面后端、普通导航、资源中心、原版安装和「帮助与信息」。资源回归包含 19 个截图点，帮助与信息包含 11 个。外观和 Living 仍沿用较早的 `f06e076a` 记录。
+2026-12-31 在 `67ce9bb8` 基础上复测。Kali x64 用 Java 17 启用网络目录测试，`dotnet test linux/Tests -c Release` 通过 547 项。Windows x64 上 VSTest 读取父进程被拒，改用临时 xUnit 运行器直接执行相同的测试程序集，547 项通过。另用 JDK 21 和前台 Win32 窗口完成 [200% 缩放检查](../../docs/PHASE3-PROGRESS.md)。三端重新打包，九个共享程序集逐一一致。macOS 仅检查包内容。
+
+Kali Xfce 前台用一次性配置逐组运行 `linux/Tests/workbench_x11.py`，每次只操作测试窗口。
+
+- 资源中心 125% 缩放，21 个截图点。覆盖原版筛选和配置、Mod 缩略图、收藏、筛选、详情与返回。打开备注后保存和取消按钮避开底部渐隐区。验证 Esc 放弃不写盘、重复点添加保留草稿、保存和删除同步收藏，以及返回详情和列表后保留原滚动位置。
+- 帮助与信息 11 个截图点，覆盖搜索、详情、清空、日志、友链分类、关于和许可。Windows 另测帮助表格缩窗。
+- Living 和联机 35 个截图点，含 9 帧光环采样。回环服务模拟请求失败，验证队列暂停、取回草稿后不自动发送、手动确认后才发出。未连接真实模型或创建联机房间。
+
+### 早期记录
+
+合入 `39e70ddb` 后复测了桌面后端、普通导航、资源中心、原版安装和「帮助与信息」。当时资源回归包含 19 个截图点，帮助与信息包含 11 个。外观和 Living 沿用较早的 `f06e076a` 记录。
 
 - Kali 上执行 `dotnet test linux/Tests -c Release`，启用 Java 17 和网络目录测试，A3 下载与备份回归后 142 项通过。用 `demo_x11.py` 在前台 Xfce 验证原版 1.20.1 试玩、返回启动器及正常退出。
 - Windows 在临时控制台复测 7 个 `InformationTests` 用例，覆盖帮助索引、许可正文、对应源码、日志轮转、状态判断和压缩包脱敏。
@@ -41,13 +51,15 @@
 - Windows 迁移测试选取 `foundation`、`legacy-java`、`mmc-java`、`mmc-runtime-environment`、`mmc-profile`、`mmc-transactions`。系统临时目录写入受限，较长路径还会超过原生库目录限制。将测试进程的 `TEMP` 和 `TMP` 指向仓库内的 `linux/obj` 后，apphost 一次遇到清理时的文件占用，随后以 `dotnet PCLLF.Migration.Tests.dll` 复测，313 项通过。
 - Windows 的 VSTest 无法访问父进程，使用临时控制台直接调用 18 个无界面用例，覆盖会话、清单、Java、进程输出、实例与文件校验，全部通过。
 
+### 分平台结果
+
 “通过”只覆盖表中写明的步骤。“受限”表示有可用子集，“未测”表示缺少该平台的运行证据。编译和发布结果单列。Linux 使用 Kali x64、Xfce、前台 X11 和软件渲染。Windows 以 Win32 桌面夹具验证，未运行完整游戏。未在 GNOME、KDE、XWayland 或原生 Wayland 桌面验收。
 
 | 功能 | 共享实现 | Linux x64 | macOS ARM64 | Windows x64 回归 | 故障回退 | 测试证据 |
 | --- | --- | --- | --- | --- | --- | --- |
-| ModernOnly 构建及发布内容 | 共享 UI、Backend、Platform、Core | 通过，自包含 | 通过，依赖 .NET 10 | 通过，依赖 .NET 10 | 旧包独立保留 | package.py 核对 RID、七份共享 DLL 的 SHA-256、运行时依赖、宿主和原生库 |
+| ModernOnly 构建及发布内容 | 共享 UI、Backend、Platform、Core | 通过，自包含 | 通过，依赖 .NET 10 | 通过，依赖 .NET 10 | 旧包独立保留 | package.py 核对 RID、九份共享 DLL 的 SHA-256、运行时依赖、宿主和原生库 |
 | 桌面启动及导航 | 同一份工作台 | 通过，X11、100% 和 125% | 未测 | 受限，Win32 200% | X11 可指定 --software | Tests/workbench_x11.py 普通与资源两组 |
-| 帮助与信息 | 内置帮助、LauncherLinks、AboutContent、LogExportBackend | 受限，四页及试玩后的日志状态已测 | 未测 | 受限，日志和关于页截图 | 未接入的示例动作给出提示 | InformationTests、PCLLF_INFORMATION_UI=1、demo-logs.png |
+| 帮助与信息 | 内置帮助、LauncherLinks、AboutContent、LogExportBackend | 受限，四页及试玩后的日志状态已测 | 未测 | 受限，帮助搜索与表格、返回、日志和关于页截图 | 未接入的示例动作给出提示 | InformationTests、PCLLF_INFORMATION_UI=1、demo-logs.png |
 | 实例与 Java | Core、InstanceService、JavaDiscovery | 通过，原版 1.20.1、Java 17 | 未测 | 受限，JDK 21 和临时实例 | 支持手选 Java，保留异常实例 | BackendTests、DesktopTests，目录写入与取消检查 |
 | 真实进程 | GameProcessRunner、LaunchPlan、GameLaunchService | 通过，试玩菜单和正常退出 | 未测 | 受限，JVM 夹具验证离线、试玩、退出、崩溃和取消 | 按桌面策略选择离线登录或提示试玩 | Tests/demo_x11.py 检查 Java 子进程、参数、菜单截图与退出日志 |
 | 账号与外观 | 离线 UUID、SkinLibraryStore、MicrosoftLoginNetwork | 受限，切换、二次确认、皮肤及连通性已测，真实正版登录未测 | 未测 | 未测 | 无凭据时提供诊断，账号令牌只在内存 | 外观与网络诊断测试，未使用账号凭据 |
