@@ -62,6 +62,8 @@ def verify(path, rid):
                 "Avalonia.Skia.dll", "Markdig.dll", "Markdig.txt"}
     if rid == "linux-x64":
         required.update((entry, "libcoreclr.so"))
+    if rid == "win-x64":
+        required.add(entry + ".exe")
     forbidden = {"PresentationFramework.dll", "PresentationCore.dll", "PCLLF.WPF.Core.dll"}
     for other, (_, host, *native) in HOSTS.items():
         if other != rid:
@@ -125,8 +127,9 @@ def main():
         for rid in dict.fromkeys(args.rid or HOSTS):
             directory = (args.published or temp) / rid / "PCLLF"
             if not args.published:
-                options = ["--self-contained", "true"] if rid == "linux-x64" else [
-                    "--self-contained", "false", "-p:UseAppHost=false"]
+                options = ["--self-contained", "true" if rid == "linux-x64" else "false"]
+                if rid == "osx-arm64":
+                    options.append("-p:UseAppHost=false")
                 subprocess.run(["dotnet", "publish", str(ROOT / HOSTS[rid][0]), "-r", rid, "-c", "Release",
                                 *options, "-p:PublishTrimmed=false", "-p:DebugType=None", "-o", str(directory)],
                                check=True)

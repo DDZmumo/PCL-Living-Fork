@@ -8,7 +8,12 @@ using static PCLLF.Desktop.Backend.LibraryFiles;
 
 namespace PCLLF.Desktop.Backend;
 
-public sealed record Transfer(int Done, int Total, string Label);
+public sealed record Transfer(int Done, int Total, string Label)
+{
+    // Some producers report percentages or phases. Only file batches know their remaining count.
+    public int? RemainingFiles { get; init; }
+    public bool CountsFiles { get; init; }
+}
 public sealed record Fetch(string Url, string Target, string Hash, long? Size = null);
 
 public static class Downloads
@@ -81,6 +86,7 @@ public static class Downloads
         if (!info.Exists || info.LinkTarget != null || file.Size is { } expected && expected != info.Length) return false;
         using var stream = File.OpenRead(path);
         var bytes = await CryptographicOperations.HashDataAsync(Algorithm(file.Hash), stream, token);
+        DesktopTransfer.Read(stream.Position);
         return Convert.ToHexString(bytes).Equals(file.Hash, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -94,31 +100,37 @@ public static class Downloads
         if (await Valid(file, file.Target, token)) return false;
         if (File.Exists(file.Target)) throw new IOException($"文件校验不符，已保留原文件，请移走后重试：{file.Target}");
         Directory.CreateDirectory(Path.GetDirectoryName(file.Target)!);
+        token.ThrowIfCancellationRequested();
         var temp = file.Target + "." + Guid.NewGuid().ToString("N");
+        bool created = false;
         try
         {
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-            limit.CancelAfter(TimeSpan.FromMinutes(8));
+            using var limit = DownloadBandwidth.Shared.BeginTransfer(token, TimeSpan.FromMinutes(8));
             using var response = await Client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, limit.Token);
             response.EnsureSuccessStatusCode();
             using (var stream = await response.Content.ReadAsStreamAsync(limit.Token))
             using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
             {
+                created = true;
                 var buffer = new byte[65536];
                 long left = Math.Min(file.Size ?? (1L << 30), 1L << 30);
                 int n;
-                while ((n = await stream.ReadAsync(buffer, limit.Token)) > 0)
+                while ((n = await stream.ReadAsync(buffer.AsMemory(0, limit.ReadSize(buffer.Length)), limit.Token)) > 0)
                 {
+                    DesktopTransfer.Downloaded(n);
                     if ((left -= n) < 0) throw new IOException("下载文件超出声明大小。");
+                    await limit.PaceAsync(n);
                     await output.WriteAsync(buffer.AsMemory(0,n), limit.Token);
+                    DesktopTransfer.Written(n);
                 }
             }
             if (!await Valid(file, temp, token)) throw new IOException("下载校验失败：" + Path.GetFileName(file.Target));
             token.ThrowIfCancellationRequested();
             File.Move(temp, file.Target);
+            created = false;
             return true;
         }
-        finally { File.Delete(temp); }
+        finally { if (created) File.Delete(temp); }
     }
 
     public static async Task Batch(IEnumerable<Fetch> files, int workers, IProgress<Transfer> progress, CancellationToken token)
@@ -135,13 +147,20 @@ public static class Downloads
             if (prior?.Size == null) targets[path] = file;
         }
         var queue = targets.Values.ToArray();
+        if (queue.Length > 0)
+            progress.Report(new(0, queue.Length, "正在校验和下载文件") { RemainingFiles = queue.Length, CountsFiles = true });
         int done = 0;
+        var reporting = new object();
         await Parallel.ForEachAsync(queue, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(workers, 1, 12),
             CancellationToken = token }, async (f, ct) => {
                 await GetAsync(f, ct);
-                int count = Interlocked.Increment(ref done);
-                if (count == queue.Length || count % Math.Max(1, queue.Length / 200) == 0)
-                    progress.Report(new(count, queue.Length, Path.GetFileName(f.Target)));
+                lock (reporting)
+                {
+                    int count = ++done;
+                    if (count == queue.Length || count % Math.Max(1, queue.Length / 200) == 0)
+                        progress.Report(new(count, queue.Length, Path.GetFileName(f.Target))
+                            { RemainingFiles = queue.Length - count, CountsFiles = true });
+                }
             });
     }
 
@@ -173,22 +192,37 @@ public static class Downloads
     }
 
     public static async Task<string[]> Loaders(string version, CancellationToken token)
+        => (await FabricVersions(version, token)).Select(row => row.Version).ToArray();
+
+    public static async Task<FabricVersion[]> FabricVersions(string version, CancellationToken token)
     {
         var rows = await Json("https://meta.fabricmc.net/v2/versions/loader/" + Uri.EscapeDataString(version), token);
-        return rows.Select(v => (string)v["loader"]!["version"]!).Take(60).ToArray();
+        token.ThrowIfCancellationRequested();
+        return ParseFabricVersions(rows);
     }
+
+    internal static FabricVersion[] ParseFabricVersions(JToken rows) => rows
+        .Where(v => v["launcherMeta"]?["mainClass"] switch {
+            JObject main => (string?)main["client"] == FabricMain,
+            JValue main => (string?)main == FabricMain, _ => true
+        })
+        .Select(v => new FabricVersion((string?)v["loader"]?["version"] ?? "", (bool?)v["loader"]?["stable"] == true))
+        .Where(row => ValidLoader(row.Version)).DistinctBy(row => row.Version).ToArray();
+
+    private const string FabricMain = "net.fabricmc.loader.impl.launch.knot.KnotClient";
+    private static bool ValidLoader(string loader) => Regex.IsMatch(loader, @"\A[0-9][0-9A-Za-z.+_-]{0,63}\z");
 
     static Fetch FromManifest(JToken meta, string target) => new((string)meta["url"]!, target, (string)meta["sha1"]!, (long?)meta["size"]);
 
     static async Task AddFabric(JObject json, string version, string loader, CancellationToken token)
     {
-        if (!Regex.IsMatch(loader, @"\A[0-9A-Za-z.+_-]+\z")) throw new InvalidDataException("无效的 Fabric 版本。");
+        if (!ValidLoader(loader)) throw new InvalidDataException("无效的 Fabric 版本。");
         var profile = await Json($"https://meta.fabricmc.net/v2/versions/loader/{version}/{loader}/profile/json", token);
-        if ((string?)profile["mainClass"] != "net.fabricmc.loader.impl.launch.knot.KnotClient")
-            throw new InvalidDataException("该 Fabric 配置不受支持。");
+        ValidateFabricProfile(profile, version, loader);
         var libs = new JArray();
         foreach (var item in profile["libraries"]!)
         {
+            token.ThrowIfCancellationRequested();
             var parts = ((string)item["name"]!).Split(':');
             if (parts.Length != 3 || parts.Any(v => !Regex.IsMatch(v, @"\A[0-9A-Za-z.+_-]+\z")))
                 throw new InvalidDataException("不支持的 Fabric 依赖坐标。");
@@ -203,8 +237,33 @@ public static class Downloads
         json["libraries"] = libs;
         json["mainClass"] = profile["mainClass"];
         json["pcllfFabric"] = loader;
-        foreach (var arg in profile["arguments"]!["jvm"]!)
+        foreach (var arg in profile["arguments"]?["jvm"] as JArray ?? new JArray())
             if (arg.ToString().StartsWith("-DFabricMcEmu=", StringComparison.Ordinal)) ((JArray)json["arguments"]!["jvm"]!).Add(arg);
+    }
+
+    internal static void ValidateFabricProfile(JToken profile, string version, string loader)
+    {
+        if ((string?)profile["mainClass"] != FabricMain || (string?)profile["inheritsFrom"] != version ||
+            profile["libraries"] is not JArray libraries ||
+            !libraries.Select(entry => (string?)entry["name"])
+                .Where(name => name?.StartsWith("net.fabricmc:fabric-loader:", StringComparison.Ordinal) == true)
+                .SequenceEqual(new[] { "net.fabricmc:fabric-loader:" + loader }))
+            throw new InvalidDataException("Fabric 配置与所选 Minecraft 或加载器版本不符。");
+    }
+
+    internal static void VerifyFabricApi(string stage, string version, string loader, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        // Resolve nested JARs with the same rules as launch. No Java has been selected or probed yet.
+        var report = DependencyReview.Inspect(Child(stage, "mods"), "fabric", loader, version, null, token);
+        if (!report.Mods.Any(m => m.Enabled && m.Id is "fabric-api" or "fabric"))
+            throw new InvalidDataException("下载的文件缺少 Fabric API 组件信息。");
+        if (report.NeedsDecision)
+        {
+            var details = report.Issues.Where(i => i.Error).Select(i => i.Message).Take(3);
+            throw new InvalidDataException($"无法确认 Fabric API 与 Minecraft {version}、Fabric {loader} 兼容，请重新选择组件。" +
+                (report.Incomplete ? "组件信息不完整。" : "") + string.Join(Environment.NewLine, details));
+        }
     }
 
     public static string NewTarget(string root, string name)
@@ -225,9 +284,11 @@ public static class Downloads
         if (!Path.IsPathFullyQualified(root)) throw new InvalidDataException("请选择游戏目录。");
         if (pack != null && repair) throw new InvalidOperationException("整合包必须安装到新实例。");
         if (fabricApi != null && (fabric == null || !isolated || repair || pack != null ||
+            fabricApi.ProjectId != Catalog.FabricApiProjectId || !fabricApi.GameVersions.Contains(version) ||
             !fabricApi.Loaders.Contains("Fabric") || !fabricApi.Name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException("Fabric API 需要新建隔离的 Fabric 实例。");
+            throw new InvalidDataException("请选择与游戏版本匹配的 Fabric API，并安装到新的隔离 Fabric 实例。");
         var folder = repair ? Child(root, "versions/" + Leaf(name)) : NewTarget(root, name);
+        var repairTarget = repair ? RepairTarget.Capture(folder, name, version, fabric, token) : null;
         progress.Report(new(0, 0, "正在校验 Minecraft 版本信息"));
         var release = selected ?? (await BrowseVersions(token)).FirstOrDefault(v => v.Id == version) ??
             throw new InvalidDataException("官方目录中没有这个正式版。");
@@ -242,6 +303,7 @@ public static class Downloads
         var tasks = new List<Fetch>();
         foreach (var lib in json["libraries"]!)
         {
+            token.ThrowIfCancellationRequested();
             if (!LaunchPlan.IncludesLibrary(lib, PCLLF.Desktop.Platform.DesktopTarget.Current)) continue;
             var artifact = lib["downloads"]?["artifact"];
             if (artifact != null) tasks.Add(FromManifest(artifact, Child(root, "libraries/" + (string)artifact["path"]!)));
@@ -255,29 +317,103 @@ public static class Downloads
         var assets = (JObject)JObject.Parse(await File.ReadAllTextAsync(indexPath, token))["objects"]!;
         foreach (var pair in assets)
         {
+            token.ThrowIfCancellationRequested();
             if (pair.Key.Contains("/sounds/music/") || pair.Key.Contains("/sounds/records/")) continue;
             var hash = (string)pair.Value!["hash"]!;
             var relative = hash[..2] + "/" + hash;
             tasks.Add(new Fetch("https://resources.download.minecraft.net/" + relative,
                 Child(root, "assets/objects/" + relative), hash, (long?)pair.Value["size"]));
         }
-        var stage = repair ? folder : Child(root, ".install-" + Guid.NewGuid().ToString("N"));
+        token.ThrowIfCancellationRequested();
+        var stage = Child(root, ".install-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
+        var owner = DirectoryBinding.Capture(stage);
+        bool published = false;
         try
         {
-            tasks.Add(FromManifest(json["downloads"]!["client"]!, Child(stage, name + ".jar")));
             if (fabricApi != null)
-                tasks.Add(new(fabricApi.Url, Child(stage, "mods/" + Leaf(fabricApi.Name)), fabricApi.Hash, fabricApi.Size));
+            {
+                progress.Report(new(0, 0, "正在下载并检查 Fabric API"));
+                var component = new Fetch(fabricApi.Url, Child(stage, "mods/" + Leaf(fabricApi.Name)), fabricApi.Hash, fabricApi.Size);
+                await GetAsync(component, token);
+                owner.Validate();
+                VerifyFabricApi(stage, version, fabric!, token);
+            }
+            var client = FromManifest(json["downloads"]!["client"]!, Child(stage, name + ".jar"));
+            bool missing = repairTarget == null || !File.Exists(repairTarget.Client);
+            if (missing) tasks.Add(client);
+            else if (!await Valid(client, repairTarget!.Client, token))
+                throw new IOException($"客户端校验不符，已保留原文件，请移走后重试：{repairTarget.Client}");
             await Batch(tasks, workers, progress, token);
-            if (repair) return;
+            token.ThrowIfCancellationRequested();
+            owner.Validate();
+            if (repairTarget != null)
+            {
+                repairTarget.Finish(missing ? client.Target : null, token);
+                return;
+            }
             if (pack != null) await Modpacks.Populate(pack, stage, name, workers, progress, token);
             token.ThrowIfCancellationRequested();
             await File.WriteAllTextAsync(Child(stage, name + ".json"), json.ToString(), token);
             Directory.CreateDirectory(Child(root, "versions"));
             if (NewTarget(root, name) != folder) throw new IOException("安装目录已变化。");
+            owner.Validate();
             token.ThrowIfCancellationRequested();
             Directory.Move(stage, folder);
+            published = true;
         }
-        finally { if (!repair && Directory.Exists(stage)) Directory.Delete(stage, true); }
+        finally
+        {
+            if (!published && Directory.Exists(stage))
+            {
+                owner.Validate();
+                Directory.Delete(stage, true);
+            }
+        }
+    }
+
+    // Never recreate a deleted repair target or publish a client into a different
+    // instance after a long assets transfer. Existing clients are read-only.
+    internal sealed class RepairTarget
+    {
+        private readonly DirectoryBinding folder;
+        private readonly string name;
+        private readonly JObject manifest;
+        public string Client { get; }
+
+        private RepairTarget(DirectoryBinding folder, string name, JObject manifest)
+        {
+            this.folder = folder;
+            this.name = name;
+            this.manifest = manifest;
+            Client = Child(folder.LogicalPath, name + ".jar");
+        }
+
+        public static RepairTarget Capture(string path, string name, string version, string? fabric, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var folder = DirectoryBinding.Capture(path);
+            InstalledGameService.VerifyOrdinaryInstance(path, token);
+            _ = Child(path, name + ".json");
+            var json = InstanceService.Read(path, name);
+            if ((string?)json["id"] != version || (string?)json["pcllfFabric"] != fabric || json["inheritsFrom"] != null)
+                throw new IOException("实例已变化，请刷新列表后重新检查。");
+            return new(folder, name, json);
+        }
+
+        public void Finish(string? replacement, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            folder.Validate();
+            InstalledGameService.VerifyOrdinaryInstance(folder.LogicalPath, token);
+            _ = Child(folder.LogicalPath, name + ".json");
+            _ = Child(folder.LogicalPath, name + ".jar");
+            if (!JToken.DeepEquals(manifest, InstanceService.Read(folder.LogicalPath, name)))
+                throw new IOException("补全期间实例配置已变化，已保留原文件。");
+            if (replacement == null && !File.Exists(Client))
+                throw new IOException("补全期间客户端已被移走，请重新检查。");
+            token.ThrowIfCancellationRequested();
+            if (replacement != null) File.Move(replacement, Client);
+        }
     }
 }

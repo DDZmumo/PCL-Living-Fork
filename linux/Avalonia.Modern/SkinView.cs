@@ -21,6 +21,7 @@ internal sealed class SkinView : Control
     });
     private Bitmap? texture, cloak;
     private bool slim, thumbnail, backView;
+    private bool initialized;
     private double phase;
     private Window? window;
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(33) };
@@ -69,7 +70,7 @@ internal sealed class SkinView : Control
         {
             if (e.Key is not (Key.Left or Key.Right or Key.Home)) return;
             if (e.Key == Key.Home) Reset();
-            else turn.To(yaw + (e.Key == Key.Left ? -45 : 45));
+            else turn.To(yaw + (e.Key == Key.Left ? -45 : 45), (DataContext as Workbench)?.Data.Motion == false);
             e.Handled = true;
         };
         clock.Tick += (_, _) => { phase = (phase + .033 * 3.2) % (2 * Math.PI); InvalidateVisual(); };
@@ -97,6 +98,8 @@ internal sealed class SkinView : Control
 
     internal void Show(SkinLibraryTexture? skin, byte[]? cape = null, bool back = false, bool tile = false)
     {
+        bool rotate = !initialized || back != backView;
+        initialized = true;
         thumbnail = tile;
         backView = back;
         slim = skin?.Model == SkinModel.Slim;
@@ -110,7 +113,7 @@ internal sealed class SkinView : Control
             pitch = 0;
             turn.To(0, true);
         }
-        else Reset();
+        else if (rotate) Reset();
         InvalidateVisual();
     }
 

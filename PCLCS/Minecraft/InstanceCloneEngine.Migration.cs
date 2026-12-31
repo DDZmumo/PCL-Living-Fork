@@ -102,7 +102,7 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
         foreach (KeyValuePair<string, string> pair in plan.CloneFiles) incoming.Add(MapVersionKey(pair.Key, cloneFolder, source), pair.Value);
         string sourceJson = "v/" + Path.GetFileName(JsonFile(source));
         JObject cloneJson = JObject.Parse(ReadSmallText(JsonFile(cloneFolder), 16 * 1024 * 1024));
-        cloneJson["id"] = Path.GetFileName(source);
+        if (!host.PreserveMinecraftId) cloneJson["id"] = Path.GetFileName(source);
         if (SameText(cloneJson["jar"]?.ToString(), Path.GetFileName(cloneFolder))) cloneJson["jar"] = Path.GetFileName(source);
         RewritePaths(cloneJson, cloneFolder, source);
         if (JToken.DeepEquals(cloneJson, JObject.Parse(ReadSmallText(JsonFile(source), 16 * 1024 * 1024)))) incoming[sourceJson] = plan.SourceFiles[sourceJson];
@@ -165,7 +165,7 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
                 }
                 string jsonKey = "v/" + Path.GetFileName(JsonFile(fresh.SourceVersionFolder!));
                 JObject data = JObject.Parse(ReadSmallText(incoming[jsonKey], 16 * 1024 * 1024));
-                data["id"] = Path.GetFileName(fresh.SourceVersionFolder);
+                if (!host.PreserveMinecraftId) data["id"] = Path.GetFileName(fresh.SourceVersionFolder);
                 if (SameText(data["jar"]?.ToString(), Path.GetFileName(fresh.CloneVersionFolder))) data["jar"] = Path.GetFileName(fresh.SourceVersionFolder);
                 RewritePaths(data, fresh.CloneVersionFolder!, fresh.SourceVersionFolder!);
                 staging.Write(incoming[jsonKey], data.ToString());

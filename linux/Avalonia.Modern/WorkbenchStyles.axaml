@@ -96,19 +96,6 @@
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
-  <Style Selector="TextBox">
-    <Setter Property="PlaceholderForeground" Value="{DynamicResource Muted}"/>
-    <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/>
-    <Setter Property="SelectionBrush" Value="{DynamicResource Picked}"/>
-    <Setter Property="CornerRadius" Value="8"/>
-    <Setter Property="MinHeight" Value="34"/>
-    <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="Padding" Value="10,5"/>
-    <Setter Property="VerticalContentAlignment" Value="Center"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
-    <Setter Property="Background" Value="{DynamicResource Field}"/>
-    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-  </Style>
   <Style Selector="ListBox">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Padding" Value="0"/>
@@ -161,7 +148,7 @@
   </Style>
   <Style Selector="Button.slim">
     <Setter Property="Padding" Value="12,4"/>
-    <Setter Property="Height" Value="34"/>
+    <Setter Property="MinHeight" Value="34"/>
     <Setter Property="CornerRadius" Value="8"/>
     <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
     <Setter Property="BorderThickness" Value="1"/>
@@ -195,43 +182,6 @@
     <Setter Property="Background" Value="{DynamicResource Picked}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
-  <Style Selector="ComboBox">
-    <Setter Property="CornerRadius" Value="8"/>
-    <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource FieldLine}"/>
-    <Setter Property="Background" Value="{DynamicResource Field}"/>
-    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-    <Setter Property="Height" Value="34"/>
-    <Setter Property="MinHeight" Value="0"/>
-    <Setter Property="Padding" Value="10,4"/>
-    <Setter Property="VerticalContentAlignment" Value="Center"/>
-  </Style>
-  <Style Selector="CheckBox">
-    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-    <Setter Property="Cursor" Value="Hand"/>
-    <Setter Property="MinHeight" Value="36"/>
-    <Setter Property="FontSize" Value="13"/>
-    <Setter Property="Template">
-      <ControlTemplate>
-        <Grid ColumnDefinitions="20,*" ColumnSpacing="10" Background="Transparent">
-          <Border Name="Box" Width="20" Height="20" CornerRadius="6" BorderThickness="1"
-                  BorderBrush="{DynamicResource FieldLine}" Background="{DynamicResource Field}">
-            <Border Name="Tick" Width="14" Height="14" CornerRadius="4" Opacity="0" Background="{DynamicResource Action}">
-              <Path Data="M1,5 L4,8 10,1" Width="11" Height="10" StrokeThickness="1.7" StrokeLineCap="Round"
-                    StrokeJoin="Round" Stroke="{DynamicResource Contrast}"/>
-              <Border.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.12"/></Transitions></Border.Transitions>
-            </Border>
-          </Border>
-          <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" VerticalAlignment="Center"/>
-        </Grid>
-      </ControlTemplate>
-    </Setter>
-  </Style>
-  <Style Selector="CheckBox:checked /template/ Border#Tick"><Setter Property="Opacity" Value="1"/></Style>
-  <Style Selector="CheckBox:checked /template/ Border#Box, CheckBox:pointerover /template/ Border#Box">
-    <Setter Property="BorderBrush" Value="{DynamicResource Ink}"/>
-  </Style>
-  <Style Selector="CheckBox:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
   <Style Selector="Button.tab:pointerover, Button.nav:pointerover">
     <Setter Property="RenderTransform" Value="translateX(1.5px)"/>
   </Style>
@@ -280,40 +230,6 @@
         </Track>
       </ControlTemplate>
     </Setter>
-  </Style>
-  <Style Selector="ToggleButton.switch">
-    <Setter Property="Cursor" Value="Hand"/>
-    <Setter Property="Width" Value="44"/>
-    <Setter Property="Height" Value="24"/>
-    <Setter Property="MinHeight" Value="0"/>
-    <Setter Property="VerticalAlignment" Value="Center"/>
-    <Setter Property="HorizontalAlignment" Value="Right"/>
-    <Setter Property="Template">
-      <ControlTemplate>
-        <Border Name="Track" CornerRadius="12" BorderBrush="{DynamicResource FieldLine}" BorderThickness="1" Background="{DynamicResource Field}">
-          <Border Name="Knob" Width="16" Height="16" Margin="3,0" Background="{DynamicResource Ink}" CornerRadius="8" HorizontalAlignment="Left">
-            <Border.Transitions>
-              <Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16"/></Transitions>
-            </Border.Transitions>
-          </Border>
-        </Border>
-      </ControlTemplate>
-    </Setter>
-  </Style>
-  <Style Selector="ToggleButton.switch:pointerover /template/ Border#Track"><Setter Property="BorderBrush" Value="{DynamicResource Ink}"/></Style>
-  <Style Selector="ToggleButton.switch:checked /template/ Border#Track"><Setter Property="Background" Value="{DynamicResource Action}"/></Style>
-  <Style Selector="ToggleButton.switch:checked /template/ Border#Knob">
-    <Setter Property="RenderTransform" Value="translateX(20px)"/>
-    <Setter Property="Background" Value="{DynamicResource Contrast}"/>
-  </Style>
-  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement, TextBox:pointerover /template/ Border#PART_BorderElement">
-    <Setter Property="Background" Value="{DynamicResource Field}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource Ink}"/>
-    <Setter Property="BorderThickness" Value="1"/>
-  </Style>
-  <Style Selector="TextBox.search:focus /template/ Border#PART_BorderElement, TextBox.search:pointerover /template/ Border#PART_BorderElement">
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="BorderThickness" Value="0"/>
   </Style>
   <Style Selector="ScrollBar:vertical /template/ Thumb">
     <Setter Property="Template">

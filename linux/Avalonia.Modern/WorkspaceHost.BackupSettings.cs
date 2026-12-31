@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: MPL-2.0
+using Avalonia;
+using Avalonia.Controls;
+using PCLLF.Desktop.Backend;
+using PCLLF.Desktop.Platform;
+
+namespace PCLLF.Modern;
+
+public sealed partial class WorkspaceHost
+{
+    private void BackupSettingsPage()
+    {
+        Control Count(string label, string note, int maximum, int current, Action<int> save)
+        {
+            var count = Choice(Enumerable.Range(1, maximum).Select(i => i.ToString()).ToArray(),
+                current - 1, index => save(index + 1));
+            Avalonia.Automation.AutomationProperties.SetName(count, label);
+            return Setting(label, note, count);
+        }
+        var worlds = Count("保留份数", "每个世界保留的自动备份数量，范围 1 到 50。", 50,
+            Data.WorldBackupRetention, n => Data.WorldBackupRetention = n);
+        worlds.IsVisible = !Data.KeepAllWorlds;
+        var points = Count("保留个数", "每个实例保留的自动还原点数量，范围 1 到 100。", 100,
+            Data.HistoryRetention, n => Data.HistoryRetention = n);
+        points.IsVisible = Data.PruneHistory;
+        string[] modes = ["全部保留", "保留最近若干份"];
+        Add(SectionBox("世界备份与环境还原点",
+            Setting("自动备份存档", "启动前分别备份当前游戏目录下的世界。实例可以单独设置。备份可能占用较多时间与空间。",
+                Toggle("自动备份存档", Data.BackupWorlds, enabled => Data.BackupWorlds = enabled)),
+            Setting("存档备份保留策略", "成功备份后才清理同一世界的旧自动备份，手动备份不计入。",
+                Choice(modes, Data.KeepAllWorlds ? 0 : 1, i => { Data.KeepAllWorlds = i == 0; worlds.IsVisible = i == 1; })),
+            worlds,
+            Setting("自动创建还原点", "在游戏启动前保存模组、资源和配置。实例可以单独设置。",
+                Toggle("自动创建还原点", Data.CaptureHistory, enabled => Data.CaptureHistory = enabled)),
+            Setting("还原点保留策略", "只限制自动还原点的数量，手动还原点不计入。",
+                Choice(modes, Data.PruneHistory ? 1 : 0, i => points.IsVisible = Data.PruneHistory = i == 1)),
+            points,
+            Setting("存储位置", DesktopPaths.Data,
+                Row(Btn("存档备份", () => Open(Path.Combine(DesktopPaths.Data, "backups"))),
+                    Btn("还原点", () => Open(Path.Combine(DesktopPaths.Data, "environment-history")))))));
+        if (vm.Selected is { HasDataDirectory: true } selected)
+            Add(Card(Caption(selected.Id, "自动备份失败时会在启动日志中记录原因并继续启动。还原存档时会保留原存档。"),
+                Row(Nav("实例设置", Route.GameOptions), Nav("管理存档", Route.Saves), Nav("还原点", Route.Backups))));
+        else Add(Nav("选择游戏实例", Route.Instances));
+        Add(Card(Caption("启动器配置", DesktopPaths.Config),
+            Row(AsyncBtn("备份设置", () => vm.Job("备份设置", (_, ct) =>
+                LibraryFiles.Backup(DesktopPaths.Config, Path.Combine(DesktopPaths.Data, "exports"), ct))),
+                Btn("打开备份目录", () => Open(Path.Combine(DesktopPaths.Data, "exports"))))));
+    }
+
+    private void DownloadSettingsPage()
+    {
+        var workers = new Slider { Minimum = 1, Maximum = 12, TickFrequency = 1, IsSnapToTickEnabled = true, Value = Data.Parallelism };
+        var count = Text(Data.Parallelism.ToString());
+        Avalonia.Automation.AutomationProperties.SetName(workers, "最大线程数");
+        workers.ValueChanged += (_, _) => { Data.Parallelism = (int)workers.Value; count.Text = Data.Parallelism.ToString(); };
+        workers.PointerCaptureLost += (_, _) => vm.Save();
+        workers.LostFocus += (_, _) => vm.Save();
+        int[] limits = [0, 256, 512, 1024, 2048, 4096, 8192, 10240, 16384, 20480, 32768, 51200, 102400];
+        var limit = Choice(limits.Select(i => i switch
+        {
+            0 => "不限速", < 1024 => i + " KiB/s", _ => i / 1024 + " MiB/s"
+        }).ToArray(), Array.IndexOf(limits, Data.DownloadLimitKiB), index =>
+        {
+            Data.DownloadLimitKiB = limits[index];
+            DownloadBandwidth.Shared.SetLimit(Data.DownloadLimitKiB);
+        });
+        Avalonia.Automation.AutomationProperties.SetName(limit, "速度限制");
+        Add(SectionBox("下载",
+            Setting("文件下载源", "下载游戏文件时使用的服务器。", Text("Minecraft 官方源")),
+            Setting("版本列表源", "获取可安装的游戏版本时使用的服务器。", Text("Minecraft 官方源")),
+            Setting("最大线程数", "游戏文件和资源并行下载时的最大线程数。下次开始下载时生效。", Pair(workers, count)),
+            Setting("速度限制", "游戏文件和社区资源共享带宽上限。调整后立即生效，不含元数据与独立的 Java 下载。", limit),
+            Setting("下载目标文件夹", vm.Root, Nav("文件夹列表", Route.Instances))),
+            SectionBox("社区资源", Setting("资源来源", "浏览、安装和收藏社区资源。", Nav("Modrinth", Route.Mod)),
+                Setting("任务管理", "查看下载进度和历史记录。", Nav("任务管理", Route.Tasks))));
+    }
+}

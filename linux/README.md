@@ -26,11 +26,15 @@ cd PCLLF
 Windows 和 macOS 预览包需要对应架构的 .NET 10 Runtime。分别解压到独立目录，进入对应的 PCLLF 文件夹后运行下列命令中的一条。macOS 包尚未做成签名的 .app。
 
 ```sh
-dotnet PCLLF.Desktop.Windows.dll
+.\PCLLF.Desktop.Windows.exe
 dotnet PCLLF.Desktop.MacOS.dll
 ```
 
 Windows 预览的配置和数据位于 `%APPDATA%\PCLLF\ModernPreview`，缓存、日志和运行时文件位于 `%LOCALAPPDATA%\PCLLF\ModernPreview`。macOS 以 `~/Library/Application Support`、`~/Library/Caches`、`~/Library/Logs` 下的 `PCLLF/ModernPreview` 为根目录。两端默认都使用预览目录内的 game 文件夹。三端均可通过绝对路径环境变量 `PCLLF_PREVIEW_HOME` 指定独立的配置、数据、缓存、日志、运行时和默认游戏目录。手动选择的游戏目录仍然生效。
+
+### Windows 现代界面预览
+
+请从解压目录运行 EXE，保留旁边的 DLL 和资源文件。按实例列表中的齿轮进入实例管理。在「设置 → 内存分配」切到「自定义」后可以拖动滑块，选择「跟随全局」可恢复继承。实例「导出」提供 ZIP 和 MRPACK 两种格式，暂不附带启动器。私人备份可能包含账号信息，请勿对外分享。
 
 ## Linux 操作
 

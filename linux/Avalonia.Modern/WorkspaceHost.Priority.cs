@@ -5,13 +5,16 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using PCLCS;
 using PCLLF.Desktop.Backend;
+using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
-    private Button JavaPriority(GameSettings? local, Func<string, Task> select, Func<Task> import)
+    private Button JavaPriority(GameSettings? local, IReadOnlyList<JavaRuntime> candidates,
+        Func<string, Task> select, Func<Task> import, Action reordered)
     {
+        var token = Token;
         var rows = Stack();
         rows.Spacing = 3;
         var list = Scroll(rows);
@@ -32,11 +35,13 @@ public sealed partial class WorkspaceHost
                 rows.Children.Add(Btn("跟随全局设置", () =>
                 {
                     flyout.Hide();
+                    if (token.IsCancellationRequested) return;
+                    var previous = local.Java;
                     local.Java = "";
-                    vm.Save();
+                    if (!vm.TrySave()) { local.Java = previous; return; }
                     vm.Redraw();
                 }));
-            var runtimes = vm.Runtimes.ToList();
+            var runtimes = (local == null ? vm.Runtimes : candidates).ToList();
             for (int i = 0; i < runtimes.Count; i++)
             {
                 var rowIndex = i;
@@ -47,20 +52,29 @@ public sealed partial class WorkspaceHost
                 var choice = AsyncBtn(runtime.Path, async () =>
                 {
                     flyout.Hide();
+                    token.ThrowIfCancellationRequested();
                     await select(runtime.Path);
                 });
+                choice.IsEnabled = (local == null || runtime.Supports(vm.Selected?.Java ?? 17)) &&
+                    DesktopTarget.Current.MatchesArchitecture(runtime.Arch);
                 choice.Classes.Clear();
                 choice.Classes.Add("row");
                 choice.Padding = new Thickness(6, 4);
-                choice.Content = Leading(logo, name, 10);
+                var labels = Stack(name, SingleLine(runtime.Path, 11));
+                labels.Spacing = 1;
+                labels.Children[1].Classes.Add("muted");
+                choice.Content = Leading(logo, labels, 10);
+                choice.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 var description = $"{vendor.Name} {runtime.Version}\n{runtime.Path}";
                 ToolTip.SetTip(choice, description);
                 Avalonia.Automation.AutomationProperties.SetName(choice, description);
                 void Move(int by)
                 {
+                    if (token.IsCancellationRequested || local != null) return;
                     runtimes.RemoveAt(rowIndex);
                     runtimes.Insert(rowIndex + by, runtime);
                     vm.PrioritizeJava(runtimes);
+                    reordered();
                     Populate();
                 }
                 var up = Symbol(Filled(LegacyBaseIcons.IconButtonArrowUp), "提高优先级", () => Move(-1));
@@ -70,14 +84,14 @@ public sealed partial class WorkspaceHost
                 var remove = Symbol(Filled(LegacyBaseIcons.IconButtonDelete), "从列表中移除", () =>
                 {
                     flyout.Hide();
+                    if (token.IsCancellationRequested || local != null) return;
                     runtimes.Remove(runtime);
-                    vm.PrioritizeJava(runtimes);
-                    if (local?.Java == runtime.Path) { local.Java = ""; vm.Save(); }
+                    bool saved = vm.PrioritizeJava(runtimes);
                     vm.Redraw();
-                    vm.Notify("已从列表中移除，刷新可重新检测。");
+                    if (saved) vm.Notify("已从列表中移除，刷新可重新检测。");
                 });
-                var open = Symbol(Icon(Route.Instances), "打开文件夹", () => Open(Path.GetDirectoryName(runtime.Path)!));
-                var actions = Row(up, down, remove, open);
+                var open = Symbol(Icon(Route.Instances), "打开文件夹", () => DesktopPaths.OpenFolder(Path.GetDirectoryName(runtime.Path)!));
+                var actions = local == null ? Row(up, down, remove, open) : Row(open);
                 actions.Spacing = 0;
                 foreach (var action in actions.Children)
                 {

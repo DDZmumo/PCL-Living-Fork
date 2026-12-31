@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.LogicalTree;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Modern;
@@ -34,8 +35,13 @@ public sealed partial class MainWindow : Window
 
     public void Bind(Workbench vm)
     {
+        Wallpaper.Attach(this, vm);
         DataContext = vm;
+        Host.BindCustomHome(HomeContent, vm);
+        Host.AttachMedia(this, vm);
         PrimaryIcon.Child = Host.InstanceIcon(vm.Selected, 64);
+        Classes.Set("reducedMotion", !vm.Data.Motion);
+        vm.PageUpdated += () => Classes.Set("reducedMotion", !vm.Data.Motion);
         ConfigureMotion(vm);
         vm.Confirm = (title, message) => WorkspaceHost.ConfirmAsync(this, title, message);
         vm.ConfirmDemo = () => WorkspaceHost.ConfirmDemoAsync(this);
@@ -57,13 +63,17 @@ public sealed partial class MainWindow : Window
             output.Closed += (_, _) => output = null;
             output.Show(this);
         };
-        vm.LauncherSize = () => ((int)Bounds.Width, (int)Bounds.Height);
+        vm.LauncherSize = () =>
+        {
+            var pixels = PixelSize.FromSize(ClientSize, RenderScaling);
+            return (pixels.Width, pixels.Height);
+        };
         vm.VisibilityRequested += (started, mode) =>
         {
             if (started && mode == 3) WindowState = WindowState.Minimized;
             else if (started) Hide();
             else if (mode == 1) Close();
-            else { Show(); Activate(); }
+            else RestoreWindow();
         };
         LiveLog.TextChanged += (_, _) => {
             if (vm.LogVisible && LiveLog.SelectionStart == LiveLog.SelectionEnd)
@@ -87,20 +97,21 @@ public sealed partial class MainWindow : Window
             if (e.Handled || e.Key is not (Key.Escape or Key.F5 or Key.F11 or Key.F12 or Key.Enter)) return;
             if (e.Source is Visual source && source.GetSelfAndVisualAncestors().OfType<ComboBox>().Any(c => c.IsDropDownOpen)) return;
             if (e.Key == Key.Enter && (!vm.IsHome || vm.Living || vm.LogVisible || vm.Running ||
-                e.Source is TextBox || e.KeyModifiers != KeyModifiers.None)) return;
+                e.Source is TextBox or Button or ComboBox || e.KeyModifiers != KeyModifiers.None)) return;
             e.Handled = true;
             if (!held.Add(e.Key)) return;
             switch (e.Key)
             {
+                case Key.Escape when vm.LogVisible: vm.LogVisible = false; break;
                 case Key.Escape when vm.IsHome && vm.Launching: await vm.StopAsync(); break;
+                case Key.Escape when vm.IsHome && vm.OptionsOpen: vm.OptionsOpen = false; break;
                 case Key.Escape: NavigateBack(vm, true); break;
-                case Key.F5: Host.Refresh(); break;
-                case Key.F11 when vm.Page == Route.Instances: Host.ToggleHidden(); break;
-                case Key.F12:
-                    vm.RevealHidden = !vm.RevealHidden;
-                    vm.Notify(vm.RevealHidden ? "功能隐藏设置已暂时关闭！" : "功能隐藏设置已重新开启！");
-                    if (vm.Page == Route.Instances) vm.Redraw();
+                case Key.F5:
+                    if (vm.IsHome && !vm.Living) Host.RefreshCustomHome();
+                    Host.Refresh();
                     break;
+                case Key.F11 when vm.Page == Route.Instances: Host.ToggleHidden(); break;
+                case Key.F12: vm.ToggleHiddenFeatures(); break;
                 case Key.Enter: await vm.StartAsync(); break;
             }
         }, RoutingStrategies.Tunnel);
@@ -118,46 +129,105 @@ public sealed partial class MainWindow : Window
         if (!vm.LogVisible && Host.ConsumeBack(escape)) return;
         bool account = ShellNavigation.IsAccount(vm.Page);
         vm.Back();
-        if (account) AccountSwitch.Focus(NavigationMethod.Unspecified);
+        if (account && IsActive) AccountSwitch.Focus(NavigationMethod.Unspecified);
     }
 
     internal void SetAgentAvailable(bool enabled)
     {
-        ModeSwitcher.IsVisible = enabled;
-        if (!enabled) ((Workbench)DataContext!).Living = false;
+        var vm = (Workbench)DataContext!;
+        ModeSwitcher.IsVisible = enabled && !vm.IsPageHidden(Route.Agent);
+        if (!ModeSwitcher.IsVisible) vm.Living = false;
     }
     private void ShowStart(object? sender, RoutedEventArgs e) => ((Workbench)DataContext!).Living = false;
     private void ShowLiving(object? sender, RoutedEventArgs e) => ((Workbench)DataContext!).Living = true;
 
     internal Grid WallpaperStage => Stage;
+
+    private Motion? windowTransition;
+    private bool closing, finishing;
+    private int closeAttempt;
+
+    private void RestoreWindow()
+    {
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        // App can veto either close, including when a job starts during the exit animation.
+        base.OnClosing(e);
+        if (e.Cancel)
+        {
+            ++closeAttempt;
+            closing = finishing = false;
+            IsHitTestVisible = true;
+            windowTransition?.To(1, true);
+            if (!IsVisible || WindowState == WindowState.Minimized) RestoreWindow();
+            return;
+        }
+        if (finishing || e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown ||
+            !IsVisible || WindowState == WindowState.Minimized || windowTransition == null ||
+            DataContext is not Workbench { Data.Motion: true, Data.SkipWindowAnimations: false }) return;
+        e.Cancel = true;
+        if (closing) return;
+        closing = true;
+        IsHitTestVisible = false;
+        int attempt = ++closeAttempt;
+        windowTransition.To(0);
+        // Compositors may stop requesting frames for occluded windows.
+        DispatcherTimer.RunOnce(() => FinishClose(attempt), TimeSpan.FromMilliseconds(550));
+    }
+
+    private void FinishClose(int attempt)
+    {
+        if (!closing || finishing || closeAttempt != attempt) return;
+        finishing = true;
+        Close();
+    }
+
+    private void FitWorkingArea()
+    {
+        var display = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        if (display == null || WindowState != WindowState.Normal) return;
+        var area = display.WorkingArea;
+        if (area.Width <= 0 || area.Height <= 0) return;
+        var size = area.Size.ToSize(RenderScaling);
+        MinWidth = Math.Min(760, Math.Floor(size.Width));
+        MinHeight = Math.Min(540, Math.Floor(size.Height));
+        if (Width <= size.Width && Height <= size.Height) return;
+        Width = Math.Min(Width, Math.Floor(size.Width));
+        Height = Math.Min(Height, Math.Floor(size.Height));
+        var max = PixelSize.FromSize(new Size(Width, Height), RenderScaling);
+        Position = new PixelPoint(Math.Clamp(Position.X, area.X, Math.Max(area.X, area.Right - max.Width)),
+            Math.Clamp(Position.Y, area.Y, Math.Max(area.Y, area.Bottom - max.Height)));
+    }
+
     private void ConfigureMotion(Workbench vm)
     {
         var shell = new Pose(WindowBody);
         var tools = new Pose(WindowTools);
-        var appear = new Motion(this, 0, .45, .87, t =>
+        windowTransition = new Motion(this, 0, .4, .87, t =>
         {
             shell.Apply(Motion.Smooth(t / .78), 16 * (1 - t), .962 + .038 * t);
             tools.Apply(Motion.Smooth(t), -18 * (1 - t));
-        });
-        appear.To(0, true);
-        Opened += (_, _) => appear.To(1, !vm.Data.Motion);
-        bool closing = false, finished = false;
-        Closing += (_, e) =>
-        {
-            if (finished || !vm.Data.Motion || vm.Working || vm.Running || !IsVisible || WindowState == WindowState.Minimized) return;
-            e.Cancel = true;
-            if (closing) return;
-            closing = true;
-            IsHitTestVisible = false;
-            new Motion(this, 1, .28, .9, t =>
+            if (closing && t <= .02)
             {
-                shell.Apply(t, 12 * (1 - t), .95 + .05 * t);
-                tools.Apply(t, -8 * (1 - t));
-                if (finished || t > .02) return;
-                finished = true;
-                Avalonia.Threading.Dispatcher.UIThread.Post(Close);
-            }).To(0);
+                int attempt = closeAttempt;
+                Dispatcher.Post(() => FinishClose(attempt));
+            }
+        });
+        windowTransition.To(0, true);
+        ScalingChanged += (_, _) => { if (IsVisible) FitWorkingArea(); };
+        Opened += (_, _) =>
+        {
+            if (closing) return;
+            FitWorkingArea();
+            windowTransition.To(1, !vm.Data.Motion || vm.Data.SkipWindowAnimations);
         };
+        ConfigureAccountCard(vm);
+        ConfigureWorldCard(vm);
         var plus = new RotateTransform();
         var chevron = new RotateTransform();
         PlusGlyph.RenderTransform = plus;
@@ -166,38 +236,58 @@ public sealed partial class MainWindow : Window
             .Select(t => new Pose(t)).ToList();
         var rail = new Motion(this, vm.Expanded ? 1 : 0, .4, .78, t =>
         {
-            Rail.Width = Math.Clamp(64 + 104 * t, 60, 180);
+            Rail.Width = Math.Round(Math.Clamp(64 + 104 * t, 60, 180) * RenderScaling) / RenderScaling;
+            ApplyAccountCard(t, vm.Expanded);
             chevron.Angle = t * 180;
             for (int i = 0; i < labels.Count; i++)
             {
-                double shown = Motion.Smooth((t - (vm.Expanded ? .045 * i : .48)) / .5);
+                double reveal = vm.Expanded ? (t - .14 - .045 * i) / .5 : (t - .5) / .4;
+                double shown = 1 - Math.Pow(1 - Motion.Unit(reveal), 3);
                 labels[i].Element.Opacity = shown;
-                labels[i].Offset.X = -10 * (1 - shown);
+                labels[i].Element.IsVisible = shown > .001;
+                labels[i].Offset.X = 14 * (1 - shown);
             }
         });
         rail.To(vm.Expanded ? 1 : 0, true);
-        var marker = new Motion(this, 0, .3, .82, y => ((TranslateTransform)RailIndicator.RenderTransform!).Y = y);
+        ConfigureNavigation(vm);
         var card = new Pose(HomeCard);
         var right = new Pose(HomeRight);
         var progress = new Pose(LaunchProgress);
+        var identity = new TranslateTransform();
+        HomeIdentity.RenderTransform = identity;
+        void PositionIdentity() => identity.X = Math.Max(0, (HomeCard.Bounds.Width - HomeIdentity.Bounds.Width) / 2 - 15) * HomeIdentityPlate.Opacity;
+        HomeIdentity.SizeChanged += (_, _) => PositionIdentity();
+        HomeCard.SizeChanged += (_, _) => PositionIdentity();
         var tide = new Motion(this, 0, .35, .96, t =>
         {
             LaunchProgress.IsVisible = t > .001 || vm.Launching;
-            LaunchProgress.IsHitTestVisible = vm.Launching;
+            LaunchProgress.IsEnabled = LaunchProgress.IsHitTestVisible = vm.Launching;
             progress.Apply(t, 8 * (1 - t));
+            HomeIdentityPlate.Opacity = Motion.Unit(t);
+            HomeEyebrow.Height = 17 * Motion.Unit(t);
+            HomeEyebrow.Opacity = Motion.Smooth((t - .4) / .6);
+            identity.Y = 2 * t;
+            PositionIdentity();
             LaunchSlot.Opacity = Motion.Unit(1 - t);
+            LaunchSlot.IsVisible = !vm.Launching || t < .999;
+        });
+        var available = new Motion(this, 1, .32, 1, t =>
+        {
+            OptionsButton.IsVisible = !vm.Running || t > .001;
+            OptionsButton.IsEnabled = !vm.Running;
+            OptionsButton.Opacity = Motion.Unit(t);
         });
         var home = new Motion(this, 1, .42, .8, t =>
         {
             HomeRight.IsVisible = t > .001 || vm.IsHome;
-            HomeRight.IsHitTestVisible = HomeCard.IsHitTestVisible = vm.IsHome;
+            HomeRight.IsEnabled = HomeRight.IsHitTestVisible = HomeCard.IsEnabled = HomeCard.IsHitTestVisible = vm.IsHome;
             right.Apply(Motion.Smooth((t - .32) / .68), 18 * (1 - t), .98 + .02 * t);
             HomeCard.IsVisible = t > .001 || vm.IsHome;
             card.Apply(Motion.Smooth((t - .28) / .72), 40 * (1 - t), .96 + .04 * t);
         });
         var mode = new Motion(this, 0, .34, .82, t => ((TranslateTransform)ModeMarker.RenderTransform!).X = t * 78);
         var conversation = new Pose(Conversation);
-        ModeSwitcher.IsVisible = vm.Data.AgentEnabled;
+        var homeContents = new Pose(HomeContent);
         HomeRight.SizeChanged += (_, _) => ModeSwitcher.HorizontalAlignment = HomeRight.Bounds.Width < 316
             ? Avalonia.Layout.HorizontalAlignment.Left : Avalonia.Layout.HorizontalAlignment.Center;
         var chat = new Motion(this, 0, .38, .88, t =>
@@ -206,6 +296,9 @@ public sealed partial class MainWindow : Window
             Conversation.IsVisible = vm.Living || visible > .01;
             Conversation.IsHitTestVisible = vm.Living && t >= .5;
             conversation.Apply(visible, 0, 1 + .025 * (1 - t));
+            HomeContent.IsVisible = !vm.Living || t < .8;
+            HomeContent.IsEnabled = HomeContent.IsHitTestVisible = !vm.Living;
+            homeContents.Apply(1 - Motion.Smooth(t / .8), -10 * t, 1 - .025 * t);
             if (visible > .01) Host.RefreshLivingBackdrop();
         });
         var dropdown = new Pose(OptionsFlyout);
@@ -215,10 +308,16 @@ public sealed partial class MainWindow : Window
         {
             double below = Math.Max(0, (LaunchSlot.Bounds.Height - PrimaryCard.Bounds.Height) * .5);
             double needed = Math.Max(0, OptionsFlyout.Bounds.Height + 16 - below);
-            double scale = Math.Clamp(1 - Math.Max(0, needed - below) / Math.Max(1, PrimaryCard.Bounds.Height), .55, 1);
+            double scale = Math.Clamp(1 - Math.Max(0, needed - below) / Math.Max(1, PrimaryCard.Bounds.Height), 0, 1);
             primary.Apply(1, Math.Min(below, needed) * open, 1 - (1 - scale) * open);
         }
-        LaunchSlot.SizeChanged += (_, _) => LayoutOptions();
+        LaunchSlot.SizeChanged += (_, _) =>
+        {
+            bool compact = LaunchSlot.Bounds.Height < 330;
+            LaunchOptionsHeading.IsVisible = !compact;
+            OptionsFlyout.Padding = compact ? new Thickness(14, 4) : new Thickness(15, 13, 15, 12);
+            LayoutOptions();
+        };
         PrimaryCard.SizeChanged += (_, _) => LayoutOptions();
         OptionsFlyout.SizeChanged += (_, _) => LayoutOptions();
         var options = new Motion(this, 0, .37, .83, t =>
@@ -226,7 +325,7 @@ public sealed partial class MainWindow : Window
             open = Motion.Unit(t);
             plus.Angle = open * 45;
             OptionsFlyout.IsVisible = open > .001 || vm.OptionsOpen && !vm.Running;
-            OptionsFlyout.IsHitTestVisible = vm.OptionsOpen && !vm.Running;
+            OptionsFlyout.IsEnabled = OptionsFlyout.IsHitTestVisible = vm.OptionsOpen && !vm.Running;
             dropdown.Apply(open, -20 * (1 - open));
             LayoutOptions();
         });
@@ -250,8 +349,10 @@ public sealed partial class MainWindow : Window
             {
                 case nameof(vm.Expanded): rail.To(vm.Expanded ? 1 : 0, snap); break;
                 case nameof(vm.Selected): PrimaryIcon.Child = Host.InstanceIcon(vm.Selected, 64); break;
-                case nameof(vm.RailOffset): marker.To(vm.RailOffset, snap); break;
-                case nameof(vm.IsHome): home.To(vm.IsHome ? 1 : 0, snap); break;
+                case nameof(vm.IsHome):
+                    home.To(vm.IsHome ? 1 : 0, snap);
+                    if (vm.Launching) Water.Refresh();
+                    break;
                 case nameof(vm.Living):
                     if (vm.Living)
                     {
@@ -262,17 +363,38 @@ public sealed partial class MainWindow : Window
                     mode.To(vm.Living ? 1 : 0, snap);
                     chat.To(vm.Living ? 1 : 0, snap);
                     break;
-                case nameof(vm.Launching): tide.To(vm.Launching ? 1 : 0, snap); break;
+                case nameof(vm.Launching):
+                    tide.To(vm.Launching ? 1 : 0, snap || !IsVisible);
+                    Water.Refresh();
+                    break;
                 case nameof(vm.Running):
+                    available.To(vm.Running ? 0 : 1, snap || !IsVisible);
+                    goto case nameof(vm.OptionsOpen);
                 case nameof(vm.OptionsOpen): options.To(vm.OptionsOpen && !vm.Running ? 1 : 0, snap); break;
                 case nameof(vm.ToastVisible): notice.To(vm.ToastVisible ? 1 : 0, snap); break;
                 case nameof(vm.LogVisible): log.To(vm.LogVisible ? 1 : 0, snap); break;
             }
         };
+        // Hide() while launching can interrupt any of the current frame callbacks.
+        Opened += (_, _) =>
+        {
+            rail.To(vm.Expanded ? 1 : 0, true);
+            mode.To(vm.Living ? 1 : 0, true);
+            chat.To(vm.Living ? 1 : 0, true);
+            tide.To(vm.Launching ? 1 : 0, true);
+            available.To(vm.Running ? 0 : 1, true);
+            options.To(vm.OptionsOpen && !vm.Running ? 1 : 0, true);
+            home.To(vm.IsHome ? 1 : 0, true);
+            log.To(vm.LogVisible ? 1 : 0, true);
+            notice.To(vm.ToastVisible ? 1 : 0, true);
+            Water.Refresh();
+        };
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        closing = false;
+        ++closeAttempt;
         base.OnClosed(e);
         diagonalLeft.Dispose();
         diagonalRight.Dispose();

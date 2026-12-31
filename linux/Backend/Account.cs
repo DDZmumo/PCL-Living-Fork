@@ -6,13 +6,19 @@ using System.Text.RegularExpressions;
 
 namespace PCLLF.Desktop.Backend;
 
-public record DevicePrompt(string Code, string Url);
+public sealed class DevicePrompt(string code, string url)
+{
+    [System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]
+    public string Code { get; } = code;
+    public string Url { get; } = url;
+}
 
 // Deliberately not a record: tokens must not appear in ToString or persisted settings.
-public sealed class MicrosoftSession
+public sealed partial class MicrosoftSession
 {
     public string Name { get; }
     public string Id { get; }
+    public bool Slim { get; private set; }
     public DateTimeOffset Expires { get; }
     internal string ClientId { get; }
     internal string Token { get; }
@@ -32,44 +38,80 @@ public sealed class MicrosoftSession
 
     public static bool Configured => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"));
 
-    public static async Task<MicrosoftSession> SignIn(IProgress<DevicePrompt> prompt, CancellationToken token)
+    internal static bool TrustedVerificationUri(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var address) && address.Scheme == "https" && address.IsDefaultPort &&
+        address.UserInfo.Length == 0 && (address.IdnHost is "microsoft.com" or "aka.ms" or "login.live.com" or "login.microsoftonline.com" ||
+            address.IdnHost.EndsWith(".microsoft.com", StringComparison.OrdinalIgnoreCase));
+
+    public static async Task<MicrosoftSession> SignIn(IProgress<DevicePrompt?> prompt, CancellationToken token)
     {
         string id = Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID")?.Trim() ?? "";
         if (id.Length == 0) throw new InvalidOperationException("缺少 PCL_MS_CLIENT_ID，请使用已获 Minecraft 游戏服务授权的应用 ID。");
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+            { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 1024 * 1024 };
+        return await SignIn(client, id, prompt, token);
+    }
+
+    internal static async Task<MicrosoftSession> SignIn(HttpClient client, string id, IProgress<DevicePrompt?> prompt,
+        CancellationToken token)
+    {
         const string auth = "https://login.microsoftonline.com/consumers/oauth2/v2.0/";
         const string mc = "https://api.minecraftservices.com/";
-        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
         async Task<JsonElement> Send(string url, HttpContent? content = null, string? bearer = null, bool polling = false)
         {
             using var request = new HttpRequestMessage(content == null ? HttpMethod.Get : HttpMethod.Post, url) { Content = content };
             if (bearer != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
-            using var response = await client.SendAsync(request, token);
-            if (!response.IsSuccessStatusCode && (!polling || (int)response.StatusCode != 400))
-                throw new IOException($"登录失败 · {new Uri(url).Host} · HTTP {(int)response.StatusCode}");
-            return await response.Content.ReadFromJsonAsync<JsonElement>(token);
+            var host = new Uri(url).Host;
+            var stage = host == "xsts.auth.xboxlive.com" ? "Xbox 安全验证（XSTS）" : "Microsoft 登录";
+            try
+            {
+                using var response = await client.SendAsync(request, token);
+                if (!response.IsSuccessStatusCode && (!polling || (int)response.StatusCode != 400))
+                    throw new IOException($"{stage}失败 · {host} · HTTP {(int)response.StatusCode}");
+                return await response.Content.ReadFromJsonAsync<JsonElement>(token);
+            }
+            catch (HttpRequestException)
+            {
+                throw new IOException($"{stage}失败 · 无法连接到 {host}，请检查代理和网络，或运行登录网络诊断。");
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new IOException($"{stage}超时 · {host}"); }
+            catch (JsonException) { throw new IOException($"{stage}失败 · {host} 返回了无效的响应。"); }
         }
 
         var device = await Send(auth + "devicecode", new FormUrlEncodedContent(new Dictionary<string,string> {
             ["client_id"] = id, ["scope"] = "XboxLive.signin"
         }));
-        prompt.Report(new(device.GetProperty("user_code").GetString()!, device.GetProperty("verification_uri").GetString()!));
-        var end = DateTimeOffset.UtcNow.AddSeconds(device.GetProperty("expires_in").GetInt32());
-        var seconds = Math.Max(5, device.GetProperty("interval").GetInt32());
+        var verification = device.GetProperty("verification_uri").GetString();
+        var code = device.GetProperty("user_code").GetString();
+        int expiry = device.GetProperty("expires_in").GetInt32();
+        var seconds = device.TryGetProperty("interval", out var interval) ? interval.GetInt32() : 5;
+        if (!TrustedVerificationUri(verification) || string.IsNullOrWhiteSpace(code) || expiry is <= 0 or > 86400 ||
+            seconds is <= 0 or > 86400 || !device.TryGetProperty("device_code", out var grant) ||
+            grant.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(grant.GetString()))
+            throw new IOException("Microsoft 登录代码或验证地址无效。");
+        token.ThrowIfCancellationRequested();
+        prompt.Report(new(code, verification!));
         string access;
-        while (true)
+        try
         {
-            if (DateTimeOffset.UtcNow > end) throw new TimeoutException("登录码已过期，请重新登录。");
-            await Task.Delay(TimeSpan.FromSeconds(seconds), token);
-            var result = await Send(auth + "token", new FormUrlEncodedContent(new Dictionary<string,string> {
-                ["client_id"] = id, ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code",
-                ["device_code"] = device.GetProperty("device_code").GetString()!
-            }), polling:true);
-            if (result.TryGetProperty("access_token", out var oauth)) { access = oauth.GetString()!; break; }
-            var error = result.GetProperty("error").GetString();
-            if (error == "slow_down") seconds += 5;
-            else if (error != "authorization_pending") throw new IOException("未完成微软账号授权，请重试。");
+            var end = DateTimeOffset.UtcNow.AddSeconds(expiry);
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(Math.Min(seconds, Math.Max(0, (end - DateTimeOffset.UtcNow).TotalSeconds))), token);
+                if (DateTimeOffset.UtcNow >= end) throw new TimeoutException("登录码已过期，请重新登录。");
+                var result = await Send(auth + "token", new FormUrlEncodedContent(new Dictionary<string,string> {
+                    ["client_id"] = id, ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code",
+                    ["device_code"] = grant.GetString()!
+                }), polling:true);
+                if (result.TryGetProperty("access_token", out var oauth)) { access = oauth.GetString()!; break; }
+                var error = result.GetProperty("error").GetString();
+                if (error == "slow_down") seconds += 5;
+                else if (error != "authorization_pending") throw new IOException("未完成微软账号授权，请重试。");
+            }
         }
+        finally { prompt.Report(null); }
 
+        token.ThrowIfCancellationRequested();
         JsonContent Body(object value) => JsonContent.Create(value, options: new JsonSerializerOptions());
         var xbox = await Send("https://user.auth.xboxlive.com/user/authenticate", Body(new {
             Properties = new { AuthMethod = "RPS", SiteName = "user.auth.xboxlive.com", RpsTicket = "d=" + access },
@@ -94,6 +136,7 @@ public sealed class MicrosoftSession
         if (!Regex.IsMatch(name, @"\A[A-Za-z0-9_]{1,16}\z") || !Guid.TryParseExact(uuid, "N", out _))
             throw new IOException("无法读取正版玩家档案。");
         var session = new MicrosoftSession(name, uuid, id, gameToken, xuid, login.GetProperty("expires_in").GetInt32());
+        session.Capes = ReadCapes(profile);
         if (profile.TryGetProperty("skins", out var skins) && skins.ValueKind == JsonValueKind.Array)
         {
             foreach (var texture in skins.EnumerateArray())
@@ -113,12 +156,17 @@ public sealed class MicrosoftSession
                     if (size is >= 24 and <= 262144 && bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) &&
                         System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16)) == 64 &&
                         System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20)) is 32 or 64)
+                    {
                         session.skin = bytes[..size];
+                        session.Slim = texture.TryGetProperty("variant", out var variant) && variant.ValueKind == JsonValueKind.String &&
+                            string.Equals(variant.GetString(), "SLIM", StringComparison.OrdinalIgnoreCase);
+                    }
                 }
                 catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException) { token.ThrowIfCancellationRequested(); }
                 break;
             }
         }
+        token.ThrowIfCancellationRequested();
         return session;
     }
 }
@@ -126,4 +174,13 @@ public sealed class MicrosoftSession
 public record LaunchOptions(int Memory = 2048, bool Fullscreen = false, MicrosoftSession? Account = null,
     string? World = null, string? Server = null, string Information = "release", string WindowTitle = "",
     int Priority = 1, int Width = 0, int Height = 0, string? OfflineUuid = null,
-    bool CheckMods = false, bool AutoFill = false, PCLCS.LaunchAccess Access = PCLCS.LaunchAccess.Demo);
+    bool CheckMods = false, bool AutoFill = false, PCLCS.LaunchAccess Access = PCLCS.LaunchAccess.Demo,
+    ExternalSession? External = null)
+{
+    public AdvancedLaunchOptions Advanced { get; init; } = new();
+    public string? JavaRange { get; init; }
+    public bool InstanceFolderJava { get; init; }
+    public bool FastPrepare { get; init; }
+    public AutomaticBackupPolicy Backups { get; init; } = new();
+    internal DesktopPersonalSettings? Personal { get; init; }
+}

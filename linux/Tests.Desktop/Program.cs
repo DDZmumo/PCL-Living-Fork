@@ -105,6 +105,10 @@ internal static partial class Program
             Check(vm.Selected is { Id: "1.21.1", Problem: null } && vm.Root == Path.Combine(profile, "game"), "empty profile selection");
             await Task.Delay(800);
             Snapshot(window, "windows-home");
+            await CheckShell(window, vm);
+            await CheckCustomHome(window, vm);
+            await CheckAppearance(window, vm);
+            await CheckSettings(window, vm, jdk);
             var java = Path.Combine(jdk, "bin", "java.exe");
             vm.JavaPath = java;
             await vm.CheckJavaAsync();
@@ -145,6 +149,7 @@ internal static partial class Program
                 {
                     await Until(() => task.IsCompleted || vm.Log.Contains("fixture-args-ok cancel"), "start cancellable JVM");
                     Check(vm.Launching && window.IsVisible, "no speculative ready");
+                    await CheckStopConfirmation(vm);
                     await vm.StopAsync();
                 }
                 await task.WaitAsync(TimeSpan.FromSeconds(35));
@@ -167,6 +172,8 @@ internal static partial class Program
             vm.Go(Route.About);
             await Task.Delay(900);
             Snapshot(window, "windows-about");
+            await CheckWorkbenchState(vm);
+            await CheckModernPages(window, vm);
             await CheckLists(window, vm);
             await CheckGallery(window);
             result = 0;

@@ -18,7 +18,10 @@ namespace PCLCS;
 /// <summary>Local to the game directory. Neither the online cache nor the exported resource carries this preference.</summary>
 public static class ResourceUpdateLocks {
     private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
-    private static readonly ConcurrentDictionary<string, Store> Stores = new(Names);
+    // The resource keys retain their historical case-insensitive semantics. Separate game
+    // directories on a case-sensitive volume must never share a lock file or its lease.
+    private static readonly StringComparer StorePaths = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static readonly ConcurrentDictionary<string, Store> Stores = new(StorePaths);
 
     // A single session-wide hint invalidates display snapshots immediately across LF
     // processes, including snapshots of a missing file. External editors and platforms
@@ -155,7 +158,7 @@ public static class ResourceUpdateLocks {
         return requested == true;
     }
 
-    internal static void Rename(string source, string destination) {
+    public static void Rename(string source, string destination) {
         if (Locate(source) is not { } item) {
             File.Move(source, destination);
             return;
@@ -208,7 +211,7 @@ public static class ResourceUpdateLocks {
         long deadline = Environment.TickCount64 + (SynchronizationContext.Current is null ? 250 : 0);
         var handles = new List<SafeFileHandle>();
         try {
-            foreach (var store in stores.OrderBy(store => store.FileName, Names))
+            foreach (var store in stores.OrderBy(store => store.FileName, StorePaths))
                 handles.Add(store.Acquire(deadline));
             return new Lease(handles);
         } catch {

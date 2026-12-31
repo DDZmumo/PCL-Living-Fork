@@ -12,7 +12,7 @@
 | A2 · GlassControls、GlassPresentation、ModAnimation | Avalonia.Shared 的 ControlParts、ViewportList 和 Motion，保留 Modern 的 WorkbenchStyles 和 GlassPanel | 受限 | 未接入 | Tests.Desktop/Gallery.cs、Lists.cs | controls-light、controls-dark、windows-mods、windows-instances。远程图片按需加载、回收后焦点和鼠标输入仍需专项验证 |
 | A3 · GlassLauncherView、GlassShellIntegration、动态路由 | MainWindow、ShellNavigation、WorkspaceHost | 受限 | 未接入 | workbench_x11.py | 标题、左轨、主页已有，跨屏拖动、主页扩展待验收 |
 | A3 · 账号、Java、实例、启动诊断 | WorkspaceHost.Accounts、Settings、Instances、Library | 受限 | 未接入 | BackendTests、SessionTests | 登录取消、真实授权、实例副本层级待核对 |
-| A3 · 资源、安装、任务、克隆与导出 | WorkspaceHost.Downloads、Projects、Library、DesktopJob | 受限 | 未接入 | SessionTests、BackendTests | 当前只提供整个目录的私人备份。MMC、依赖事务、分享向导和多任务界面待接入 |
+| A3 · 资源、安装、任务、克隆与导出 | WorkspaceHost.Downloads、Projects、Library、Clone、Export、DesktopJob | 受限 | 未接入 | SessionTests、CloneTests、ExportCatalogTests、ExportHostedTests、Tests.Desktop | 已区分私人备份和选择内容导出。MMC/Prism 仅检查，导出暂不附带启动器。完整加载器矩阵待验收 |
 | A3 · C# 生成的 GlassHelpPage、GlassLogsPage、GlassLinksPage、GlassAboutPage | WorkspaceHost.Help、HelpDetail、Logs、Links、About，复用 LogExportBackend 和内置数据 | 受限 | 未接入 | InformationTests、workbench_x11.py、demo_x11.py | cd3a6a58 的 help-detail、demo-logs、links-filtered、about-notices。部分示例操作未接入 |
 | A3 · 个人设置、联机和 Agent | WorkspaceHost.Settings、Room、Living，复用 Agent.Core | 受限 | 未接入 | workbench_x11.py 的外观与 Living 组 | 按第四阶段矩阵保留已有记录，未做 Windows 完整业务对照 |
 | A4 至 A7 · 经典界面、媒体、双端切换、淘汰 WPF | 待独立验收 | 未完成 | 未接入 | 保留原 WPF 回归 | 尚无替换或删除原入口的依据 |
@@ -82,3 +82,12 @@ Kali 前台设置 `PCLLF_INFORMATION_UI=1`，依次验证帮助、详情、返�
 ## 本轮复核
 
 2026-12-31，Kali x64 启用 Java 17 和网络目录测试后 142 项通过。Windows Release 的 `avalonia-desktop` 通过，千行模组页首次布局绑定 13 行，实例页绑定 19 行。三端预览包通过宿主与共享程序集一致性检查。macOS 仅交叉构建。以上结果包含 `37e25604` 的图标、`56057359` 的启动选择、`ebed52be` 的下载和 `c9303f9c` 的帮助与信息改动。
+
+## Windows 现代界面复核（基于 7e515409）
+
+- A1 用独立预览目录和测试 JVM 验证启动、过早退出、崩溃、取消、离线参数与返回工作台。测试没有登录真实账号或启动完整游戏。
+- A2 在 Win32 窗口检查实例设置的字段右边界、下拉弹层、分段选项和滑块的实际模板。参见 [InstanceFields](../linux/Tests.Desktop/InstanceFields.cs) 和 [GlassSliders](../linux/Avalonia.Modern/GlassSliders.axaml)。内存采用 WPF 的分段刻度，自定义第 17 格写入 4096 MiB。控件尺寸按 DIP 计算，允许显示缩放带来的像素取整。
+- A3 覆盖普通实例的概览、设置、登录方式、Java、组件、按键、同步、整合包更新、克隆、导出、还原和资源页面。新版将完整目录备份与分享导出分开。分享前仍应检查所选文件，尤其是配置和存档。
+- Windows x64 上构建 `linux/PCLLF.Linux.slnx` 的 Release 配置，启用 JDK 17 和目录测试后通过 530 项。另用 JDK 21 运行 `linux/Tests.Desktop`，在 125% 缩放下检查深浅主题、宽窄布局、键盘和选择状态。千条模组与实例列表首次布局分别绑定 24 和 19 行，具体数量会随视口变化。
+
+本轮结论限于 Windows 预览。待验收范围包括真实在线授权、完整游戏与多人联机、跨屏 DPI、Linux 和 macOS 的当前界面。上述检查不覆盖 A4 至 A7 的完整要求，保留 WPF 入口。

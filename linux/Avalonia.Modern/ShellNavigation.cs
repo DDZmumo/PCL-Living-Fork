@@ -6,7 +6,7 @@ public enum Route
     Home, Install, Mod, Modpack, Map, ResourcePack, Shader, Datapack, Tasks, Favorites, Link, Join, Component,
     Launch, Java, Sync, DownloadSettings, BackupSettings, Appearance, System, Language, Experiments, Updates,
     Agent, Schematics, Worlds, Tools, Help, Logs, Links, About,
-    Instances, Overview, GameOptions, GameJava, GameModify, Mods, Saves, Packs, Shaders, Screenshots, Backups, Keybindings, GamePersonal, GameAccount, InstanceSchematics, Export, Clone,
+    Instances, Overview, GameOptions, GameJava, GameModify, Mods, Saves, Packs, Shaders, Screenshots, Backups, Keybindings, GamePersonal, GameAccount, InstanceSchematics, PackUpdate, Export, Clone,
     Accounts, Skins, Login, Detail
 }
 
@@ -28,7 +28,7 @@ public sealed record Group(string Title, int Row, params Destination[] Pages)
         new("选择实例", 0, new Destination(Route.Instances,"游戏目录")),
         new("实例管理", 0, new(Route.Overview,"概览"), new(Route.GameOptions,"设置"), new(Route.GameAccount,"登录方式"),
             new(Route.GameJava,"Java"), new(Route.GameModify,"修改"), new(Route.Keybindings,"按键管理"), new(Route.GamePersonal,"基础设置同步"),
-            new(Route.Export,"导出"), new(Route.Backups,"还原点"), new(Route.Clone,"克隆"), new(Route.Saves,"存档"), new(Route.Screenshots,"截图"),
+            new(Route.PackUpdate,"整合包更新"), new(Route.Export,"导出"), new(Route.Backups,"还原点"), new(Route.Clone,"克隆"), new(Route.Saves,"存档"), new(Route.Screenshots,"截图"),
             new(Route.Mods,"模组"), new(Route.Packs,"资源包"), new(Route.Shaders,"光影包"),
             new(Route.InstanceSchematics,"投影/原理图")),
         new("账号", 0, new(Route.Accounts,"切换账号"),new(Route.Login,"添加账号"),new(Route.Skins,"皮肤库"))

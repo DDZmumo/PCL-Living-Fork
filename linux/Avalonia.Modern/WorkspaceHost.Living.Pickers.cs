@@ -29,6 +29,7 @@ public sealed partial class WorkspaceHost
             effortText = SingleLine("", 12.5), usageText = SingleLine("", 11.5);
         private readonly Border approvalIcon = new(), brand = new();
         private readonly StackPanel fileStrip = Stack();
+        private readonly TextBlock archiveNotice = Hint("旧模型服务的对话仅供查看。新建对话后可继续提问。");
         private readonly Grid overlay = new() { Background = Brushes.Transparent, IsVisible = false, ClipToBounds = true };
         private readonly Avalonia.Controls.Shapes.Path usageArc = new() { StrokeThickness = 2.4, StrokeLineCap = PenLineCap.Round };
         private Button add = null!, approval = null!, models = null!, effort = null!, usage = null!, submit = null!;
@@ -115,7 +116,7 @@ public sealed partial class WorkspaceHost
                 models.Padding = approval.Padding = effort.Padding = new(width < 300 ? 3 : 7, 4);
             }
             toolbar.SizeChanged += (_, _) => Fit();
-            var stack = Stack(fileStrip, draft, toolbar);
+            var stack = Stack(archiveNotice, fileStrip, draft, toolbar);
             stack.Spacing = 0;
             composer.Child = stack;
             fileStrip.Spacing = 3;
@@ -141,9 +142,14 @@ public sealed partial class WorkspaceHost
         {
             bool busy = response != null;
             bool stop = busy && !HasDraft;
-            submit.IsEnabled = busy || HasDraft;
-            newChat.IsEnabled = history.IsEnabled = models.IsEnabled = effort.IsEnabled = !Busy;
-            draft.PlaceholderText = busy ? "回车加入队列，点消息左侧箭头直接发送…" : "询问启动器、模组或游戏问题…";
+            archiveNotice.IsVisible = current.Archived;
+            draft.IsReadOnly = current.Archived || confirming;
+            add.IsEnabled = !current.Archived && !confirming && !picking;
+            submit.IsEnabled = !current.Archived && !confirming && !picking && (busy || HasDraft);
+            newChat.IsEnabled = history.IsEnabled = !Busy;
+            approval.IsEnabled = models.IsEnabled = effort.IsEnabled = !Busy && !current.Archived;
+            draft.PlaceholderText = current.Archived ? "只读对话" :
+                busy ? "回车加入队列，可调整待发顺序…" : "询问启动器、模组或游戏问题…";
             string tip = stop ? "停止生成" : busy ? "加入队列 (Enter)" : "发送 (Enter)";
             ToolTip.SetTip(submit, tip);
             AutomationProperties.SetName(submit, tip);
@@ -155,7 +161,8 @@ public sealed partial class WorkspaceHost
                     new DynamicResourceExtension("Contrast"));
                 submit.Content = path;
             }
-            int percent = Math.Clamp((int)(Usage * 100d / Limit), 0, 100);
+            long total = Usage;
+            int percent = Math.Clamp((int)(total * 100d / Limit), 0, 100);
             if (percent != lastPercent)
             {
                 lastPercent = percent;
@@ -164,7 +171,7 @@ public sealed partial class WorkspaceHost
                 usageArc.Data = percent == 0 ? null : Geometry.Parse(FormattableString.Invariant(
                     $"M9,1.2 A7.8,7.8 0 {(percent > 50 ? 1 : 0)} 1 {9 + Math.Sin(a) * 7.8},{9 - Math.Cos(a) * 7.8}"));
             }
-            ToolTip.SetTip(usage, $"上下文窗口 · 预估 {Usage:N0} / {Limit:N0} tokens");
+            ToolTip.SetTip(usage, $"上下文窗口 · 预估 {total:N0} / {Limit:N0} tokens");
         }
 
         private void BuildOverlay()
@@ -279,6 +286,7 @@ public sealed partial class WorkspaceHost
 
         private void Insert(string prompt)
         {
+            if (current.Archived || confirming) return;
             draft.Text = string.IsNullOrWhiteSpace(draft.Text) ? prompt : draft.Text + Environment.NewLine + prompt;
             draft.CaretIndex = draft.Text.Length;
             draft.Focus();
@@ -294,9 +302,12 @@ public sealed partial class WorkspaceHost
                 menu.Children.Add(Option(Approvals[i], ApprovalIcons[i], () => _ = host.Guard(async () =>
                 {
                     if (index == 2 && Approval != 2 && !await Vm.Confirm("完全访问", "以后发送手动选择的附件时将不再逐次确认。此选择会保存。此预览版不会自动读取目录或运行命令。")) return;
+                    if (Busy || current.Archived || !Vm.IsHome || !Vm.Living) return;
                     foreach (var thread in threads.Append(current)) thread.AllowFiles = false;
+                    int old = Settings.AgentApproval;
                     Settings.AgentApproval = index;
-                    Vm.Save(); Sync();
+                    if (!Vm.TrySave()) Settings.AgentApproval = old;
+                    Sync();
                 }), i == Approval, notes[i]));
             }
             menu.Children.Add(MenuLabel("此预览版仅对手动选择的附件生效。"));
@@ -309,7 +320,14 @@ public sealed partial class WorkspaceHost
             foreach (var value in Enum.GetValues<AgentReasoningEffortLevel>())
             {
                 var label = (int)value == 0 ? "自动（模型默认）" : $"{Efforts[(int)value]}  ·  {value}";
-                menu.Children.Add(Option(label, "", () => { Settings.AgentEffort = (int)value; Vm.Save(); Sync(); }, (int)value == Effort));
+                menu.Children.Add(Option(label, "", () =>
+                {
+                    if (Busy || current.Archived || Effort == (int)value) return;
+                    int old = Settings.AgentEffort;
+                    Settings.AgentEffort = (int)value;
+                    if (!Vm.TrySave()) Settings.AgentEffort = old;
+                    Sync();
+                }, (int)value == Effort));
             }
             ShowMenu(effort, 236, menu);
         }
@@ -328,10 +346,13 @@ public sealed partial class WorkspaceHost
                 {
                     list.Children.Add(Option(id, "", () =>
                     {
+                        if (Busy || current.Archived || host.model != config || id == config.ModelId) return;
+                        string old = Settings.Model;
                         Settings.Model = id;
+                        if (!Vm.TrySave()) { Settings.Model = old; return; }
                         host.model = new AgentProviderConfig { ModelId = id, Kind = config.Kind,
                             ApiKey = config.ApiKey, BaseUrl = config.BaseUrl, MaxContextWindowTokens = Limit };
-                        Vm.Save(); Sync();
+                        Sync();
                     }, id == config.ModelId));
                 }
                 if (list.Children.Count == 0) list.Children.Add(MenuLabel("没有匹配的模型"));
@@ -348,8 +369,8 @@ public sealed partial class WorkspaceHost
             var bar = new ProgressBar { Minimum = 0, Maximum = Limit, Value = Math.Min(Usage, Limit), Height = 6, Margin = new(8) };
             ShowMenu(usage, 312, Stack(MenuLabel("上下文窗口"), MenuLabel($"预估 {Usage:N0} / {Limit:N0} tokens"), bar,
                 Pair(MenuLabel("自定义指令"), MenuLabel(Estimate(Settings.AgentInstructions).ToString("N0"))),
-                Pair(MenuLabel("对话消息"), MenuLabel(current.Tokens.ToString("N0"))),
-                Pair(MenuLabel("待发送草稿与队列"), MenuLabel((DraftTokens + queued.Sum(q => q.Tokens)).ToString("N0"))),
+                Pair(MenuLabel("对话消息"), MenuLabel(UsedTokens.ToString("N0"))),
+                Pair(MenuLabel("待发送草稿与队列"), MenuLabel((DraftTokens + WaitingTokens).ToString("N0"))),
                 Pair(MenuLabel("可用空间"), MenuLabel(Math.Max(0, Limit - Usage).ToString("N0"))), Divider(),
                 Option("调整上下文窗口", Icon(Route.GameOptions), () => { host.agentTab = 1; host.Go(Route.Agent); })));
         }

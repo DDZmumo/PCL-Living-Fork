@@ -17,14 +17,19 @@ internal sealed class DesktopGameOutput : IDisposable
     private readonly Line stdout = new(), stderr = new();
     private IProgress<string>? log;
     private IProgress<LaunchProgress>? status;
-    private string? secret;
+    private string[] secrets;
     internal TextWriter? Writer { get; set; }
 
     public DesktopGameOutput(IProgress<string> log, IProgress<LaunchProgress>? status, string? secret)
+        : this(log, status, secret, []) { }
+
+    internal DesktopGameOutput(IProgress<string> log, IProgress<LaunchProgress>? status, string? secret,
+        params string?[] additionalSecrets)
     {
         this.log = log;
         this.status = status;
-        this.secret = secret;
+        secrets = additionalSecrets.Prepend(secret).OfType<string>().Where(s => s.Length > 0)
+            .Distinct(StringComparer.Ordinal).OrderByDescending(s => s.Length).ToArray();
     }
 
     public void Receive(bool standardError, ReadOnlySpan<char> chunk)
@@ -53,7 +58,7 @@ internal sealed class DesktopGameOutput : IDisposable
         string text = line.Overflow ? "[已省略过长的游戏日志行]" : line.Text.ToString();
         line.Text.Clear();
         line.Overflow = false;
-        if (!string.IsNullOrEmpty(secret)) text = text.Replace(secret, "[已隐藏]", StringComparison.Ordinal);
+        foreach (var secret in secrets) text = text.Replace(secret, "[已隐藏]", StringComparison.Ordinal);
         try { Writer?.WriteLine(text); }
         catch (IOException) { /* The real-time view remains usable if the disk fills up. */ }
         log?.Report(text);
@@ -69,7 +74,7 @@ internal sealed class DesktopGameOutput : IDisposable
         {
             log = null;
             status = null;
-            secret = null;
+            secrets = [];
             try { Writer?.Dispose(); } catch (IOException) { }
             Writer = null;
             stdout.Text.Clear();

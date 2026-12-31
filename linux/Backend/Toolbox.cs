@@ -31,10 +31,12 @@ public sealed class ToolboxDownload(HttpClient client)
         var stage = Path.Combine(folder, ".livingpcl-download-" + Guid.NewGuid().ToString("N"));
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
         var ct = linked.Token;
+        bool created = false;
         try
         {
             await using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, true))
             {
+                created = true;
                 using var response = await client.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, ct);
                 response.EnsureSuccessStatusCode();
                 if (response.StatusCode == HttpStatusCode.PartialContent) throw new IOException("服务器仅返回了部分文件。");
@@ -53,8 +55,10 @@ public sealed class ToolboxDownload(HttpClient client)
                         timeout.CancelAfter(TimeSpan.FromMinutes(1));
                         int n = await input.ReadAsync(buffer, timeout.Token);
                         if (n == 0) break;
+                        DesktopTransfer.Downloaded(n);
                         if (received + n > expected) throw new IOException("下载内容超过声明长度。");
                         await RandomAccess.WriteAsync(output.SafeFileHandle, buffer.AsMemory(0, n), offset + received, ct);
+                        DesktopTransfer.Written(n);
                         received += n;
                         lock (gate)
                         {
@@ -62,7 +66,7 @@ public sealed class ToolboxDownload(HttpClient client)
                             int percent = length > 0 ? (int)(100d * total / length.Value) : 0;
                             if (percent == last) continue;
                             last = percent;
-                            progress.Report(new(percent, length > 0 ? 100 : 0, name));
+                            progress.Report(new(percent, length > 0 ? 100 : 0, name) { RemainingFiles = 1 });
                         }
                     }
                     if (expected.HasValue && received != expected) throw new IOException("文件未完整下载。");
@@ -100,7 +104,8 @@ public sealed class ToolboxDownload(HttpClient client)
             }
             ct.ThrowIfCancellationRequested();
             File.Move(stage, path, false);
+            created = false;
         }
-        finally { File.Delete(stage); }
+        finally { if (created) File.Delete(stage); }
     }
 }

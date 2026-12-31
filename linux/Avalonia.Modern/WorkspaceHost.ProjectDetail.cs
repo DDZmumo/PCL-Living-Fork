@@ -11,6 +11,162 @@ namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
+    // Keep only the compatibility data after closing details. A project's range
+    // alone cannot establish that it has a file for a given version/loader pair.
+    private readonly Dictionary<string, (string[] Versions, string[] Loaders)[]> projectVersions = new();
+
+    private void DetailPage()
+    {
+        var project = vm.Detail!;
+        var ct = Token;
+        ProjectSummary(project, ct);
+        if (project.Type == "map") return;
+        bool pack = project.Type == "modpack", mod = project.Type == "mod";
+        var game = vm.Selected;
+        var root = vm.Root;
+        var filters = vm.DetailOrigin == Route.Favorites ? favoriteFilter : queries.GetValueOrDefault(vm.DetailOrigin);
+        var packName = Edit("新实例名称", project.Title);
+        var target = Stack();
+        ComboBox? worlds = null;
+        if (pack)
+        {
+            target.Children.Add(Caption("安装到新的独立实例", root));
+            target.Children.Add(packName);
+            target.Children.Add(Hint("可安装 Minecraft 1.19 至 1.21.x 的原版与 Fabric 整合包，其他文件可另存为。"));
+        }
+        else if (game is not { HasDataDirectory: true })
+            target.Children.Add(Pair(Hint("可另存为文件，或选择安装目标。"), Nav("选择实例", Route.Instances)));
+        else
+        {
+            target.Children.Add(Pair(Caption(game.Id, $"{game.Version}  ·  {game.Loader}  ·  {(game.Isolated ? "独立目录" : "共享目录")}"),
+                Nav("选择实例", Route.Instances)));
+            if (mod && game.Fabric == null)
+                target.Children.Add(Pair(Hint("当前实例无法加载 Mod，请选择 Fabric 实例或安装 Fabric。"), Btn("安装 Fabric", () =>
+                {
+                    if (!ReferenceEquals(game, vm.Selected)) throw new IOException("目标实例已更改，请重新选择。");
+                    requestFabric = true;
+                    Go(Route.GameModify);
+                })));
+            if (project.Type == "datapack")
+            {
+                var saves = DatapackWorlds(game);
+                if (saves.Length == 0) target.Children.Add(Pair(Hint("当前实例没有可用存档。"), Nav("管理存档", Route.Saves)));
+                else target.Children.Add(Leading(Text("安装到存档"), worlds = Combo(saves)));
+            }
+        }
+        var include = new CheckBox { Content = LauncherText.Get("同时下载必需依赖"), IsChecked = true };
+        if (mod && game is { HasDataDirectory: true, Fabric: not null })
+        {
+            target.Children.Add(include);
+            target.Children.Add(Hint("安装前会向 Modrinth 查询已启用 Mod 的 SHA-512 校验值，用于检查已有版本和前置。"));
+        }
+        var rows = Stack();
+        var destination = Card(target);
+        destination.IsVisible = !pack;
+        Add(destination, rows);
+        var loading = Stack(new ProgressBar { IsIndeterminate = true, Width = 138, Height = 3 }, Text("正在获取版本列表", 13));
+        loading.HorizontalAlignment = HorizontalAlignment.Center;
+        loading.Margin = new Thickness(0, 24, 0, 14);
+        _ = LoadInto(rows, async () =>
+        {
+            var files = await Catalog.Files(project.Id, "", "", ct);
+            ct.ThrowIfCancellationRequested();
+            if (projectVersions.Count >= 100) projectVersions.Remove(projectVersions.Keys.First());
+            projectVersions[project.Id] = files.Select(f => (f.GameVersions, f.Loaders)).ToArray();
+            if (files.Length == 0) return [Card(Hint("此项目暂无可用文件。"))];
+            var versions = files.SelectMany(f => f.GameVersions).Distinct()
+                .OrderByDescending(v => Version.TryParse(v, out var number) ? number : null).ToList();
+            var loaders = files.SelectMany(f => f.Loaders).Distinct().ToList();
+            var version = filters is { Version.Length: > 0 } ? filters.Version :
+                !pack && game != null && versions.Contains(game.Version) ? game.Version : "";
+            var loader = filters is { Loader.Length: > 0 } ? filters.Loader :
+                mod && game?.Fabric != null && files.Any(f => ProjectCompatibility.Matches(f, version, "Fabric")) ? "Fabric" : "";
+            if (version != "" && !versions.Contains(version)) versions.Insert(0, version);
+            if (loader != "" && !loaders.Contains(loader)) loaders.Insert(0, loader);
+            var mc = Combo(versions.Prepend("全部版本"), version);
+            var list = Stack();
+            var buttons = new WrapPanel();
+            var filter = Stack(Leading(Text("Minecraft"), mc), buttons);
+            buttons.IsVisible = loaders.Count > 0 && project.Type is "mod" or "modpack" or "shader";
+            if (!buttons.IsVisible) loader = "";
+            foreach (var value in loaders.Prepend(""))
+            {
+                var label = value == "" ? "全部加载器" : value;
+                var button = Btn(label, () => { loader = value; Render(); });
+                button.Classes.Clear();
+                button.Classes.Add("segment");
+                button.Padding = new Thickness(10, 0);
+                button.Tag = value;
+                if (LoaderImage(value, 17) is { } mark) button.Content = Row(mark, Text(label, 13));
+                buttons.Children.Add(button);
+            }
+            mc.SelectionChanged += (_, _) =>
+            {
+                version = mc.SelectedIndex > 0 ? (string)mc.SelectedItem! : "";
+                Render();
+            };
+            void Render()
+            {
+                foreach (var button in buttons.Children.OfType<Button>())
+                    button.Classes.Set("activeSegment", Equals(button.Tag, loader));
+                list.Children.Clear();
+                var matches = files.Where(f => ProjectCompatibility.Matches(f, version, loader)).ToArray();
+                bool canInstall = matches.Any(f => ProjectCompatibility.CanInstall(project, f, game, worlds?.SelectedItem as string));
+                destination.IsVisible = !pack || canInstall;
+                if (matches.Length == 0)
+                {
+                    list.Children.Add(Card(Pair(Hint("没有符合条件的版本"), Btn("重置条件", () =>
+                    {
+                        loader = "";
+                        if (mc.SelectedIndex == 0) Render(); else mc.SelectedIndex = 0;
+                    }))));
+                    return;
+                }
+                var group = Stack();
+                group.Spacing = 0;
+                group.Margin = new Thickness(12, 0, 12, 10);
+                var duplicates = matches.GroupBy(f => f.Title).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+                int shown = 0;
+                // Build expensive row controls in pages. Filtering still examines the full version history.
+                var more = new Button { Content = LauncherText.Get("显示更多"), Classes = { "slim" } };
+                more.Click += (_, _) => Append();
+                more.HorizontalAlignment = HorizontalAlignment.Center;
+                void Append()
+                {
+                    group.Children.Remove(more);
+                    foreach (var file in matches.Skip(shown).Take(30))
+                    {
+                        var title = duplicates.Contains(file.Title) ? Path.GetFileNameWithoutExtension(file.Name) : file.Title;
+                        var installable = ProjectCompatibility.CanInstall(project, file, game, worlds?.SelectedItem as string);
+                        group.Children.Add(ProjectFile(project, file, title, () =>
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            if (!installable) return SaveProjectFile(file);
+                            if (pack) return ImportPack(root, packName.Text ?? "", file.Name, file);
+                            return PrepareProjects([project], game!, file, include.IsChecked == true, worlds?.SelectedItem as string, ct);
+                        }, !installable));
+                        shown++;
+                    }
+                    if (shown < matches.Length) group.Children.Add(more);
+                }
+                Append();
+                if (!canInstall)
+                    list.Children.Add(Hint(pack ? "当前整合包仅支持另存为。可安装的整合包需为 Minecraft 1.19 至 1.21.x 的原版或 Fabric 版本。" :
+                        "当前文件不适用于所选实例或缺少安装目标，点击文件可另存为。"));
+                var label = string.Join(" · ", new[] { loader, version, pack ? "整合包版本" : "可用文件" }.Where(s => s.Length > 0));
+                list.Children.Add(FoldSection(label, matches.Length, group, true));
+            }
+            Render();
+            return [Card(filter), list];
+        }, ct, loading);
+    }
+
+    private static Image? LoaderImage(string name, int size)
+    {
+        var asset = name switch { "Fabric" => "Fabric", "NeoForge" => "NeoForge", "Forge" => "Anvil", _ => null };
+        return asset == null ? null : new Image { Source = Asset(asset), Width = size, Height = size };
+    }
+
     private void ProjectSummary(Favorite project, CancellationToken ct)
     {
         var content = Stack();
@@ -73,14 +229,16 @@ public sealed partial class WorkspaceHost
         RenderNote(false);
     }
 
-    private Grid ProjectFile(CatalogFile file, string title, Func<Task> install, bool saveOnly = false)
+    private Grid ProjectFile(Favorite project, CatalogFile file, string title, Func<Task> install, bool saveOnly)
     {
         var information = new List<string>();
         if (saveOnly) information.Add("另存为");
         if (file.Loaders.Length > 0) information.Add(string.Join("、", file.Loaders));
+        if (file.GameVersions.Length > 0) information.Add("MC " + string.Join("、", file.GameVersions.Take(3))
+            + (file.GameVersions.Length > 3 ? "…" : ""));
         var name = Path.GetFileNameWithoutExtension(file.Name);
         if (name != title) information.Add(name);
-        if (file.Required.Length > 0) information.Add($"{file.Required.Length} 项前置");
+        if (file.Dependencies.Length > 0) information.Add($"{file.Dependencies.Length} 项前置");
         if (file.Downloads > 0) information.Add("下载 " + DownloadCount(file.Downloads));
         information.Add($"{file.Size / 1048576d:F2} MiB");
         var description = string.Join(" · ", information);
@@ -88,7 +246,14 @@ public sealed partial class WorkspaceHost
         subtitle.Classes.Add("muted");
         var lines = Stack(SingleLine(title, 14, true), subtitle);
         lines.Spacing = 2;
-        var icon = new Image { Source = Asset(file.Channel), Width = 32, Height = 32 };
+        var icon = new Grid { Width = 34, Height = 34 };
+        icon.Children.Add(new Image { Source = Asset(file.Channel), Width = 30, Height = 30 });
+        if (file.Loaders is [var loader] && LoaderImage(loader, 16) is { } mark)
+        {
+            mark.HorizontalAlignment = HorizontalAlignment.Right;
+            mark.VerticalAlignment = VerticalAlignment.Bottom;
+            icon.Children.Add(mark);
+        }
         var open = AsyncBtn(title, install);
         open.Classes.Clear();
         open.Classes.Add("row");
@@ -98,10 +263,15 @@ public sealed partial class WorkspaceHost
         Avalonia.Automation.AutomationProperties.SetName(open, saveOnly ? "另存为 " + title : title);
         var date = file.Published?.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
         ToolTip.SetTip(open, new TextBlock { MaxWidth = 430, TextWrapping = TextWrapping.Wrap,
-            Text = title + "\n" + description + (date == null ? "" : "\n发布时间 " + date) });
+            Text = title + "\n" + description + "\n" + file.Name + "\nMinecraft " + string.Join("、", file.GameVersions)
+                + (date == null ? "" : "\n发布时间 " + date) });
         var save = Symbol(Filled(LegacyBaseIcons.IconButtonSave), "另存为", () => _ = Guard(() => SaveProjectFile(file)));
         save.Width = save.Height = 36;
-        return WithHoverActions(open, Row(save));
+        var actions = Row(save);
+        if (project.Type == "mod")
+            actions.Children.Insert(0, Symbol("M12,2 L15,9 22,9 17,14 19,22 12,18 5,22 7,14 2,9 9,9 Z",
+                "星图", () => ShowProjectModRelations(project, file)));
+        return WithHoverActions(open, actions);
     }
 
     private async Task SaveProjectFile(CatalogFile file)

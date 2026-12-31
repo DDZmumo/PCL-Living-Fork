@@ -10,6 +10,10 @@ internal static class Program
     static int Main(string[] args)
     {
         if (!OperatingSystem.IsWindows()) return 1;
+        if (args.Length > 0 && args[0] == PCLLF.Desktop.Backend.LaunchScriptExport.Command)
+            return args.Length == 2 ? PCLLF.Desktop.Backend.LaunchScriptExport.RunAsync(args[1]).GetAwaiter().GetResult() : 1;
+        if (args is [PCLLF.Desktop.Platform.MediaVideoWorker.Command])
+            return PCLLF.Desktop.Platform.MediaVideoWorker.Serve();
         return Build().StartWithClassicDesktopLifetime(args);
     }
 

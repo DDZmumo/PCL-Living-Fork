@@ -190,7 +190,7 @@ public sealed partial class WorkspaceHost
 
     private static string? Section(Route route) => route switch
     {
-        Route.Mod => "社区资源", Route.Saves => "游戏资源", Route.Export => "版本工具",
+        Route.Mod => "社区资源", Route.Saves => "游戏资源", Route.PackUpdate => "版本工具",
         Route.GameOptions => "版本配置", Route.Agent => "工具", Route.Help => "帮助与信息",
         Route.Launch => "游戏", Route.DownloadSettings => "资源与存档", Route.Appearance => "启动器", _ => null
     };
@@ -214,7 +214,7 @@ public sealed partial class WorkspaceHost
     private const string ReloadIcon = "F0 " + LegacyBaseIcons.IconButtonRefresh;
     private Control WithTabAction(Route route, Button tab)
     {
-        bool reset = route is Route.Launch or Route.DownloadSettings or Route.Appearance or Route.GameOptions or Route.Experiments;
+        bool reset = route is Route.Launch or Route.DownloadSettings or Route.Appearance or Route.GameOptions or Route.Experiments or Route.System;
         bool refresh = route is Route.Help or Route.Logs or Route.Mods or Route.Saves or Route.Screenshots or Route.Packs
             or Route.Shaders or Route.Keybindings or Route.Export or Route.Clone or Route.Backups or Route.InstanceSchematics or Route.GameModify;
         if (!refresh && !reset) return tab;
@@ -297,7 +297,7 @@ public sealed partial class WorkspaceHost
         Route.Agent => Filled(GlassSidebarIcons.Agent),
         Route.Backups => Filled(WorkbenchIcons.History),
         Route.Clone => Filled(WorkbenchIcons.Copy),
-        Route.Updates => ReloadIcon,
+        Route.Updates or Route.PackUpdate => ReloadIcon,
         Route.Link => Filled(WorkbenchIcons.Link),
         Route.Join => Filled(WorkbenchIcons.Join),
         Route.Instances => Filled(LegacyBaseIcons.IconButtonOpen),

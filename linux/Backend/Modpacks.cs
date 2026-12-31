@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using Newtonsoft.Json.Linq;
+using PCLCS;
+using PCLCS.Applications;
 using static PCLLF.Desktop.Backend.LibraryFiles;
 
 namespace PCLLF.Desktop.Backend;
@@ -44,13 +46,16 @@ public static class Modpacks
         var downloads = new List<Fetch>();
         string Target(string path)
         {
-            if (path == name + ".jar" || path == name + ".json" || path.StartsWith('.'))
+            if (path.Equals(name + ".jar", StringComparison.OrdinalIgnoreCase) ||
+                path.Equals(name + ".json", StringComparison.OrdinalIgnoreCase) || path.StartsWith('.'))
                 throw new IOException("整合包试图替换实例配置。");
+            if (path.Equals("PCL/Setup.ini", StringComparison.OrdinalIgnoreCase)) path = "PCL/Setup.ini";
             return Child(stage, path);
         }
         long remaining = 8L << 30;
         foreach (var row in manifest["files"]!)
         {
+            ct.ThrowIfCancellationRequested();
             if ((string?)row["env"]?["client"] is "unsupported" or "optional") continue;
             var path = Target((string?)row["path"] ?? "");
             var hash = (string?)row["hashes"]?["sha512"] ?? "";
@@ -74,5 +79,22 @@ public static class Modpacks
                 File.Move(file, target, true);
             }
         }
+
+        // Only the new install stage belongs to this pack. Apply policy after all
+        // three sources and read it back with the same resolver used by Scan.
+        ct.ThrowIfCancellationRequested();
+        var setup = Child(stage, "PCL/Setup.ini");
+        if (File.Exists(setup) && new FileInfo(setup).Length > MmcManagementReader.MaximumDocumentBytes)
+            throw new InvalidDataException("整合包的实例设置文件过大。");
+        Directory.CreateDirectory(Path.GetDirectoryName(setup)!);
+        LegacyBaseOperations.UpdateIniValues(setup, new Dictionary<string, string>
+        {
+            ["VersionArgumentIndie"] = "1",
+            ["VersionArgumentIndieV2"] = "True"
+        }, new(), ct);
+        ct.ThrowIfCancellationRequested();
+        if (new FileInfo(setup).Length > MmcManagementReader.MaximumDocumentBytes ||
+            !InstanceCatalogService.ResolveInstanceIsolation(stage, desktopSetting: false))
+            throw new InvalidDataException("整合包的实例隔离设置校验失败，已停止安装。");
     }
 }

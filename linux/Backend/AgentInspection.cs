@@ -13,9 +13,11 @@ public static class AgentInspection
     private const int ByteLimit = 128 * 1024;
     private static readonly string[] Markers = ["ERROR", "FATAL", "Exception", "Caused by:", "Error:", "Failed to", "Mixin apply"];
     private static readonly string[] Sensitive = ["token", "authorization", "bearer ", "password", "secret",
-        "session id", "sessionid", "apikey", "api_key", "api-key", "cookie", "chat]", "[chat", "https://", "http://"];
-    private static readonly Regex Personal = new(@"(?:/home/[^/\s]+|[\w.+-]+@[\w.-]+|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[0-9a-fA-F]{32,}\b)",
-        RegexOptions.NonBacktracking);
+        "session id", "sessionid", "apikey", "api_key", "api-key", "cookie", "chat]", "[chat", "https://", "http://",
+        "--username", "--uuid", "--xuid", "client_secret"];
+    private static readonly Regex Personal = new(
+        @"(?:(?:[a-z]:)?[\\/](?:home|users)[\\/][^\\/\r\n]+|[\w.+-]+@[\w.-]+|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[0-9a-f]{32,}\b|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b)",
+        RegexOptions.NonBacktracking | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static string Inspect(Instance game, InspectionKind kind, CancellationToken ct = default)
     {

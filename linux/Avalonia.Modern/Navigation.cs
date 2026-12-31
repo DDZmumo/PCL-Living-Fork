@@ -18,12 +18,6 @@ public partial class Workbench
     [ObservableProperty] private bool optionsOpen;
     [ObservableProperty] private string toast = "";
     [ObservableProperty] private bool toastVisible;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowTaskButton))] private bool working;
-    public bool ShowTaskButton => Working && Page != Route.Tasks;
-    [ObservableProperty] private string jobTitle = "";
-    [ObservableProperty] private string jobDetail = "";
-    [ObservableProperty] private double percent;
-    [ObservableProperty] private bool indeterminate = true;
     [ObservableProperty] private bool processActive;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanConfigure), nameof(GameDetail))]
     private bool launching;
@@ -46,7 +40,10 @@ public partial class Workbench
     public Favorite? Detail { get; private set; }
     public Group CurrentGroup => Group.For(Page == Route.Detail ? DetailOrigin : Page);
     public double RailOffset => Page == Route.Home ? 0 : CurrentGroup.Row * 52;
-    public string AccountMethod => PCLCS.LauncherText.Get(Account == null ? "离线登录" : "正版登录");
+    public string AccountMethod => PCLCS.LauncherText.Get(EffectiveMethod switch
+    {
+        LoginMethod.Microsoft => "正版登录", LoginMethod.External => "外置登录", _ => "离线登录"
+    });
     public bool NeedsDemoChoice => Account == null && PCLCS.Applications.OfflineLoginPolicy.RequiresDemoDecision(Data.HintBuy);
     public Func<Task<bool>> ConfirmDemo { get; set; } = () => Task.FromResult(false);
     public string GameName => Selected == null ? "选择游戏实例" :
@@ -56,45 +53,30 @@ public partial class Workbench
     public string LaunchLabel => PCLCS.LauncherText.Get(Scanning ? "正在加载" : Selected == null ? "下载游戏" : Selected.Problem == null ? "启动游戏" : "选择实例");
     public event Action? PageUpdated;
     public Func<string, string, Task<bool>> Confirm { get; set; } = (_, _) => Task.FromResult(false);
-    public TerracottaConnection? Connection { get; set; }
+    public PCLCS.Applications.MultiplayerSession Multiplayer => runtime.Multiplayer;
     public CancellationTokenSource Lifetime { get; } = new();
     public DevicePrompt? Prompt { get; set; }
-    public List<string> Jobs { get; } = [];
-    private DesktopJob? job;
-    private DesktopJob? lastFailure;
-    private Func<Task>? retry;
     private int toastId;
-
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanResume), nameof(RecentLabel))]
-    private string? recentWorld;
-    public bool CanResume => !Running && RecentWorld != null && Account != null;
-    public string RecentLabel => $"继续 · {RecentWorld}";
-    [RelayCommand] Task ResumeAsync() => CanResume ? StartAsync(RecentWorld) : Task.CompletedTask;
-
-    public void UpdateRecent()
-    {
-        RecentWorld = null;
-        if (Selected is not {Problem: null} game || game.Version.StartsWith("1.19")) return;
-        try
-        {
-            var last = LibraryFiles.Items(LibraryFiles.DataFolder(game, "saves"))
-                .Where(p => File.Exists(Path.Combine(p, "level.dat")))
-                .MaxBy(p => File.GetLastWriteTimeUtc(Path.Combine(p, "level.dat")));
-            if (last != null) RecentWorld = Path.GetFileName(last);
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-    }
 
     public void Go(Route target)
     {
+        target = VisibleDestination(target);
         LogVisible = false;
         if (target == Page) return;
+        if (Page == Route.Login) CancelDeviceLogin?.Invoke();
+        if (!ShellNavigation.IsAccount(target)) PickingAccount = null;
+        // Opening the current operation's task view preserves its completion behavior.
+        // Any other navigation abandons the originating form, even on a later return.
+        if (target != Route.Tasks) InvalidateInstallFlow();
         Page = navigation.Visit(target);
         PageUpdated?.Invoke();
     }
 
-    public void Redraw() => PageUpdated?.Invoke();
+    public void Redraw()
+    {
+        if (Page != Route.Tasks) InvalidateInstallFlow();
+        PageUpdated?.Invoke();
+    }
     public void PickGame(Instance game, bool settings)
     {
         if (!runtime.Select(game)) { Notify("实例正忙或已失效，请稍后重新选择。"); return; }
@@ -138,8 +120,6 @@ public partial class Workbench
         else if (!IsHome) Go(navigation.Previous);
     }
     [RelayCommand] void HideLog() => LogVisible = false;
-    [RelayCommand] void CancelTask() => job?.Cancel();
-    public Task Retry() => retry?.Invoke() ?? Task.CompletedTask;
 
     partial void OnCheckModsChanged(bool value) { Data.CheckMods = value; Save(); }
     partial void OnAutoFillChanged(bool value) { Data.AutoFill = value; Save(); }
@@ -157,25 +137,31 @@ public partial class Workbench
     public void UseProfile(Profile profile, bool stay = false)
     {
         if (Running) { Notify("游戏运行期间不能切换账号。"); return; }
-        Account = null;
-        if (Selected != null) Data.For(Selected).Profile = null;
-        Data.ProfileName = Player = profile.Name;
-        LoadAvatar(profile.Skin);
-        Save();
-        if (stay) Redraw(); else Home();
+        if (PickerMethod is not (LoginMethod.Follow or LoginMethod.Offline))
+        {
+            Notify("此实例已固定登录方式。请在实例设置的「登录方式」中更改。");
+            return;
+        }
+        SelectIdentity(profile, null, null);
+        if (!stay) Home();
     }
+
+    private long installFlow;
+    public void InvalidateInstallFlow() => installFlow++;
+    public Func<bool> CaptureSelection() => runtime.CaptureSelection();
 
     public Func<Task> AfterInstall(string root, string id)
     {
         var unchanged = runtime.CaptureSelection();
         var origin = Page;
-        bool InFlow() => Page == origin || Page == Route.Tasks;
+        var flow = ++installFlow;
+        bool InFlow() => flow == installFlow && (Page == origin || Page == Route.Tasks);
         return async () =>
         {
-            if (Root != root) return;
+            if (Root != root || Lifetime.IsCancellationRequested) return;
             bool select = false;
-            await RefreshCatalogAsync(id, () => select = unchanged() && InFlow());
-            if (select && InFlow() && Root == root && Selected?.Id == id) Home();
+            bool published = await RefreshCatalogAsync(id, () => select = unchanged() && InFlow());
+            if (published && select && InFlow() && Root == root && Selected?.Id == id) Home();
         };
     }
 
@@ -199,7 +185,7 @@ public partial class Workbench
                 }
                 catch (Exception e) { Notify("头像读取失败 · " + e.Message); }
             }
-            if (Account == null && Application.Current?.Resources["Face"] is CroppedBitmap fallback)
+            if (EffectiveMethod == LoginMethod.Offline && Application.Current?.Resources["Face"] is CroppedBitmap fallback)
             {
                 Avatar = fallback;
                 HasAvatar = true;
@@ -217,59 +203,10 @@ public partial class Workbench
         catch (Exception e) { Notify("头像读取失败 · " + e.Message); }
     }
 
-    public async Task Job(string title, Func<IProgress<Transfer>, CancellationToken, Task> work,
-        Func<Task>? complete = null, bool retryable = true, JobAccess? access = null)
-    {
-        if (Working) { Notify("请先等待当前任务结束。"); return; }
-        lastFailure?.DismissFailure();
-        lastFailure = null;
-        var current = job = runtime.CreateJob(title);
-        JobTitle = title;
-        JobDetail = "准备中…";
-        Indeterminate = true;
-        Percent = 0;
-        Working = true;
-        retry = null;
-        if (Page == Route.Tasks) Redraw();
-        var progress = new Progress<Transfer>(p => {
-            if (job != current) return;
-            Indeterminate = p.Total == 0;
-            Percent = p.Total == 0 ? 0 : 100d * p.Done / p.Total;
-            JobDetail = p.Total == 0 ? p.Label : $"{p.Done} / {p.Total}   {p.Label}";
-        });
-        try
-        {
-            await current.RunAsync(work, progress, Lifetime.Token, access);
-            if (complete != null) await complete();
-            JobDetail = "已完成";
-            Percent = 100;
-        }
-        catch (OperationCanceledException) when (current.CancellationRequested) { JobDetail = "已取消"; }
-        catch (Exception e)
-        {
-            JobDetail = "失败 · " + e.GetBaseException().Message;
-            lastFailure = current;
-            if (retryable) retry = () => Running ? Task.FromException(new IOException("请先退出游戏。")) : Job(title, work, complete, access: access);
-        }
-        finally
-        {
-            job = null;
-            Working = false;
-            Indeterminate = false;
-            var result = title + " · " + JobDetail;
-            Jobs.Insert(0, $"{DateTime.Now:HH:mm}  {result}");
-            if (Jobs.Count > 40) Jobs.RemoveAt(Jobs.Count - 1);
-            Append(result);
-            Notify(result);
-            if (Page is Route.Tasks or Route.Login or Route.Component) Redraw();
-        }
-    }
-
-    public bool CanRetry => retry != null;
     public void Shutdown()
     {
         Lifetime.Cancel();
-        if (Connection is { } active) _ = active.StopAsync();
+        _ = Multiplayer.ShutdownAsync(Running);
         skin?.Dispose();
     }
 }

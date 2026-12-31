@@ -64,6 +64,7 @@ public sealed class TerracottaConnection : IAsyncDisposable
         // Keep the helper separate from standalone Terracotta or another launcher's active room.
         start.Environment["TEMP"] = runtime;
         start.Environment["TMP"] = runtime;
+        if (OperatingSystem.IsLinux()) start.Environment["TMPDIR"] = runtime;
         start.ArgumentList.Add("--hmcl");
         start.ArgumentList.Add(handshake);
 

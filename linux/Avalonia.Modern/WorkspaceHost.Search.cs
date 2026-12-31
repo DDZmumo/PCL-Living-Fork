@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using PCLLF.Desktop.Backend;
 
@@ -8,6 +9,65 @@ namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
+    private static string[] ProjectLoaders(Route page) => page == Route.Shader
+        ? ["全部加载器", "Iris", "OptiFine", "Canvas"]
+        : ["全部加载器", "Fabric", "Forge", "NeoForge", "Quilt"];
+
+    private string[]? browserVersions;
+    private ComboBox VersionPicker(string current, CancellationToken ct)
+    {
+        var local = vm.Versions.Select(game => game.Version).Prepend(current)
+            .Where(version => !string.IsNullOrWhiteSpace(version)).Distinct().ToArray();
+        var choices = new System.Collections.ObjectModel.ObservableCollection<string>(local.Concat(browserVersions ?? []).Distinct());
+        var field = new ComboBox
+        {
+            IsEditable = true, ItemsSource = choices, Text = current, PlaceholderText = "全部版本",
+            MaxDropDownHeight = 260, HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        Avalonia.Automation.AutomationProperties.SetName(field, "Minecraft 版本");
+        bool loading = false;
+        field.DropDownOpened += async (_, _) =>
+        {
+            if (loading || browserVersions != null || ct.IsCancellationRequested) return;
+            loading = true;
+            try
+            {
+                var versions = await Downloads.BrowseVersions(ct);
+                ct.ThrowIfCancellationRequested();
+                browserVersions = versions.Where(row => row.Channel == Channel.Stable).Select(row => row.Id).Distinct().ToArray();
+                foreach (var id in browserVersions.Except(local)) choices.Add(id);
+            }
+            catch (Exception) when (ct.IsCancellationRequested) { }
+            catch (Exception) { vm.Notify("版本列表暂不可用，可直接输入版本号。"); }
+            finally { loading = false; }
+        };
+        return field;
+    }
+
+    private void ProjectListFrame(Control bar, Control options, Control? dock = null)
+    {
+        // Keep the query, filters and selection controls outside the scrolling rows.
+        var host = documentHost;
+        host.Children.Clear();
+        host.RowDefinitions = new("Auto,Auto,*,Auto");
+        host.Children.Add(bar);
+        Grid.SetRow(options, 1);
+        host.Children.Add(options);
+        var plate = new GlassPanel { Margin = new Thickness(4), CornerRadius = new(18), IsHitTestVisible = false,
+            Edge = false, Effect = Data.VisualMode == 2 ? null : new Avalonia.Media.BlurEffect { Radius = 10 } };
+        Grid.SetRow(plate, 2);
+        host.Children.Add(plate);
+        Grid.SetRow(viewer, 2);
+        viewer.AllowAutoHide = false;
+        viewer.Margin = new Thickness(6, 4, 2, 4);
+        host.Children.Add(viewer);
+        body.Margin = new Thickness(0, 0, 2, 0);
+        body.Spacing = 0;
+        if (dock == null) return;
+        Grid.SetRow(dock, 3);
+        host.Children.Add(dock);
+    }
+
     private void SearchPage()
     {
         var page = vm.Page;
@@ -30,14 +90,13 @@ public sealed partial class WorkspaceHost
             return;
         }
 
-        var version = Edit("全部 (也可自行输入)", applied.Version);
+        var version = VersionPicker(applied.Version, ct);
         var source = Combo(["Modrinth"]);
         var categories = new[] { "" }.Concat(Catalog.Tags.Keys).ToArray();
         var type = Combo(categories.Select(k => k == "" ? "全部" : Catalog.Tags[k]),
             Catalog.Tags.GetValueOrDefault(applied.Category, "全部"));
         bool loaderFilter = page is Route.Mod or Route.Modpack or Route.Shader;
-        string[] loaders = page == Route.Shader ? ["全部", "Iris", "OptiFine", "Canvas"] : ["全部", "Fabric", "Forge", "NeoForge", "Quilt"];
-        var loader = Combo(loaders, applied.Loader);
+        var loader = Combo(ProjectLoaders(page), applied.Loader);
         var fields = new Grid { ColumnDefinitions = new(loaderFilter ? "1.4*,*,*,*" : "1.4*,*,*"), ColumnSpacing = 10 };
         void Field(string label, Control field)
         {
@@ -53,6 +112,7 @@ public sealed partial class WorkspaceHost
         Func<Task> apply = null!;
         var actions = Row(Btn("重置条件", () =>
         {
+            version.SelectedIndex = -1;
             version.Text = "";
             type.SelectedIndex = loader.SelectedIndex = 0;
             query.Text = "";
@@ -61,8 +121,9 @@ public sealed partial class WorkspaceHost
         if (page == Route.Modpack)
             actions.Children.Insert(0, AsyncBtn("安装已有整合包", async () =>
             {
-                if (await Pick("选择整合包", "*.mrpack") is { } path)
-                    await ImportPack(vm.Root, Path.GetFileNameWithoutExtension(path), path);
+                var root = vm.Root;
+                if (await Pick("选择 Modrinth 整合包", "*.mrpack", "*.zip") is { } path)
+                    await ImportPack(root, Path.GetFileNameWithoutExtension(path), path);
             }));
         var options = Card(fields, actions);
         options.ClipToBounds = true;
@@ -86,27 +147,17 @@ public sealed partial class WorkspaceHost
         filters.Height = 32;
         var bar = SearchBar(query, () => apply(), filters);
         bar.Margin = new Thickness(0, 0, 0, 18);
-        Enter(version, () => apply());
+        version.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || version.IsDropDownOpen) return;
+            e.Handled = true;
+            _ = Guard(apply);
+        };
 
-        // Only the results and their pagination scroll. The search and filter area stays above the frosted list.
         var host = documentHost;
         var list = viewer;
         var results = body;
-        host.Children.Clear();
-        host.RowDefinitions = new("Auto,Auto,*");
-        host.Children.Add(bar);
-        Grid.SetRow(options, 1);
-        host.Children.Add(options);
-        var plate = new GlassPanel { Margin = new Thickness(4), CornerRadius = new(18), IsHitTestVisible = false,
-            Edge = false, Effect = Data.VisualMode == 2 ? null : new Avalonia.Media.BlurEffect { Radius = 10 } };
-        Grid.SetRow(plate, 2);
-        host.Children.Add(plate);
-        Grid.SetRow(list, 2);
-        list.AllowAutoHide = false;
-        list.Margin = new Thickness(6, 4, 2, 4);
-        host.Children.Add(list);
-        results.Margin = new Thickness(0, 0, 2, 0);
-        results.Spacing = 0;
+        ProjectListFrame(bar, options);
 
         var sorting = Combo(["相关性", "下载量", "关注数", "最新发布", "最近更新"]);
         sorting.SelectedIndex = applied.Order;
@@ -145,6 +196,7 @@ public sealed partial class WorkspaceHost
 
         async Task Search(ProjectSearch search, bool reuse = false)
         {
+            if (ct.IsCancellationRequested) return;
             running?.Cancel();
             running?.Dispose();
             var request = CancellationTokenSource.CreateLinkedTokenSource(ct);

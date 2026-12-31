@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Data;
 using Avalonia.Layout;
-using Avalonia.Media.Imaging;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 
@@ -26,15 +24,34 @@ public sealed partial class WorkspaceHost
             var visibility = Choice(["游戏启动后隐藏，游戏退出后自动关闭", "游戏启动后隐藏，游戏退出后重新打开",
                 "游戏启动后最小化", "游戏启动后仍保持不变"], (Data.Visibility ?? (Data.Minimize ? 3 : 4)) - 1, i => Data.Visibility = i + 1);
             var priority = Choice(["高（优先保证游戏运行）", "中（平衡）", "低（优先保证其他程序运行）"], Data.Priority, v => Data.Priority = v);
-            var size = Row();
-            foreach (var field in new[] { SettingField("宽", Data.WindowWidth.ToString(), v => { if (int.TryParse(v, out int w) && w is > 0 and <= 99999) Data.WindowWidth = w; }),
-                         SettingField("高", Data.WindowHeight.ToString(), v => { if (int.TryParse(v, out int h) && h is > 0 and <= 99999) Data.WindowHeight = h; }) })
+            TextBox Dimension(string name, Func<int> current, Action<int> set)
             {
-                field.Width = 74;
+                var field = Edit(name, current().ToString());
+                Avalonia.Automation.AutomationProperties.SetName(field, name);
                 field.MaxLength = 5;
-                if (size.Children.Count > 0) size.Children.Add(Text("×"));
-                size.Children.Add(field);
+                void Commit()
+                {
+                    if (!int.TryParse(field.Text, out int pixels) || pixels is <= 0 or > 99999)
+                        vm.Notify("窗口尺寸必须为 1 到 99999 的整数。");
+                    else if (pixels != current())
+                    {
+                        int previous = current();
+                        set(pixels);
+                        if (!vm.TrySave()) set(previous);
+                    }
+                    field.Text = current().ToString();
+                }
+                field.LostFocus += (_, _) => Commit();
+                Enter(field, () => { Commit(); return Task.CompletedTask; });
+                return field;
             }
+            var size = new Grid { ColumnDefinitions = new("*,Auto,*"), ColumnSpacing = 5 };
+            var width = Dimension("宽", () => Data.WindowWidth, w => Data.WindowWidth = w);
+            var height = Dimension("高", () => Data.WindowHeight, h => Data.WindowHeight = h);
+            var times = Text("×");
+            Grid.SetColumn(times, 1);
+            Grid.SetColumn(height, 2);
+            size.Children.AddRange([width, times, height]);
             var custom = Setting("自定义尺寸", "游戏窗口的宽与高，单位为像素。", size);
             custom.IsVisible = !Data.Fullscreen && Data.WindowMode == 3;
             var mode = Choice(["全屏", "默认", "与启动器尺寸一致", "自定义尺寸"], Data.Fullscreen ? 0 : Data.WindowMode,
@@ -50,66 +67,118 @@ public sealed partial class WorkspaceHost
         }
         else
         {
-            Add(SectionBox("启动选项", Setting("显示模式", "仅对此实例生效。",
-                Choice(["跟随全局", "全屏", "窗口"], local.Fullscreen switch { true => 1, false => 2, _ => 0 },
-                    v => local.Fullscreen = v switch { 1 => true, 2 => false, _ => null }))));
+            Add(SectionBox("个人游戏设置", Setting("个人设置同步", "关闭后，此版本保留自己的按键、鼠标、视野和字幕等设置。", PersonalPolicy(local))));
+            var title = SettingField("跟随全局设置", local.WindowTitle, value => local.WindowTitle = value);
+            title.IsEnabled = DesktopTarget.Current.SupportsGameTitle;
+            ToolTip.SetTip(title, DesktopTarget.Current.TitleHelp);
+            Add(SectionBox("启动选项",
+                GameDirectorySection(vm.Selected!),
+                Setting("游戏窗口标题", "留空则不修改。可以使用替换标记，详见“更多 → 帮助”。", title),
+                Setting("自定义信息", "显示在游戏主界面左下角和 F3 界面。Minecraft 26.1 起不再支持。",
+                    SettingField("跟随全局设置", local.Information, value => local.Information = value))));
         }
 
-        var memory = new Slider { Minimum = 512, Maximum = 32768, TickFrequency = 256, IsSnapToTickEnabled = true,
-            Value = local is { Memory: > 0 } ? local.Memory : Data.Memory };
-        var amount = Text($"{memory.Value / 1024:0.##} GB", 13, true);
-        var manual = Setting("自定义内存", "仅在分配方式为“自定义”时生效。", Pair(memory, amount));
-        void SaveMemory()
+        Add(MemorySettings(local));
+        if (local == null)
         {
-            if (!manual.IsEnabled) return;
-            if (local != null) local.Memory = (int)memory.Value;
-            else Data.Memory = (int)memory.Value;
+            var dependencies = Setting("自动补全依赖", "通过 Modrinth 文件哈希查询并安装必需的依赖。", Toggle("自动补全依赖", vm.AutoFill, v => vm.AutoFill = v));
+            dependencies.IsVisible = vm.CheckMods;
+            Add(SectionBox("启动前检查",
+                Setting("检查模组依赖", "启动前检查 Fabric 模组的依赖情况。", Toggle("检查模组依赖", vm.CheckMods, v => { vm.CheckMods = v; dependencies.IsVisible = v; })),
+                dependencies, Setting("强制结束游戏前确认", "避免丢失未保存的游戏进度。", Toggle("强制结束游戏前确认", Data.ConfirmStop, v => Data.ConfirmStop = v))));
         }
-        var method = Choice(local == null ? ["自动", "自定义"] : ["跟随全局", "自定义"],
-            (local == null ? Data.AutomaticMemory : local.Memory == 0) ? 0 : 1, index =>
-            {
-                manual.IsEnabled = index == 1;
-                if (local == null) Data.AutomaticMemory = index == 0;
-                else if (index == 0) local.Memory = 0;
-                SaveMemory();
-            });
-        manual.IsEnabled = method.SelectedIndex == 1;
-        memory.ValueChanged += (_, _) => { amount.Text = $"{memory.Value / 1024:0.##} GB"; SaveMemory(); };
-        memory.PointerCaptureLost += (_, _) => vm.Save();
-        memory.LostFocus += (_, _) => vm.Save();
-        Add(SectionBox("内存分配", Setting("分配方式", "自动配置会根据系统剩余内存和游戏需要分配。", method), manual));
-        if (local != null) return;
-        var dependencies = Setting("自动补全依赖", "通过 Modrinth 文件哈希查询并安装必需的依赖。", Toggle("自动补全依赖", vm.AutoFill, v => vm.AutoFill = v));
-        dependencies.IsVisible = vm.CheckMods;
-        Add(SectionBox("启动前检查",
-            Setting("检查模组依赖", "启动前检查 Fabric 模组的依赖情况。", Toggle("检查模组依赖", vm.CheckMods, v => { vm.CheckMods = v; dependencies.IsVisible = v; })),
-            dependencies, Setting("强制结束游戏前确认", "避免丢失未保存的游戏进度。", Toggle("强制结束游戏前确认", Data.ConfirmStop, v => Data.ConfirmStop = v))));
+        if (local != null) Add(InstanceServerSettings(local));
+        Add(AdvancedSettings(local));
+        if (local != null && !vm.IsPageHidden(Route.Launch))
+        {
+            var jump = Nav("全局设置", Route.Launch);
+            jump.HorizontalAlignment = HorizontalAlignment.Center;
+            jump.Content = Row(Text("全局设置"), Glyph("M4,12 H20 M14,6 L20,12 14,18"));
+            Add(Stack(jump));
+        }
+        else if (local == null && vm.CanConfigure && !vm.IsFeatureHidden("UiHiddenFunctionSelect"))
+            Add(Nav("版本独立设置", Route.GameOptions));
     }
+
+    private static readonly StringComparer JavaPaths = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private JavaRuntime? importedInstanceJava;
 
     private void JavaPage(GameSettings? local)
     {
-        int expected = vm.Selected?.Java ?? 17;
-        string path = string.IsNullOrEmpty(local?.Java) ? vm.JavaPath : local.Java;
-        async Task Choose(string selected)
+        if (local != null)
         {
-            var runtime = await new JavaDiscovery().ProbeAsync(selected, Token);
-            if (!runtime.Supports(expected)) throw new IOException($"检测到 Java {runtime.Major} {runtime.Arch}，此实例需要 Java {expected} {DesktopTarget.Current.JavaArch}。");
-            if (local == null) vm.PrioritizeJava(vm.Runtimes.Where(j => j.Path != runtime.Path).Prepend(runtime).ToArray());
-            else local.Java = selected;
-            vm.Save();
-            vm.ShowMessage = false;
-            vm.Redraw();
-            vm.Notify($"已选择 Java {expected} {DesktopTarget.Current.JavaArch}。");
+            if (vm.Selected is { HasDataDirectory: true } game) InstanceJavaPage(game, local);
+            else Add(Nav("选择实例", Route.Instances));
+            return;
         }
         var ct = Token;
+        var instance = vm.Selected;
+        int expected = vm.Selected?.Java ?? 17;
+        string path = string.IsNullOrEmpty(local?.Java) ? vm.JavaPath : local.Java;
+        long choiceRevision = 0;
+        bool probing = false;
+        async Task Choose(string selected)
+        {
+            ct.ThrowIfCancellationRequested();
+            long revision = ++choiceRevision;
+            probing = false;
+            if (OperatingSystem.IsWindows() && (selected.StartsWith(@"\\") || selected.StartsWith("//")))
+                throw new IOException("请选择本机 Java。");
+            JavaRuntime runtime;
+            probing = true;
+            try { runtime = await new JavaDiscovery().ProbeAsync(selected, ct); }
+            catch (Exception) when (revision != choiceRevision || ct.IsCancellationRequested) { return; }
+            finally { if (revision == choiceRevision) probing = false; }
+            if (revision != choiceRevision) return;
+            ct.ThrowIfCancellationRequested();
+            if (!DesktopTarget.Current.MatchesArchitecture(runtime.Arch))
+                throw new IOException($"此平台需要 {DesktopTarget.Current.JavaArch} Java，检测到 {runtime.Arch}。");
+            if (local == null)
+            {
+                // An imported runtime for another Minecraft version still belongs in the global list.
+                var next = vm.Runtimes.Where(j => !JavaPaths.Equals(j.Path, runtime.Path)).Prepend(runtime).ToArray();
+                if (!vm.PrioritizeJava(next)) return;
+            }
+            else
+            {
+                if (!ReferenceEquals(instance, vm.Selected)) return;
+                if (!runtime.Supports(expected)) throw new IOException($"检测到 Java {runtime.Major}，此实例需要 Java {expected}。");
+                var previous = local.Java;
+                local.Java = runtime.Path;
+                if (!vm.TrySave()) { local.Java = previous; return; }
+                importedInstanceJava = runtime;
+            }
+            if (runtime.Supports(expected)) vm.ShowMessage = false;
+            vm.Redraw();
+            vm.Notify(local != null ? $"此实例已选择 Java {expected}。" : runtime.Supports(expected) ?
+                $"已将 Java {runtime.Major} 设为首选。" : $"已添加 Java {runtime.Major}。当前实例仍需要 Java {expected}。");
+        }
         viewer.AllowAutoHide = false;
         body.Margin = new Thickness(0, 0, 2, 4);
         body.Spacing = 14;
-        var runtimes = vm.Runtimes.OrderByDescending(j => j.Major).ToList();
-        if (vm.SelectedJava is { } external && runtimes.All(j => j.Path != external.Path)) runtimes.Add(external);
+        var runtimes = vm.Runtimes.DistinctBy(j => j.Path, JavaPaths).ToList();
+        // The settings page can open before the first discovery has finished.
+        // Wait until ResolveJava has also run before rendering the selected card.
+        if (runtimes.Count == 0)
+        {
+            var owner = vm;
+            void OnDiscovery(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+            {
+                if (e.PropertyName != nameof(Workbench.Runtimes) || owner.Runtimes.Count == 0) return;
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!ct.IsCancellationRequested && !probing) owner.Redraw(); });
+            }
+            owner.PropertyChanged += OnDiscovery;
+            ct.Register(() => owner.PropertyChanged -= OnDiscovery);
+        }
+        if (vm.SelectedJava is { } external && runtimes.All(j => !JavaPaths.Equals(j.Path, external.Path))) runtimes.Add(external);
+        if (importedInstanceJava is { } cached && JavaPaths.Equals(local?.Java, cached.Path) &&
+            runtimes.All(j => !JavaPaths.Equals(j.Path, cached.Path)) && File.Exists(cached.Path)) runtimes.Add(cached);
+        var chosen = runtimes.FirstOrDefault(j => JavaPaths.Equals(j.Path, path));
+        var kind = runtimes.ToDictionary(j => j.Path, j => WorkspaceData.IsJdk(j) ? "JDK" : "JRE", JavaPaths);
         string title = runtimes.Count == 0 ? "尚未找到 Java" : $"已找到 {runtimes.Count} 个 Java";
         var chips = new WrapPanel();
-        foreach (var group in runtimes.GroupBy(j => j.Major))
+        foreach (var group in runtimes.GroupBy(j => j.Major).OrderByDescending(g => g.Key))
         {
             var tag = Chip($"Java {group.Key} × {group.Count()}", 12, chips.Children.Count == 0);
             tag.Margin = new Thickness(0, 0, 6, 0);
@@ -125,22 +194,52 @@ public sealed partial class WorkspaceHost
             if (await Pick("选择 bin/" + java, java) is { } file) await Choose(file);
         }
 
-        var preferred = JavaPriority(local, Choose, Import);
+        Action? reordered = null;
+        var preferred = JavaPriority(local, runtimes, Choose, Import, () => reordered?.Invoke());
         var arrow = Glyph("M2,5 L10,13 18,5");
         arrow.Width = arrow.Height = 10;
-        preferred.Content = Pair(SingleLine(local is { Java: "" } ? "跟随全局设置" :
-            runtimes.Count == 0 ? "未找到 Java，点击以导入已有的 Java" : $"共有 {runtimes.Count} 个 Java …", 13), arrow);
+        var preferredLabel = SingleLine(local is { Java: "" } ? "跟随全局设置" :
+            chosen != null ? $"{JavaGraphics.VendorOf(chosen.Vendor).Name}  {chosen.Version}" :
+            local != null ? File.Exists(local.Java) ? "已手动指定 Java" : "指定路径不可用，点击重新选择" :
+            runtimes.Count == 0 ? "未找到 Java，点击以导入已有的 Java" : $"共有 {runtimes.Count} 个 Java …", 13);
+        preferred.Content = Pair(preferredLabel, arrow);
         preferred.HorizontalAlignment = preferred.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         ToolTip.SetTip(preferred, path);
-        var label = Stack(Text("启动优先级", 15, true), Hint("自动选择优先用兼容的 64 位 Java，同位数的运行时可在下拉列表中调整顺序。"));
+        var label = Stack(Text(local == null ? "启动优先级" : "实例 Java", 15, true),
+            Hint(local == null ? "自动选择第一个兼容的运行时。可在下拉列表中调整顺序。" :
+                $"此实例需要 Java {expected} {DesktopTarget.Current.JavaArch}，选择仅对当前实例生效。"));
         label.Spacing = 5;
-        var line = Pair(preferred, Symbol(ReloadIcon, "搜索 Java", Refresh));
+        Button scan = null!, refresh = null!;
+        var import = AsyncBtn("导入", Import);
+        var scanStatus = Hint("正在搜索本机 Java……");
+        scanStatus.IsVisible = false;
+        async Task Rescan()
+        {
+            if (scanStatus.IsVisible) return;
+            long revision = ++choiceRevision;
+            probing = false;
+            scanStatus.IsVisible = true;
+            scan.IsEnabled = refresh.IsEnabled = import.IsEnabled = preferred.IsEnabled = false;
+            try
+            {
+                await vm.DetectAsync();
+                if (revision == choiceRevision && !ct.IsCancellationRequested) vm.Redraw();
+            }
+            finally
+            {
+                scanStatus.IsVisible = false;
+                scan.IsEnabled = refresh.IsEnabled = import.IsEnabled = preferred.IsEnabled = true;
+            }
+        }
+        scan = Symbol(ReloadIcon, "搜索 Java", () => _ = Guard(Rescan));
+        refresh = AsyncBtn("刷新", Rescan);
+        var line = Pair(preferred, scan);
         line.ColumnSpacing = 5;
         var priority = Pair(label, line);
         priority.MinHeight = 76;
         priority.ColumnDefinitions[0].Width = new GridLength(3, GridUnitType.Star);
         priority.ColumnDefinitions[1].Width = new GridLength(5, GridUnitType.Star);
-        Add(new GlassPanel { Padding = new Thickness(21, 15), Child = priority });
+        Add(new GlassPanel { Padding = new Thickness(21, 15), Child = Stack(priority, scanStatus) });
         var query = Edit("筛选本机 Java 的版本、发行版、架构或路径");
         var results = Stack();
         var count = Hint("");
@@ -158,19 +257,23 @@ public sealed partial class WorkspaceHost
             request = checkToken;
             check.Content = "取消检查";
             summaryLabel.Text = "正在检查更新…";
-            updates.Clear();
-            int checkedCount = 0;
             try
             {
-                foreach (var runtime in visible)
+                updates.Clear();
+                Filter();
+                var snapshot = visible;
+                var found = new Dictionary<string, string>(JavaPaths);
+                int checkedCount = 0;
+                foreach (var runtime in snapshot)
                 {
+                    checkToken.Token.ThrowIfCancellationRequested();
                     var vendor = JavaGraphics.VendorOf(runtime.Vendor);
                     try
                     {
                         var latest = await JavaUpdates.Latest(runtime, vendor.Key, checkToken.Token);
                         if (latest == null || JavaUpdates.ParseVersion(runtime.Version) is not { } current || latest.Major != current.Major) continue;
                         checkedCount++;
-                        if (latest > current) updates[runtime.Path] = "可更新至 " + latest.ToString(latest.Revision == 0 ? 3 : 4);
+                        if (latest > current) found[runtime.Path] = "可更新至 " + latest.ToString(latest.Revision == 0 ? 3 : 4);
                     }
                     catch (Exception ex) when (ex is IOException or HttpRequestException or Newtonsoft.Json.JsonException or TaskCanceledException)
                     {
@@ -178,8 +281,9 @@ public sealed partial class WorkspaceHost
                     }
                 }
                 checkToken.Token.ThrowIfCancellationRequested();
+                updates = found;
                 summaryLabel.Text = checkedCount == 0 ? "没有可用的更新信息。" :
-                    $"已检查 {checkedCount} / {visible.Length} 个 Java，{updates.Count} 个可更新。";
+                    $"已检查 {checkedCount} / {snapshot.Length} 个 Java，{updates.Count} 个可更新。";
                 Filter();
             }
             catch (OperationCanceledException) { summaryLabel.Text = defaultSummary; }
@@ -191,7 +295,7 @@ public sealed partial class WorkspaceHost
             var words = (query.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             var matches = runtimes.Where(j =>
             {
-                string context = $"{j.Version} {j.Vendor} {JavaGraphics.VendorOf(j.Vendor).Name} {j.Machine} {j.Arch} {JavaGraphics.ArchitectureLabel(j.Arch)} {j.Path}";
+                string context = $"Java {j.Major} {kind[j.Path]} {j.Version} {j.Vendor} {JavaGraphics.VendorOf(j.Vendor).Name} {j.Machine} {j.Arch} {JavaGraphics.ArchitectureLabel(j.Arch)} {j.Path}";
                 return words.All(word => context.Contains(word, StringComparison.OrdinalIgnoreCase));
             }).ToList();
             visible = matches.ToArray();
@@ -212,9 +316,13 @@ public sealed partial class WorkspaceHost
                     var folder = Path.GetDirectoryName(runtime.Path)!;
                     var name = SingleLine(vendor.Name + "   " + runtime.Version, 14.5, true);
                     var tags = new WrapPanel();
-                    foreach (var part in new[] { File.Exists(Path.Combine(folder, "javac")) ? "JDK" : "JRE",
-                        JavaGraphics.ArchitectureLabel(runtime.Arch), runtime.Machine.Contains("OpenJDK") ? "HotSpot" : runtime.Machine,
-                        runtime.Path == path ? "使用中" : "" }.Where(v => v != ""))
+                    bool compatible = runtime.Supports(expected);
+                    bool canChoose = local == null ? DesktopTarget.Current.MatchesArchitecture(runtime.Arch) : compatible;
+                    bool current = JavaPaths.Equals(path, runtime.Path) && compatible;
+                    string machine = runtime.Machine.Contains("OpenJ9", StringComparison.OrdinalIgnoreCase) ? "OpenJ9" :
+                        runtime.Machine.Contains("OpenJDK") ? "HotSpot" : runtime.Machine;
+                    foreach (var part in new[] { kind[runtime.Path], JavaGraphics.ArchitectureLabel(runtime.Arch), machine,
+                        current ? "使用中" : !canChoose ? "不兼容" : compatible ? "兼容" : "" }.Where(v => v != ""))
                     {
                         var chip = Chip(part, 11.5, part == "使用中");
                         chip.Margin = new Thickness(0, 0, 6, 0);
@@ -226,18 +334,39 @@ public sealed partial class WorkspaceHost
                     var labels = Stack(updates.TryGetValue(runtime.Path, out var note) ? Pair(name, Chip(note, 12, true)) : name, tags, pathText);
                     labels.Spacing = 5;
                     labels.Margin = new Thickness(0, 10);
-                    var row = Pair(Leading(logo, labels, 16), Symbol(Icon(Route.Instances), "打开 Java 所在文件夹", () => Open(folder)));
+                    var select = AsyncBtn(local == null ? "首选" : "选择", () => Choose(runtime.Path));
+                    select.IsEnabled = canChoose && (!current || local is { Java: "" });
+                    ToolTip.SetTip(select, canChoose ? local == null ? "提高在同版本 Java 中的优先级" : "仅对此实例生效。" :
+                        $"需要 Java {expected} {DesktopTarget.Current.JavaArch}。");
+                    var open = Symbol(Icon(Route.Instances), "打开 Java 所在文件夹", () => DesktopPaths.OpenFolder(folder));
+                    var row = Pair(Leading(logo, labels, 16), Row(select, open));
                     row.MinHeight = 72;
                     rows.Children.Add(row);
                 }
                 results.Children.Add(new GlassPanel { Child = rows, Padding = new Thickness(21, 16) });
             }
-            if (results.Children.Count == 0) results.Children.Add(Hint("没有符合筛选条件的 Java。"));
+            if (results.Children.Count == 0) results.Children.Add(Hint(runtimes.Count == 0 ?
+                "尚未找到 Java，可以刷新搜索或手动导入。" : "没有符合筛选条件的 Java。"));
         }
         query.TextChanged += (_, _) => { request?.Cancel(); updates.Clear(); summaryLabel.Text = defaultSummary; Filter(); };
+        reordered = () =>
+        {
+            choiceRevision++;
+            probing = false;
+            path = vm.JavaPath;
+            chosen = vm.SelectedJava;
+            if (chosen != null) preferredLabel.Text = $"{JavaGraphics.VendorOf(chosen.Vendor).Name}  {chosen.Version}";
+            ToolTip.SetTip(preferred, path);
+            Filter();
+        };
         Filter();
-        var actions = Row(Btn("刷新", Refresh), AsyncBtn("导入", Import),
-            Btn("下载 Java", () => Visit($"https://adoptium.net/temurin/releases/?os={DesktopTarget.Current.JavaOS}&arch={DesktopTarget.Current.JavaArch}&version={expected}")));
+        var downloads = new StackPanel { IsVisible = false };
+        var actions = Row(refresh, import, Btn("下载 Java", () =>
+        {
+            if (downloads.Children.Count == 0) downloads.Children.Add(JavaDownloadSettings(expected));
+            downloads.IsVisible = !downloads.IsVisible;
+            if (downloads.IsVisible) Avalonia.Threading.Dispatcher.UIThread.Post(() => downloads.BringIntoView());
+        }));
         actions.Spacing = 8;
         foreach (var button in actions.Children) button.MinWidth = 88;
         actions.Children[2].Classes.Add("emphasis");
@@ -252,7 +381,7 @@ public sealed partial class WorkspaceHost
             count.IsVisible = !compact;
         };
         results.Spacing = 14;
-        Add(card, results);
+        Add(card, downloads, results);
         var input = Edit(DesktopTarget.Current.JavaPathHint, path);
         Task Apply() => Choose(input.Text?.Trim() ?? "");
         Enter(input, Apply);
@@ -261,29 +390,30 @@ public sealed partial class WorkspaceHost
 
     private void SyncPage(Instance? destination = null)
     {
-        if (destination != null && (!destination.HasDataDirectory || !File.Exists(Path.Combine(destination.Data, "options.txt"))))
-        {
-            Add(Card(Caption("基础设置同步", "请先启动一次此实例并在游戏内保存设置。"), Nav("游戏设置同步", Route.Sync)));
-            return;
-        }
+        PersonalOptionsPage(destination);
+        if (destination != null) return;
         var games = vm.Versions.Where(g => g.HasDataDirectory && File.Exists(Path.Combine(g.Data, "options.txt")))
-            .OrderByDescending(g => g == destination).DistinctBy(g => g.Data).ToArray();
+            .DistinctBy(g => g.Data, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
         var names = games.Select(g => g.Id).ToArray();
-        var from = Combo(names, destination == null ? vm.Selected?.Id : names.FirstOrDefault(n => n != destination.Id));
-        var to = Combo(names, destination?.Id ?? names.FirstOrDefault(n => n != (string?)from.SelectedItem));
-        to.IsEnabled = destination == null;
+        var from = Combo(names, vm.Selected?.Id);
+        var to = Combo(names, names.FirstOrDefault(n => n != (string?)from.SelectedItem));
+        var token = Token;
         var sync = AsyncBtn("立即同步", async () =>
         {
             RequireIdle();
+            if (from.SelectedIndex < 0 || to.SelectedIndex < 0) throw new IOException("请选择来源与目标实例。");
             var source = games[from.SelectedIndex];
             var target = games[to.SelectedIndex];
             if (source == target) throw new IOException("请选择不同的实例。");
             if (!await vm.Confirm("游戏设置同步", $"将 {source.Id} 的基础设置同步到 {target.Id}？目标的 options.txt 会保留一份备份。")) return;
+            token.ThrowIfCancellationRequested();
+            if (!vm.Versions.Any(g => ReferenceEquals(g, source)) || !vm.Versions.Any(g => ReferenceEquals(g, target)))
+                throw new IOException("实例已更改，请重新选择。");
             RequireIdle();
             vm.Notify($"已同步 {GameFiles.SyncPersonal(source, target)} 项设置。");
         }, true);
         sync.IsEnabled = games.Length >= 2;
-        Add(SectionBox(destination == null ? "游戏设置同步" : "基础设置同步",
+        Add(SectionBox("在两个实例间手动同步",
             Setting("来源实例", "从此实例读取按键、鼠标、视野、自动跳跃和字幕设置。", from),
             Setting("目标实例", "只更新目标版本已有的设置，保留画质和资源包配置。", to)),
             Card(Pair(Hint(games.Length < 2 ? "需要两个有独立 options.txt 的游戏目录。请先运行游戏并保存设置。" : "同步前请退出游戏。"), sync)));
@@ -296,114 +426,14 @@ public sealed partial class WorkspaceHost
             case Route.Launch: LaunchSettings(null); break;
             case Route.Java: JavaPage(null); break;
             case Route.Sync: SyncPage(); break;
-            case Route.Appearance:
-                var shade = new Slider { Minimum = 35, Maximum = 100, Value = vm.PanelOpacity * 100 };
-                shade.ValueChanged += (_, _) => vm.PanelOpacity = Data.Opacity = shade.Value / 100;
-                shade.PointerCaptureLost += (_, _) => vm.Save();
-                shade.LostFocus += (_, _) => vm.Save();
-                var expanded = Toggle("展开导航栏", vm.Expanded, v => vm.Expanded = v);
-                expanded.Bind(Avalonia.Controls.Primitives.ToggleButton.IsCheckedProperty,
-                    new ReflectionBinding(nameof(vm.Expanded)) { Mode = BindingMode.TwoWay });
-                var preview = new Grid { ColumnDefinitions = new("18,55,90"), ColumnSpacing = 6,
-                    HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8) };
-                for (int i = 0; i < 3; i++)
-                {
-                    var mini = Stack();
-                    mini.Spacing = 5;
-                    for (int j = 0; j < (i == 0 ? 6 : 3); j++)
-                    {
-                        var line = Surface(new Border { Height = i == 0 ? 7 : j == 0 ? 19 : 24 },
-                            j == 1 ? "Picked" : "Hover", 4, false);
-                        mini.Children.Add(line);
-                    }
-                    var plate = Surface(mini, "Picked", 5, false);
-                    plate.Padding = new Thickness(4);
-                    Grid.SetColumn(plate, i); preview.Children.Add(plate);
-                }
-                var mode = Surface(Stack(preview, Row(Text("现代工作台", 14, true), Hint("正在使用")), Hint("窄导航栏、磨砂面板与分栏布局")));
-                mode.Padding = new Thickness(16);
-                mode.Bind(Border.BorderBrushProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Ink"));
-                var look = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 8 };
-                string[] modes = ["极致视觉", "均衡模式", "性能模式"];
-                for (int i = 0; i < modes.Length; i++)
-                {
-                    int choice = i;
-                    var item = Btn(modes[i], () => {
-                        Data.VisualMode = choice; Data.Motion = choice != 2;
-                        vm.Save(); vm.Redraw();
-                    }, i == Data.VisualMode);
-                    item.HorizontalAlignment = HorizontalAlignment.Stretch;
-                    item.Height = 40;
-                    Grid.SetColumn(item, i);
-                    look.Children.Add(item);
-                }
-                var themes = Choice(["浅色", "深色"], vm.Dark ? 1 : 0, i =>
-                    { if (vm.Dark != (i == 1)) vm.ThemeCommand.Execute(null); });
-                themes.Bind(ComboBox.SelectedIndexProperty, new ReflectionBinding(nameof(vm.Dark))
-                {
-                    Mode = BindingMode.OneWay, Converter = new Avalonia.Data.Converters.FuncValueConverter<bool, int>(v => v ? 1 : 0)
-                });
-                var effects = Stack(Badge("视觉效果"), Card(look, Hint(Data.VisualMode switch
-                {
-                    0 => "保留磨砂、切页和列表动效，显示完整的玻璃材质。",
-                    2 => "关闭切页和列表动效，改用纯色面板，降低图形开销。",
-                    _ => "保留磨砂、切页和列表动效。推荐日常使用。"
-                })));
-                Add(Stack(Badge("界面样式"), Card(mode)), effects,
-                    SectionBox("基础", Setting("外观主题", "启动器使用浅色或深色界面。", themes),
-                        Setting("展开导航栏", "同时显示图标和页面名称。", expanded),
-                        Setting("页面切换动画", "控制页面、列表与面板的过渡。", Toggle("页面切换动画", Data.Motion, v => Data.Motion = v)),
-                        Setting("启动面板不透明度", "调整启动卡片的底色。", shade)),
-                    Card(Caption("启动页背景", vm.BackgroundPath ?? "默认日夜背景"),
-                        Row(AsyncBtn("选择图片", async () =>
-                        {
-                            if (await Pick("选择背景", "*.png", "*.jpg", "*.jpeg", "*.webp") is not { } path) return;
-                            using var test = new Bitmap(path);
-                            Data.Wallpaper = path;
-                            vm.ApplyGamePreferences();
-                            vm.Save();
-                            vm.Redraw();
-                        }), Btn("恢复默认", () => { Data.Wallpaper = ""; vm.ApplyGamePreferences(); vm.Save(); vm.Redraw(); })),
-                        Hint("支持 PNG、JPEG 和 WebP。")));
-                break;
-            case Route.DownloadSettings:
-                var workers = new Slider { Minimum = 1, Maximum = 12, TickFrequency = 1, IsSnapToTickEnabled = true, Value = Data.Parallelism };
-                var count = Text(Data.Parallelism.ToString());
-                workers.ValueChanged += (_, _) => { Data.Parallelism = (int)workers.Value; count.Text = Data.Parallelism.ToString(); };
-                workers.PointerCaptureLost += (_, _) => vm.Save();
-                workers.LostFocus += (_, _) => vm.Save();
-                Add(SectionBox("下载",
-                    Setting("文件下载源", "下载游戏文件时使用的服务器。", Text("Minecraft 官方源")),
-                    Setting("版本列表源", "获取可安装的游戏版本时使用的服务器。", Text("Minecraft 官方源")),
-                    Setting("最大线程数", "线程越多下载越快，但过高会让下载时卡顿。", Pair(workers, count)),
-                    Setting("下载目标文件夹", vm.Root, Nav("文件夹列表", Route.Instances))),
-                    SectionBox("社区资源", Setting("资源来源", "浏览、安装和收藏社区资源。", Nav("Modrinth", Route.Mod)),
-                        Setting("任务管理", "查看下载进度和历史记录。", Nav("任务管理", Route.Tasks))));
-                break;
-            case Route.BackupSettings:
-                Add(Card(Caption("游戏存档", "在存档页按世界创建还原点，还原后可在游戏中选择副本。"),
-                    Row(Nav("管理存档", Route.Saves), Nav("还原点", Route.Backups))),
-                    Card(Caption("启动器配置", DesktopPaths.Config),
-                        Row(AsyncBtn("备份设置", () => vm.Job("备份设置", (_, ct) =>
-                            LibraryFiles.Backup(DesktopPaths.Config, Path.Combine(DesktopPaths.Data, "exports"), ct))),
-                            Btn("打开备份目录", () => Open(Path.Combine(DesktopPaths.Data, "exports"))))));
-                break;
+            case Route.Appearance: AppearancePage(); break;
+            case Route.DownloadSettings: DownloadSettingsPage(); break;
+            case Route.BackupSettings: BackupSettingsPage(); break;
             case Route.System:
-                Add(SectionBox("启动器", Setting("缓存文件夹", DesktopPaths.Cache, Btn("打开文件夹", () => Open(DesktopPaths.Cache))),
-                    Setting("设置文件", "导出当前设置以便备份或迁移。", Nav("备份与还原", Route.BackupSettings))),
-                    Card(Caption("桌面会话", DesktopTarget.Current.Session),
-                    Hint(System.Runtime.InteropServices.RuntimeInformation.OSDescription)),
-                    Card(Caption("启动器目录", DesktopPaths.Data),
-                        Row(Btn("配置", () => Open(DesktopPaths.Config)), Btn("数据", () => Open(DesktopPaths.Data)),
-                            Btn("缓存", () => Open(DesktopPaths.Cache)))),
-                    Nav("应用日志", Route.Logs));
+                SystemSettings();
                 break;
             case Route.Experiments:
-                Add(SectionBox("启动性能", Setting("启动性能分析", "在启动日志中记录从点击启动到创建游戏进程的用时。",
-                    Toggle("启动性能分析", Data.Timing, v => Data.Timing = v))));
-                if (DesktopTarget.Current.Linux)
-                    Add(Card(Caption("原生 Wayland", "在 Wayland 会话中以 --wayland 参数启动进行验证。默认使用 X11 或 XWayland。")),
-                        Card(Caption("软件渲染", "在 X11 下用 --software 参数启动，适合虚拟机或图形加速不可用的环境。")));
+                ExperimentalSettings();
                 break;
             case Route.Language:
                 var sample = Stack();
@@ -444,6 +474,7 @@ public sealed partial class WorkspaceHost
             case Route.Tools: ToolboxPage(); break;
             case Route.Schematics or Route.Worlds:
                 if (vm.Selected is { } game) FilesPage(game);
+                else if (vm.Page == Route.Worlds) Add(AsyncBtn("种子地图", ShowSeedAsync, true), Nav("选择游戏实例", Route.Instances));
                 else Add(Nav("选择游戏实例", Route.Instances));
                 break;
             case Route.Help: HelpPage(); break;

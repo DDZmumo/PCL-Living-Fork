@@ -139,16 +139,18 @@ public sealed partial class WorkspaceHost
     }
 
     private (Route Page, Vector Offset)? projectPosition;
-    private Grid ProjectRow(Favorite item, CancellationToken ct, bool showVersion, bool showLoader, bool saved = false, bool header = false)
+    private Grid ProjectRow(Favorite item, CancellationToken ct, bool showVersion, bool showLoader, bool saved = false,
+        bool header = false, bool unverified = false)
     {
         var context = string.Join(" ", new[] { showLoader ? item.Loaders : null, showVersion ? item.GameVersions : null }
             .Where(s => !string.IsNullOrWhiteSpace(s)));
-        var metadata = SingleLine((context.Length > 0 ? context + " · " : "") + "Modrinth", 12);
+        var metadata = SingleLine((context.Length > 0 ? context + " · " : "") + "Modrinth" +
+            (unverified ? " · " + LauncherText.Get("兼容性待确认") : ""), 12);
         metadata.Classes.Add("muted");
         var labels = Stack(ProjectTitle(item), metadata);
         labels.Spacing = 2;
         var details = Leading(Thumbnail(item, 32, ct), labels);
-        if (!saved && item.Downloads > 0)
+        if (!saved && !header && item.Downloads > 0)
         {
             var amount = SingleLine(DownloadCount(item.Downloads), 14, true);
             var age = SingleLine(UpdatedAgo(item.Updated), 11);
@@ -173,10 +175,11 @@ public sealed partial class WorkspaceHost
         open.Height = 52;
         open.Content = details;
         Avalonia.Automation.AutomationProperties.SetName(open, item.Title);
-        var hint = string.Join("\n", new[] { item.Title, string.Join(" · ", item.Tags ?? []), item.Description }
+        var hint = string.Join("\n", new[] { item.Title, string.Join(" · ", item.Tags ?? []),
+            unverified ? "当前仅依据项目标签匹配，打开详情获取文件列表后可核实该版本与加载器组合。" : "", item.Description }
             .Where(t => !string.IsNullOrWhiteSpace(t)));
         ToolTip.SetTip(open, new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 });
-        var row = Pair(open, FavoriteButton(item, saved));
+        var row = Pair(open, FavoriteButton(item, ct, saved));
         row.ColumnSpacing = 0;
         var line = Divider();
         line.VerticalAlignment = VerticalAlignment.Bottom;
@@ -193,7 +196,7 @@ public sealed partial class WorkspaceHost
         return row;
     }
 
-    private Button FavoriteButton(Favorite item, bool redraw = false)
+    private Button FavoriteButton(Favorite item, CancellationToken ct, bool redraw)
     {
         Favorite? Find() => Data.Favorites.Find(p => p.Id == item.Id);
         var button = new Button { Classes = { "icon" }, Width = 42, Height = 36, VerticalAlignment = VerticalAlignment.Center };
@@ -204,29 +207,67 @@ public sealed partial class WorkspaceHost
             heart.Margin = default;
             heart.Width = heart.Height = 17;
             button.Content = heart;
-            var action = saved ? "取消收藏" : "收藏";
+            var action = Data.Collections.Count > 1 ? "管理收藏夹" : saved ? "取消收藏" : "收藏";
             ToolTip.SetTip(button, action);
             Avalonia.Automation.AutomationProperties.SetName(button, action + " " + item.Title);
         }
-        Update();
-        button.Click += (_, _) => _ = Guard(() =>
+        void Save(string? folder, bool add)
         {
-            if (Find() is { } saved)
+            ct.ThrowIfCancellationRequested();
+            if (add)
             {
-                Data.Favorites.Remove(saved);
-                Data.SetProjectNote(saved.Id, saved.Note);
+                Data.ImportFavorites([item with { Note = Data.NoteFor(item.Id) }], folder ?? Data.Collections[0]);
+                SetFavoriteType(Kinds.First(k => k.Value == item.Type).Key);
             }
+            else if (folder != null) Data.ChangeMembership(folder, new HashSet<string> { item.Id }, false);
             else
             {
-                Data.Favorites.Insert(0, item with { Folder = Collection, Note = Data.NoteFor(item.Id) });
-                Data.ProjectNotes.Remove(item.Id);
-                favoriteType = Kinds.First(k => k.Value == item.Type).Key;
+                Data.RemoveFavorites(new HashSet<string> { item.Id });
+                selectedFavorites.Remove(item.Id);
             }
             vm.Save();
             Update();
             if (redraw) vm.Redraw();
-            return Task.CompletedTask;
-        });
+        }
+        Update();
+        button.Click += (_, _) =>
+        {
+            if (ct.IsCancellationRequested) return;
+            var saved = Find();
+            if (Data.Collections.Count == 1)
+            {
+                _ = Guard(() => { Save(null, saved == null); return Task.CompletedTask; });
+                return;
+            }
+            var rows = Stack();
+            rows.Spacing = 3;
+            var scroll = Scroll(rows);
+            scroll.MaxHeight = 290;
+            scroll.MaxWidth = 330;
+            var flyout = new Flyout { Content = scroll, FlyoutPresenterClasses = { "priority" } };
+            void Option(string label, string? group, bool add)
+            {
+                var choice = AsyncBtn(label, async () =>
+                {
+                    flyout.Hide();
+                    if (add && group == null && (group = await EditFavoriteFolder(ct)) == null) return;
+                    Save(group, add);
+                });
+                choice.Content = SingleLine(label, 13);
+                choice.HorizontalAlignment = HorizontalAlignment.Stretch;
+                ToolTip.SetTip(choice, label);
+                rows.Children.Add(choice);
+            }
+            if (saved == null) Option(Data.Collections[0], Data.Collections[0], true);
+            foreach (var group in Data.Collections.Skip(1))
+            {
+                var member = saved != null && Data.InFavoriteFolder(saved, group);
+                Option(LauncherText.Format(member ? "移出「{0}」" : "加入「{0}」", group), group, !member);
+            }
+            Option("新建收藏夹", null, true);
+            if (saved != null) Option("从所有收藏夹取消收藏", null, false);
+            flyout.ShowAt(button);
+        };
         return button;
     }
 }

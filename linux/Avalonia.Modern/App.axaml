@@ -3,11 +3,31 @@
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://PCLLF.Avalonia.Modern/WorkbenchStyles.axaml"/>
+    <StyleInclude Source="avares://PCLLF.Avalonia.Modern/GlassInputs.axaml"/>
+    <StyleInclude Source="avares://PCLLF.Avalonia.Modern/GlassChoices.axaml"/>
+    <StyleInclude Source="avares://PCLLF.Avalonia.Modern/GlassSliders.axaml"/>
   </Application.Styles>
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="GlassAccent" Color="#E7E7E7"/>
+          <SolidColorBrush x:Key="GlassOnAccent" Color="#191A1C"/>
+          <SolidColorBrush x:Key="GlassKnob" Color="#E8EEF5"/>
+          <SolidColorBrush x:Key="GlassField" Color="#48000000"/>
+          <SolidColorBrush x:Key="GlassHover" Color="#34000000"/>
+          <SolidColorBrush x:Key="GlassPressed" Color="#60000000"/>
+          <SolidColorBrush x:Key="GlassFieldFocused" Color="#5A101010"/>
+          <SolidColorBrush x:Key="GlassSelected" Color="#28FFFFFF"/>
+          <SolidColorBrush x:Key="GlassTrack" Color="#40FFFFFF"/>
+          <SolidColorBrush x:Key="GlassFocusEdge" Color="#64FFFFFF"/>
+          <SolidColorBrush x:Key="GlassPopup" Color="#FA2B2B2B"/>
+          <SolidColorBrush x:Key="GlassSeparator" Color="#16FFFFFF"/>
+          <SolidColorBrush x:Key="GlassSelection" Color="#66FFFFFF"/>
+          <LinearGradientBrush x:Key="GlassLine" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#1CFFFFFF"/>
+            <GradientStop Offset="1" Color="#10FFFFFF"/>
+          </LinearGradientBrush>
           <SolidColorBrush x:Key="WarningInk" Color="#FFCB57"/>
           <SolidColorBrush x:Key="DangerInk" Color="#FF766A"/>
           <SolidColorBrush x:Key="HomeShade" Color="#FE1E2021"/>
@@ -28,6 +48,23 @@
           <SolidColorBrush x:Key="Good" Color="#8CE1BB"/>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="GlassAccent" Color="#28292A"/>
+          <SolidColorBrush x:Key="GlassOnAccent" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="GlassKnob" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="GlassField" Color="#8CFFFFFF"/>
+          <SolidColorBrush x:Key="GlassHover" Color="#B9FFFFFF"/>
+          <SolidColorBrush x:Key="GlassPressed" Color="#6EFFFFFF"/>
+          <SolidColorBrush x:Key="GlassFieldFocused" Color="#D7FFFFFF"/>
+          <SolidColorBrush x:Key="GlassSelected" Color="#16000000"/>
+          <SolidColorBrush x:Key="GlassTrack" Color="#2E000000"/>
+          <SolidColorBrush x:Key="GlassFocusEdge" Color="#5A000000"/>
+          <SolidColorBrush x:Key="GlassPopup" Color="#FAF7F7F8"/>
+          <SolidColorBrush x:Key="GlassSeparator" Color="#12000000"/>
+          <SolidColorBrush x:Key="GlassSelection" Color="#66000000"/>
+          <LinearGradientBrush x:Key="GlassLine" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#12000000"/>
+            <GradientStop Offset="1" Color="#2A000000"/>
+          </LinearGradientBrush>
           <SolidColorBrush x:Key="WarningInk" Color="#8C5000"/>
           <SolidColorBrush x:Key="DangerInk" Color="#AF2626"/>
           <SolidColorBrush x:Key="HomeShade" Color="#FEF2F4F8"/>

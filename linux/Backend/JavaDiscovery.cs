@@ -24,11 +24,51 @@ public interface IJavaDiscoveryService
 
 public sealed class JavaDiscovery : IJavaDiscoveryService
 {
+    private static readonly StringComparer Paths = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    public static JavaRuntime? SelectCompatible(IReadOnlyList<JavaRuntime> candidates, string? preferred, int major) =>
+        candidates.FirstOrDefault(j => Paths.Equals(j.Path, preferred) && j.Supports(major))
+        ?? candidates.FirstOrDefault(j => j.Supports(major));
+
+    // A portable JDK imported by the user need not appear in PATH, JAVA_HOME or the registry.
+    // Persist paths only. Re-probe missing candidates before treating them as usable runtimes.
+    internal static async Task<IReadOnlyList<JavaRuntime>> DiscoverConfiguredAsync(IJavaDiscoveryService service,
+        string preferred, IReadOnlyList<string> priority, CancellationToken token)
+    {
+        var found = (await service.DiscoverAsync(token).ConfigureAwait(false)).ToList();
+        var seen = found.Select(j => j.Path).ToHashSet(Paths);
+        var ranks = new Dictionary<string, int>(Paths);
+        foreach (var path in priority)
+            if (!string.IsNullOrWhiteSpace(path)) ranks.TryAdd(path, ranks.Count);
+
+        foreach (var path in ranks.Keys.Prepend(preferred))
+        {
+            token.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) ||
+                (OperatingSystem.IsWindows() && (path.StartsWith(@"\\") || path.StartsWith("//"))) ||
+                !Paths.Equals(Path.GetFileName(path), DesktopTarget.Current.JavaFile) || !seen.Add(path)) continue;
+            try
+            {
+                var runtime = await service.ProbeAsync(path, token).ConfigureAwait(false);
+                if (Paths.Equals(runtime.Path, path) || seen.Add(runtime.Path)) found.Add(runtime);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or
+                InvalidDataException or NotSupportedException or System.ComponentModel.Win32Exception)
+            {
+                // A disconnected drive or invalid installation must not hide the other candidates.
+                System.Diagnostics.Debug.WriteLine(e.Message);
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        return found.OrderBy(j => ranks.GetValueOrDefault(j.Path, int.MaxValue)).ToArray();
+    }
+
     public async Task<IReadOnlyList<JavaRuntime>> DiscoverAsync(CancellationToken token)
     {
         var result = new List<JavaRuntime>();
         var target = DesktopTarget.Current;
-        var seen = new HashSet<string>(target.Windows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var seen = new HashSet<string>(Paths);
         var registered = await RegisteredJava.Homes(token);
         foreach (var path in target.JavaCandidates(registered).Where(File.Exists))
         {

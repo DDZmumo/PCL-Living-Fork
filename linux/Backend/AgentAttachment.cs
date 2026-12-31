@@ -6,8 +6,11 @@ namespace PCLLF.Desktop.Backend;
 // In-memory snapshot of one explicitly picked attachment. Never include its local path.
 public sealed record AgentAttachment(string Name, string? Text, byte[]? Image, string? MediaType)
 {
+    public override string ToString() => Name;
+
     public static async Task<AgentAttachment> ReadAsync(string name, Stream input, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         string? media = Path.GetExtension(name).ToLowerInvariant() switch
         {
             ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg", ".webp" => "image/webp",
@@ -19,7 +22,7 @@ public sealed record AgentAttachment(string Name, string? Text, byte[]? Image, s
         int n = await input.ReadAtLeastAsync(data, data.Length, false, ct);
         if (n == 0 || n > limit) throw new IOException("附件为空或过大。文本上限 128 KiB，图片上限 4 MiB。");
         var bytes = data.AsSpan(0, n);
-        string file = Path.GetFileName(name).Replace('\n', ' ').Replace('\r', ' ');
+        string file = Path.GetFileName(name.Replace('\\', '/')).ReplaceLineEndings(" ");
         if (media != null)
         {
             bool valid = media switch

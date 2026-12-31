@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using PCLCS;
+using PCLCS.Applications;
 
 namespace PCLLF.Desktop.Backend;
 
@@ -26,6 +27,21 @@ public sealed class DesktopLogs
     }
 
     private string PathFor(int slot) => Path.Combine(folder, $"{LauncherRuntimePaths.LogFilePrefix}{slot}.txt");
+
+    // An inherited Unix pipe may delay Exited beyond the caller's cancellation.
+    // Keep just the journal inputs alive, independent of UI delegates and credentials.
+    internal Action<GameProcessSnapshot> ObserveRun(LauncherSession session, Guid id, string gameFolder,
+        string version, string javaPath, CancellationToken stop)
+    {
+        void Record(GameProcessSnapshot change)
+        {
+            if (change.SessionId != id) return;
+            if (change.Change == GameProcessChange.Exited) session.GameChanged -= Record;
+            Backend.RecordGameChange(change, gameFolder, version, javaPath, stop.IsCancellationRequested);
+        }
+        session.GameChanged += Record;
+        return Record;
+    }
 
     public void Write(string message)
     {

@@ -64,13 +64,19 @@ public sealed partial class WorkspaceHost
 
     private Grid IdentityDeck(Grid header)
     {
-        var entries = accountKind == AccountKind.Microsoft
+        var site = accountKind == AccountKind.Site ? SiteAccount : null;
+        var entries = site != null ? site.Roles.Select(role => new Identity(null, null, role, site.Server)).ToList() :
+            accountKind == AccountKind.Microsoft
             ? signedAccounts.Select(ms => new Identity(null, ms)).ToList()
             : Data.Profiles.Select(profile => new Identity(profile, null)).ToList();
         int last = entries.Count;
         int selected = focusedAccount == "add" ? last : entries.FindIndex(x => x.Key == focusedAccount);
+        if (selected < 0 && vm.PickingDefault)
+            selected = entries.FindIndex(x => x.Local != null ? x.Local.Name == Data.ProfileName :
+                x.Session != null ? x.Session == vm.DefaultMicrosoft :
+                x.Server == vm.DefaultExternal?.Server && x.Id == vm.DefaultExternal?.Id);
         if (selected < 0) selected = Math.Max(0, entries.FindIndex(x => x.Current(vm)));
-        var cards = entries.Select(ProfileCard).Append(NewAccountCard()).ToArray();
+        var cards = entries.Select(ProfileCard).Append(site == null ? NewAccountCard() : SiteCard()).ToArray();
         var stage = new Grid { ColumnDefinitions = new("50,*,50"), Margin = new Thickness(4, 12, 4, 12), MaxHeight = 564 };
         var lane = new Grid { Background = Brushes.Transparent, Focusable = true };
         Grid.SetColumn(lane, 1);
@@ -101,10 +107,12 @@ public sealed partial class WorkspaceHost
         indicator.VerticalAlignment = VerticalAlignment.Top;
         indicator.Margin = new Thickness(0, 11, 0, 0);
         indicator.Padding = new Thickness(8, 0);
+        header.SizeChanged += (_, e) => indicator.HorizontalAlignment = e.NewSize.Width < 530 ?
+            HorizontalAlignment.Right : HorizontalAlignment.Center;
         header.Children.Add(indicator);
         void Move(int index)
         {
-            if (selected != index) escapeAction?.Invoke();
+            if (selected != index && focusedAccount != null) escapeAction?.Invoke();
             selected = Math.Clamp(index, 0, last);
             focusedAccount = selected == last ? "add" : entries[selected].Key;
             back.IsEnabled = selected > 0;
@@ -117,7 +125,8 @@ public sealed partial class WorkspaceHost
             for (int i = first; i < first + count; i++)
             {
                 int target = i;
-                var dot = Btn(i == last ? "添加账号" : entries[i].Name, () => Move(target));
+                var label = i == last ? site != null ? "切换验证服务器" : "添加账号" : entries[i].Name;
+                var dot = Btn(label, () => Move(target));
                 dot.Classes.Remove("slim");
                 dot.Content = Surface(new Border { Width = 6, Height = 6 }, "Ink", 3, false);
                 dot.Width = 12;
@@ -125,7 +134,8 @@ public sealed partial class WorkspaceHost
                 dot.Padding = default;
                 dot.Background = Brushes.Transparent;
                 dot.Opacity = selected == i ? 1 : .36;
-                Avalonia.Automation.AutomationProperties.SetName(dot, i == last ? "添加账号" : entries[i].Name);
+                Avalonia.Automation.AutomationProperties.SetName(dot, label);
+                ToolTip.SetTip(dot, label);
                 dots.Children.Add(dot);
             }
             slide.To(selected, !Data.Motion);
@@ -174,7 +184,7 @@ public sealed partial class WorkspaceHost
             e.Handled = true;
         };
         lane.PointerMoved += (_, e) => {
-            if (start == null) return;
+            if (start == null || fit.Width <= 0) return;
             var dx = e.GetPosition(lane).X - start.Value.X;
             if (!dragging && Math.Abs(dx) < 8) return;
             dragging = true;
@@ -225,13 +235,18 @@ public sealed partial class WorkspaceHost
                 if (name.Length == 0) return;
                 if (!Regex.IsMatch(name, @"\A[A-Za-z0-9_]{1,16}\z")) throw new IOException("仅限 1 到 16 位字母、数字或下划线。");
                 var profile = Data.Profiles.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-                if (profile == null)
+                var added = profile == null;
+                if (added) Data.Profiles.Add(profile = new Profile(name));
+                bool saved = false;
+                try
                 {
-                    profile = new Profile(name);
-                    Data.Profiles.Add(profile);
+                    focusedAccount = null;
+                    saved = vm.SelectIdentity(profile, null, null);
                 }
-                focusedAccount = null;
-                vm.UseProfile(profile, true);
+                finally
+                {
+                    if (added && !saved) Data.Profiles.Remove(profile!);
+                }
             }
             Enter(input, () => { AddProfile(); return Task.CompletedTask; });
             var login = ShapePill(Btn("登录", AddProfile), true);
@@ -259,19 +274,22 @@ public sealed partial class WorkspaceHost
     private AccountFace ProfileCard(Identity entry)
     {
         var card = new AccountFace();
-        var current = entry.Current(vm);
+        var expired = entry.Session?.Expires <= DateTimeOffset.UtcNow ||
+            entry.Role != null && entry.Current(vm) && vm.External?.Expires <= DateTimeOffset.UtcNow;
+        var current = entry.Current(vm) && vm.PickingAccount == null && !expired &&
+            (entry.Role == null || SiteAccount?.Owns(vm.External) == true);
         var name = IdentityText(entry.Name, 19, 16, true);
         ToolTip.SetTip(name, entry.Name);
-        var use = ShapePill(Btn(current ? "正在使用" : "使用此账号", () => {
+        var action = current ? "正在使用" : expired ? "重新登录" :
+            entry.Role != null ? "选择此角色" : vm.PickingAccount != null ? "选择此账号" : "使用此账号";
+        var use = ShapePill(AsyncBtn(action, async () => {
             RequireIdle();
-            if (entry.Local != null) vm.UseProfile(entry.Local, true);
+            if (entry.Role != null) await SelectRole(entry);
+            else if (entry.Local != null) vm.UseProfile(entry.Local, true);
             else if (entry.Session is { } ms)
             {
                 if (ms.Expires <= DateTimeOffset.UtcNow) { Go(Route.Login); return; }
-                vm.Account = ms;
-                vm.Player = ms.Name;
-                vm.LoadAvatar(null);
-                vm.Redraw();
+                vm.SelectIdentity(null, ms, null);
             }
         }), !current);
         use.Margin = new Thickness(0, 22, 0, 0);
@@ -307,7 +325,7 @@ public sealed partial class WorkspaceHost
         };
         picture.HorizontalAlignment = HorizontalAlignment.Left;
         var top = new Grid { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(14, 15), Children = { picture } };
-        if (!current && (entry.Session != null || Data.Profiles.Count > 1))
+        if (!entry.Current(vm) && vm.PickingAccount == null && entry.Role == null && (entry.Session != null || Data.Profiles.Count > 1))
             top.Children.Add(DeleteAccountButton(entry));
         var id = entry.Id;
         var copy = AsyncBtn("UUID  " + (id.Length > 11 ? id[..4] + "..." + id[^4..] : id), () => Copy(id));
@@ -409,7 +427,11 @@ public sealed partial class WorkspaceHost
             foreach (var game in Data.Games.Values.Where(game => game.Profile == profile.Name)) game.Profile = null;
             if (Data.ProfileName == profile.Name) Data.ProfileName = Data.Profiles[0].Name;
         }
-        else signedAccounts.Remove(entry.Session!);
+        else if (entry.Session != null)
+        {
+            signedAccounts.Remove(entry.Session);
+            vm.ForgetSession(entry.Session);
+        }
         Data.AccountPictures.Remove(entry.Key);
         focusedAccount = null;
         vm.Save();

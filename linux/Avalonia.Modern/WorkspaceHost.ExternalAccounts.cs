@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: MPL-2.0
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using PCLLF.Desktop.Backend;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace PCLLF.Modern;
+
+public sealed partial class WorkspaceHost
+{
+    private readonly Dictionary<string, ExternalAccount> siteSessions = new(StringComparer.Ordinal);
+    private string? displayedSite, siteForm;
+    private ExternalAccount? SiteAccount => displayedSite == null ? null : siteSessions.GetValueOrDefault(displayedSite);
+    private static string ExternalKey(string server, string id) =>
+        "external:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(server))) + ":" + id;
+    private bool MayUseServer(string server) => vm.PickingAccount != null || vm.FixedMethod == LoginMethod.Follow ||
+        vm.Selected != null && PCLCS.AuthlibEndpoint.Same(Data.For(vm.Selected).LoginServer, server);
+
+    private void ShowSites(string? form = null)
+    {
+        displayedSite = null;
+        focusedAccount = null;
+        siteForm = form;
+        vm.Redraw();
+    }
+
+    private async Task ForgetSite(bool remove, string? site = null)
+    {
+        string? server = site ?? displayedSite;
+        if (server == null) return;
+        var token = Token;
+        RequireIdle();
+        if (!await vm.Confirm(remove ? "移除验证服务器" : "退出外置登录", $"结束此站点的本地会话？\n{server}") ||
+            token.IsCancellationRequested) return;
+        RequireIdle();
+        vm.ForgetSession(null, server);
+        siteSessions.Remove(server);
+        if (remove) Data.LoginSites.RemoveAll(s => PCLCS.AuthlibEndpoint.Same(s, server));
+        vm.Save();
+        ShowSites();
+    }
+
+    private Control ServerForm()
+    {
+        var page = Token;
+        if (SiteAccount is { } account)
+        {
+            var identity = vm.PickingDefault ? vm.DefaultExternal : vm.External;
+            var active = account.Owns(identity) ? identity : null;
+            var heading = IdentityText(active?.Name ?? "等待选择角色", 19, 14, true);
+            var site = IdentityText(new Uri(account.Server).IdnHost, 12.5, 4);
+            ToolTip.SetTip(site, account.Server);
+            var panel = Stack(PixelHead(null, null), heading, site,
+                IdentityText(active == null ? "在右侧选择要使用的角色" : "外置登录", 12, 12),
+                ShapePill(Btn("切换验证服务器", () => ShowSites()), false));
+            panel.Spacing = 4;
+            return panel;
+        }
+        if (siteForm == null)
+        {
+            var label = IdentityText("验证服务器", 17, 12, true);
+            return Stack(PixelHead(null, null), label, IdentityText("在右侧选择要登录的站点", 12, 0),
+                ShapePill(Btn("添加验证服务器", () => ShowSites(""), true), true));
+        }
+        var address = Edit("HTTPS API 地址", siteForm);
+        address.MaxLength = 2048;
+        address.IsReadOnly = siteForm.Length > 0;
+        var user = Edit("邮箱或用户名");
+        user.MaxLength = 320;
+        var password = Edit("外置登录密码");
+        password.PasswordChar = '●';
+        password.IsUndoEnabled = false;
+        password.MaxLength = 512;
+        password.DetachedFromVisualTree += (_, _) => password.Text = "";
+        var status = Hint("仅登录可信的皮肤站。请勿输入 Microsoft 密码。");
+        var form = Stack(Text("Yggdrasil 外置登录", 15, true), address, user, password, status);
+        var busy = new ProgressBar { Height = 3, IsVisible = false, IsIndeterminate = true };
+        DesktopJobItem? current = null;
+        async Task Authenticate()
+        {
+            RequireIdle();
+            var server = ExternalAccount.Endpoint(address.Text ?? "");
+            if (!MayUseServer(server)) throw new IOException("此实例已固定其他验证服务器。");
+            var username = user.Text?.Trim() ?? "";
+            var secret = password.Text ?? "";
+            if (username.Length == 0 || secret.Length == 0) throw new IOException("请填写外置账号和密码。");
+            password.Text = "";
+            if (!await vm.Confirm("确认外置登录接收方",
+                "账号和密码将发送给以下验证服务器。仅在信任该站点时继续。\n" + server +
+                "\n启动器仅保存服务器地址。会话在退出后失效。") || page.IsCancellationRequested) return;
+            RequireIdle();
+            var owner = vm.CaptureSelection();
+            ExternalAccount? result = null;
+            busy.IsVisible = true;
+            form.IsEnabled = false;
+            try
+            {
+                current = vm.JobQueue.Enqueue(new("外置登录", async (_, token) =>
+                {
+                    result = await ExternalAccount.SignInAsync(server, username, secret, token);
+                    token.ThrowIfCancellationRequested();
+                }, Retryable: false));
+                using var cancel = page.Register(() => { if (current != null) vm.JobQueue.Cancel(current); });
+                await current.Completion;
+                if (page.IsCancellationRequested || current.State != DesktopJobState.Succeeded || result == null ||
+                    !owner() || !MayUseServer(server)) return;
+                siteSessions[server] = result;
+                if (!Data.LoginSites.Any(s => PCLCS.AuthlibEndpoint.Same(s, server))) Data.LoginSites.Add(server);
+                displayedSite = server;
+                siteForm = focusedAccount = null;
+                vm.Save();
+                vm.Redraw();
+            }
+            finally
+            {
+                secret = "";
+                current = null;
+                form.IsEnabled = true;
+                busy.IsVisible = false;
+            }
+        }
+        Enter(password, Authenticate);
+        var login = ShapePill(AsyncBtn("登录", Authenticate, true), true);
+        if (siteForm.Length == 0)
+        {
+            var save = ShapePill(Btn("仅保存地址", () =>
+            {
+                var server = ExternalAccount.Endpoint(address.Text ?? "");
+                if (!MayUseServer(server)) throw new IOException("此实例已固定其他验证服务器。");
+                if (!Data.LoginSites.Any(s => PCLCS.AuthlibEndpoint.Same(s, server))) Data.LoginSites.Add(server);
+                vm.Save();
+                ShowSites();
+            }), false);
+            save.Padding = login.Padding = new Thickness(9, 0);
+            var actions = Row(save, login);
+            actions.HorizontalAlignment = HorizontalAlignment.Center;
+            form.Children.Add(actions);
+        }
+        else form.Children.Add(login);
+        var back = ShapePill(Btn("返回服务器列表", () => ShowSites()), false);
+        var body = Stack(form, busy, back);
+        body.Spacing = 4;
+        var scroll = Scroll(body);
+        scroll.VerticalAlignment = VerticalAlignment.Center;
+        return scroll;
+    }
+
+    private Control LoginServers()
+    {
+        var sites = Stack();
+        sites.VerticalAlignment = VerticalAlignment.Top;
+        var servers = Data.LoginSites.ToList();
+        if (vm.FixedMethod == LoginMethod.External && vm.Selected != null && Data.For(vm.Selected).LoginServer is { } pinned)
+            servers.Add(pinned);
+        var rendered = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var value in servers)
+        {
+            string server;
+            try { server = ExternalAccount.Endpoint(value); }
+            catch (Exception e) when (e is IOException or UriFormatException or ArgumentException) { continue; }
+            if (!MayUseServer(server) || !rendered.Add(server)) continue;
+            var known = siteSessions.TryGetValue(server, out var signed);
+            var go = Btn(known ? "选择角色" : "登录", () =>
+            {
+                if (!known) { ShowSites(server); return; }
+                displayedSite = server;
+                siteForm = focusedAccount = null;
+                vm.Redraw();
+            }, true);
+            var options = Row(go);
+            options.Children.Add(RoundAction("M9,5 H4 V20 H19 V15 M13,4 H20 V11 M20,4 L10,14",
+                "在浏览器中打开验证服务器", () => Visit(server), 32, 14));
+            if (known) options.Children.Add(RoundAction(AccountEdit, "重新登录", () => ShowSites(server), 32, 14));
+            if (vm.PickingAccount == null && vm.PickerMethod == LoginMethod.Follow)
+                options.Children.Add(RoundAction(Filled(PCLCS.LegacyBaseIcons.IconButtonDelete), "删除验证服务器",
+                    () => _ = Guard(() => ForgetSite(true, server)), 32, 14));
+            var title = SingleLine(new Uri(server).IdnHost, 16, true);
+            var note = SingleLine(server, 12);
+            ToolTip.SetTip(note, server);
+            var card = Card(Pair(Stack(title, note), options));
+            if (signed != null) ToolTip.SetTip(title, $"{signed.Roles.Count} 个角色");
+            sites.Children.Add(card);
+        }
+        if (sites.Children.Count == 0)
+            sites.Children.Add(Card(Caption("还没有添加验证服务器", "请使用可信的皮肤站提供的完整 HTTPS Yggdrasil API 地址。"),
+                ShapePill(Btn("添加验证服务器", () => ShowSites(""), true), true)));
+        var scroll = Scroll(sites);
+        SmoothScroll(scroll);
+        return scroll;
+    }
+
+    private AccountFace SiteCard()
+    {
+        var card = new AccountFace();
+        var button = ShapePill(Btn("切换验证服务器", () => ShowSites(), true), true);
+        button.Margin = new Thickness(0, 18, 0, 0);
+        card.Body.Children.AddRange([PixelHead(null, null), IdentityText("外置登录", 19, 16, true), button]);
+        card.FrontOnly.Add(button);
+        return card;
+    }
+
+    private async Task SelectRole(Identity entry)
+    {
+        if (SiteAccount is not { } account || entry.Role == null || account.Server != entry.Server ||
+            !MayUseServer(account.Server)) throw new IOException("验证服务器已改变，请重新选择。");
+        var page = Token;
+        var owner = vm.CaptureSelection();
+        ExternalSession? bound = null;
+        var item = vm.JobQueue.Enqueue(new("切换外置角色", async (_, token) =>
+        {
+            bound = await account.SelectAsync(entry.Role, token);
+        }, Retryable: false));
+        using var cancel = page.Register(() => vm.JobQueue.Cancel(item));
+        await item.Completion;
+        if (page.IsCancellationRequested || item.State != DesktopJobState.Succeeded || bound == null || !owner()) return;
+        focusedAccount = entry.Key;
+        vm.SelectIdentity(null, null, bound);
+    }
+}

@@ -17,30 +17,34 @@ public sealed partial class WorkspaceHost
 {
     private sealed partial class LivingView
     {
-        private sealed class Conversation
-        {
-            internal readonly List<ChatMessage> Messages = [];
-            internal DateTime Updated;
-            internal long Tokens;
-            internal bool AllowFiles;
-            internal string Title => Messages.FirstOrDefault()?.Text.Split('\n')[0] ?? "新对话";
-        }
-
-        private sealed record Request(ChatMessage Message, long Tokens);
-        private readonly List<Conversation> threads = [];
-        private Conversation current = new();
-        private readonly List<Request> queued = [];
+        private readonly List<AgentThread> threads = [];
+        private AgentThread current = new();
         private readonly List<AgentAttachment> files = [];
         private CancellationTokenSource? response;
-        private bool confirming;
-        internal bool Busy => response != null || confirming;
+        private Action? flushVisibleResponse;
+        private bool confirming, picking;
+        internal bool Busy => response != null || confirming || picking;
+        internal bool HasActiveHistory => threads.Any(t => !t.Archived && t.HasContent) ||
+            !current.Archived && (current.HasContent || HasDraft);
         private bool HasDraft => !string.IsNullOrWhiteSpace(draft.Text) || files.Count > 0;
-        private static int Estimate(string? text) => string.IsNullOrEmpty(text) ? 0 : (Encoding.UTF8.GetByteCount(text) + 2) / 3;
-        private long DraftTokens => Estimate(draft.Text) + files.Sum(f => f.Image != null ? 1024 : Estimate(f.Text) + 12);
-        private long Usage => current.Tokens + DraftTokens + queued.Sum(q => q.Tokens) + Estimate(Settings.AgentInstructions);
+        private static long Estimate(string? text) => AgentPrompt.Estimate(text);
+        private long attachmentTokens;
+        private long DraftTokens => Estimate(draft.Text) + attachmentTokens;
+        private long WaitingTokens => current.Queue.Sum(q => q.Input.Tokens);
+        private long UsedTokens => current.Tokens + (response == null ? 0 : current.Replies[^1].Input.Tokens);
+        private long Usage => UsedTokens + DraftTokens + WaitingTokens + Estimate(Settings.AgentInstructions);
+
+        private void RememberDraft()
+        {
+            if (current.Archived) return;
+            current.Draft = HasDraft ? new AgentPrompt(draft.Text ?? "", files) : null;
+            if (current.HasContent && !threads.Contains(current)) threads.Add(current);
+            if (!current.HasContent) threads.Remove(current);
+        }
 
         private void History()
         {
+            RememberDraft();
             var menu = Stack(Option("新建对话", Plus, NewChat), Divider(),
                 Pair(MenuLabel("聊天记录"), MenuLabel(threads.Count.ToString())));
             if (threads.Count == 0) menu.Children.Add(MenuLabel("暂无聊天记录"));
@@ -48,14 +52,16 @@ public sealed partial class WorkspaceHost
             {
                 var choose = host.Btn(thread.Title, () => { Dismiss(); Select(thread); });
                 choose.Classes.Clear(); choose.Classes.Add("row");
+                string status = thread.Archived ? "只读 · 旧服务" : thread.Queue.Count > 0 ? $"暂停 {thread.Queue.Count} 条" :
+                    thread.Draft != null ? "草稿" : thread == current ? "当前对话" : "";
                 choose.Content = Stack(SingleLine(thread.Title, 13, thread == current),
-                    Hint(thread.Updated.ToString("MM-dd HH:mm")));
+                    Hint((thread.Updated.ToString("MM-dd HH:mm") + "  " + status).TrimEnd()));
                 var remove = Circle(Filled(LegacyBaseIcons.IconButtonDelete), "删除对话", () => _ = host.Guard(async () =>
                 {
                     Dismiss();
-                    if (!await Vm.Confirm("删除对话", "删除这条聊天记录？")) return;
+                    if (!await Vm.Confirm("删除对话", "删除这条聊天记录及其中的草稿、附件和排队消息？此操作无法撤销。") || Busy) return;
                     threads.Remove(thread);
-                    if (thread == current) NewChat();
+                    if (thread == current) Select(new(), remember: false);
                 }));
                 menu.Children.Add(Pair(choose, remove));
             }
@@ -66,44 +72,79 @@ public sealed partial class WorkspaceHost
         {
             if (Busy) throw new IOException("请先停止当前回复。");
             threads.Clear();
-            NewChat();
+            Select(new(), remember: false);
         }
 
-        internal void RefreshConfig()
+        internal void ArchiveForProviderChange()
         {
-            if (!Settings.AgentFiles) files.Clear();
-            if (!Settings.AgentImages) files.RemoveAll(f => f.Image != null);
-            RefreshFiles();
+            RememberDraft();
+            foreach (var thread in threads) thread.Archive();
+            Select(new(), remember: false);
+        }
+
+        internal void Stop()
+        {
+            current.Pause();
+            approvalRequest?.TrySetResult(false);
+            response?.Cancel();
+        }
+
+        internal void RefreshConfig(bool personaChanged)
+        {
+            current.AllowFiles = false;
+            foreach (var thread in threads) thread.AllowFiles = false;
             Sync();
-            if (!Busy) RenderMessages();
+            if (personaChanged && !Busy) RenderMessages();
             Position();
         }
 
         private void NewChat()
         {
-            if (!Busy) Select(new());
+            if (Busy) Vm.Notify("请先停止当前回复或完成附件操作。");
+            else Select(new());
         }
 
-        private void Select(Conversation thread)
+        private void Select(AgentThread thread, bool remember = true)
         {
-            if (Busy) return;
+            if (Busy || current == thread) return;
+            if (remember) RememberDraft();
             current = thread;
-            queued.Clear();
+            RestoreDraft(thread.Draft);
             RefreshQueue();
-            draft.Clear();
-            files.Clear();
-            RefreshFiles();
             RenderMessages();
-            if (thread.Messages.Count == 0) Present();
+            if (thread.Replies.Count == 0) Present();
             else draft.Focus();
+        }
+
+        private void RestoreDraft(AgentPrompt? input)
+        {
+            // Undo in a different conversation must not recover text from the previous one.
+            draft.IsUndoEnabled = false;
+            draft.Text = input?.Text ?? "";
+            draft.IsUndoEnabled = !current.Archived;
+            draft.CaretIndex = draft.Text.Length;
+            files.Clear();
+            if (input != null) files.AddRange(input.Files);
+            RefreshFiles();
+        }
+
+        private void EditInput(AgentPrompt input)
+        {
+            if (current.Archived || confirming || picking) return;
+            if (HasDraft) throw new IOException("请先发送或清空当前草稿。");
+            RestoreDraft(input);
+            draft.Focus();
         }
 
         private void RenderMessages()
         {
             messages.Children.Clear();
-            foreach (var message in current.Messages)
-                messages.Children.Add(MessageView(message.Role, message.Text, message.Contents.OfType<DataContent>().Count()));
-            slide.To(current.Messages.Count > 0 ? 1 : 0, !Settings.Motion);
+            foreach (var reply in current.Replies)
+            {
+                var body = AppendTurn(reply.Input);
+                RenderReply(reply, body);
+            }
+            slide.To(current.Replies.Count > 0 ? 1 : 0, !Settings.Motion);
             Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Loaded);
         }
 
@@ -116,101 +157,176 @@ public sealed partial class WorkspaceHost
             return Row(avatar, Text("予生 · LivingAgent", 13, true));
         }
 
-        private Control MessageView(ChatRole role, string text, int images)
+        private StackPanel AppendTurn(AgentPrompt input)
         {
-            var user = role == ChatRole.User;
-            var body = Stack();
+            var prompt = Stack();
+            if (!string.IsNullOrWhiteSpace(input.Text)) prompt.Children.Add(Paragraph(input.Text.Trim()));
+            if (input.Files.Count > 0)
+                prompt.Children.Add(AttachmentButton(input.Files));
+            messages.Children.Add(new GlassPanel { Child = prompt, Padding = new(14, 9), CornerRadius = new(18, 18, 6, 18),
+                HorizontalAlignment = HorizontalAlignment.Right, Margin = new(92, 4, 4, 12) });
+            var body = Stack(AssistantHeader());
             body.Spacing = 6;
-            if (!user) body.Children.Add(AssistantHeader());
-            body.Children.Add(user ? Paragraph(text) : FormattedAnswer(text));
-            if (images > 0) body.Children.Add(Hint($"附加图片 × {images}"));
-            return new GlassPanel { Child = body, Padding = user ? new(14, 9) : new(16, 12),
-                CornerRadius = user ? new(18, 18, 6, 18) : new(18, 18, 18, 6),
-                HorizontalAlignment = user ? HorizontalAlignment.Right : HorizontalAlignment.Stretch,
-                Margin = user ? new(92, 4, 4, 12) : new(4, 2, 42, 14) };
+            messages.Children.Add(new GlassPanel { Child = body, Padding = new(16, 12), CornerRadius = new(18, 18, 18, 6),
+                Margin = new(4, 2, 42, 14) });
+            return body;
+        }
+
+        private Button AttachmentButton(IReadOnlyList<AgentAttachment> attachments)
+        {
+            string names = string.Join("、", attachments.Select(f => f.Name));
+            var open = host.Btn("查看附件", () =>
+            {
+                var preview = Stack(Pair(Text("附件快照", 15, true), Circle(Cross, "关闭", () => Dismiss())));
+                foreach (var file in attachments)
+                {
+                    preview.Children.Add(Divider());
+                    if (file.Text is { } text)
+                    {
+                        preview.Children.Add(Pair(SingleLine(file.Name, 13, true), host.AsyncBtn("复制", () => host.Copy(text))));
+                        preview.Children.Add(Paragraph(text, 12));
+                    }
+                    else preview.Children.Add(Caption(file.Name, $"{file.MediaType} · {file.Image?.Length / 1024d:N1} KiB"));
+                }
+                ShowMenu(add, 460, preview, center: true);
+            });
+            open.Content = SingleLine("附件 · " + names, 12);
+            open.MaxWidth = 260;
+            ToolTip.SetTip(open, names);
+            return open;
+        }
+
+        private void RenderReply(AgentReply reply, StackPanel body)
+        {
+            if (reply.Answer.Length > 0) body.Children.Add(FormattedAnswer(reply.Answer));
+            var actions = Row();
+            if (reply.State != AgentReplyState.Complete)
+            {
+                body.Children.Add(Hint(reply.State switch
+                {
+                    AgentReplyState.Stopped => "回复已停止，本轮未加入后续上下文。",
+                    AgentReplyState.Empty => "模型没有返回文字。",
+                    _ => "请求未完成，请检查网络、模型与接口设置。"
+                }));
+                if (!current.Archived)
+                {
+                    actions.Children.Add(host.AsyncBtn("重试", () => Retry(reply)));
+                    actions.Children.Add(host.Btn("重新编辑", () => EditInput(reply.Input)));
+                }
+            }
+            if (reply.Answer.Length > 0)
+                actions.Children.Add(host.AsyncBtn("复制回复", () => host.Copy(reply.Answer)));
+            if (actions.Children.Count > 0) body.Children.Add(actions);
         }
 
         private async Task PickAttachments()
         {
+            if (current.Archived || picking || confirming) return;
             if (!Settings.AgentFiles) { Vm.Notify("请在 LivingAgent 工具设置中开启文件附件。"); return; }
             if (TopLevel.GetTopLevel(Root) is not { } top) return;
+            picking = true;
+            SyncSend();
+            try { await AddFiles(top, current); }
+            finally { picking = false; RefreshFiles(); }
+        }
+
+        private async Task AddFiles(TopLevel top, AgentThread owner)
+        {
             var selected = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
                 Title = "添加文件等内容", AllowMultiple = true,
                 FileTypeFilter = [new FilePickerFileType("日志、配置、文本或图片")
                 { Patterns = ["*.txt", "*.log", "*.md", "*.json", "*.toml", "*.properties", "*.cfg", "*.yml", "*.yaml", "*.png", "*.jpg", "*.jpeg", "*.webp"] }]
             });
-            var owner = current;
             foreach (var item in selected)
             {
                 if (files.Count >= 4) throw new IOException("每条消息最多添加四个附件。");
                 await using var input = await item.OpenReadAsync();
                 var file = await AgentAttachment.ReadAsync(item.Name, input, Vm.Lifetime.Token);
-                if (current != owner || !Vm.IsHome || !Vm.Living) return;
+                if (current != owner || !Vm.IsHome || !Vm.Living || !Settings.AgentFiles || !Settings.AgentEnabled) return;
                 if (file.Image != null && !Settings.AgentImages) throw new IOException("图片附件已关闭。");
                 files.Add(file);
-                RefreshFiles();
             }
             draft.Focus();
         }
 
         private void RefreshFiles()
         {
+            attachmentTokens = new AgentPrompt("", files).Tokens;
             fileStrip.Children.Clear();
             fileStrip.IsVisible = files.Count > 0;
             foreach (var file in files)
             {
-                var row = Pair(SingleLine(file.Name, 12), Circle(Cross, "移除附件", () => { files.Remove(file); RefreshFiles(); }));
+                var remove = Circle(Cross, "移除附件", () => { files.Remove(file); RefreshFiles(); });
+                remove.IsVisible = !current.Archived;
+                var row = Pair(AttachmentButton([file]), remove);
                 ToolTip.SetTip(row, file.Text is { } text ? text[..Math.Min(400, text.Length)] : file.MediaType);
                 fileStrip.Children.Add(row);
             }
             SyncSend();
         }
 
-        private Request Compose()
+        private static ChatMessage Compose(AgentPrompt input)
         {
-            var text = new StringBuilder(draft.Text?.Trim());
-            if (text.Length == 0 && files.Count > 0) text.Append("请查看附件。");
-            foreach (var file in files)
-            {
-                text.Append("\n\n附件 ").AppendLine(file.Name);
-                if (file.Text != null) text.Append(file.Text);
-            }
-            var message = new ChatMessage(ChatRole.User, text.ToString());
-            foreach (var file in files)
+            var message = new ChatMessage(ChatRole.User, input.PromptText());
+            foreach (var file in input.Files)
                 if (file.Image != null) message.Contents.Add(new DataContent(file.Image, file.MediaType!));
-            return new(message, DraftTokens);
+            return message;
         }
 
         private void RefreshQueue()
         {
-            thinkingMotion.To(response != null && queued.Count == 0 && !confirming ? 1 : 0, !Settings.Motion);
+            thinkingMotion.To(response != null && current.Queue.Count == 0 && !confirming ? 1 : 0, !Settings.Motion);
             queueRows.Children.Clear();
-            foreach (var request in queued)
+            foreach (var pending in current.Queue)
             {
-                var first = Circle(SendArrow, "优先发送", () =>
+                var input = pending.Input;
+                string status = pending.Paused ? "已暂停" : "排队中";
+                if (input.Files.Count > 0) status += $" · 附件 {input.Files.Count}";
+                var line = SingleLine(input.Caption.ReplaceLineEndings(" "), 13);
+                ToolTip.SetTip(line, input.Caption[..Math.Min(400, input.Caption.Length)]);
+                var contents = Leading(Hint(status), line, 10);
+                var actions = Row();
+                actions.Spacing = 0;
+                if (!current.Archived)
                 {
-                    queued.Remove(request);
-                    queued.Insert(0, request);
-                    RefreshQueue();
-                    response?.Cancel();
-                });
-                var remove = Circle(Cross, "从队列移除", () => { queued.Remove(request); RefreshQueue(); });
-                var line = SingleLine(request.Message.Text, 12);
-                var grid = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 6 };
-                Grid.SetColumn(line, 1); Grid.SetColumn(remove, 2);
-                grid.Children.Add(first); grid.Children.Add(line); grid.Children.Add(remove);
-                queueRows.Children.Add(Surface(grid, "Sheet", 9));
+                    var send = Circle(SendArrow, pending.Paused ? "发送此消息" : "优先发送",
+                        () => _ = host.Guard(() => SendPending(pending)));
+                    send.IsEnabled = !confirming && (!pending.Paused || response == null);
+                    actions.Children.Add(send);
+                    actions.Children.Add(Circle("M4 16L16 4L20 8L8 20H4Z", "移回草稿", () =>
+                    {
+                        if (confirming || picking || !current.Queue.Contains(pending)) return;
+                        EditInput(input);
+                        current.Take(pending);
+                        RefreshQueue();
+                    }));
+                    actions.Children.Add(Circle(Cross, "移出队列", () =>
+                    {
+                        if (confirming || !current.Queue.Contains(pending)) return;
+                        current.Take(pending);
+                        RefreshQueue();
+                    }));
+                }
+                else
+                {
+                    if (input.Files.Count > 0) actions.Children.Add(AttachmentButton(input.Files));
+                    if (!string.IsNullOrWhiteSpace(input.Text))
+                        actions.Children.Add(host.AsyncBtn("复制", () => host.Copy(input.Text)));
+                }
+                var panel = Surface(Pair(contents, actions), "Sheet", 14);
+                panel.Padding = new(12, 2, 4, 2);
+                queueRows.Children.Add(panel);
             }
             SyncSend();
         }
 
         private TaskCompletionSource<bool>? approvalRequest;
 
-        private async Task<bool> ApproveFiles(AgentProviderConfig provider)
+        private async Task<bool> ApproveFiles(AgentProviderConfig provider, AgentPrompt input)
         {
-            if (current.AllowFiles || files.Count == 0 || Approval == 2 ||
-                Approval == 1 && files.All(f => f.Image == null)) return true;
+            if (current.AllowFiles || input.Files.Count == 0 || Approval == 2 ||
+                Approval == 1 && input.Files.All(f => f.Image == null)) return true;
             var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var target = Uri.TryCreate(provider.BaseUrl, UriKind.Absolute, out var uri) ? uri.Authority : provider.Kind.ToString();
             var actions = new WrapPanel();
@@ -229,7 +345,7 @@ public sealed partial class WorkspaceHost
             var content = Stack();
             if (Settings.AgentPersona) content.Children.Add(Persona("Diagnose", 74));
             content.Children.Add(Text($"允许将以下附件发送至 {target}？", 14, true));
-            content.Children.Add(Hint(string.Join("、", files.Select(f => f.Name))));
+            content.Children.Add(Hint(string.Join("、", input.Files.Select(f => f.Name))));
             content.Children.Add(Hint("本次对话的后续请求也会包含这些内容。请检查附件中是否有敏感信息。"));
             content.Children.Add(actions);
             ShowMenu(submit, 388, content);
@@ -241,106 +357,162 @@ public sealed partial class WorkspaceHost
             finally { confirming = false; approvalRequest = null; RefreshQueue(); }
         }
 
+        private bool CheckInput(AgentPrompt input)
+        {
+            if (current.Archived || !Settings.AgentEnabled || !Vm.Living || !Vm.IsHome) return false;
+            if (!input.Allowed(Settings.AgentFiles, Settings.AgentImages) ||
+                current.Context.Any(item => !item.Input.Allowed(Settings.AgentFiles, Settings.AgentImages)))
+                throw new IOException("此消息或对话历史中含有已禁用的附件。请重新开启权限，或新建无附件的对话。");
+            if (current.Tokens + input.Tokens + Estimate(Settings.AgentInstructions) > Limit)
+                throw new IOException("预计超出上下文窗口，消息已保留。请精简内容或新建对话。");
+            return true;
+        }
+
         private async Task Submit()
         {
-            if (confirming) return;
-            if (!HasDraft)
-            {
-                queued.Clear(); RefreshQueue();
-                response?.Cancel();
-                return;
-            }
+            if (confirming || picking || current.Archived) return;
+            if (!HasDraft) { Stop(); return; }
             if (host.model is not { } provider)
             {
                 host.Go(Route.Agent);
                 Vm.Notify("请先配置模型服务。草稿已保留。");
                 return;
             }
-            if (queued.Count >= 3) throw new IOException("请先等待队列中的消息发出。");
-            if (Usage > Limit) throw new IOException("预计超出上下文窗口。请精简草稿、移除附件或新建对话。");
-            var request = Compose();
-            if (!await ApproveFiles(provider) || host.model != provider || !Vm.IsHome || !Vm.Living) return;
-            files.Clear(); draft.Clear(); RefreshFiles();
+            if (response != null && current.Queue.Count >= 3) throw new IOException("请先发送或移除队列中的消息。");
+            var request = new AgentPrompt(draft.Text ?? "", files);
+            var active = response == null ? null : current.Replies[^1];
+            if (!CheckInput(request) || !await ApproveFiles(provider, request) ||
+                host.model != provider || !CheckInput(request)) return;
+            if ((draft.Text ?? "") != request.Text || !files.SequenceEqual(request.Files))
+                throw new IOException("草稿已更改，请确认后重新发送。");
+            if (active != null && active.State is not (AgentReplyState.Sending or AgentReplyState.Complete))
+                throw new IOException("上一条回复已中断，草稿未发送。");
+            if (response != null) current.Enqueue(request);
+            current.Draft = null;
+            RestoreDraft(null);
+            if (response != null) { RefreshQueue(); return; }
+            await RunTurns(provider, request);
+        }
+
+        private async Task Retry(AgentReply reply)
+        {
+            if (Busy) { Vm.Notify("请先等待当前操作完成。"); return; }
+            if (!current.Replies.Contains(reply) || !CheckInput(reply.Input)) return;
+            if (host.model is not { } provider) { host.Go(Route.Agent); return; }
+            if (await ApproveFiles(provider, reply.Input) && host.model == provider && CheckInput(reply.Input))
+                await RunTurns(provider, reply.Input);
+        }
+
+        private async Task SendPending(AgentPending item)
+        {
+            if (confirming || picking || !current.Queue.Contains(item) || !CheckInput(item.Input)) return;
             if (response != null)
             {
-                queued.Add(request); RefreshQueue();
+                if (!item.Paused) current.Prioritize(item);
+                RefreshQueue();
                 return;
             }
+            if (host.model is not { } provider) { host.Go(Route.Agent); return; }
+            if (!await ApproveFiles(provider, item.Input) || host.model != provider || !CheckInput(item.Input)) return;
+            await RunTurns(provider, current.Take(item));
+        }
+
+        private async Task RunTurns(AgentProviderConfig provider, AgentPrompt request)
+        {
             try
             {
                 while (true)
                 {
                     await RunTurn(provider, request);
-                    if (queued.Count == 0 || Vm.Lifetime.IsCancellationRequested || !Settings.AgentEnabled) break;
-                    if (current.Tokens + queued[0].Tokens + Estimate(Settings.AgentInstructions) > Limit)
-                        throw new IOException("队列中的消息已超过上下文限制，未发送。");
-                    request = queued[0];
-                    queued.RemoveAt(0);
-                    RefreshQueue();
+                    if (Vm.Lifetime.IsCancellationRequested || !Settings.AgentEnabled || host.model != provider ||
+                        !Vm.IsHome || !Vm.Living)
+                    {
+                        current.Pause();
+                        break;
+                    }
+                    var next = current.Next(Limit - Estimate(Settings.AgentInstructions), out bool overflow);
+                    if (overflow) Vm.Notify("回复已占满上下文，后续消息已暂停。可移回草稿编辑，或调整上下文窗口。");
+                    if (next == null) break;
+                    request = next;
                 }
             }
             finally
             {
                 response = null;
-                queued.Clear(); RefreshQueue();
-                thinkingMotion.To(0, !Settings.Motion);
+                RefreshQueue();
                 if (Vm.IsHome && Vm.Living && !overlay.IsVisible) draft.Focus();
             }
         }
 
-        private async Task RunTurn(AgentProviderConfig provider, Request request)
+        private async Task RunTurn(AgentProviderConfig provider, AgentPrompt request)
         {
-            using var client = AgentProviderFactory.CreateChatClient(provider);
             using var source = CancellationTokenSource.CreateLinkedTokenSource(Vm.Lifetime.Token);
+            var reply = current.Begin(request);
             response = source;
-            current.Updated = DateTime.Now;
             if (!threads.Contains(current)) threads.Add(current);
-            current.Messages.Add(request.Message);
-            current.Tokens += request.Tokens;
-            RenderMessages();
-            SyncSend();
-            thinkingMotion.To(queued.Count == 0 && !confirming ? 1 : 0, !Settings.Motion);
-            var output = new SelectableTextBlock { Text = "思考中…", TextWrapping = TextWrapping.Wrap, FontSize = 14 };
-            var body = Stack(AssistantHeader(), output);
-            body.Spacing = 6;
-            messages.Children.Add(new GlassPanel { Child = body, CornerRadius = new(18, 18, 18, 6), Padding = new(16, 12),
-                Margin = new(4, 2, 42, 14) });
+            var body = AppendTurn(request);
+            if (current.Replies.Count == 1) slide.To(1, !Settings.Motion);
+            var output = Paragraph("思考中…");
+            var live = Pair(output, Circle(Cross, "停止生成", Stop));
+            body.Children.Add(live);
+            Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Loaded);
+            RefreshQueue();
             var answer = new StringBuilder();
+            // Batch visual updates, not provider reads. Only the active response is redrawn.
+            var flush = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Settings.Motion ? 33 : 80) };
+            void ShowOutput()
+            {
+                flush.Stop();
+                if (answer.Length == 0 || response != source || !Vm.IsHome || !Vm.Living) return;
+                bool follow = NearEnd();
+                output.Text = answer.ToString();
+                if (follow) Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Loaded);
+            }
+            flushVisibleResponse = ShowOutput;
+            flush.Tick += (_, _) => ShowOutput();
+            var state = AgentReplyState.Failed;
             try
             {
+                using var client = AgentProviderFactory.CreateChatClient(provider);
                 var options = new ChatOptions { Reasoning = ((AgentReasoningEffortLevel)Effort).ToReasoningOptions() };
-                IEnumerable<ChatMessage> input = current.Messages;
+                var input = new List<ChatMessage>();
                 if (!string.IsNullOrWhiteSpace(Settings.AgentInstructions))
-                    input = input.Prepend(new ChatMessage(ChatRole.System, Settings.AgentInstructions));
+                    input.Add(new ChatMessage(ChatRole.System, Settings.AgentInstructions));
+                foreach (var turn in current.Context)
+                {
+                    input.Add(Compose(turn.Input));
+                    input.Add(new ChatMessage(ChatRole.Assistant, turn.Answer));
+                }
+                input.Add(Compose(request));
                 await foreach (var part in client.GetStreamingResponseAsync(input, options, source.Token))
                 {
+                    source.Token.ThrowIfCancellationRequested();
                     if (string.IsNullOrEmpty(part.Text)) continue;
-                    bool follow = scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y < 42;
-                    output.Text = answer.Append(part.Text).ToString();
-                    if (follow) Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Loaded);
+                    answer.Append(part.Text);
+                    if (!flush.IsEnabled && Vm.IsHome && Vm.Living) flush.Start();
                 }
-                if (answer.Length == 0) output.Text = "模型没有返回文字。";
+                source.Token.ThrowIfCancellationRequested();
+                state = AgentReplyState.Complete;
             }
-            catch (OperationCanceledException) { if (answer.Length == 0) output.Text = "回复已停止。"; }
+            catch (OperationCanceledException) when (source.IsCancellationRequested) { state = AgentReplyState.Stopped; }
             catch (Exception)
             {
-                output.Text = "请求失败，请检查模型、接口地址和密钥。";
-                queued.Clear();
+                // Provider exceptions can contain request fragments or credentials.
+                state = source.IsCancellationRequested ? AgentReplyState.Stopped : AgentReplyState.Failed;
             }
             finally
             {
-                if (answer.Length > 0)
-                {
-                    var text = answer.ToString();
-                    current.Messages.Add(new ChatMessage(ChatRole.Assistant, text));
-                    current.Tokens += Estimate(text);
-                    bool follow = scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y < 42;
-                    body.Children.Remove(output);
-                    body.Children.Add(FormattedAnswer(text));
-                    if (follow) Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Loaded);
-                }
+                flush.Stop();
+                flushVisibleResponse = null;
+                current.Finish(answer.ToString(), state);
                 response = null;
+                bool follow = NearEnd();
+                body.Children.Remove(live);
+                RenderReply(reply, body);
+                if (follow) Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Loaded);
             }
         }
+
+        private bool NearEnd() => scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y < 42;
     }
 }

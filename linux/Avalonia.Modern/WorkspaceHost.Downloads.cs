@@ -1,14 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Data;
 using Avalonia.Layout;
-using Avalonia.Input;
-using Avalonia.Media;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace PCLLF.Modern;
 
@@ -48,13 +43,23 @@ public sealed partial class WorkspaceHost
     private async Task ImportPack(string root, string name, string file, CatalogFile? online = null)
     {
         RequireIdle();
+        var page = Token;
+        var unchanged = vm.CaptureSelection();
         name = LibraryFiles.Leaf(name.Trim());
-        if (Directory.Exists(LibraryFiles.Child(root, "versions/" + name))) throw new IOException("同名实例已存在。");
-        if (!await vm.Confirm("安装整合包", $"将在 {root} 新建 {name}。整合包可能含有可执行的 Mod，请确认来源可信。")) return;
+        var target = Downloads.NewTarget(root, name);
+        if (online != null) file = ProjectCompatibility.PackCache(DesktopPaths.Cache, online);
+        var source = online?.Name ?? Path.GetFileName(file);
+        if (!await vm.Confirm("安装整合包", $"将 {source} 安装到新实例。\n{target}\n整合包可能含有可执行的 Mod，请确认来源可信。")) return;
+        page.ThrowIfCancellationRequested();
+        RequireIdle();
+        if (root != vm.Root || !unchanged()) throw new IOException("游戏目录或实例已更改，请重新选择。");
         int workers = Data.Parallelism;
         await vm.Job("安装整合包 " + name, async (progress, ct) =>
         {
+            if (root != vm.Root) throw new IOException("游戏目录已更改，请重新选择。");
+            _ = Downloads.NewTarget(root, name);
             if (online != null) await Downloads.GetAsync(new Fetch(online.Url, file, online.Hash, online.Size), ct);
+            if (root != vm.Root) throw new IOException("游戏目录已更改，请重新选择。");
             await Modpacks.Install(file, root, name, workers, progress, ct);
         }, vm.AfterInstall(root, name), access: JobAccess.Install(root, name));
     }
@@ -79,6 +84,7 @@ public sealed partial class WorkspaceHost
         {
             var versions = await Downloads.BrowseVersions(ct);
             ct.ThrowIfCancellationRequested();
+            browserVersions = versions.Where(row => row.Channel == Channel.Stable).Select(row => row.Id).Distinct().ToArray();
             Control home = null!;
             if (source != null)
             {
@@ -100,11 +106,12 @@ public sealed partial class WorkspaceHost
                 void Exit()
                 {
                     if (form.IsCancellationRequested) return;
+                    vm.InvalidateInstallFlow();
                     scope.Cancel();
                     scope.Dispose();
                     actionHost.Children.Remove(bottom);
                     stage.Children.Clear();
-                    stage.Children.Add(home);
+                    if (source == null) stage.Children.Add(home);
                     cancelSelection = null;
                     Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!ct.IsCancellationRequested) viewer.Offset = offset; });
                 }
@@ -121,7 +128,7 @@ public sealed partial class WorkspaceHost
                     if (!form.IsCancellationRequested) scope.Cancel();
                     scope.Dispose();
                 };
-                panel.Margin = new Thickness(0, 0, 0, 72);
+                panel.Margin = new Thickness(24, 0, 24, 78);
                 targetPanel.Children.Add(panel);
             }
             return [home];
@@ -137,250 +144,4 @@ public sealed partial class WorkspaceHost
         int Order = 0, int Offset = 0, int Size = Catalog.PageSize);
     private readonly Dictionary<Route, ProjectSearch> queries = new();
     private readonly Dictionary<Route, (ProjectSearch Filter, Results Results)> cached = new();
-    private string favoriteQuery = "";
-    private Route favoriteType = Route.Mod;
-    private string collection = "";
-    private string Collection => collection == "" ? Data.Collections[0] : collection;
-
-    private void FavoriteTabs(StackPanel tabs)
-    {
-        var choices = new[] { $"全部收藏 ({Data.Favorites.Count})" }.Concat(Data.Collections).ToArray();
-        var folders = Combo(choices, collection == "" ? choices[0] : collection);
-        folders.Margin = new Thickness(6, 5, 6, 4);
-        folders.SelectionChanged += (_, _) =>
-        {
-            if (folders.SelectedIndex < 0) return;
-            collection = folders.SelectedIndex == 0 ? "" : Data.Collections[folders.SelectedIndex - 1];
-            vm.Redraw();
-        };
-        var name = Edit("收藏夹名称");
-        var edit = Stack(name, Btn("新建", () =>
-        {
-            var next = LibraryFiles.Leaf(name.Text?.Trim() ?? "");
-            if (Data.Collections.Contains(next)) throw new IOException("已有同名收藏夹。");
-            collection = next;
-            Data.Collections.Add(next);
-            vm.Save();
-            vm.Redraw();
-        }));
-        if (collection != "" && collection != Data.Collections[0])
-            edit.Children.Add(AsyncBtn("移除收藏夹", async () =>
-            {
-                if (!await vm.Confirm("移除收藏夹", "收藏的内容将移回默认收藏夹。")) return;
-                Data.Favorites = Data.Favorites.Select(p => p.Folder == collection ? p with { Folder = Data.Collections[0] } : p).ToList();
-                Data.Collections.Remove(collection);
-                collection = Data.Collections[0];
-                vm.Save();
-                vm.Redraw();
-            }));
-        edit.IsVisible = false;
-        var create = Symbol(Icon(Route.Login), "新建收藏夹", () => { edit.IsVisible = !edit.IsVisible; if (edit.IsVisible) name.Focus(); });
-        var manage = Symbol("M3,11 V13 M12,11 V13 M21,11 V13", "管理收藏夹", () => edit.IsVisible = !edit.IsVisible);
-        create.Width = create.Height = manage.Width = manage.Height = 26;
-        tabs.Children.Add(Pair(SectionLabel("收藏夹", true), Row(create, manage)));
-        tabs.Children.Add(folders);
-        tabs.Children.Add(edit);
-        tabs.Children.Add(SectionLabel("收藏资源"));
-        foreach (var destination in Group.For(Route.Mod).Pages.Where(p => Kinds.ContainsKey(p.Page)))
-        {
-            tabs.Children.Add(SideTab(destination.Label, destination.Page, favoriteType == destination.Page,
-                () => { favoriteType = destination.Page; favoriteQuery = ""; if (vm.Page == Route.Favorites) vm.Redraw(); else Go(Route.Favorites); }));
-        }
-    }
-
-    private void DetailPage()
-    {
-        var project = vm.Detail!;
-        var ct = Token;
-        ProjectSummary(project, ct);
-        if (project.Type == "map") return;
-        bool pack = project.Type == "modpack";
-        var game = vm.Selected;
-        var search = queries.GetValueOrDefault(vm.DetailOrigin);
-        var version = search is { Version.Length: > 0 } ? search.Version : pack ? "" : game?.Version ?? "";
-        var loader = search?.Loader ?? "";
-        if (loader == "" && project.Type == "mod" && game?.Fabric != null) loader = "Fabric";
-        bool hasGame = game is { HasDataDirectory: true };
-        bool matchesGame = hasGame && game!.Version == version;
-        var root = vm.Root;
-        var packName = Edit("新实例名称", project.Title);
-        ComboBox? worlds = null;
-        bool mod = project.Type == "mod";
-        if (pack)
-            Add(Card(Caption("安装到新的独立实例", root), packName));
-        else if (!hasGame)
-            Add(Card(Pair(Hint("可另存为文件，或选择安装目标。"), Nav("选择实例", Route.Instances))));
-        else
-            Add(Card(Pair(Caption(game!.Id, $"{game.Version}  ·  {game.Loader}"), Nav("选择实例", Route.Instances))));
-        if (project.Type == "datapack" && matchesGame)
-        {
-            var saves = LibraryFiles.Items(LibraryFiles.DataFolder(game!, "saves"))
-                .Where(p => File.Exists(Path.Combine(p, "level.dat"))).Select(p => Path.GetFileName(p)).ToArray();
-            if (saves.Length == 0) Add(Card(Hint("当前实例没有可用存档。"), Nav("管理存档", Route.Saves)));
-            else { worlds = Combo(saves); Add(Card(Text("选择存档", 15, true), worlds)); }
-        }
-        var include = new CheckBox { Content = "同时下载必需依赖", IsChecked = true };
-        bool writable = pack || matchesGame && (project.Type != "datapack" || worlds != null)
-            && (!mod || game!.Fabric != null && loader == "Fabric");
-        if (mod && matchesGame && loader is "" or "Fabric")
-        {
-            var options = Stack();
-            if (game!.Fabric == null)
-                options.Children.Add(Pair(Hint("当前是原版实例，无法加载 Mod。请选择 Fabric 实例或新建一个。"), Btn("安装 Fabric", () =>
-                {
-                    requestFabric = true;
-                    Go(Route.GameModify);
-                })));
-            if (writable) options.Children.Add(include);
-            Add(Card(options));
-        }
-        if (!writable && hasGame) Add(Card(Hint("当前实例与筛选条件不匹配或缺少安装目标，点击文件可另存为。")));
-        var rows = Stack();
-        Add(rows);
-        _ = LoadInto(rows, async () =>
-        {
-            var matches = await Catalog.Files(project.Id, version, loader, ct);
-            ct.ThrowIfCancellationRequested();
-            if (matches.Length == 0) return [Hint("未找到匹配当前版本的文件。")];
-            var list = Stack();
-            list.Spacing = 0;
-            list.Margin = new Thickness(12, 0, 12, 10);
-            var duplicates = matches.GroupBy(f => f.Title).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
-            foreach (var file in matches)
-            {
-                var title = duplicates.Contains(file.Title) ? Path.GetFileNameWithoutExtension(file.Name) : file.Title;
-                if (!writable || mod && !file.Loaders.Contains("Fabric"))
-                {
-                    list.Children.Add(ProjectFile(file, title, () => SaveProjectFile(file), saveOnly: true));
-                    continue;
-                }
-                list.Children.Add(ProjectFile(file, title, async () =>
-                {
-                    RequireIdle();
-                    ct.ThrowIfCancellationRequested();
-                    if (pack)
-                    {
-                        if (!file.Name.EndsWith(".mrpack")) throw new IOException("仅支持 .mrpack 格式。");
-                        var target = LibraryFiles.Child(DesktopPaths.Cache, "packs/" + LibraryFiles.Leaf(file.Name));
-                        await ImportPack(root, packName.Text ?? "", target, file);
-                        return;
-                    }
-                    var world = worlds?.SelectedItem as string;
-                    if (mod && !await vm.Confirm("添加 Mod", $"将 {file.Name} 添加至 {game!.Id}。请确认你信任此项目及其依赖。")) return;
-                    ct.ThrowIfCancellationRequested();
-                    if (!ReferenceEquals(vm.Selected, game)) throw new IOException("目标实例已更改，请重新选择。");
-                    bool deps = include.IsChecked == true;
-                    await vm.Job("下载 " + project.Title, (p, token) => Catalog.Install(project, file, game!, deps, p, token, world),
-                        access: JobAccess.Update(game!));
-                }));
-            }
-            var label = string.Join(" · ", new[] { loader, version, pack ? "整合包版本" : "可用文件" }.Where(s => s.Length > 0));
-            return [FoldSection(label, matches.Length, list, true)];
-        }, ct);
-    }
-
-    private void FavoritesPage()
-    {
-        var filter = Edit("搜索", favoriteQuery);
-        var cards = Stack();
-        var actions = Row(AsyncBtn("导入", async () =>
-        {
-            if (await Pick("导入收藏", "*.json") is not { } path) return;
-            if (new FileInfo(path).Length > 4194304) throw new IOException("收藏文件过大。");
-            var items = JsonSerializer.Deserialize<Favorite[]>(await File.ReadAllTextAsync(path, Token)) ?? [];
-            foreach (var item in items.Where(i => i != null && Kinds.ContainsValue(i.Type) &&
-                Regex.IsMatch(i.Id ?? "", @"\A[0-9A-Za-z]{1,64}\z") && i.Title != null && i.Note != null))
-                if (Data.Favorites.All(f => f.Id != item.Id))
-                {
-                    var folder = string.IsNullOrWhiteSpace(item.Folder) ? Data.Collections[0] : item.Folder;
-                    if (!Data.Collections.Contains(folder)) Data.Collections.Add(folder);
-                    Data.Favorites.Add(item with { Folder = folder,
-                        Note = string.IsNullOrWhiteSpace(item.Note) ? Data.NoteFor(item.Id) : item.Note });
-                    Data.ProjectNotes.Remove(item.Id);
-                }
-            vm.Save();
-            vm.Redraw();
-        }), Btn("导出", () =>
-        {
-            var directory = Path.Combine(DesktopPaths.Data, "exports");
-            Directory.CreateDirectory(directory);
-            var path = Path.Combine(directory, $"favorites-{DateTime.Now:yyyyMMdd-HHmmssfff}.json");
-            using (var file = File.Open(path, FileMode.CreateNew)) JsonSerializer.Serialize(file, Data.Favorites);
-            Open(directory);
-        }));
-        actions.IsVisible = false;
-        var filters = Btn("筛选设置", () => actions.IsVisible = !actions.IsVisible);
-        filters.Height = 32;
-        body.Children.Add(SearchBar(filter, () => { Update(); return Task.CompletedTask; }, filters));
-        body.Children.Add(actions);
-        cards.Spacing = 0;
-        body.Children.Add(new GlassPanel { Child = cards, Padding = new Thickness(6, 4) });
-        void Update()
-        {
-            favoriteQuery = filter.Text ?? "";
-            cards.Children.Clear();
-            foreach (var item in Data.Favorites.Where(i =>
-                i.Type == Kinds[favoriteType] && (collection == "" || i.Folder == collection) && (i.Title + " " + i.Note).Contains(favoriteQuery, StringComparison.OrdinalIgnoreCase)))
-            {
-                var note = Edit("添加备注", item.Note);
-                note.MaxLength = PCLCS.ResourceNoteStore.MaxLength;
-                var folders = Combo(Data.Collections, item.Folder);
-                folders.IsVisible = Data.Collections.Count > 1;
-                var editor = Pair(note, Row(folders, Btn("保存", () =>
-                    {
-                        var index = Data.Favorites.FindIndex(i => i.Id == item.Id);
-                        var folder = (string?)folders.SelectedItem ?? item.Folder;
-                        if (index < 0) return;
-                        Data.SetProjectNote(item.Id, note.Text);
-                        Data.Favorites[index] = Data.Favorites[index] with { Folder = folder };
-                        vm.Save();
-                        if (folder != collection) vm.Redraw();
-                        vm.Notify("收藏已保存。");
-                    })));
-                editor.IsVisible = !string.IsNullOrEmpty(item.Note);
-                void EditNote() { editor.IsVisible = !editor.IsVisible; if (editor.IsVisible) note.Focus(); }
-                var edit = Symbol(Filled(PCLCS.LegacyBaseIcons.IconButtonEdit), "编辑备注和收藏夹", EditNote);
-                var line = Pair(ProjectRow(item, Token, true, true, true), edit);
-                line.ColumnSpacing = 0;
-                cards.Children.Add(Stack(line, editor));
-            }
-            if (cards.Children.Count != 0) return;
-            var glyph = Glyph("M12,1 L22,7 21,18 12,23 3,18 2,7 Z M9,10 C9,5 17,6 15,10 L12,13 V14 M12,17 V18");
-            glyph.Width = glyph.Height = 38;
-            glyph.HorizontalAlignment = HorizontalAlignment.Center;
-            var empty = Stack(glyph, Text(Data.Favorites.Count == 0 ? "还没有收藏。点击资源项目旁的收藏按钮即可添加。" : "没有匹配的收藏。"));
-            empty.Spacing = 15;
-            empty.HorizontalAlignment = HorizontalAlignment.Center;
-            var surface = new GlassPanel { Child = empty, Margin = new Thickness(0, 10, 0, 0),
-                MinHeight = Math.Max(226, Bounds.Height - 132) };
-            cards.Children.Add(surface);
-        }
-        filter.TextChanged += (_, _) => { if ((filter.Text ?? "") != favoriteQuery) Update(); };
-        Update();
-        if (projectPosition is { Page: Route.Favorites } position)
-        {
-            projectPosition = null;
-            var ct = Token;
-            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                if (!ct.IsCancellationRequested) viewer.Offset = position.Offset;
-            }, Avalonia.Threading.DispatcherPriority.Loaded);
-        }
-    }
-
-    private void TasksPage()
-    {
-        if (vm.Working)
-        {
-            var progress = new ProgressBar { Height = 6 };
-            progress.Bind(ProgressBar.ValueProperty, new ReflectionBinding(nameof(vm.Percent)));
-            progress.Bind(ProgressBar.IsIndeterminateProperty, new ReflectionBinding(nameof(vm.Indeterminate)));
-            var detail = Hint("");
-            detail.Bind(TextBlock.TextProperty, new ReflectionBinding(nameof(vm.JobDetail)));
-            Add(Card(Pair(Caption(vm.JobTitle), Btn("取消", () => vm.CancelTaskCommand.Execute(null))), progress, detail));
-        }
-        if (vm.CanRetry) Add(AsyncBtn("重试上次任务", vm.Retry));
-        if (vm.Jobs.Count == 0 && !vm.Working) Add(Card(Hint("暂无任务。"), Nav("前往下载", Route.Install)));
-        foreach (var record in vm.Jobs) Add(Card(Text(record)));
-    }
 }

@@ -8,6 +8,7 @@ namespace PCLLF.Desktop.Backend;
 public sealed class DesktopRuntime
 {
     private readonly LauncherSession session;
+    public MultiplayerSession Multiplayer => session.Multiplayer;
     private readonly InstanceSelectionApplicationService<Instance> selection;
     private readonly IInstanceService instances;
     private readonly IJavaDiscoveryService java;
@@ -26,6 +27,7 @@ public sealed class DesktopRuntime
     public static DesktopRuntime Load()
     {
         var data = WorkspaceData.Load();
+        DownloadBandwidth.Shared.SetLimit(data.DownloadLimitKiB);
         PCLCS.LauncherText.Initialize(data.Language);
         return new(Preferences.Load(), data, logs: new DesktopLogs(DesktopPaths.Logs));
     }
@@ -36,6 +38,7 @@ public sealed class DesktopRuntime
         Settings = settings;
         Data = data;
         session = shared ?? new LauncherSession();
+        data.PersonalBusy = () => HasActiveWork;
         instances = catalog ?? new InstanceService();
         java = discovery ?? new JavaDiscovery();
         Logs = logs;
@@ -102,7 +105,8 @@ public sealed class DesktopRuntime
         if (session.Launching != null || session.IsCleaning) return false;
         var scan = selection.BeginScan(folder);
         if (scan == null) return false;
-        var last = Selected?.Id ?? Data.Selections.GetValueOrDefault(folder);
+        var previous = Selected;
+        var last = previous?.Id ?? Data.Selections.GetValueOrDefault(folder);
         IReadOnlyList<Instance> rows;
         try { rows = await Task.Run(() => instances.Scan(folder, token), token); }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -113,7 +117,31 @@ public sealed class DesktopRuntime
         }
         token.ThrowIfCancellationRequested();
         if (session.Launching != null || session.IsCleaning) return false;
-        var next = InstanceService.InitialSelection(rows, stillSelecting?.Invoke() == false ? last : preferred ?? last);
+        var retainSelection = stillSelecting?.Invoke() == false;
+        var next = retainSelection && previous == null ? null :
+            InstanceService.InitialSelection(rows, retainSelection ? last : preferred ?? last);
+        // Editors use reference identity to reject obsolete actions. A refresh that only
+        // discovers a new installation must not retire an unchanged editor's target.
+        if (previous != null && next != null && !ReferenceEquals(previous, next) &&
+            (previous == next || retainSelection && (previous with { SelectedByCore = next.SelectedByCore }) == next))
+        {
+            var snapshot = rows.ToArray();
+            if (previous.SelectedByCore != next.SelectedByCore)
+            {
+                // Installing a sibling can change the catalog's suggested default purely
+                // through sorting. Keep one consistent suggestion until the next full scan.
+                var suggested = Versions.FirstOrDefault(row => row.SelectedByCore)?.Folder;
+                for (int i = 0; i < snapshot.Length; i++)
+                {
+                    bool isDefault = snapshot[i].Folder == suggested;
+                    if (!ReferenceEquals(snapshot[i], next) && snapshot[i].SelectedByCore != isDefault)
+                        snapshot[i] = snapshot[i] with { SelectedByCore = isDefault };
+                }
+            }
+            snapshot[Array.IndexOf(snapshot, next)] = previous;
+            rows = snapshot;
+            next = previous;
+        }
         // The core publishes only if neither the folder nor the selected row has
         // changed since this scan began. Late scans never overwrite a later choice.
         return scan.Publish(() =>
@@ -137,22 +165,21 @@ public sealed class DesktopRuntime
 
     public Task<JavaRuntime> ProbeJavaAsync(string path, CancellationToken token) => java.ProbeAsync(path, token);
 
-    public async Task<IReadOnlyList<JavaRuntime>> DiscoverJavaAsync(CancellationToken token)
+    public Task<IReadOnlyList<JavaRuntime>> DiscoverJavaAsync(CancellationToken token, string? preferred = null)
     {
-        var result = await Task.Run(() => java.DiscoverAsync(token), token);
-        Data.JavaPriority ??= [];
-        return result.OrderBy(j => Data.JavaPriority.IndexOf(j.Path) is var rank && rank >= 0 ? rank : int.MaxValue).ToArray();
+        var priority = Data.JavaPriority.ToArray();
+        return Task.Run(() => JavaDiscovery.DiscoverConfiguredAsync(java, preferred ?? Settings.JavaPath, priority, token), token);
     }
 
-    public string JavaPath(string fallback)
+    public string JavaPath(string fallback, IReadOnlyList<JavaRuntime>? candidates = null)
     {
-        var path = Selected is { } game ? Data.For(game).Java : null;
-        return string.IsNullOrWhiteSpace(path) ? fallback : path;
+        return Selected is { } game ? Data.For(game).ResolveJava(game, fallback, candidates ?? []) : fallback;
     }
 
     public Task<int> LaunchAsync(string javaPath, string player, MicrosoftSession? account, string? world,
         string? server, (int Width, int Height) size, IProgress<string> log, IProgress<LaunchProgress> status,
-        CancellationToken token, PCLCS.LaunchAccess access = PCLCS.LaunchAccess.Demo)
+        CancellationToken token, PCLCS.LaunchAccess access = PCLCS.LaunchAccess.Demo, ExternalSession? external = null,
+        IReadOnlyList<JavaRuntime>? javaCandidates = null)
     {
         token.ThrowIfCancellationRequested();
         if (access == PCLCS.LaunchAccess.Cancel) throw new OperationCanceledException(token);
@@ -162,18 +189,46 @@ public sealed class DesktopRuntime
         if (game.Problem != null) throw new IOException(game.Problem);
         if (!selection.CanLaunchFromCurrentFolder(game.Folder) || !Versions.Any(row => ReferenceEquals(row, game)))
             throw new IOException("游戏目录或实例已更改，请重新选择。");
-        var path = JavaPath(javaPath);
+        var path = JavaPath(javaPath, javaCandidates);
         if (string.IsNullOrWhiteSpace(path)) throw new IOException("请先选择 Java。");
         var local = Data.For(game);
+        if (!local.AllowsLogin(account, external))
+            throw new IOException("此实例已固定登录方式，请选择匹配的账号或角色。");
         var (width, height) = Data.WindowMode switch
         {
             2 => size, 3 => (Data.WindowWidth, Data.WindowHeight), _ => (0, 0)
         };
-        int memory = local.Memory != 0 ? local.Memory : !Data.AutomaticMemory ? Data.Memory :
-            (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (2 * 1024 * 1024), 768, 8192);
+        int memory = Data.ResolveMemory(local);
+        // Explicit Quick Play targets take precedence, including "continue world".
+        if (world == null && server == null && account != null && !string.IsNullOrWhiteSpace(local.AutoServer) &&
+            PCLCS.QuickPlayWorldRules.Supported(new PCLCS.McVersion(game.Version)))
+            server = GameSettings.ValidateServer(local.AutoServer);
         var options = new LaunchOptions(memory, local.Fullscreen ?? Data.Fullscreen, account, world, server,
-            Data.Information, Data.WindowTitle, Data.Priority, width, height,
-            Data.Profiles.FirstOrDefault(p => p.Name == player)?.Uuid, Data.CheckMods, Data.AutoFill, access);
+            string.IsNullOrWhiteSpace(local.Information) ? Data.Information : local.Information,
+            string.IsNullOrWhiteSpace(local.WindowTitle) ? Data.WindowTitle : local.WindowTitle,
+            Data.Priority, width, height,
+            account == null && external == null ? Data.Profiles.FirstOrDefault(p => p.Name == player)?.Uuid : null,
+            Data.CheckMods, Data.AutoFill, access, external)
+        {
+            Advanced = Data.LaunchSettings(local, memory),
+            JavaRange = local.EffectiveJavaMode == 1 ? local.JavaRange : null,
+            InstanceFolderJava = local.EffectiveJavaMode == 2,
+            FastPrepare = Data.FastPrepare,
+            Backups = Data.BackupPolicy(local),
+            Personal = Data.PersonalSync && !local.PersonalIndependent ? new DesktopPersonalSettings(Data, game) : null
+        };
+        if (local.CompactBeforeLaunch ?? Data.CompactBeforeLaunch)
+            return StartAfterCompaction();
         return launcher.RunAsync(game, path, player, log, token, options, status);
+
+        async Task<int> StartAfterCompaction()
+        {
+            var selectionUnchanged = CaptureSelection();
+            await Task.Run(() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive,
+                blocking: true, compacting: true), token);
+            token.ThrowIfCancellationRequested();
+            if (!selectionUnchanged()) throw new IOException("实例已切换，请重新启动。");
+            return await launcher.RunAsync(game, path, player, log, token, options, status);
+        }
     }
 }

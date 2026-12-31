@@ -52,6 +52,42 @@ public static class DependencyReview {
     internal sealed class OnlineDependency : Inspector.OnlineDependencyData;
     internal sealed class OnlineFile : Inspector.OnlineFileData;
 
+    /// <summary>Read the optional Fabric override once, before computing the inspection cache key.
+    /// As in FabricDependencyOverrideFile, null means absent and an empty string means unreadable.</summary>
+    public static string? ReadFabricOverrides(string modsFolder, CancellationToken token = default) {
+        token.ThrowIfCancellationRequested();
+        ArgumentException.ThrowIfNullOrWhiteSpace(modsFolder);
+        string mods = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modsFolder));
+        if (Path.GetDirectoryName(mods) is not { } game) return null;
+        try {
+            // Respect aliases above the game folder (e.g. macOS /var), never follow a linked
+            // mods/config directory or file. Check the directory before probing its child.
+            if ((File.GetAttributes(game) & FileAttributes.ReparsePoint) != 0 ||
+                (File.GetAttributes(mods) & FileAttributes.ReparsePoint) != 0) return "";
+            string path = Path.GetFullPath(FabricDependencyOverrideFile.PathIn(DirectoryBinding.Resolve(game)));
+            if (MmcInstancePaths.Attributes(Path.GetDirectoryName(path)!) is not { } config) return null;
+            if ((config & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != FileAttributes.Directory) return "";
+            if (MmcInstancePaths.Attributes(path) is not { } file) return null;
+            if ((file & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0) return "";
+            MmcInstancePaths.EnsureNoLinks(path);
+            token.ThrowIfCancellationRequested();
+            // Unix uses a no-follow, nonblocking regular-file handle. On Windows also check
+            // the pinned target before reading, so a path swap cannot redirect the read.
+            using var stream = LauncherWorkspace.OpenRegularFile(path);
+            if (OperatingSystem.IsWindows() &&
+                !string.Equals(MmcCanonicalPaths.ForHandle(stream.SafeFileHandle), path, StringComparison.OrdinalIgnoreCase))
+                return "";
+            long length = stream.Length;
+            if (length > 256 * 1024) return "";
+            byte[] bytes = new byte[(int)length];
+            stream.ReadExactly(bytes);
+            token.ThrowIfCancellationRequested();
+            return stream.ReadByte() == -1 ? FabricDependencyOverrideFile.Decode(bytes) : "";
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException) {
+            return "";
+        }
+    }
+
     public static DependencyReport Inspect(string modsFolder, string? loader, string? loaderVersion, string? minecraft,
         string? java, CancellationToken token = default) {
         token.ThrowIfCancellationRequested();
@@ -62,8 +98,7 @@ public static class DependencyReview {
             string id = loader switch { "fabric" => "fabricloader", "quilt" => "quilt_loader", _ => loader };
             context.LoaderVersions[id] = loaderVersion;
             if (id == "forge" && ModFileDiscovery.IsLegacyVersion(minecraft)) context.LegacyForgeVersionFolder = minecraft;
-            if (id == "fabricloader") context.FabricDependencyOverridesPath = Path.Combine(
-                Directory.GetParent(Path.TrimEndingDirectorySeparator(modsFolder))!.FullName, "config", "fabric_loader_dependencies.json");
+            if (id == "fabricloader") context.FabricDependencyOverridesContents = ReadFabricOverrides(modsFolder, token);
         }
         var report = Inspector.InspectForImpact(modsFolder, context, token);
         token.ThrowIfCancellationRequested();

@@ -23,14 +23,16 @@ public sealed partial class WorkspaceHost
     private const string AccountExit = "M14,4 H19 A1,1 0 0 1 20,5 V19 A1,1 0 0 1 19,20 H14 M10,8 L6,12 10,16 M6,12 H15";
     private const string AccountGrid = "M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z";
 
-    private sealed record Identity(Profile? Local, MicrosoftSession? Session)
+    private sealed record Identity(Profile? Local, MicrosoftSession? Session, ExternalRole? Role = null, string? Server = null)
     {
-        internal string Name => Local?.Name ?? Session!.Name;
-        internal string Key => Local == null ? "msa:" + Session!.Id : "offline:" + Local.Name;
-        internal string Id => Local?.PlayerId ?? Session!.Id;
-        internal string Kind => Local == null ? "正版账号" : "离线账号";
-        internal bool Current(Workbench model) => Local == null ? model.Account == Session
-            : model.Account == null && model.Player == Local.Name;
+        internal string Name => Role?.Name ?? Local?.Name ?? Session!.Name;
+        internal string Key => Role != null ? ExternalKey(Server!, Role.Id) :
+            Local == null ? "msa:" + Session!.Id : "offline:" + Local.Name;
+        internal string Id => Role?.Id ?? Local?.PlayerId ?? Session!.Id;
+        internal string Kind => Role != null ? new Uri(Server!).IdnHost + " · 外置登录" :
+            Local == null ? "正版账号" : "离线账号";
+        internal bool Current(Workbench model) => Role != null ? model.External?.Server == Server && model.External?.Id == Id :
+            Local == null ? model.Account == Session : model.EffectiveMethod == LoginMethod.Offline && model.Player == Local.Name;
     }
 
     private void ShowAccountWorkspace(Group group)
@@ -38,9 +40,18 @@ public sealed partial class WorkspaceHost
         if (scene == null || !ShellNavigation.IsAccount(scene.Page))
         {
             focusedAccount = null;
-            accountKind = vm.Account != null || vm.Page == Route.Login ? AccountKind.Microsoft : AccountKind.Offline;
+            var initial = vm.PickingDefault ? vm.DefaultMethod : vm.PickingAccount?.Method ?? vm.EffectiveMethod;
+            accountKind = initial switch
+            {
+                LoginMethod.Microsoft => AccountKind.Microsoft,
+                LoginMethod.External => AccountKind.Site,
+                _ => AccountKind.Offline
+            };
             skinName = vm.Player;
+            siteForm = null;
+            displayedSite = (vm.PickingDefault ? vm.DefaultExternal : vm.External)?.Server;
         }
+        if (vm.Page == Route.Login) accountKind = AccountKind.Microsoft;
         if (vm.Account is { } ms && !signedAccounts.Contains(ms)) signedAccounts.Add(ms);
         var grid = new Grid { ColumnDefinitions = new("280,24,*"), RowDefinitions = new("54,*") };
         columns = grid;
@@ -57,7 +68,9 @@ public sealed partial class WorkspaceHost
         var label = vm.Page switch
         {
             Route.Login => "添加正版账号",
-            _ when accountKind == AccountKind.Site => "外置登录服务器", _ => "切换账号"
+            _ when accountKind == AccountKind.Site => SiteAccount == null ? "外置登录服务器" :
+                vm.PickingAccount != null || vm.External == null ? "选择角色" : "切换角色",
+            _ => vm.PickingAccount != null ? "选择账号" : "切换账号"
         };
         var title = SingleLine(label, 22, true);
         title.Effect = new DropShadowEffect { BlurRadius = 7, OffsetY = 1, OffsetX = 0,
@@ -67,11 +80,13 @@ public sealed partial class WorkspaceHost
         Control stage = vm.Page switch
         {
             Route.Login => MicrosoftLogin(),
-            _ when accountKind == AccountKind.Site => LoginServers(),
+            _ when accountKind == AccountKind.Site && SiteAccount == null => LoginServers(),
             _ => IdentityDeck(heading)
         };
         if (vm.Page != Route.Accounts)
             escapeAction = () => { Go(Route.Accounts); return true; };
+        else if (accountKind == AccountKind.Site && siteForm != null)
+            escapeAction = () => { ShowSites(); return true; };
         Grid.SetColumn(heading, 2);
         Grid.SetColumn(stage, 2);
         Grid.SetRow(stage, 1);
@@ -148,6 +163,7 @@ public sealed partial class WorkspaceHost
 
     private void ChooseKind(AccountKind kind)
     {
+        if (kind == AccountKind.Site) { siteForm = null; displayedSite = null; }
         accountKind = kind;
         focusedAccount = null;
         if (vm.Page == Route.Accounts) vm.Redraw();
@@ -159,24 +175,45 @@ public sealed partial class WorkspaceHost
         var layout = new Grid { RowDefinitions = new("Auto,*,38") };
         var types = Row();
         foreach (var (label, kind) in new[] { ("正版", AccountKind.Microsoft), ("离线", AccountKind.Offline), ("外置登录", AccountKind.Site) })
+        {
+            if (vm.PickerMethod != LoginMethod.Follow && vm.PickerMethod != (kind switch {
+                AccountKind.Site => LoginMethod.External, AccountKind.Offline => LoginMethod.Offline, _ => LoginMethod.Microsoft
+            })) continue;
             types.Children.Add(ShapePill(Btn(label, () => ChooseKind(kind)), accountKind == kind));
+        }
+        if (vm.PickerMethod != LoginMethod.Follow)
+        {
+            var locked = AgentIcon(InstanceLockIcon, 16);
+            ToolTip.SetTip(locked, "登录方式已固定，可切换同一方式下的账号或角色。");
+            types.Children.Add(locked);
+        }
         types.SizeChanged += (_, _) => {
             double pad = Math.Clamp((types.Bounds.Width - 120) / 6, 4, 16);
-            foreach (var b in types.Children) ((Button)b).Padding = new Thickness(pad, 0);
+            foreach (var b in types.Children.OfType<Button>()) b.Padding = new Thickness(pad, 0);
         };
         types.Margin = new Thickness(4, 0, 0, 0);
         var top = Stack(Text("游戏账号", 20, true), types);
         top.Spacing = 14;
         layout.Children.Add(top);
         bool official = accountKind == AccountKind.Microsoft;
-        var local = Data.Profiles.FirstOrDefault(p => p.Name == (vm.Account == null ? vm.Player : Data.ProfileName)) ?? Data.Profiles[0];
-        var name = official ? vm.Account?.Name ?? "未登录" : local.Name;
-        var method = official ? vm.Account == null ? "正版账号 · 未登录" : "正版账号 · Microsoft" : "离线账号";
-        var identity = Stack(PixelHead(official ? null : local, official ? vm.Account : null),
-            IdentityText(name, 19, 14, true), IdentityText(method, 12.5, 4));
-        identity.Spacing = 0;
-        if (!official) ToolTip.SetTip(identity, vm.NeedsDemoChoice ? "首次离线启动需正版验证或选择试玩" : "离线登录");
-        Control middle = accountKind == AccountKind.Site ? ServerForm() : identity;
+        var local = Data.Profiles.FirstOrDefault(p => p.Name == (!vm.PickingDefault && vm.EffectiveMethod == LoginMethod.Offline ? vm.Player : Data.ProfileName)) ?? Data.Profiles[0];
+        var activeMicrosoft = vm.PickingDefault ? vm.DefaultMicrosoft : vm.Account;
+        var name = official ? activeMicrosoft?.Name ?? "未登录" : local.Name;
+        var method = official ? activeMicrosoft == null ? "正版账号 · 未登录" : "正版账号 · Microsoft" : "离线账号";
+        Control middle;
+        if (accountKind == AccountKind.Site)
+        {
+            name = siteForm ?? displayedSite ?? "";
+            middle = ServerForm();
+        }
+        else
+        {
+            var identity = Stack(PixelHead(official ? null : local, official ? activeMicrosoft : null),
+                IdentityText(name, 19, 14, true), IdentityText(method, 12.5, 4));
+            identity.Spacing = 0;
+            if (!official) ToolTip.SetTip(identity, vm.NeedsDemoChoice ? "首次离线启动需正版验证或选择试玩" : "离线登录");
+            middle = identity;
+        }
         if (Data.Motion && scene?.Page == Route.Accounts && displayedIdentity != (accountKind, name))
         {
             var stage = new Pose(middle);
@@ -196,7 +233,18 @@ public sealed partial class WorkspaceHost
         center.Spacing = 10;
         Grid.SetColumn(center, 1);
         actions.Children.Add(center);
-        if (official && vm.Account != null)
+        if (vm.PickingAccount != null)
+        {
+            center.Children.Clear();
+            center.Children.Add(ShapePill(Btn("取消选择", () => Go(Route.GameAccount)), false));
+        }
+        else if (accountKind == AccountKind.Site && SiteAccount != null)
+        {
+            var exit = RoundAction(AccountExit, "退出外置登录", () => _ = Guard(() => ForgetSite(false)));
+            Grid.SetColumn(exit, 2);
+            actions.Children.Add(exit);
+        }
+        else if (official && vm.Account != null)
         {
             actions.Children.Add(RoundAction(AccountGrid, "皮肤与披风", () => Visit("https://www.minecraft.net/msaprofile/mygames/editskin")));
             center.Children.Add(RoundAction(AccountEdit, "修改信息", () => Visit("https://www.minecraft.net/msaprofile/mygames/editprofile")));
@@ -205,8 +253,9 @@ public sealed partial class WorkspaceHost
                 RequireIdle();
                 signedAccounts.Remove(current);
                 focusedAccount = null;
-                accountKind = AccountKind.Offline;
-                vm.UseProfile(local, true);
+                vm.ForgetSession(current);
+                if (!vm.AccountMethodLocked) accountKind = AccountKind.Offline;
+                vm.Redraw();
             }));
             Grid.SetColumn(exit, 2);
             actions.Children.Add(exit);
@@ -220,11 +269,21 @@ public sealed partial class WorkspaceHost
     {
         var prompt = vm.Prompt;
         var form = Stack();
-        if (prompt != null)
+        void Cancel()
+        {
+            vm.CancelDeviceLogin?.Invoke();
+            Go(Route.Accounts);
+        }
+        if (prompt != null && vm.CancelDeviceLogin != null)
         {
             form.Children.AddRange([Caption("在浏览器中完成 Microsoft 登录", prompt.Url),
                 Text(prompt.Code, 24, true), Row(AsyncBtn("复制代码", () => Copy(prompt.Code)),
-                Btn("打开浏览器", () => Visit(prompt.Url), true), Btn("取消", () => vm.CancelTaskCommand.Execute(null)))]);
+                Btn("打开浏览器", () => Visit(prompt.Url), true), Btn("取消", Cancel))]);
+        }
+        else if (vm.CancelDeviceLogin != null)
+        {
+            form.Children.AddRange([Text("正在连接 Microsoft 登录服务…", 15, true),
+                new ProgressBar { IsIndeterminate = true, Height = 4 }, Btn("取消", Cancel)]);
         }
         else
         {
@@ -233,35 +292,11 @@ public sealed partial class WorkspaceHost
             form.Children.AddRange([Caption("正版登录", MicrosoftSession.Configured ? "将使用浏览器登录。会话仅保留至启动器退出。" :
                 "此构建未配置 Microsoft 应用。请设置 PCL_MS_CLIENT_ID 后重新打开启动器。"), signIn]);
         }
-        form.Children.Add(Nav("返回切换账号", Route.Accounts));
+        if (vm.CancelDeviceLogin == null)
+            form.Children.Add(Row(Nav("返回切换账号", Route.Accounts), AsyncBtn("登录网络诊断", LoginDiagnostics)));
         var card = Card(form);
         card.VerticalAlignment = VerticalAlignment.Center;
         return card;
-    }
-
-    private Control ServerForm()
-    {
-        var url = Edit("https://");
-        void AddSite()
-        {
-            if (!Uri.TryCreate(url.Text?.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
-                uri.UserInfo != "" || uri.Query != "" || uri.Fragment != "")
-                throw new IOException("请输入不含登录信息和查询参数的 HTTPS 服务器地址。");
-            if (!Data.LoginSites.Contains(uri.AbsoluteUri)) Data.LoginSites.Add(uri.AbsoluteUri);
-            vm.Save();
-            vm.Redraw();
-        }
-        Enter(url, () => { AddSite(); return Task.CompletedTask; });
-        return Stack(Text("添加服务器", 15, true), url, ShapePill(Btn("添加", AddSite), true));
-    }
-
-    private Control LoginServers()
-    {
-        var sites = Stack(Card(Caption("外置登录", "可保存和打开认证服务器地址。此预览版暂不支持使用外置账号启动游戏。")));
-        foreach (var site in Data.LoginSites)
-            sites.Children.Add(Card(Pair(Text(site), Row(Btn("打开", () => Visit(site)),
-                Btn("移除", () => { Data.LoginSites.Remove(site); vm.Save(); vm.Redraw(); })))));
-        return Scroll(sites);
     }
 
 }

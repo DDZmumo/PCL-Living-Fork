@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MPL-2.0
+using System.ComponentModel;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using PCLLF.Desktop.Platform;
+using SkiaSharp;
+
+namespace PCLLF.Modern;
+
+internal sealed class MediaWallpaper
+{
+    private readonly MainWindow window;
+    private readonly Workbench vm;
+    private readonly Action<WriteableBitmap?, WriteableBitmap?> onFrame;
+    private WriteableBitmap? sharp, frost;
+    private Session? current;
+    private bool closed;
+
+    private sealed class Session
+    {
+        public readonly CancellationTokenSource Stop = new();
+        public readonly ManualResetEventSlim Visible = new(false);
+    }
+
+    public static bool IsVideo(string? path) => MediaVideo.IsVideo(path);
+
+    public MediaWallpaper(MainWindow window, Workbench vm, Action<WriteableBitmap?, WriteableBitmap?> onFrame)
+    {
+        this.window = window;
+        this.vm = vm;
+        this.onFrame = onFrame;
+        vm.PropertyChanged += Changed;
+        window.PropertyChanged += StateChanged;
+        window.Closed += (_, _) =>
+        {
+            closed = true;
+            vm.PropertyChanged -= Changed;
+            window.PropertyChanged -= StateChanged;
+            Stop();
+        };
+        Refresh();
+    }
+
+    private void Changed(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(vm.BackgroundPath)) Refresh();
+    }
+
+    private void StateChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Visual.IsVisibleProperty || e.Property == Window.WindowStateProperty) UpdateVisibility();
+    }
+
+    private void UpdateVisibility()
+    {
+        if (window.IsVisible && window.WindowState != WindowState.Minimized) current?.Visible.Set();
+        else current?.Visible.Reset();
+    }
+
+    private void Stop()
+    {
+        current?.Stop.Cancel();
+        current = null;
+        if (sharp != null) onFrame(null, null);
+        sharp?.Dispose();
+        frost?.Dispose();
+        sharp = frost = null;
+    }
+
+    public void Refresh()
+    {
+        Stop();
+        if (closed || vm.BackgroundPath is not { } path || !IsVideo(path)) return;
+        if (!MediaVideo.Available)
+        {
+            vm.Notify("此平台暂不支持视频壁纸，已显示默认背景。请选择静态图片。");
+            return;
+        }
+        current = new Session();
+        UpdateVisibility();
+        _ = PlayAsync(current, path, vm.Data.VisualMode);
+    }
+
+    private async Task PlayAsync(Session session, string path, int mode)
+    {
+        var token = session.Stop.Token;
+        try
+        {
+            await Task.Run(() =>
+            {
+                if (!OperatingSystem.IsWindows()) return;
+                var (edge, fps, preview) = mode switch { 0 => (1920, 60, 320), 2 => (960, 1, 0), _ => (1280, 30, 224) };
+                using var blur = preview == 0 ? null : SKImageFilter.CreateBlur(preview / 85f, preview / 85f, SKShaderTileMode.Clamp);
+                using var paint = blur == null ? null : new SKPaint { ImageFilter = blur };
+                MediaVideoWorker.Run(path, edge, fps, session.Visible, (address, w, h) =>
+                {
+                    using var source = new SKPixmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque), address, w * 4);
+                    using var reduced = paint == null ? null : Blur(source, preview, paint);
+                    using var sample = reduced?.PeekPixels();
+                    // A borrowed map is valid until the worker receives its next request.
+                    // Synchronous handoff bounds pending frames to one, even under sustained input.
+                    Dispatcher.UIThread.Invoke(() =>
+                    {
+                        if (current != session || token.IsCancellationRequested) return;
+                        Upload(source, ref sharp);
+                        if (sample != null) Upload(sample, ref frost);
+                        onFrame(sharp, frost);
+                        if (mode == 2) session.Stop.Cancel(); // keep just the poster frame in performance mode
+                    }, DispatcherPriority.Background, token);
+                }, token);
+            }, token);
+        }
+        catch (Exception error)
+        {
+            if (current != session || token.IsCancellationRequested) return;
+            Stop();
+            var reason = error is TimeoutException ? "视频解码超时" : "无法解码这段视频";
+            vm.Notify(reason + "，已恢复默认背景。请尝试 H.264 编码的 MP4 或静态图片。");
+        }
+        finally
+        {
+            if (current == session) current = null;
+            session.Stop.Dispose();
+            session.Visible.Dispose();
+        }
+    }
+
+    private static SKBitmap Blur(SKPixmap source, int edge, SKPaint paint)
+    {
+        double scale = Math.Min(1, (double)edge / Math.Max(source.Width, source.Height));
+        var info = new SKImageInfo(Math.Max(1, (int)(source.Width * scale)), Math.Max(1, (int)(source.Height * scale)),
+            SKColorType.Bgra8888, SKAlphaType.Opaque);
+        using var reduced = new SKBitmap(info);
+        using var reducedPixels = reduced.PeekPixels();
+        if (!source.ScalePixels(reducedPixels, new SKSamplingOptions(SKFilterMode.Linear))) throw new IOException("无法缩放视频帧。");
+        var result = new SKBitmap(info);
+        using var canvas = new SKCanvas(result);
+        canvas.DrawBitmap(reduced, 0, 0, paint);
+        return result;
+    }
+
+    private static void Upload(SKPixmap image, ref WriteableBitmap? target)
+    {
+        var size = new PixelSize(image.Width, image.Height);
+        if (target == null || target.PixelSize != size)
+        {
+            target?.Dispose();
+            target = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+        }
+        using var output = target.Lock();
+        if (!image.ReadPixels(image.Info, output.Address, output.RowBytes)) throw new IOException("无法绘制视频帧。");
+    }
+}

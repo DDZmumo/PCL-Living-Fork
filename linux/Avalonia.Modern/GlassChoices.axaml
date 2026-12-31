@@ -1,0 +1,242 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Keep the native controls in charge of group selection, keyboard input and automation.
+       LoginChoiceTile assigns its own local Template. The feedback below only targets
+       parts belonging to these templates, never the login card or a generic Button. -->
+  <Style Selector="RadioButton, CheckBox, ToggleButton.switch">
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="BorderThickness" Value="0"/>
+  </Style>
+  <Style Selector="RadioButton:disabled, CheckBox:disabled, ToggleButton.switch:disabled">
+    <Setter Property="Cursor" Value="Arrow"/>
+  </Style>
+
+  <!-- GlassPresentationRadioButton. The launch page uses these segments for memory mode. -->
+  <Style Selector="RadioButton">
+    <Setter Property="MinHeight" Value="38"/>
+    <Setter Property="Padding" Value="12,8"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid Name="RadioSurface" Classes="glassChoiceMotion" Background="Transparent">
+          <Grid.Transitions>
+            <Transitions>
+              <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut"/>
+            </Transitions>
+          </Grid.Transitions>
+          <Border Name="RadioSelection" Classes="glassChoiceMotion" Background="{DynamicResource GlassSelected}" CornerRadius="10" Opacity="0">
+            <Border.Transitions>
+              <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut"/></Transitions>
+            </Border.Transitions>
+          </Border>
+          <Border Name="RadioEdge" Classes="glassChoiceMotion" CornerRadius="10" BorderBrush="{DynamicResource GlassLine}" BorderThickness="0.7" Opacity="0">
+            <Border.Transitions>
+              <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.16"/></Transitions>
+            </Border.Transitions>
+          </Border>
+          <ContentPresenter Name="RadioLabel" Padding="{TemplateBinding Padding}" Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}"
+                            VerticalContentAlignment="Center" HorizontalContentAlignment="Center" RecognizesAccessKey="True"/>
+          <Border Name="ChoiceFocus" Margin="2" CornerRadius="9" BorderThickness="2" BorderBrush="{DynamicResource Ink}"
+                  IsHitTestVisible="False" Opacity="0"/>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton:checked /template/ Border#RadioSelection">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="RadioButton:pointerover /template/ Border#RadioEdge">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="RadioButton:pressed /template/ Grid#RadioSurface">
+    <Setter Property="RenderTransform" Value="scale(0.98)"/>
+  </Style>
+
+  <!-- GlassPresentationRadioBox is the separate ring variant for non-segmented choices. -->
+  <Style Selector="RadioButton.radioBox">
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="Padding" Value="0,6,14,6"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid Name="RadioSurface" Classes="glassChoiceMotion" Background="Transparent" ColumnDefinitions="20,*" Margin="{TemplateBinding Padding}">
+          <Grid.Transitions>
+            <Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut"/></Transitions>
+          </Grid.Transitions>
+          <Ellipse Name="RadioRing" Width="20" Height="20" Fill="{DynamicResource GlassField}" Stroke="{DynamicResource Muted}"
+                   StrokeThickness="1" VerticalAlignment="Center"/>
+          <Border Name="RadioSelection" Classes="glassChoiceMotion" Width="20" Height="20" Background="{DynamicResource GlassAccent}" CornerRadius="10" Opacity="0">
+            <Border.Transitions>
+              <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut"/></Transitions>
+            </Border.Transitions>
+            <Ellipse Name="RadioDot" Width="8" Height="8" Fill="{DynamicResource GlassOnAccent}"/>
+          </Border>
+          <ContentPresenter Grid.Column="1" Margin="10,0,0,0" Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}"
+                            VerticalContentAlignment="Center" RecognizesAccessKey="True"/>
+          <Border Name="ChoiceFocus" Width="24" Height="24" Margin="-2" CornerRadius="12" BorderThickness="1.5"
+                  BorderBrush="{DynamicResource Ink}" IsHitTestVisible="False" Opacity="0"/>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton.radioBox:pointerover /template/ Ellipse#RadioRing">
+    <Setter Property="Fill" Value="{DynamicResource GlassHover}"/>
+  </Style>
+
+  <!-- GlassPresentationCheckBox. A fixed 20-DIP well keeps icon-only rows aligned. -->
+  <Style Selector="CheckBox">
+    <Setter Property="FontSize" Value="13.5"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid Name="CheckSurface" Background="Transparent" ColumnDefinitions="20,*" Margin="{TemplateBinding Padding}">
+          <Grid Name="CheckThumb" Classes="glassChoiceMotion" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False">
+            <Grid.Transitions>
+              <Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut"/></Transitions>
+            </Grid.Transitions>
+            <Border Name="CheckWell" CornerRadius="6" Background="{DynamicResource GlassField}"
+                    BorderBrush="{DynamicResource GlassLine}" BorderThickness="1.1"/>
+            <Border Name="CheckCap" Classes="glassChoiceMotion" Margin="1.6,1.5,1.6,2.5" CornerRadius="4.4" Background="{DynamicResource GlassHover}"
+                    BorderBrush="{DynamicResource GlassLine}" BorderThickness="0.8" Opacity="0.72">
+              <Border.Transitions>
+                <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.16"/></Transitions>
+              </Border.Transitions>
+            </Border>
+            <Grid Name="TrackActive" Classes="glassChoiceMotion" Opacity="0">
+              <Grid.Transitions>
+                <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut"/></Transitions>
+              </Grid.Transitions>
+              <Border CornerRadius="6" Background="{DynamicResource GlassAccent}" Opacity="0.16"/>
+              <Border CornerRadius="6" BorderBrush="{DynamicResource GlassAccent}" BorderThickness="1.2"/>
+              <Border Name="CheckCore" Classes="glassChoiceMotion" Margin="2.4" CornerRadius="3.8" Background="{DynamicResource GlassAccent}"
+                      RenderTransform="scale(0.52)">
+                <Border.Transitions>
+                  <Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut"/></Transitions>
+                </Border.Transitions>
+              </Border>
+            </Grid>
+            <Canvas Width="20" Height="20">
+              <Path Name="CheckMark" Classes="glassChoiceMotion" Data="M5.5,10.3 L8.6,13.5 14.6,6.8" Stroke="{DynamicResource GlassOnAccent}"
+                    StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" StrokeDashArray="8,10"
+                    StrokeDashOffset="7.6" Opacity="0">
+                <Path.Transitions>
+                  <Transitions>
+                    <DoubleTransition Property="StrokeDashOffset" Duration="0:0:0.22" Easing="CubicEaseOut"/>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.09"/>
+                  </Transitions>
+                </Path.Transitions>
+              </Path>
+              <Path Name="CheckMixed" Data="M6,10 H14" Stroke="{DynamicResource GlassOnAccent}"
+                    StrokeThickness="2" StrokeLineCap="Round" Opacity="0"/>
+            </Canvas>
+            <Border Name="ChoiceFocus" Margin="-3" CornerRadius="8" BorderThickness="1.5" BorderBrush="{DynamicResource Ink}" Opacity="0"/>
+          </Grid>
+          <ContentPresenter Grid.Column="1" Margin="10,0,0,0" Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}"
+                            VerticalContentAlignment="Center" RecognizesAccessKey="True"/>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox:pointerover /template/ Border#CheckCap">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="CheckBox:focus-visible /template/ Border#CheckWell">
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassFocusEdge}"/>
+  </Style>
+  <Style Selector="CheckBox:pressed /template/ Border#CheckCap">
+    <Setter Property="Background" Value="{DynamicResource GlassPressed}"/>
+  </Style>
+  <Style Selector="CheckBox:pressed /template/ Grid#CheckThumb">
+    <Setter Property="RenderTransform" Value="scale(0.98)"/>
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Grid#TrackActive, CheckBox:indeterminate /template/ Grid#TrackActive">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Border#CheckCore, CheckBox:indeterminate /template/ Border#CheckCore">
+    <Setter Property="RenderTransform" Value="scale(1)"/>
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Path#CheckMark">
+    <Setter Property="Opacity" Value="1"/>
+    <Setter Property="StrokeDashOffset" Value="0"/>
+  </Style>
+  <Style Selector="CheckBox:indeterminate /template/ Path#CheckMixed">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+
+  <!-- GlassPresentationSwitch. The 44 x 24 track sits within a 36-DIP keyboard and pointer target.
+       Separate travelling and pressed layers let the thumb shrink without interrupting its slide. -->
+  <Style Selector="ToggleButton.switch">
+    <Setter Property="Width" Value="44"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="HorizontalAlignment" Value="Right"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid Name="SwitchSurface" Background="Transparent">
+          <Grid Width="44" Height="24" VerticalAlignment="Center" IsHitTestVisible="False">
+            <Border Name="SwitchTrack" Classes="glassChoiceMotion" CornerRadius="12" Background="{DynamicResource GlassField}"
+                    BorderBrush="{DynamicResource GlassLine}" BorderThickness="1">
+              <Border.Transitions>
+                <Transitions><BrushTransition Property="Background" Duration="0:0:0.16"/></Transitions>
+              </Border.Transitions>
+            </Border>
+            <Border Name="TrackActive" Classes="glassChoiceMotion" CornerRadius="12" Background="{DynamicResource GlassAccent}" Opacity="0">
+              <Border.Transitions>
+                <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut"/></Transitions>
+              </Border.Transitions>
+            </Border>
+            <Grid Name="ThumbTravel" Classes="glassChoiceMotion" Width="16" Height="16" Margin="4,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                  RenderTransform="translateX(0px)">
+              <Grid.Transitions>
+                <Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut"/></Transitions>
+              </Grid.Transitions>
+              <Ellipse Name="SwitchThumb" Classes="glassChoiceMotion" Width="16" Height="16" Fill="{DynamicResource Ink}">
+                <Ellipse.Transitions>
+                  <Transitions>
+                    <BrushTransition Property="Fill" Duration="0:0:0.16"/>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut"/>
+                  </Transitions>
+                </Ellipse.Transitions>
+              </Ellipse>
+            </Grid>
+            <Border Name="ChoiceFocus" Margin="-3" CornerRadius="15" BorderThickness="1.5" BorderBrush="{DynamicResource Ink}" Opacity="0"/>
+          </Grid>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ToggleButton.switch:pointerover /template/ Border#SwitchTrack">
+    <Setter Property="Background" Value="{DynamicResource GlassHover}"/>
+  </Style>
+  <Style Selector="ToggleButton.switch:pressed /template/ Border#SwitchTrack">
+    <Setter Property="Background" Value="{DynamicResource GlassPressed}"/>
+  </Style>
+  <Style Selector="ToggleButton.switch:checked /template/ Border#TrackActive">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="ToggleButton.switch:checked /template/ Grid#ThumbTravel">
+    <Setter Property="RenderTransform" Value="translateX(20px)"/>
+  </Style>
+  <Style Selector="ToggleButton.switch:checked /template/ Ellipse#SwitchThumb">
+    <Setter Property="Fill" Value="{DynamicResource GlassOnAccent}"/>
+  </Style>
+  <Style Selector="ToggleButton.switch:pressed /template/ Ellipse#SwitchThumb">
+    <Setter Property="RenderTransform" Value="scale(0.98)"/>
+  </Style>
+  <Style Selector="RadioButton:focus-visible /template/ Border#ChoiceFocus, CheckBox:focus-visible /template/ Border#ChoiceFocus, ToggleButton.switch:focus-visible /template/ Border#ChoiceFocus">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="RadioButton:disabled /template/ Grid#RadioSurface, CheckBox:disabled /template/ Grid#CheckSurface, ToggleButton.switch:disabled /template/ Grid#SwitchSurface">
+    <Setter Property="Opacity" Value="0.42"/>
+  </Style>
+  <Style Selector=":is(Window).reducedMotion :is(ToggleButton) /template/ :is(Control).glassChoiceMotion">
+    <Setter Property="Transitions" Value="{x:Null}"/>
+  </Style>
+</Styles>

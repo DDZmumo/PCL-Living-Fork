@@ -2,7 +2,10 @@
   <ItemGroup>
     <Compile Include="../Avalonia.Modern/ShellNavigation.cs" Link="ShellNavigation.cs" />
     <Compile Include="../Avalonia.Modern/AccountCarousel.cs" Link="AccountCarousel.cs" />
+    <Compile Include="../../desktop/Shared/Features/Multiplayer/TerracottaDiagnostics.cs" Link="TerracottaDiagnostics.cs" />
+    <PackageReference Include="Stun.Net.Protocol" Version="11.0.0" />
     <ProjectReference Include="../Backend/PCLLF.Desktop.Backend.csproj" />
+    <Reference Include="NAudio" HintPath="../../Plain Craft Launcher 2/Resources/NAudio.dll" Private="true" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />

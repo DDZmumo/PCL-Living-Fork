@@ -5,6 +5,9 @@
         MinWidth="760" MinHeight="540" WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI, PingFang SC, Noto Sans, Noto Sans CJK SC, Droid Sans Fallback"
         Foreground="{DynamicResource Ink}" FontSize="14" TextOptions.TextRenderingMode="Antialias" TextOptions.TextHintingMode="Light">
+  <Window.Resources>
+    <StreamGeometry x:Key="LoginLock">M7,10 V7 A5,5 0 0 1 17,7 V10 M6,10 H18 Q20,10 20,12 V20 Q20,22 18,22 H6 Q4,22 4,20 V12 Q4,10 6,10 Z M12,15 V17</StreamGeometry>
+  </Window.Resources>
   <Window.KeyBindings>
     <KeyBinding Gesture="Ctrl+1" Command="{Binding HomeCommand}"/>
     <KeyBinding Gesture="Ctrl+2" Command="{Binding DownloadCommand}"/>
@@ -16,29 +19,31 @@
   </Window.KeyBindings>
   <Grid Background="Transparent">
     <Grid x:Name="WindowBody" ColumnDefinitions="Auto,*" Margin="0,10,10,10" ColumnSpacing="12">
-      <Grid RowDefinitions="*,64" RowSpacing="10" Width="64" x:Name="Rail" ClipToBounds="True">
+      <Grid RowDefinitions="*,Auto" RowSpacing="12" Width="64" x:Name="Rail" ClipToBounds="True">
 
         <Border Classes="glass" Padding="8,0" ClipToBounds="True">
-          <Grid RowDefinitions="64,*,52">
+          <Grid RowDefinitions="62,*,52">
             <Grid Background="Transparent" PointerPressed="Drag" ColumnDefinitions="46,*">
               <local:BrandMark Width="32" Height="32" IsHitTestVisible="False"/>
-              <TextBlock Grid.Column="1" Classes="railLabel" Opacity="0" Text="PCL LF" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Classes="railLabel" Opacity="0" Text="PCL-LF" FontWeight="SemiBold" FontSize="15.5" VerticalAlignment="Center"/>
             </Grid>
-            <Border x:Name="RailIndicator" Grid.Row="1" IsHitTestVisible="False" Height="42" VerticalAlignment="Top" Margin="0,15,0,0"
+            <ScrollViewer Grid.Row="1" Margin="0,12,0,0" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <Grid VerticalAlignment="Top">
+            <Border x:Name="RailIndicator" IsHitTestVisible="False" Height="42" VerticalAlignment="Top"
                     CornerRadius="8" Background="{DynamicResource Picked}">
               <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
             </Border>
-            <StackPanel x:Name="NavigationRows" Grid.Row="1" Margin="0,15,0,0" Spacing="10">
-              <Button Classes="nav" Command="{Binding HomeCommand}" ToolTip.Tip="{local:Tr 主页}" AutomationProperties.Name="{local:Tr 主页}">
+            <StackPanel x:Name="NavigationRows" Spacing="10">
+              <Button Classes="nav" Command="{Binding HomeCommand}" ToolTip.Tip="{local:Tr 启动}" AutomationProperties.Name="{local:Tr 启动}">
                 <StackPanel Orientation="Horizontal">
                   <Grid Width="46"><Path Classes="line" Data="{StaticResource Play}"/></Grid>
-                  <TextBlock Text="{local:Tr 主页}" VerticalAlignment="Center" Classes="railLabel" Opacity="0"/>
+                  <TextBlock Text="{local:Tr 启动}" VerticalAlignment="Center" Classes="railLabel" Opacity="0"/>
                 </StackPanel>
               </Button>
-              <Button Classes="nav" Command="{Binding DownloadCommand}" ToolTip.Tip="{local:Tr 资源中心}" AutomationProperties.Name="{local:Tr 资源中心}">
+              <Button Classes="nav" Command="{Binding DownloadCommand}" ToolTip.Tip="{local:Tr 下载}" AutomationProperties.Name="{local:Tr 下载}">
                 <StackPanel Orientation="Horizontal">
                   <Grid Width="46"><Path Classes="line" Data="{StaticResource Download}"/></Grid>
-                  <TextBlock Text="{local:Tr 资源中心}" VerticalAlignment="Center" Classes="railLabel" Opacity="0"/>
+                  <TextBlock Text="{local:Tr 下载}" VerticalAlignment="Center" Classes="railLabel" Opacity="0"/>
                 </StackPanel>
               </Button>
               <Button Classes="nav" Command="{Binding FavoritesCommand}" ToolTip.Tip="{local:Tr 收藏}" AutomationProperties.Name="{local:Tr 收藏}">
@@ -66,6 +71,8 @@
                 </StackPanel>
               </Button>
             </StackPanel>
+            </Grid>
+            </ScrollViewer>
             <Button Grid.Row="2" Classes="nav" Command="{Binding ExpandCommand}" ToolTip.Tip="{local:Tr 展开或收起导航}" AutomationProperties.Name="{local:Tr 切换导航}">
               <StackPanel Orientation="Horizontal">
                 <Grid Width="46">
@@ -76,20 +83,43 @@
             </Button>
           </Grid>
         </Border>
-        <Border Grid.Row="1" Classes="glass" Padding="8">
-          <Button Classes="nav" Height="46" x:Name="AccountSwitch" Command="{Binding AccountsCommand}" ToolTip.Tip="{local:Tr 账号与皮肤库}" AutomationProperties.Name="{local:Tr 账号与皮肤库}">
-            <StackPanel Orientation="Horizontal">
-              <Grid Width="46">
-                <Border Width="32" Height="32" CornerRadius="5" ClipToBounds="True">
+        <Border Grid.Row="1" x:Name="AccountCardSurface" Classes="glass" Height="64" ClipToBounds="True">
+          <Grid>
+            <Grid x:Name="AccountCardBackdrop" IsHitTestVisible="False" IsVisible="False">
+              <Image x:Name="AccountCardImage" Stretch="UniformToFill" Margin="-8" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+              <Border>
+                <Border.Background>
+                  <LinearGradientBrush StartPoint="50%,0%" EndPoint="50%,100%">
+                    <GradientStop Color="#22050B12" Offset="0"/>
+                    <GradientStop Color="#BF050B12" Offset="1"/>
+                  </LinearGradientBrush>
+                </Border.Background>
+              </Border>
+            </Grid>
+            <Button x:Name="AccountSwitch" Command="{Binding AccountsCommand}" Background="Transparent" Padding="0" CornerRadius="11"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                    ToolTip.Tip="{local:Tr 账号与皮肤库}" AutomationProperties.Name="{local:Tr 账号与皮肤库}">
+              <Grid>
+                <Border x:Name="AccountAvatarHost" HorizontalAlignment="Left" VerticalAlignment="Top" Width="46" Height="46"
+                        RenderTransformOrigin="0%,0%" Margin="15,15,0,0" CornerRadius="8" ClipToBounds="True">
                   <Grid>
-                          <Border IsVisible="{Binding !HasAvatar}" Background="Transparent" CornerRadius="8"><TextBlock Text="?" Opacity="0.84" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="18"/></Border>
-                          <Image Source="{Binding Avatar}" IsVisible="{Binding HasAvatar}" RenderOptions.BitmapInterpolationMode="None"/>
-                        </Grid>
+                    <TextBlock IsVisible="{Binding !HasAvatar}" Text="?" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="21"/>
+                    <Image Source="{Binding Avatar}" IsVisible="{Binding HasAvatar}" RenderOptions.BitmapInterpolationMode="None"/>
+                  </Grid>
                 </Border>
+                <StackPanel x:Name="AccountDetails" VerticalAlignment="Top" Margin="13,65,12,0" Opacity="0">
+                  <TextBlock x:Name="AccountNameText" Text="{Binding Player}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="AccountMethodText" Text="{Binding AccountMethod}" FontSize="11.5" Opacity="0.85" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+                <TextBlock x:Name="AccountUuidText" FontSize="10" FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, monospace" Opacity="0"
+                           HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <Path x:Name="AccountMethodLock" Width="14" Height="16" Margin="0,18,25,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                      Stroke="{Binding Foreground, ElementName=AccountNameText}" Stretch="Uniform" StrokeThickness="1.6" Data="{StaticResource LoginLock}"
+                      IsVisible="{Binding AccountMethodLocked}" AutomationProperties.AutomationId="Rail.Login.Lock"/>
               </Grid>
-              <TextBlock Text="{Binding Player}" Classes="railLabel" Opacity="0" MaxWidth="88" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Button>
+            </Button>
+            <Image x:Name="PreviousAccount" Stretch="Fill" IsHitTestVisible="False"/>
+          </Grid>
         </Border>
       </Grid>
 
@@ -121,6 +151,7 @@
                 <Button Grid.Column="1" Classes="segment" Click="ShowLiving" Content="Living"/>
               </Grid>
             </local:GlassPanel>
+            <ContentControl x:Name="HomeContent" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
             <ContentControl x:Name="Conversation" Grid.RowSpan="2" IsVisible="False"
                             HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
           </Grid>
@@ -130,31 +161,19 @@
               <Border CornerRadius="12" Background="{DynamicResource HomeShade}" Opacity="{Binding PanelOpacity}"/>
               <Border Classes="glass" Background="Transparent" Padding="12,0">
                 <Grid RowDefinitions="70,*,52">
-                  <Grid ColumnDefinitions="*,36">
-                    <Button Classes="nav" Height="52" Margin="0,4,0,0" IsEnabled="{Binding !Launching}" Padding="8,0" Command="{Binding AccountsCommand}" ToolTip.Tip="{local:Tr 切换账号}">
-                      <StackPanel Orientation="Horizontal" Spacing="12">
-                        <Grid Width="38" Height="38">
-                          <Border IsVisible="{Binding !HasAvatar}" Background="{DynamicResource Picked}" CornerRadius="8"><TextBlock Text="?" Opacity="0.84" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="18"/></Border>
-                          <Image Source="{Binding Avatar}" IsVisible="{Binding HasAvatar}" RenderOptions.BitmapInterpolationMode="None"/>
-                        </Grid>
-                        <StackPanel VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Player}" FontWeight="SemiBold" FontSize="17" MaxWidth="145" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{Binding AccountMethod}" FontSize="12"/>
-                        </StackPanel>
-                      </StackPanel>
-                    </Button>
-                    <Button x:Name="OptionsButton" IsVisible="{Binding !Running}" Grid.Column="1" Classes="icon" Command="{Binding OptionsCommand}" ToolTip.Tip="{local:Tr 启动选项}" AutomationProperties.Name="{local:Tr 启动选项}">
+                  <Grid>
+                    <Button x:Name="OptionsButton" HorizontalAlignment="Right" Classes="icon" Command="{Binding OptionsCommand}" ToolTip.Tip="{local:Tr 启动选项}" AutomationProperties.Name="{local:Tr 启动选项}">
                       <Grid>
                         <Path Classes="line" x:Name="PlusGlyph" Data="M5,12 H19 M12,5 V19"/>
                       </Grid>
                     </Button>
                   </Grid>
-                  <Grid x:Name="LaunchSlot" Grid.Row="1" ClipToBounds="True" IsVisible="{Binding !Launching}">
+                  <Grid x:Name="LaunchSlot" Grid.Row="1" ClipToBounds="True" IsEnabled="{Binding !Launching}">
                     <StackPanel x:Name="PrimaryCard" VerticalAlignment="Center" RenderTransformOrigin="50%,100%">
                       <Border x:Name="PrimaryIcon" HorizontalAlignment="Center" Width="64" Height="64"/>
-                      <TextBlock Text="{Binding GameName}" MaxWidth="245" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="Medium" TextAlignment="Center" Margin="0,14,0,0"/>
+                      <TextBlock Text="{Binding GameName}" ToolTip.Tip="{Binding GameName}" MaxWidth="245" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" Margin="0,14,0,0"/>
                       <TextBlock IsVisible="{Binding !Launching}" Text="{Binding GameDetail}" MaxWidth="245" ToolTip.Tip="{Binding GameDetail}" Classes="muted" TextAlignment="Center" Margin="0,4,0,0"/>
-                      <Button Classes="primary launch" Command="{Binding PlayCommand}" IsEnabled="{Binding !Scanning}" IsVisible="{Binding !Running}" Margin="0,21,0,0" ToolTip.Tip="{Binding AccountMethod}">
+                      <Button x:Name="LaunchButton" Classes="primary launch" Command="{Binding PlayCommand}" IsEnabled="{Binding !Scanning}" IsVisible="{Binding !Running}" Margin="0,22,0,0" ToolTip.Tip="{Binding AccountMethod}" AutomationProperties.Name="{Binding LaunchLabel}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                           <PathIcon Width="13" Height="14" Foreground="{DynamicResource Contrast}" Data="{StaticResource Play}"/>
                           <TextBlock Text="{Binding LaunchLabel}" Foreground="{DynamicResource Contrast}" VerticalAlignment="Center"/>
@@ -163,15 +182,55 @@
                       <Button Classes="primary launch" Command="{Binding StopCommand}" IsVisible="{Binding ProcessActive}" Margin="0,21,0,0"
                               Content="{local:Tr 停止游戏}"/>
                       <Button IsVisible="{Binding ProcessActive}" Classes="nav" Command="{Binding LogsCommand}" HorizontalAlignment="Center" Content="{local:Tr 查看启动日志}"/>
-                      <Button Classes="nav" IsVisible="{Binding CanResume}" Command="{Binding ResumeCommand}" Margin="0,10,0,0" Padding="12,0" Background="{DynamicResource Hover}">
-                        <TextBlock Text="{Binding RecentLabel}" TextTrimming="CharacterEllipsis" MaxWidth="214"/>
+                      <Button x:Name="RecentWorldButton" IsVisible="{Binding ShowRecent}" IsEnabled="{Binding !Scanning}" Command="{Binding ResumeCommand}"
+                              Margin="0,18,0,0" Padding="0" Background="Transparent" MaxWidth="252" CornerRadius="14"
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ToolTip.Tip="{Binding RecentHint}" AutomationProperties.Name="{Binding RecentHint}">
+                        <Border x:Name="RecentWorldCard" Height="64" CornerRadius="14" ClipToBounds="True">
+                          <Grid>
+                            <Border>
+                              <Border.Background>
+                                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                  <GradientStop Color="#3B4A58" Offset="0"/>
+                                  <GradientStop Color="#1C232B" Offset="1"/>
+                                </LinearGradientBrush>
+                              </Border.Background>
+                            </Border>
+                            <Path x:Name="WorldFallbackGlyph" Data="M21,12 A9,9 0 1 1 3,12 A9,9 0 1 1 21,12 M3,12 H21 M12,3 C6,8 6,16 12,21 C18,16 18,8 12,3"
+                                  Width="58" Height="58" Stretch="Uniform" StrokeThickness="1.2" Stroke="#33FFFFFF" HorizontalAlignment="Right" Margin="0,0,60,0"/>
+                            <Image x:Name="RecentWorldImage" Stretch="UniformToFill" Margin="-24" RenderOptions.BitmapInterpolationMode="HighQuality">
+                              <Image.Effect><BlurEffect Radius="6"/></Image.Effect>
+                            </Image>
+                            <Border x:Name="RecentWorldScrim">
+                              <Border.Background>
+                                <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+                                  <GradientStop Color="#B3080B0E" Offset="0"/>
+                                  <GradientStop Color="#80080B0E" Offset="0.55"/>
+                                  <GradientStop Color="#14080B0E" Offset="1"/>
+                                </LinearGradientBrush>
+                              </Border.Background>
+                            </Border>
+                            <Border CornerRadius="14" BorderThickness="1" BorderBrush="#33FFFFFF"/>
+                            <Grid Margin="15,0,12,0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                              <StackPanel VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="{Binding RecentDetail}" FontSize="11.5" Foreground="#D9FFFFFF" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding RecentLabel}" FontSize="16" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                              </StackPanel>
+                              <Border x:Name="RecentWorldPlay" Grid.Column="1" Height="30" CornerRadius="15" Padding="12,0,14,0" Background="#F2FFFFFF" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                  <PathIcon Data="{StaticResource Play}" Foreground="#15191D" Width="8" Height="9"/>
+                                  <TextBlock Text="{Binding RecentAction}" FontSize="12.5" FontWeight="SemiBold" Foreground="#15191D"/>
+                                </StackPanel>
+                              </Border>
+                            </Grid>
+                          </Grid>
+                        </Border>
                       </Button>
                       <TextBlock Classes="muted" IsVisible="{Binding ShowMessage}" Text="{Binding Status}" TextAlignment="Center"
                                  Margin="0,10,0,0" MaxLines="2" TextWrapping="Wrap" ToolTip.Tip="{Binding Status}"/>
                     </StackPanel>
-                    <Border x:Name="OptionsFlyout" Margin="0,2,0,0" MinHeight="128" IsVisible="False" VerticalAlignment="Top" Background="{DynamicResource Picked}" Padding="15,13,15,12" CornerRadius="12">
+                    <Border x:Name="OptionsFlyout" Margin="0,2,0,0" IsVisible="False" VerticalAlignment="Top" Background="{DynamicResource Picked}" Padding="15,13,15,12" CornerRadius="12">
                       <StackPanel Spacing="0">
-                        <TextBlock Text="{local:Tr 启动前检查}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,9"/>
+                        <TextBlock x:Name="LaunchOptionsHeading" Text="{local:Tr 启动前检查}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,9"/>
                         <CheckBox Content="{local:Tr 检查模组依赖}" IsChecked="{Binding CheckMods}"/>
                         <CheckBox Content="{local:Tr 自动补全依赖}" IsVisible="{Binding CheckMods}" IsChecked="{Binding AutoFill}"
                                   ToolTip.Tip="对 Fabric 实例，通过 Modrinth 文件指纹获取并安装必需依赖。"/>
@@ -180,23 +239,57 @@
                     </Border>
                   </Grid>
                   <Grid Grid.Row="2">
-                    <Button Classes="icon" HorizontalAlignment="Left" IsEnabled="{Binding !Launching}" Command="{Binding InstancesCommand}" ToolTip.Tip="{local:Tr 选择实例}" AutomationProperties.Name="{local:Tr 选择实例}">
+                    <Button x:Name="SelectInstanceButton" Classes="icon" HorizontalAlignment="Left" IsEnabled="{Binding !Launching}" Command="{Binding InstancesCommand}" ToolTip.Tip="{local:Tr 选择实例}" AutomationProperties.Name="{local:Tr 选择实例}">
                       <Path Classes="line" Data="{StaticResource GridIcon}"/>
                     </Button>
-                    <Button Classes="icon" HorizontalAlignment="Right" IsEnabled="{Binding CanConfigure}" Command="{Binding GameSettingsCommand}" ToolTip.Tip="{local:Tr 实例设置}" AutomationProperties.Name="{local:Tr 实例设置}">
+                    <Button x:Name="InstanceSettingsButton" Classes="icon" HorizontalAlignment="Right" IsEnabled="{Binding CanConfigure}" Command="{Binding GameSettingsCommand}" ToolTip.Tip="{local:Tr 实例设置}" AutomationProperties.Name="{local:Tr 实例设置}">
                       <Path Classes="line" Data="{StaticResource Gear}"/>
                     </Button>
                   </Grid>
                 </Grid>
               </Border>
               <Grid x:Name="LaunchProgress" IsVisible="False">
-                <local:LaunchTide Level="{Binding LaunchLevel}" Fill="{DynamicResource Ink}" Opacity="0.2"/>
+                <local:LaunchTide x:Name="Water" Level="{Binding LaunchLevel}" Fill="{DynamicResource Action}" Opacity="0.2"/>
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
                   <TextBlock Text="{Binding LaunchPercent}" FontSize="46" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                   <TextBlock Text="{Binding Status}" FontSize="13" MaxWidth="242" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2"/>
                   <Button HorizontalAlignment="Center" Content="{local:Tr 终止启动}" Command="{Binding StopCommand}" Margin="0,12,0,0" CornerRadius="18"/>
                 </StackPanel>
               </Grid>
+              <Button x:Name="HomeIdentity" Margin="15,12,0,0" VerticalAlignment="Top" HorizontalAlignment="Left" Background="Transparent"
+                      MaxWidth="206" Padding="0" CornerRadius="10" Command="{Binding AccountsCommand}" ToolTip.Tip="{local:Tr 切换账号}"
+                      IsHitTestVisible="{Binding !Launching}" Focusable="{Binding !Launching}" IsTabStop="{Binding !Launching}">
+                <Border CornerRadius="10" ClipToBounds="True">
+                  <Grid>
+                    <Border x:Name="HomeIdentityPlate" Background="{DynamicResource Sheet}" Opacity="0"/>
+                    <Grid x:Name="HomeIdentityBackdrop" IsVisible="False" Opacity="0">
+                      <Image x:Name="HomeIdentityImage" Margin="-10" Stretch="UniformToFill">
+                        <Image.Effect><BlurEffect Radius="5"/></Image.Effect>
+                      </Image>
+                      <Border Background="#85080B0E"/>
+                    </Grid>
+                    <Grid Margin="8,6,10,6" ColumnDefinitions="38,*,Auto">
+                      <Grid Width="38" Height="38">
+                        <Border IsVisible="{Binding !HasAvatar}" Background="{DynamicResource Picked}" CornerRadius="8">
+                          <TextBlock Text="?" Opacity="0.84" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="18"/>
+                        </Border>
+                        <Image Source="{Binding Avatar}" IsVisible="{Binding HasAvatar}" RenderOptions.BitmapInterpolationMode="None"/>
+                      </Grid>
+                      <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                        <StackPanel x:Name="HomeEyebrow" Orientation="Horizontal" Spacing="6" Height="0">
+                          <Ellipse Width="6" Height="6" Fill="{DynamicResource Action}"/>
+                          <TextBlock x:Name="HomeCaption" Text="{local:Tr 本次游戏使用}" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                        <TextBlock x:Name="HomePlayer" Text="{Binding Player}" FontWeight="SemiBold" FontSize="18" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="HomeMethod" Text="{Binding AccountMethod}" FontSize="12" Opacity="0.86" TextTrimming="CharacterEllipsis"/>
+                      </StackPanel>
+                      <Path Grid.Column="2" Width="14" Height="16" Margin="9,0,0,0" VerticalAlignment="Center"
+                            Stroke="{Binding Foreground, ElementName=HomePlayer}" Stretch="Uniform" StrokeThickness="1.6" Data="{StaticResource LoginLock}"
+                            IsVisible="{Binding AccountMethodLocked}" AutomationProperties.AutomationId="Home.Login.Lock"/>
+                    </Grid>
+                  </Grid>
+                </Border>
+              </Button>
             </Grid>
           </Border>
           <local:WorkspaceHost x:Name="Host" Margin="25,25,68,25"/>

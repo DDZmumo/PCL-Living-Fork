@@ -57,6 +57,7 @@ public sealed partial class WorkspaceHost
         var name = Edit("模型 ID", Data.Model);
         var credential = Edit(model?.ApiKey.Length > 0 ? "本次会话已设置" : "仅本次会话使用");
         credential.PasswordChar = '●';
+        credential.IsUndoEnabled = false;
         var discovered = new ComboBox { PlaceholderText = "选择模型", IsVisible = knownModels.Length > 0, ItemsSource = knownModels };
         var catalog = knownModels;
         var context = Edit("8192 – 2000000", Data.AgentContext.ToString());
@@ -83,14 +84,23 @@ public sealed partial class WorkspaceHost
         var pane = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Top };
         var pages = new List<StackPanel>();
         bool manual = false, forgetKey = false, changed = false;
-        save = Btn("保存", Save, true);
+        bool saving = false;
+        save = new Button { Content = PCLCS.LauncherText.Get("保存"), Classes = { "slim", "primary" } };
+        save.Click += async (_, _) =>
+        {
+            if (saving || !changed) return;
+            saving = true;
+            save.IsEnabled = false;
+            try { await Guard(Save); }
+            finally { saving = false; save.IsEnabled = changed; }
+        };
 
         void SyncHeader()
         {
             string state = !Data.AgentEnabled ? "未启用" : model == null ? "未配置模型" : $"已开启 · {model.ModelId}";
             if (model != null && Uri.TryCreate(model.BaseUrl, UriKind.Absolute, out var uri)) state += $" · {uri.Authority}";
             badge.Text = "●  " + state;
-            save.IsEnabled = changed;
+            save.IsEnabled = changed && !saving;
             status.Text = changed ? "有未保存的更改" : "所有更改都已保存";
         }
 
@@ -101,8 +111,11 @@ public sealed partial class WorkspaceHost
             SyncHeader();
         }
 
+        int drawnSelection = -1;
         void DrawTiles()
         {
+            if (drawnSelection == selected) return;
+            drawnSelection = selected;
             for (int i = 0; i < tiles.Count; i++)
             {
                 var b = tiles[i];
@@ -123,7 +136,8 @@ public sealed partial class WorkspaceHost
         string Key(string url)
         {
             var key = credential.Text?.Trim() ?? "";
-            if (!forgetKey && key == "" && model != null && Data.Endpoint == url && Data.Anthropic == (provider.SelectedIndex == 1))
+            if (!forgetKey && key == "" && model != null && (model.BaseUrl ?? "") == url &&
+                (model.Kind == AgentModelProviderKind.Anthropic) == (provider.SelectedIndex == 1))
                 return model.ApiKey;
             return key;
         }
@@ -210,7 +224,7 @@ public sealed partial class WorkspaceHost
         });
         discovered.SelectionChanged += (_, _) => { if (discovered.SelectedItem is string id) name.Text = id; };
         var forget = Btn("清除密钥", () => { forgetKey = true; credential.Clear(); credential.PlaceholderText = "保存后清除"; Dirty(); });
-        var serviceGroup = Stack(connections, official, Hint("对话内容和手动添加的附件会发送给所选的模型服务。"));
+        var serviceGroup = Stack(connections, official, Hint("发送时会附带当前对话的上下文。切换服务或密钥后，旧对话仅供本次启动期间查看。"));
         serviceGroup.Margin = new(0, 12);
         var modelPage = Stack(SectionBox("选择服务", serviceGroup), SectionBox("连接",
             Setting("接口协议", "OpenAI 兼容的 Chat Completions，或 Anthropic Messages API。", provider),
@@ -263,6 +277,7 @@ public sealed partial class WorkspaceHost
 
         void SelectTab(int index)
         {
+            if (pane.Children.Count != 0 && index == agentTab) return;
             agentTab = index;
             pane.Children.Clear();
             pane.Children.Add(pages[index]);
@@ -283,9 +298,9 @@ public sealed partial class WorkspaceHost
             tabs.Children.Add(b); tabButtons.Add(b);
         }
 
-        void Save()
+        async Task Save()
         {
-            if (livingView?.Busy == true) throw new IOException("请先停止当前回复。");
+            if (livingView?.Busy == true) throw new IOException("请先结束附件操作或停止当前回复。");
             if (!int.TryParse(context.Text, out int max) || max is < 8192 or > 2_000_000)
                 throw new IOException("上下文窗口应在 8192 至 2000000 之间。");
             string url = Url(), id = name.Text?.Trim() ?? "", key = Key(url);
@@ -298,9 +313,15 @@ public sealed partial class WorkspaceHost
                 using var probe = AgentProviderFactory.CreateChatClient(next);
             }
             else if (key.Length > 0) throw new IOException("请填写模型 ID。");
-            // Chat history must not move between providers or credentials.
-            if (model != null && (Data.Endpoint != url || Data.Anthropic != anthropic || model.ApiKey != key || next == null))
-                livingView?.Clear();
+            // Never keep old keys on the conversation. Older threads stay readable,
+            // but their message history and queued attachments cannot reach a new destination.
+            bool archive = model != null && (next == null || model.Kind != next.Kind ||
+                model.BaseUrl != next.BaseUrl || model.ApiKey != next.ApiKey) && livingView?.HasActiveHistory == true;
+            if (archive && !await vm.Confirm("切换模型服务或密钥",
+                "将新建对话，旧对话、草稿和排队消息会在本次启动期间保留为只读记录。它们不会发送至新服务。继续吗？")) return;
+            if (ct.IsCancellationRequested || livingView?.Busy == true) return;
+            var previous = (Data.Model, Data.Endpoint, Data.Anthropic, Data.AgentContext, Data.AgentInstructions,
+                Data.AgentFiles, Data.AgentImages, Data.AgentSkills, Data.AgentInspectionEnabled, Data.AgentPersona, Data.AgentEffort);
             Data.Model = id; Data.Endpoint = url; Data.Anthropic = anthropic;
             Data.AgentContext = max;
             Data.AgentInstructions = instructions.Text?.Trim() ?? "";
@@ -310,20 +331,28 @@ public sealed partial class WorkspaceHost
             Data.AgentInspectionEnabled = allowInspection.IsChecked == true;
             Data.AgentPersona = persona.IsChecked == true;
             Data.AgentEffort = Math.Max(0, effort.SelectedIndex);
+            if (!vm.TrySave())
+            {
+                (Data.Model, Data.Endpoint, Data.Anthropic, Data.AgentContext, Data.AgentInstructions, Data.AgentFiles,
+                    Data.AgentImages, Data.AgentSkills, Data.AgentInspectionEnabled, Data.AgentPersona, Data.AgentEffort) = previous;
+                status.Text = "保存失败，已保留表单内容";
+                return;
+            }
+            if (archive) livingView?.ArchiveForProviderChange();
             model = next;
             knownModels = catalog;
             credential.Clear(); forgetKey = false;
             credential.PlaceholderText = next?.ApiKey.Length > 0 ? "本次会话已设置" : "仅本次会话使用";
-            vm.Save();
             changed = false;
             SyncHeader();
-            livingView?.RefreshConfig();
+            livingView?.RefreshConfig(previous.AgentPersona != Data.AgentPersona && !archive);
             vm.Notify(next == null && id != "" ? "设置已保存。发送前请填写 API Key。" : "所有更改都已保存");
         }
 
         var clear = AsyncBtn("清除全部对话", async () =>
         {
-            if (!await vm.Confirm("清除全部对话", "删除当前进程内的全部聊天记录和草稿？")) return;
+            if (!await vm.Confirm("清除全部对话", "删除本次启动以来的全部聊天记录、只读记录、草稿和排队消息？此操作无法撤销。") ||
+                ct.IsCancellationRequested) return;
             livingView?.Clear();
             vm.Notify("已清除全部对话。");
         });
@@ -378,9 +407,11 @@ public sealed partial class WorkspaceHost
         enabled.IsCheckedChanged += (_, _) =>
         {
             Data.AgentEnabled = enabled.IsChecked == true;
+            if (!Data.AgentEnabled) livingView?.Stop();
             if (TopLevel.GetTopLevel(this) is MainWindow window) window.SetAgentAvailable(Data.AgentEnabled);
-            vm.Save();
+            bool saved = vm.TrySave();
             SyncHeader();
+            if (!saved) status.Text = "启用状态仅在本次运行生效";
         };
         address.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) EndpointChanged(); };
         provider.SelectionChanged += (_, _) => EndpointChanged();

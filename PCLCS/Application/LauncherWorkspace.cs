@@ -69,7 +69,7 @@ public sealed class LauncherWorkspace {
 
     // Callers retain their own path/ownership checks. Opening a FIFO by name on
     // Unix can block forever, before a cancellation token can even be observed.
-    internal static FileStream OpenRegularFile(string path) => OpenRegularFile(path, lockArchive: false);
+    public static FileStream OpenRegularFile(string path) => OpenRegularFile(path, lockArchive: false);
 
     internal static FileStream OpenRegularFile(string path, bool lockArchive) {
         bool linux = OperatingSystem.IsLinux();

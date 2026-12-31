@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.IO.Compression;
-using System.Text.Json;
-using System.Text.RegularExpressions;
+using System.Text;
+using PCLCS.Applications;
 using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Backend;
@@ -13,6 +13,7 @@ public sealed record Favorite(string Id, string Type, string Title, string Descr
     public string[]? Tags { get; init; }
     public string? Loaders { get; init; }
     public string? GameVersions { get; init; }
+    public string[]? AdditionalFolders { get; init; }
     public long Downloads { get; init; }
     public DateTimeOffset? Updated { get; init; }
 }
@@ -23,8 +24,11 @@ public sealed record Profile(string Name, string? Skin = null)
     public string PlayerId => PCLCS.OfflinePlayerUuid.TryNormalize(Uuid, out var id)
         ? id : PCLCS.OfflinePlayerUuid.GetDefault(Name);
 }
-public sealed class GameSettings
+public sealed partial class GameSettings
 {
+    public string? DisplayIcon { get; set; }
+    public bool? CompactBeforeLaunch { get; set; }
+    public int DisplayGroup { get; set; }
     public int Memory { get; set; }
     public string Java { get; set; } = "";
     public string Notes { get; set; } = "";
@@ -34,8 +38,9 @@ public sealed class GameSettings
     public bool Hidden { get; set; }
     public bool Pinned { get; set; }
 }
-public sealed class WorkspaceData
+public sealed partial class WorkspaceData
 {
+    public bool CompactBeforeLaunch { get; set; }
     public List<Favorite> Favorites { get; set; } = [];
     // A project can have a note without being in a collection. Keep the original
     // Favorite.Note field as the portable representation for imports and exports.
@@ -158,6 +163,22 @@ public static class LibraryFiles
         return name;
     }
 
+    // Reserve the suffix before truncation. A legal UTF-16 name can still exceed
+    // the component length on a UTF-8 filesystem, especially with a temp extension.
+    internal static string FitLeaf(string stem, string suffix, string extension = "")
+    {
+        int maxChars = 128 - suffix.Length;
+        int maxBytes = 255 - Encoding.UTF8.GetByteCount(suffix + extension);
+        int chars = 0;
+        foreach (var rune in stem.EnumerateRunes())
+        {
+            if (chars + rune.Utf16SequenceLength > maxChars || rune.Utf8SequenceLength > maxBytes) break;
+            chars += rune.Utf16SequenceLength;
+            maxBytes -= rune.Utf8SequenceLength;
+        }
+        return Leaf(stem[..chars].TrimEnd(' ', '.') + suffix);
+    }
+
     public static string DataFolder(Instance game, string kind) => Child(game.Data, kind);
 
     public static string BackupFolder(Instance game)
@@ -178,14 +199,17 @@ public static class LibraryFiles
         File.Copy(source, Child(directory, Leaf(Path.GetFileName(source))));
     }
 
-    static IEnumerable<string> Walk(string root)
+    static IEnumerable<string> Walk(string root, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        if (new DirectoryInfo(root).LinkTarget != null) throw new IOException($"请移除链接后重试：{root}");
         foreach (var path in Directory.EnumerateFileSystemEntries(root))
         {
+            token.ThrowIfCancellationRequested();
             if (new FileInfo(path).LinkTarget != null) throw new IOException($"请移除链接后重试：{path}");
             if (Directory.Exists(path))
             {
-                foreach (var file in Walk(path)) yield return file;
+                foreach (var file in Walk(path, token)) yield return file;
             }
             else yield return path;
         }
@@ -205,7 +229,7 @@ public static class LibraryFiles
     {
         var files = new List<(string, long)>();
         long left = ArchiveBytes;
-        foreach (var path in Walk(source))
+        foreach (var path in Walk(source, token))
         {
             token.ThrowIfCancellationRequested();
             var relative = Path.GetRelativePath(source, path).Replace(Path.DirectorySeparatorChar, '/');
@@ -216,12 +240,16 @@ public static class LibraryFiles
         return files;
     }
 
-    public static async Task<string> Backup(string source, string destination, CancellationToken token)
+    public static Task<string> Backup(string source, string destination, CancellationToken token) =>
+        Backup(source, destination, token, null);
+
+    internal static async Task<string> Backup(string source, string destination, CancellationToken token, string? comment)
     {
         var entries = await Task.Run(() => PlanBackup(source, token), token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         Directory.CreateDirectory(destination);
-        var zip = Child(destination, $"{Leaf(Path.GetFileName(source))}-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..5]}.zip");
+        var suffix = $"-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..5]}";
+        var zip = Child(destination, FitLeaf(Path.GetFileName(Path.TrimEndingDirectorySeparator(source)), suffix, ".zip.partial") + ".zip");
         bool ownsPartial = false;
         try
         {
@@ -229,10 +257,11 @@ public static class LibraryFiles
             {
                 ownsPartial = true;
                 using var archive = new ZipArchive(outputFile, ZipArchiveMode.Create);
+                if (comment != null) archive.Comment = comment;
                 foreach (var (relative, length) in entries)
                 {
                     token.ThrowIfCancellationRequested();
-                    using var input = File.OpenRead(Child(source, relative));
+                    using var input = LauncherWorkspace.OpenRegularFile(Child(source, relative));
                     if (input.Length != length) throw new IOException("文件大小已改变，请重新备份。");
                     using var output = archive.CreateEntry(relative, CompressionLevel.Fastest).Open();
                     await input.CopyToAsync(output, token);
@@ -251,24 +280,40 @@ public static class LibraryFiles
     // Restore to a new directory. A failed or cancelled import cannot overwrite an existing save.
     public static async Task ExtractNew(string archive, string target, CancellationToken token)
     {
-        if (Directory.Exists(target)) throw new IOException("目标已存在，请使用其他名称。");
-        var temp = target + "." + Guid.NewGuid().ToString("N");
+        token.ThrowIfCancellationRequested();
+        if (Directory.Exists(target) || File.Exists(target) || new FileInfo(target).LinkTarget != null)
+            throw new IOException("目标已存在，请使用其他名称。");
+        var temp = Child(Path.GetDirectoryName(Path.GetFullPath(target))!, ".extract-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         try
         {
             using var zip = ZipFile.OpenRead(archive);
             if (zip.Entries.Count > ArchiveFiles) throw new IOException(BackupLimits);
             long left = ArchiveBytes;
+            var buffer = new byte[65536];
             foreach (var entry in zip.Entries)
             {
                 token.ThrowIfCancellationRequested();
                 left = ReserveEntry(zip.Entries.Count, left, entry.Length);
-                var path = Child(temp, entry.FullName.TrimEnd('/'));
+                if (((entry.ExternalAttributes >> 16) & 0xf000) == 0xa000 ||
+                    (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("压缩包中不能包含链接。");
+                var relative = entry.FullName.TrimEnd('/');
+                if (OperatingSystem.IsWindows())
+                    foreach (var part in relative.Split('/')) InstanceInstaller.ValidateName(part);
+                var path = Child(temp, relative);
                 if (entry.Name == "") { Directory.CreateDirectory(path); continue; }
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 using var read = entry.Open();
                 using var write = new FileStream(path, FileMode.CreateNew);
-                await read.CopyToAsync(write, token);
+                long remaining = entry.Length;
+                int count;
+                while ((count = await read.ReadAsync(buffer, token)) != 0)
+                {
+                    if ((remaining -= count) < 0) throw new InvalidDataException("压缩包条目超出声明大小。");
+                    await write.WriteAsync(buffer.AsMemory(0, count), token);
+                }
+                if (remaining != 0) throw new InvalidDataException("压缩包条目不完整。");
             }
             token.ThrowIfCancellationRequested();
             Directory.Move(temp, target);
@@ -284,7 +329,7 @@ public static class LibraryFiles
         Directory.CreateDirectory(temp);
         try
         {
-            foreach (var file in Walk(source.Folder))
+            foreach (var file in Walk(source.Folder, token))
             {
                 var relative = Path.GetRelativePath(source.Folder, file).Replace(Path.DirectorySeparatorChar, '/');
                 if (relative == source.Id + ".json" || relative == source.Id + ".jar") relative = name + Path.GetExtension(relative);
@@ -294,6 +339,7 @@ public static class LibraryFiles
                 using var output = new FileStream(path, FileMode.CreateNew);
                 await input.CopyToAsync(output, token);
             }
+            token.ThrowIfCancellationRequested();
             Directory.Move(temp, destination);
         }
         finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }

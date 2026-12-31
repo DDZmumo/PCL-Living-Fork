@@ -20,18 +20,31 @@ public sealed class LaunchTide : Control
     private double shown;
     private bool pending;
     private double phase;
-    private bool Animate => DataContext is Workbench { Data.Motion: true, IsHome: true, Launching: true };
+    private bool Active => DataContext is Workbench { IsHome: true, Launching: true };
+    private bool Animate => Active && DataContext is Workbench { Data.Motion: true } &&
+        TopLevel.GetTopLevel(this) is Window { IsVisible: true, WindowState: not WindowState.Minimized };
+
+    static LaunchTide() => AffectsRender<LaunchTide>(FillProperty);
 
     public LaunchTide()
     {
         IsHitTestVisible = false;
-        water = new Motion(this, 0, .9, .98, value => { shown = value; InvalidateVisual(); });
+        water = new Motion(this, 0, .9, 1, value => { shown = value; InvalidateVisual(); });
+    }
+
+    internal void Refresh()
+    {
+        // A shallow waterline is visible before the first real progress report. The
+        // numeric label always shows the actual phase, including 0.00%.
+        double target = double.IsFinite(Level) ? Motion.Unit(Level) : 0;
+        water?.To(Active ? Math.Max(.04, target) : target, !Animate || Level <= 0);
+        InvalidateVisual();
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == LevelProperty) water?.To(Motion.Unit(Level), !Animate || Level <= 0);
+        if (change.Property == LevelProperty) Refresh();
     }
 
     private void Frame(TimeSpan time)
@@ -46,8 +59,14 @@ public sealed class LaunchTide : Control
     {
         if (Fill == null || shown < .001) return;
         double width = Bounds.Width, height = Bounds.Height;
+        if (width <= 0 || height <= 0) return;
         double baseline = (1 - shown) * height;
         double amplitude = Animate ? Math.Min(5, baseline) : 0;
+        if (amplitude <= .01)
+        {
+            context.FillRectangle(Fill, new Rect(0, baseline, width, height - baseline));
+            return;
+        }
         var wave = new StreamGeometry();
         using (var path = wave.Open())
         {

@@ -14,7 +14,7 @@ public sealed partial class WorkspaceHost
     private static Border Surface(Control content, string shade = "Field", int radius = 8, bool edge = true) =>
         UI.Shared.ControlParts.Surface(content, shade, radius, edge);
 
-    private static Border Divider() => Surface(new Border { Height = 1 }, "LineBrush", 0, false);
+    private static Border Divider() => Surface(new Border { Height = 1 }, "GlassSeparator", 0, false);
 
     private static Border Badge(string title)
     {
@@ -34,29 +34,40 @@ public sealed partial class WorkspaceHost
             if (stack.Children.Count > 0) stack.Children.Add(Divider());
             stack.Children.Add(row);
         }
-        var section = Stack(Badge(name), new GlassPanel { Child = stack, Padding = new Thickness(17, 4) });
+        var section = Stack(Badge(name), new GlassPanel { Child = stack, Padding = new Thickness(16, 2) });
         section.Spacing = 8;
-        section.Margin = new Thickness(0, 5, 12, 5);
+        section.Margin = new Thickness(0, 5, 0, 5);
         return section;
     }
 
-    private static Grid Setting(string text, string tip, Control control)
+    private static Grid Setting(string text, string tip, Control control, double controlWidth = 220)
     {
-        var labels = Stack(Text(text), Hint(tip));
-        labels.Spacing = 2;
+        var description = Hint(tip);
+        description.FontSize = 12;
+        description.IsVisible = !string.IsNullOrWhiteSpace(tip);
+        var labels = Stack(Text(text, 14), description);
+        labels.Spacing = 3;
         var row = Pair(labels, control);
         row.MinHeight = 79;
-        row.ColumnDefinitions[0].Width = new GridLength(1.68, GridUnitType.Star);
-        row.ColumnDefinitions[1].Width = new GridLength(1, GridUnitType.Star);
-        labels.VerticalAlignment = VerticalAlignment.Top;
-        labels.Margin = new Thickness(0, 9, 0, 10);
-        control.MaxWidth = 220;
-        if (control is ToggleButton) control.Margin = new Thickness(0, 0, 0, 18);
-        else
+        row.ColumnDefinitions[1].Width = GridLength.Auto;
+        row.ColumnSpacing = 20;
+        // WPF leaves the spare space from its minimum below the editor.
+        labels.Margin = new Thickness(0, 10, 0, 26);
+        if (control is ComboBox or TextBox or Slider or Grid)
         {
-            control.VerticalAlignment = VerticalAlignment.Top;
-            control.Margin = new Thickness(0, 12, 0, 0);
+            control.Width = controlWidth;
+            row.SizeChanged += (_, e) =>
+            {
+                // Keep the WPF right edge fixed. Only shrink the editor when a narrow
+                // viewport would leave too little space for the explanation.
+                control.Width = Math.Clamp(e.NewSize.Width - 166, 116, controlWidth);
+            };
         }
+        if (control is TextBox { AcceptsReturn: false } entry) entry.MinHeight = 38;
+        Avalonia.Automation.AutomationProperties.SetName(control, PCLCS.LauncherText.Get(text));
+        control.VerticalAlignment = VerticalAlignment.Center;
+        control.HorizontalAlignment = HorizontalAlignment.Right;
+        control.Margin = new Thickness(0, 9, 0, 25);
         return row;
     }
 
@@ -193,8 +204,8 @@ public sealed partial class WorkspaceHost
         header.Classes.Add("row");
         header.Height = 50;
         header.Padding = new Thickness(18, 0);
-        header.Content = Pair(Row(Text(name, 15, true), Chip(count.ToString())), circle);
-        Avalonia.Automation.AutomationProperties.SetName(header, $"{name} ({count})");
+        header.Content = Pair(count < 0 ? Text(name, 15, true) : Row(Text(name, 15, true), Chip(count.ToString())), circle);
+        Avalonia.Automation.AutomationProperties.SetName(header, count < 0 ? name : $"{name} ({count})");
         var group = Stack(header, clip);
         group.Spacing = 0;
         slide.To(expanded ? 1 : 0, true);
@@ -204,32 +215,52 @@ public sealed partial class WorkspaceHost
     private async Task ResetPage(Route page)
     {
         var label = Group.For(page).Pages.First(p => p.Page == page).Label;
+        var token = Token;
+        var selected = vm.Selected;
         if (!await vm.Confirm("初始化本页设置", $"将「{label}」中的设置恢复为默认值？")) return;
+        if (token.IsCancellationRequested || page == Route.GameOptions && !ReferenceEquals(selected, vm.Selected)) return;
         var defaults = new WorkspaceData();
         switch (page)
         {
             case Route.GameOptions when vm.Selected != null:
                 var instance = Data.For(vm.Selected);
                 instance.Memory = 0; instance.Fullscreen = null; instance.Wallpaper = null;
+                instance.AutomaticMemory = false; instance.GarbageCollector = null;
+                instance.PersonalIndependent = false;
+                instance.AutoServer = "";
+                instance.DisableModUpdates = false;
+                instance.CompactBeforeLaunch = null;
+                instance.Information = instance.WindowTitle = instance.JvmArguments = instance.GameArguments = "";
                 vm.ApplyGamePreferences();
                 break;
             case Route.Launch:
+                Data.CompactBeforeLaunch = false;
                 Data.Isolation = defaults.Isolation; Data.Priority = defaults.Priority;
                 Data.WindowTitle = ""; Data.Information = defaults.Information;
                 Data.Visibility = null; Data.Minimize = false; Data.Memory = defaults.Memory;
                 Data.Fullscreen = false; Data.WindowMode = 1; Data.AutomaticMemory = false;
                 Data.WindowWidth = defaults.WindowWidth; Data.WindowHeight = defaults.WindowHeight;
+                Data.JvmArguments = Data.GameArguments = ""; Data.GarbageCollector = defaults.GarbageCollector;
                 vm.AutoFill = vm.ShowLog = false; vm.CheckMods = Data.ConfirmStop = true;
                 break;
             case Route.Appearance:
                 vm.Expanded = false; Data.Motion = true; Data.VisualMode = 1;
                 Data.Wallpaper = ""; vm.PanelOpacity = Data.Opacity = defaults.Opacity;
+                Data.HiddenFeatures = []; vm.RevealHidden = false;
+                Data.RecentWorlds = defaults.RecentWorlds; vm.UpdateRecent();
+                ResetAppearance();
                 vm.ApplyGamePreferences();
                 break;
-            case Route.DownloadSettings: Data.Parallelism = defaults.Parallelism; break;
-            case Route.Experiments: Data.Timing = false; break;
+            case Route.DownloadSettings:
+                Data.Parallelism = defaults.Parallelism;
+                Data.DownloadLimitKiB = defaults.DownloadLimitKiB;
+                DownloadBandwidth.Shared.SetLimit(Data.DownloadLimitKiB);
+                break;
+            case Route.System: Data.DebugDetails = false; break;
+            case Route.Experiments: Data.Timing = Data.FastPrepare = false; break;
+            default: return;
         }
-        vm.Save();
+        if (!vm.TrySave()) return;
         vm.Redraw();
         vm.Notify("已初始化" + label + "设置！");
     }

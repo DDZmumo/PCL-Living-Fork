@@ -14,36 +14,66 @@ internal sealed class Motion(Control owner, double initial, double response, dou
     private double velocity;
     private double goal = initial;
     private long last;
-    private bool scheduled;
+    private TopLevel? root;
+    private Frame? frame;
     private readonly double omega = 2 * Math.PI / response;
+
+    // A hidden compositor may defer its queued frame until the next Show(). Break
+    // the callback's reference to the animation (and its outgoing page) on cancel.
+    private sealed class Frame(Motion motion)
+    {
+        public Motion? Pending = motion;
+        public void Invoke(TimeSpan _) => Pending?.Tick();
+    }
 
     public void To(double target, bool immediate = false)
     {
         goal = target;
-        if (immediate || TopLevel.GetTopLevel(owner) is not { } root)
+        if (immediate || TopLevel.GetTopLevel(owner) is not { IsVisible: true } top)
         {
-            value = target;
-            velocity = 0;
-            last = 0;
-            paint(value);
+            Finish(true);
         }
-        else if (!scheduled)
+        else if (frame == null)
         {
-            scheduled = true;
+            root = top;
+            frame = new Frame(this);
+            top.PropertyChanged += RootChanged;
+            owner.DetachedFromVisualTree += Detached;
             last = System.Diagnostics.Stopwatch.GetTimestamp();
-            root.RequestAnimationFrame(Tick);
+            top.RequestAnimationFrame(frame.Invoke);
         }
     }
 
-    private void Tick(TimeSpan timestamp)
+    private void Detached(object? sender, VisualTreeAttachmentEventArgs e) => Finish(false);
+
+    private void RootChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        scheduled = false;
-        if (!owner.IsAttachedToVisualTree() || TopLevel.GetTopLevel(owner) is not { IsVisible: true } root)
+        if (e.Property == Visual.IsVisibleProperty && root is { IsVisible: false })
+            Finish(owner.IsAttachedToVisualTree() && TopLevel.GetTopLevel(owner) == root);
+    }
+
+    private void Finish(bool apply)
+    {
+        if (root != null)
         {
-            last = 0;
-            velocity = 0;
-            return;
+            root.PropertyChanged -= RootChanged;
+            owner.DetachedFromVisualTree -= Detached;
+            root = null;
+            frame!.Pending = null;
+            frame = null;
         }
+        last = 0;
+        velocity = 0;
+        if (!apply) return;
+        value = goal;
+        paint(value);
+    }
+
+    private void Tick()
+    {
+        if (root == null || frame == null) return;
+        if (!owner.IsAttachedToVisualTree() || TopLevel.GetTopLevel(owner) != root) { Finish(false); return; }
+        if (!root.IsVisible) { Finish(true); return; }
         // On XWayland with a software renderer, frame intervals can exceed 25 ms.
         // Advance by elapsed wall time so reduced frame rate does not slow the whole UI.
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -57,15 +87,10 @@ internal sealed class Motion(Control owner, double initial, double response, dou
         velocity = decay * (velocity * c - (a * b + w * w * delta) * s);
         if (Math.Abs(value - goal) < .0025 && Math.Abs(velocity) < .035)
         {
-            last = 0;
-            value = goal;
-            velocity = 0;
+            Finish(true);
+            return;
         }
-        else
-        {
-            scheduled = true;
-            root.RequestAnimationFrame(Tick);
-        }
+        root.RequestAnimationFrame(frame.Invoke);
         paint(value);
     }
 

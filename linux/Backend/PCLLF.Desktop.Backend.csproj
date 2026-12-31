@@ -28,6 +28,12 @@
     <EmbeddedResource Include="../../modern/ThirdParty/HMCLTransformerDiscoveryService/source-manifest.json" LogicalName="PCLLF.Licenses.HMCLTransformerDiscoveryService.source-manifest.json" WithCulture="false" />
     <EmbeddedResource Include="../../modern/ThirdParty/HMCLTransformerDiscoveryService/.gitattributes" LogicalName="PCLLF.Licenses.HMCLTransformerDiscoveryService..gitattributes" WithCulture="false" />
     <ProjectReference Include="../../modern/Core/PCLLF.Core.csproj" />
+    <ProjectReference Include="../../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
+    <ProjectReference Include="../../SchematicKit.Core/SchematicKit.Core.csproj" />
+    <Compile Include="../../presentation/Shell/MusicFileReader.cs" Link="Media/MusicFileReader.cs" />
+    <Compile Include="../../presentation/Shell/MusicSampleTap.cs" Link="Media/MusicSampleTap.cs" />
+    <Reference Include="NAudio" HintPath="../../Plain Craft Launcher 2/Resources/NAudio.dll" Private="true" />
+    <PackageReference Include="NVorbis" Version="0.10.5" />
     <ProjectReference Include="../Platform/PCLLF.Desktop.Platform.csproj" />
   </ItemGroup>
 </Project>

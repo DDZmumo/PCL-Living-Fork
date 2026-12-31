@@ -13,110 +13,141 @@ namespace PCLLF.Modern;
 public sealed partial class WorkspaceHost
 {
     private StackPanel InstallSelection(Release[] catalog, string id, Instance? source, string root,
-        bool requestLoader, Action back, Border bottom, CancellationToken token)
+        bool requestLoader, Action back, Border bottom, CancellationToken token, ModifyBaseline? original = null)
     {
-        var release = catalog.First(v => v.Id == id && v.Installable);
-        var icon = Block(Channel.Stable, 32);
+        var initial = original?.Current ?? catalog.First(v => v.Id == id && v.Installable);
+        var selection = new InstallConfiguration(initial, requestLoader && !PackGuard.Locked(PackFeature.Loader), source?.Fabric);
+        bool keepApi = original?.ApiName != null;
+        bool asking = false;
+        bool recommendApi = original != null && source?.Fabric == null;
+        int recommendation = 0;
+        bool recommending = false;
+        if (original != null && source?.Fabric != null) selection.SelectFabric(source.Fabric);
+        var icon = source == null ? Block(Channel.Stable, 32) : InstanceIcon(source, 32, token);
         var name = Edit("版本名称", "");
-        name.MaxLength = 70;
+        name.MaxLength = Math.Max(70, source?.Id.Length ?? 0);
         AutomationProperties.SetName(name, "版本名称");
+        string suggestion = "";
+        var restoreName = Symbol(ReloadIcon, original == null ? "恢复建议名称" : "恢复原名",
+            () => name.Text = original == null ? suggestion : source!.Id);
+        var oldName = SingleLine("原名 " + source?.Id, 12);
+        oldName.MaxWidth = 160;
+        oldName.Classes.Add("muted");
+        ToolTip.SetTip(oldName, source?.Id);
+        restoreName.Width = restoreName.Height = 26;
         var previous = Symbol("M20,12 H4 M11,5 L4,12 11,19", "返回版本列表", back);
         previous.IsVisible = source == null;
         var location = Symbol(Icon(Route.Instances), "更改游戏目录", () => Go(Route.Instances));
         var settings = Symbol(Icon(Route.DownloadSettings), "下载设置", () => Go(Route.DownloadSettings));
-        var nameCard = Card(Pair(Leading(Row(previous, icon), name), Row(location, settings)));
+        var nameCard = Card(Pair(Leading(Row(previous, icon), name),
+            original == null ? Row(restoreName, location, settings) : Row(oldName, restoreName)));
         var issue = Hint("");
         issue.Classes.Remove("muted");
         issue.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("WarningInk"));
         issue.TextWrapping = TextWrapping.Wrap;
+        AutomationProperties.SetLiveSetting(issue, AutomationLiveSetting.Polite);
         var notice = Card(issue);
         var path = SingleLine(root, 12);
         path.Classes.Add("muted");
         ToolTip.SetTip(path, root);
-        var info = Text("Minecraft " + id, 14, true);
-        var meta = Card(Pair(info, path));
-        var warning = Card(Hint("如果不安装 Fabric API，大多数 Mod 都会无法使用！"));
-        var form = Stack(nameCard, notice, meta, warning);
-        string? loader = null;
-        CatalogFile? api = null;
-        string lastSuggestion = "";
-        int revision = 0;
-        bool choosingDefault = false;
-        var fabricValue = Hint("");
-        var apiValue = Hint("");
-        var fabricPanel = Stack();
-        var apiPanel = Stack();
-        var compatibility = Hint("");
-        Button clearLoader = null!, clearApi = null!;
-        GlassPanel apiCard = null!;
-        clearLoader = Symbol("M5,5 L19,19 M19,5 L5,19", "清除 Fabric", ResetComponents);
-        clearApi = Symbol("M5,5 L19,19 M19,5 L5,19", "清除 Fabric API", () => { api = null; Update(); });
-        form.Children.Add(Component("Fabric", fabricValue, clearLoader, fabricPanel, () => LoadLoaders(false)));
-        apiCard = Component("Fabric API", apiValue, clearApi, apiPanel, LoadApi);
-        form.Children.Add(apiCard);
-        if (source != null)
+        var destination = Hint("");
+        var summary = Stack(destination, path);
+        summary.Spacing = 3;
+        var warning = Card(Hint("大多数 Fabric 模组依赖 Fabric API。可以在下方选择要一起安装的版本。"));
+        var form = Stack(nameCard);
+        form.Spacing = 16;
+        if (original?.Pack != null) form.Children.Add(Card(Hint(original.Pack)));
+        InstallPicker minecraft = null!, fabric = null!, api = null!;
+        var neo = UnavailableComponent("NeoForge");
+        var caption = original == null ? "开始下载" : "开始修改";
+        Button start = null!;
+        var action = Text(caption, 14, true);
+        minecraft = new InstallPicker(this, "Minecraft", ShowMinecraft, null, RestoreMinecraft, token, compact: original != null);
+        fabric = new InstallPicker(this, "Fabric", ShowFabric, ClearFabric, RestoreFabric, token);
+        api = new InstallPicker(this, "Fabric API", ShowApi, ClearApi, RestoreApi, token);
+        form.Children.Add(minecraft.View);
+        form.Children.Add(notice);
+        if (original?.Notice != null) form.Children.Add(Card(Hint(original.Notice)));
+        form.Children.Add(warning);
+        if (original != null)
         {
-            var versions = Combo(catalog.Where(x => x.Installable).Select(x => x.Id), id);
-            versions.SelectionChanged += (_, _) =>
-            {
-                if (versions.SelectedItem is not string version || version == release.Id) return;
-                release = catalog.First(v => v.Id == version);
-                info.Text = "Minecraft " + version;
-                ResetComponents();
-            };
-            form.Children.Insert(4, Card(Caption("安装为新实例", "保留原实例 " + source.Id + " 的存档与模组。"), versions));
+            form.Children.Add(UnavailableComponent("Forge"));
+            form.Children.Add(neo);
         }
-        compatibility.TextWrapping = TextWrapping.Wrap;
-        form.Children.Add(compatibility);
-        var caption = source == null ? "开始下载" : "安装为新实例";
-        var start = AsyncBtn(caption, Start, true);
-        var save = Glyph(Filled(LegacyBaseIcons.IconButtonSave));
+        form.Children.Add(fabric.View);
+        form.Children.Add(api.View);
+        if (original != null) form.Children.Add(UnavailableComponent("OptiFine"));
+        form.Children.Add(summary);
+        start = AsyncBtn(caption, Start, true);
+        var save = Glyph(Filled(original == null ? LegacyBaseIcons.IconButtonSave : LegacyBaseIcons.IconButtonEdit));
         save.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, new DynamicResourceExtension("Contrast"));
         save.Width = save.Height = 16;
         save.Margin = default;
-        start.Content = Row(save, Text(caption, 14, true));
+        start.Content = Row(save, action);
         start.Padding = new Thickness(24, 9);
         start.MinHeight = 42;
         start.CornerRadius = new CornerRadius(21);
         AutomationProperties.SetName(start, caption);
         bottom.Child = start;
+        var previousEscape = escapeAction;
+        bool Escape()
+        {
+            foreach (var picker in new[] { api, fabric, minecraft })
+            {
+                if (!picker.Open) continue;
+                picker.Dismiss();
+                return true;
+            }
+            return false;
+        }
+        escapeAction = Escape;
+        form.DetachedFromVisualTree += (_, _) =>
+        {
+            if (escapeAction == Escape) escapeAction = previousEscape;
+        };
+        InstallTransition(form, 50);
         name.TextChanged += (_, _) => Validate();
         Enter(name, () => bottom.IsEnabled ? Start() : Task.CompletedTask);
-        ResetComponents();
-        if (requestLoader || source?.Fabric != null) _ = LoadLoaders(true);
+        Update();
+        if (selection.WantsFabric && selection.Loader == null) ShowFabric();
         return form;
 
-        GlassPanel Component(string label, TextBlock value, Button clear, StackPanel options, Func<Task> load)
-        {
-            options.IsVisible = false;
-            var button = AsyncBtn(label, async () =>
-            {
-                if (options.IsVisible) { options.IsVisible = false; return; }
-                if (options.Children.Count == 0) await load();
-                else options.IsVisible = true;
-            });
-            button.Classes.Clear();
-            button.Classes.Add("row");
-            button.Height = 48;
-            button.Padding = new Thickness(10, 0);
-            var title = Leading(new Image { Source = Asset("Fabric"), Width = 30, Height = 30 }, Text(label, 15, true));
-            var arrow = Glyph("M5,9 L12,16 19,9");
-            arrow.Width = arrow.Height = 13;
-            button.Content = Pair(title, Row(value, arrow));
-            AutomationProperties.SetName(button, label);
-            options.Margin = new Thickness(12, 0, 12, 8);
-            var card = Card(Pair(button, clear), options);
-            card.Padding = new Thickness(8, 6);
-            return card;
-        }
+        bool BaseChanged() => source != null && (source.Version != selection.Minecraft.Id || source.Fabric != selection.Loader);
+        bool ApiPending() => keepApi && selection.Api == null && BaseChanged() && selection.Loader != null;
+        bool ComponentsChanged() => original == null || BaseChanged() ||
+            (selection.Api == null ? !keepApi && original.ApiName != null : !original.Matches(selection.Api));
+        bool Isolated() => source != null || selection.Api != null || Data.IsolateNewGame(selection.WantsFabric);
 
         void Validate()
         {
+            if (!form.IsEnabled) return;
+            bool renamed = original != null && name.Text != source!.Id;
+            oldName.IsVisible = renamed;
+            restoreName.IsVisible = original == null ? name.Text != suggestion : renamed;
+            bool changes = ComponentsChanged();
+            action.Text = original == null ? caption : changes ? "安装为新实例" : renamed ? "重命名" : "开始修改";
+            AutomationProperties.SetName(start, action.Text);
             try
             {
-                Downloads.NewTarget(root, name.Text ?? "");
+                if (original != null && !renamed)
+                {
+                    path.Text = source!.Folder;
+                    ToolTip.SetTip(path, path.Text);
+                    bottom.IsEnabled = false;
+                    if (changes && selection.Ready && !ApiPending())
+                        throw new IOException("修改组件需要新建实例，请使用其他名称。原实例将完整保留。");
+                    notice.IsVisible = false;
+                    return;
+                }
+                var folder = Downloads.NewTarget(root, name.Text ?? "");
+                if (original != null)
+                {
+                    path.Text = folder;
+                    ToolTip.SetTip(path, folder);
+                    if (changes && PackGuard.Locked(PackFeature.Create)) throw new IOException(PackGuard.Reason(PackFeature.Create));
+                }
                 notice.IsVisible = false;
-                bottom.IsEnabled = !choosingDefault && form.IsEnabled;
+                bottom.IsEnabled = selection.Ready && !ApiPending() && !asking && !recommending;
             }
             catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException)
             {
@@ -128,105 +159,301 @@ public sealed partial class WorkspaceHost
 
         void Update()
         {
-            string next = release.Id + (loader == null ? "" : "-Fabric " + loader);
-            if (next == source?.Id) next += "-2";
-            if (lastSuggestion.Length == 0 || name.Text == lastSuggestion) name.Text = next;
-            lastSuggestion = next;
-            icon.Source = Asset(loader == null ? "Grass" : "Fabric");
-            fabricValue.Text = loader ?? "未选择";
-            apiValue.Text = api?.Version ?? (loader == null ? "请先选择 Fabric" : "未选择");
-            clearLoader.IsVisible = loader != null || choosingDefault;
-            clearApi.IsVisible = api != null;
-            apiCard.IsEnabled = loader != null;
-            warning.IsVisible = loader != null && api == null;
-            compatibility.Text = api != null
-                ? "Fabric API 将与游戏一同安装到新的隔离实例。"
-                : "当前支持原版、Fabric 和 Fabric API。其他加载器尚未接入。";
+            string version = selection.Minecraft.Id;
+            string? loader = selection.Loader;
+            bool changed = ComponentsChanged();
+            bool pending = selection.WantsFabric && loader == null;
+            string next = version + (loader == null ? "" : "-Fabric " + loader.Split('+')[0]);
+            if (original != null && (!changed || pending)) next = source!.Id;
+            else if (next == source?.Id) next += "-2";
+            if (suggestion.Length == 0 || name.Text == suggestion && !pending) name.Text = next;
+            if (pending && suggestion.Length > 0) next = suggestion;
+            suggestion = next;
+            if (source == null || source.Logo == null && Data.For(source).DisplayIcon == null)
+                icon.Source = Asset(selection.WantsFabric ? "Fabric" : "Grass");
+            bool allowGame = original == null || !PackGuard.Locked(PackFeature.Minecraft);
+            bool allowLoader = original == null || !PackGuard.Locked(PackFeature.Loader);
+            minecraft.Update(version, version, allowGame, false, allowGame && version != id,
+                version == id ? null : id);
+            bool loaderChanged = original != null && !pending && source!.Fabric != loader;
+            var none = original == null ? "未选择" : "可以添加";
+            var label = loader ?? (pending ? "请选择版本" : loaderChanged ? "移除" : none);
+            fabric.Update(loader, label, allowLoader, allowLoader && selection.WantsFabric,
+                allowLoader && loaderChanged && source?.Fabric != null, loaderChanged ? source!.Fabric ?? "无" : null);
+            var activeApi = selection.Api?.Version ?? (keepApi && !ApiPending() ? original?.ApiName : null);
+            bool apiChanged = original != null && !ApiPending() && !pending &&
+                (selection.Api != null ? !original.Matches(selection.Api) : !keepApi && original.ApiName != null);
+            var apiLabel = activeApi ?? (recommending ? "正在选择推荐版本" : apiChanged ? "移除" : loader == null ? "请先选择 Fabric" :
+                selection.PreferredApiId == null && !ApiPending() ? none : "请重新选择版本");
+            bool canPickApi = allowLoader && loader != null;
+            api.Update(selection.Api?.VersionId ?? activeApi, apiLabel, canPickApi,
+                canPickApi && (keepApi || selection.PreferredApiId != null),
+                canPickApi && apiChanged && original?.ApiName != null && version == id,
+                apiChanged ? original!.ApiName ?? "无" : null);
+            api.View.IsVisible = original == null || loader != null || original.ApiName != null;
+            neo.IsVisible = Version.TryParse(version, out var number) && number >= new Version(1, 20, 1);
+            warning.IsVisible = loader != null && selection.PreferredApiId == null && !keepApi && !recommending;
+            destination.Text = selection.Api != null ? "安装到独立游戏目录。将校验 Fabric API 与所选组件的兼容性。"
+                : Isolated() ? "使用独立游戏目录" : "共用游戏目录、存档与模组";
+            if (original != null)
+                destination.Text = changed ? "更改组件将安装为独立的新实例。存档、其他模组和设置不会自动复制。"
+                    : source!.Id + "  ·  " + (source.Isolated ? "独立游戏目录" : "共享游戏目录") + "  ·  Java " + source.Java;
+            if (!selection.Ready || ApiPending())
+                destination.Text = loader == null ? "请选择 Fabric 版本或取消选择 Fabric。" : "请重新选择 Fabric API 版本或取消选择。";
             Validate();
         }
 
-        void ResetComponents()
+        void ShowMinecraft()
         {
-            revision++;
-            choosingDefault = false;
-            loader = null;
-            api = null;
-            fabricPanel.Children.Clear();
-            apiPanel.Children.Clear();
-            fabricPanel.IsVisible = apiPanel.IsVisible = false;
+            void Choices(Release[] versions)
+            {
+                catalog = versions;
+                minecraft.Choices(versions.Where(item => item.Installable)
+                    .Select(item => new InstallChoice(item.Id, item.Name, item.Date, "Grass", () => ChooseMinecraft(item))).ToArray());
+            }
+            if (catalog.Length > 0) Choices(catalog);
+            else _ = minecraft.Read(Downloads.BrowseVersions, Choices);
+        }
+
+        void RestoreMinecraft()
+        {
+            if (original == null) { ChooseMinecraft(initial); return; }
+            minecraft.Collapse();
+            fabric.Reset();
+            api.Reset();
+            selection = new InstallConfiguration(initial, false, source!.Fabric);
+            selection.SelectFabric(source.Fabric);
+            recommendApi = source.Fabric == null;
+            keepApi = original.ApiName != null;
             Update();
         }
 
-        async Task LoadLoaders(bool autoPick)
+        void ChooseMinecraft(Release release)
         {
-            int request = ++revision;
-            choosingDefault = autoPick;
+            if (release.Id == selection.Minecraft.Id) return;
+            minecraft.Collapse();
+            fabric.Reset();
+            api.Reset();
+            selection.ChangeMinecraft(release);
             Update();
-            fabricPanel.IsVisible = true;
-            var panel = Stack();
-            fabricPanel.Children.Clear();
-            fabricPanel.Children.Add(panel);
-            await LoadInto(panel, async () =>
+            if (selection.WantsFabric) ShowFabric();
+        }
+
+        void ClearFabric()
+        {
+            fabric.Reset();
+            api.Reset();
+            keepApi = false;
+            recommendApi = original != null;
+            selection.SelectFabric(null);
+            Update();
+        }
+
+        void RestoreFabric()
+        {
+            if (source?.Fabric == null) { ClearFabric(); return; }
+            fabric.Reset();
+            api.Reset();
+            if (original != null && selection.Minecraft.Id == id)
             {
-                var versions = await Downloads.Loaders(release.Id, token);
-                if (token.IsCancellationRequested || request != revision) return [];
-                if (versions.Length == 0) throw new IOException("没有适用的 Fabric 版本。");
-                var choices = Combo(versions, loader ?? source?.Fabric);
-                void Choose()
+                selection.SelectFabric(source.Fabric);
+                RefreshApi();
+                return;
+            }
+            selection.RequestFabric(source.Fabric);
+            Update();
+            ShowFabric();
+        }
+
+        void ShowFabric()
+        {
+            var game = selection.Minecraft.Id;
+            _ = fabric.Read(ct => Downloads.FabricVersions(game, ct), versions =>
+            {
+                bool resolving = selection.WantsFabric && selection.Loader == null;
+                bool picked = resolving && selection.ResolveFabric(versions);
+                if (resolving && !picked && original != null && game != id &&
+                    versions.FirstOrDefault(row => row.Stable) is { } fallback)
                 {
-                    if (token.IsCancellationRequested || choices.SelectedItem is not string selected) return;
-                    choosingDefault = false;
-                    loader = selected;
-                    fabricPanel.IsVisible = false;
+                    selection.SelectFabric(fallback.Version);
+                    picked = true;
+                }
+                var message = resolving && !picked ? "没有找到原选版本或稳定版，请手动选择 Fabric 版本。" : null;
+                var rows = versions.Select(row => new InstallChoice(row.Version, row.Version,
+                    row.Stable ? "稳定版" : "测试版", "Fabric", () =>
+                    {
+                        selection.SelectFabric(row.Version);
+                        RefreshApi();
+                    })).ToArray();
+                Update();
+                fabric.Choices(rows, message, !picked);
+                if (picked) RefreshApi();
+            });
+        }
+
+        void RefreshApi()
+        {
+            Update();
+            if ((selection.PreferredApiId != null && selection.Api == null || ApiPending()) && !api.Loading) ShowApi();
+            else if (recommendApi && !api.Loading && !keepApi && selection.Api == null && !PackGuard.Locked(PackFeature.Loader))
+            {
+                recommendApi = false;
+                _ = LookupApi(true);
+            }
+        }
+
+        void ClearApi()
+        {
+            api.Reset();
+            keepApi = false;
+            recommendApi = false;
+            selection.SelectApi(null);
+            Update();
+        }
+
+        void RestoreApi()
+        {
+            if (original?.ApiName == null || selection.Minecraft.Id != id || selection.Loader == null) return;
+            api.Reset();
+            keepApi = true;
+            selection.SelectApi(null);
+            RefreshApi();
+        }
+
+        void ShowApi() => _ = LookupApi(false);
+
+        async Task LookupApi(bool recommend)
+        {
+            if (selection.Loader == null) return;
+            string game = selection.Minecraft.Id;
+            int request = ++recommendation;
+            recommending = recommend;
+            if (recommend) Update();
+            try
+            {
+                await api.Read(async ct => (await Catalog.Files("fabric-api", game, true, ct))
+                    .Where(item => item.Loaders.Contains("Fabric") && item.Name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+                    .ToArray(), files =>
+                {
+                    bool resolving = selection.Api == null && (selection.PreferredApiId != null || ApiPending());
+                    var choice = resolving ? files.FirstOrDefault(file => keepApi ? original!.Matches(file) :
+                        file.VersionId == selection.PreferredApiId) : null;
+                    if (recommend && !asking && form.IsEnabled && selection.Loader != null && selection.Api == null)
+                        choice = files.FirstOrDefault(file => file.Channel == "Release");
+                    if (choice != null) selection.SelectApi(choice);
+                    var message = resolving && choice == null ? "未找到相同的 Fabric API 文件，请重新选择或移除。" : null;
+                    var rows = files.Select(item => new InstallChoice(item.VersionId, item.Version,
+                        item.Published?.ToLocalTime().ToString("yyyy-MM-dd") ?? item.Channel, item.Channel,
+                        () => { keepApi = original?.Matches(item) == true; selection.SelectApi(item); Update(); })).ToArray();
+                    Update();
+                    api.Choices(rows, message, choice == null);
+                });
+            }
+            finally
+            {
+                if (recommend && request == recommendation && !token.IsCancellationRequested)
+                {
+                    recommending = false;
                     Update();
                 }
-                if (autoPick) Choose();
-                return [Pair(choices, Btn("选择", Choose))];
-            }, token);
-        }
-
-        async Task LoadApi()
-        {
-            var request = revision;
-            apiPanel.IsVisible = true;
-            await LoadInto(apiPanel, async () =>
-            {
-                var files = await Catalog.Files("fabric-api", release.Id, true, token);
-                if (token.IsCancellationRequested || request != revision) return [];
-                if (files.Length == 0) throw new IOException("没有适配此版本的 Fabric API。");
-                var choices = Combo(files.Select(f => f.Version), api?.Version);
-                return [Pair(choices, Btn("选择", () =>
-                {
-                    if (token.IsCancellationRequested || request != revision || choices.SelectedIndex < 0) return;
-                    api = files[choices.SelectedIndex];
-                    apiPanel.IsVisible = false;
-                    Update();
-                }))];
-            }, token);
+            }
         }
 
         async Task Start()
         {
             Validate();
-            if (!bottom.IsEnabled || token.IsCancellationRequested || vm.Root != root) return;
-            RequireIdle();
+            if (asking || !form.IsEnabled || !bottom.IsEnabled || token.IsCancellationRequested || vm.Root != root) return;
+            if (vm.Running) throw new IOException("请先退出游戏。");
             var target = name.Text!;
-            var selected = release;
-            var fabric = loader;
-            var component = api;
+            var selected = selection.Minecraft;
+            var chosenLoader = selection.Loader;
+            var component = selection.Api;
             var workers = Data.Parallelism;
-            bool isolated = component != null || source != null || Data.IsolateNewGame(fabric != null);
-            bottom.IsEnabled = form.IsEnabled = false;
+            bool isolated = Isolated();
+            if (original != null && source != null)
+            {
+                CheckSelection(source, token);
+                original.Folder.Validate();
+                bool changeComponents = ComponentsChanged();
+                asking = true;
+                bottom.IsEnabled = false;
+                try
+                {
+                    if (!changeComponents)
+                    {
+                        await RenameInstanceAsync(source, target);
+                        return;
+                    }
+                    void CheckRestrictions()
+                    {
+                        PackGuard.ThrowIfLocked(PackFeature.Create);
+                        if (selected.Id != source.Version) PackGuard.ThrowIfLocked(PackFeature.Minecraft);
+                        if (source.Fabric != chosenLoader || component != null || original.ApiName != null)
+                            PackGuard.ThrowIfLocked(PackFeature.Loader);
+                    }
+                    CheckRestrictions();
+                    if (!await ConfirmModifiedInstance(source, original, target, selected.Id, chosenLoader, component, token)) return;
+                    CheckSelection(source, token);
+                    original.Folder.Validate();
+                    CheckRestrictions();
+                    if (root != vm.Root || target != name.Text || selection.Minecraft != selected ||
+                        selection.Loader != chosenLoader || selection.Api != component || !selection.Ready || ApiPending())
+                        throw new IOException("安装选项已更改，请重新确认。");
+                    Downloads.NewTarget(root, target);
+                }
+                finally
+                {
+                    asking = false;
+                    if (!token.IsCancellationRequested) Validate();
+                }
+            }
+            var rootOwner = Directory.Exists(root) ? PCLCS.Applications.DirectoryBinding.Capture(root) : null;
+            var queue = vm.JobQueue;
+            var task = queue.Enqueue(new("安装 " + target, (progress, ct) =>
+            {
+                rootOwner?.Validate();
+                original?.Folder.Validate();
+                return Downloads.Install(root, target, selected.Id, chosenLoader, workers, progress, ct,
+                    isolated: isolated, selected: selected.Installable ? selected : null, fabricApi: component);
+            }, vm.AfterInstall(root, target), Access: JobAccess.Install(root, target)));
+            form.IsEnabled = false;
+            var detail = SingleLine("", 12);
+            var progressBar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 4 };
+            var status = Stack(detail, progressBar);
+            status.Width = Math.Clamp(documentHost.Bounds.Width - 186, 100, 270);
+            status.Spacing = 5;
+            var cancel = Symbol("M5,5 L19,19 M19,5 L5,19", "取消本次安装", () => queue.Cancel(task));
+            var tasks = Symbol(Icon(Route.Tasks), "查看全部任务", () => Go(Route.Tasks));
+            bottom.Child = new GlassPanel { Child = Row(status, tasks, cancel), Padding = new Thickness(16, 6, 8, 6) };
+            void Progress()
+            {
+                if (token.IsCancellationRequested) return;
+                detail.Text = Workbench.DescribeJob(task);
+                ToolTip.SetTip(detail, detail.Text);
+                progressBar.IsIndeterminate = task.Fraction == null;
+                progressBar.Value = task.Fraction ?? 0;
+                cancel.IsEnabled = task.CanCancel;
+            }
+            vm.JobProgressChanged += Progress;
             try
             {
-                await vm.Job("安装 " + target, (progress, ct) =>
-                    Downloads.Install(root, target, selected.Id, fabric, workers, progress, ct,
-                        isolated: isolated, selected: selected, fabricApi: component),
-                    vm.AfterInstall(root, target), access: JobAccess.Install(root, target));
+                Progress();
+                await task.Completion;
             }
             finally
             {
-                if (!token.IsCancellationRequested) { form.IsEnabled = true; Validate(); }
+                vm.JobProgressChanged -= Progress;
+                if (!token.IsCancellationRequested)
+                {
+                    bottom.Child = start;
+                    form.IsEnabled = true;
+                    Validate();
+                    if (task.State == DesktopJobState.Failed)
+                    {
+                        issue.Text = task.Error;
+                        notice.IsVisible = true;
+                    }
+                }
             }
         }
     }

@@ -8,6 +8,18 @@ namespace PCLLF.Desktop.Backend;
 public sealed class PlayerWardrobe(WorkspaceData data, SkinLibraryStore store)
 {
     public SkinLibraryStore Store => store;
+    public OfflineSkinTextures Preview(string? skin, string? cape)
+    {
+        // A deleted or broken cape must not prevent the associated skin from
+        // being displayed, and vice versa.
+        SkinLibraryTexture? Read(string? id, SkinTextureKind kind)
+        {
+            if (id == null) return null;
+            try { return store.ReadTexture(id, kind); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+        }
+        return new(Read(skin, SkinTextureKind.Skin), Read(cape, SkinTextureKind.Cape)?.Png);
+    }
     public string? Assigned(Profile player, SkinTextureKind kind)
     {
         var worn = store.GetOfflineAppearance(player.Name);

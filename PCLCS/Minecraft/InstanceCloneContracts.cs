@@ -22,6 +22,8 @@ public class InstanceCloneMigrationPlanData<TChange> where TChange : InstanceClo
 }
 
 public sealed class InstanceCloneHost<TInstance> where TInstance : class {
+    // Desktop profiles use the vanilla Minecraft id independently of the instance folder name.
+    public bool PreserveMinecraftId;
     public Func<string, string> RemoveExtendedPrefix = null!, RelativePath = null!, SafeName = null!, AddSlashSuffix = null!;
     public Action<string, string> EnsureWithin = null!;
     public Func<string, string, bool> SamePath = null!;

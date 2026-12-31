@@ -31,7 +31,7 @@ public partial class Workbench : ObservableObject
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(LaunchLevel), nameof(LaunchPercent))]
     private int launchStep;
     public double LaunchLevel => LaunchStep / 5d;
-    public string LaunchPercent => LaunchLevel.ToString("0%");
+    public string LaunchPercent => LaunchLevel.ToString("0.00%", System.Globalization.CultureInfo.InvariantCulture);
     [ObservableProperty] private string status = "正在检查本机环境…";
     [ObservableProperty] private string log = "";
     [ObservableProperty] private IReadOnlyList<JavaRuntime> runtimes = [];
@@ -50,19 +50,32 @@ public partial class Workbench : ObservableObject
         autoFill = Data.AutoFill;
         showLog = Data.ShowLog;
         expanded = Data.Expanded;
-        panelOpacity = Math.Clamp(Data.Opacity, 0.35, 1);
+        panelOpacity = Math.Clamp(Data.Opacity, 0, 1);
         backgroundPath = File.Exists(Data.Wallpaper) ? Data.Wallpaper : null;
         if (Data.Profiles.Count == 0) Data.Profiles.Add(new(Player));
         Player = Data.Profiles.FirstOrDefault(p => p.Name == Data.ProfileName)?.Name ?? Data.Profiles[0].Name;
+        Data.ProfileName = Player;
         LoadAvatar(Data.Profiles.FirstOrDefault(p => p.Name == Player)?.Skin);
         ApplyTheme();
     }
 
     void ApplyTheme() => Application.Current!.RequestedThemeVariant = Dark ? ThemeVariant.Dark : ThemeVariant.Light;
-    public void Save()
+    public void Save() => TrySave();
+
+    public bool TrySave()
     {
-        try { runtime.Save(JavaPath, Player, Dark, Expanded); }
-        catch (Exception e) { Report("设置未保存 · " + e.Message); }
+        try
+        {
+            runtime.Save(JavaPath, Player, Dark, Expanded);
+            return true;
+        }
+        catch (Exception e)
+        {
+            var message = "设置未保存 · " + e.Message;
+            Report(message);
+            Notify(message);
+            return false;
+        }
     }
 
     void Report(string message, bool showOnHome = true)
@@ -113,11 +126,7 @@ public partial class Workbench : ObservableObject
     {
         var options = Selected == null ? null : Data.For(Selected);
         BackgroundPath = File.Exists(options?.Wallpaper) ? options.Wallpaper : File.Exists(Data.Wallpaper) ? Data.Wallpaper : null;
-        if (Account != null) return;
-        var profile = Data.Profiles.FirstOrDefault(p => p.Name == options?.Profile) ??
-                      Data.Profiles.FirstOrDefault(p => p.Name == Data.ProfileName) ?? Data.Profiles[0];
-        Player = profile.Name;
-        LoadAvatar(profile.Skin);
+        ApplyIdentity(options);
     }
 
     public async Task ChangeFolderAsync(string path)
@@ -149,25 +158,28 @@ public partial class Workbench : ObservableObject
     [RelayCommand]
     public Task RefreshAsync() => RefreshCatalogAsync();
 
-    private async Task RefreshCatalogAsync(string? preferred = null, Func<bool>? stillSelecting = null)
+    private async Task<bool> RefreshCatalogAsync(string? preferred = null, Func<bool>? stillSelecting = null)
     {
+        var previous = Selected;
         scanningRoot?.Cancel();
         using var scan = CancellationTokenSource.CreateLinkedTokenSource(Lifetime.Token);
         scanningRoot = scan;
         Scanning = true;
         try
         {
-            if (!await runtime.RefreshAsync(scan.Token, preferred, stillSelecting)) return;
+            if (!await runtime.RefreshAsync(scan.Token, preferred, stillSelecting)) return false;
             CatalogChanged();
             Report(Selected?.Problem ?? (Selected == null ? "未找到实例，请检查游戏目录。" : "已识别游戏实例。"), Selected?.Problem != null);
             Save();
+            return true;
         }
-        catch (OperationCanceledException) when (scan.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (scan.IsCancellationRequested) { return false; }
         catch (Exception e)
         {
-            if (scanningRoot != scan) return;
+            if (scanningRoot != scan) return false;
             CatalogChanged();
             Report(e.Message);
+            return false;
         }
         finally
         {
@@ -175,25 +187,29 @@ public partial class Workbench : ObservableObject
             {
                 scanningRoot = null;
                 Scanning = false;
-                if (!Lifetime.IsCancellationRequested && Page is >= Route.Instances and <= Route.Clone or Route.Detail) Redraw();
+                // An unrelated background install must not destroy an open editor and its draft.
+                bool editor = Page is >= Route.Overview and <= Route.Clone or Route.Detail;
+                if (!Lifetime.IsCancellationRequested &&
+                    (Page == Route.Instances || editor && !ReferenceEquals(previous, Selected)))
+                    PageUpdated?.Invoke();
             }
         }
     }
 
-    public void PrioritizeJava(IReadOnlyList<JavaRuntime> ordered)
+    private long javaRevision;
+    public bool PrioritizeJava(IReadOnlyList<JavaRuntime> ordered)
     {
+        javaRevision++;
         Runtimes = ordered.ToArray();
         Data.JavaPriority = Runtimes.Select(j => j.Path).ToList();
-        SelectedJava = Runtimes.FirstOrDefault(j => j.Supports(Selected?.Java ?? 17));
-        if (SelectedJava == null) JavaPath = "";
-        Save();
+        ResolveJava(Selected?.Java ?? 17, preservePath: false);
+        return TrySave();
     }
 
-    private void ResolveJava(int major)
+    private void ResolveJava(int major, bool preservePath = true)
     {
-        SelectedJava = Runtimes.FirstOrDefault(j => j.Path == JavaPath && j.Supports(major))
-            ?? Runtimes.FirstOrDefault(j => j.Supports(major));
-        if (SelectedJava == null && Runtimes.Any(j => j.Path == JavaPath)) JavaPath = "";
+        SelectedJava = JavaDiscovery.SelectCompatible(Runtimes, preservePath ? JavaPath : null, major);
+        JavaPath = SelectedJava?.Path ?? "";
     }
 
     [RelayCommand]
@@ -201,10 +217,13 @@ public partial class Workbench : ObservableObject
     {
         try
         {
-            Runtimes = await runtime.DiscoverJavaAsync(Lifetime.Token);
+            var revision = ++javaRevision;
+            var path = JavaPath;
+            var found = await runtime.DiscoverJavaAsync(Lifetime.Token, path);
+            if (revision != javaRevision || path != JavaPath || Lifetime.IsCancellationRequested) return;
+            Runtimes = found;
             ResolveJava(Selected?.Java ?? 17);
             if (JavaPath.Length == 0) Report($"需要 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}，请在 Java 设置中指定。");
-            else if (SelectedJava?.Supports(Selected?.Java ?? 17) == false) Report($"当前 Java 不兼容，请选择 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}。");
             else if (Selected is { Problem: null } && SelectedJava != null) Report("就绪 · " + AccountMethod, false);
         }
         catch (Exception e) { Report(e.Message); }
@@ -227,12 +246,13 @@ public partial class Workbench : ObservableObject
     {
         try
         {
+            var revision = ++javaRevision;
             var path = JavaPath;
             var java = await runtime.ProbeJavaAsync(path, Lifetime.Token);
-            if (path != JavaPath) return;
+            if (revision != javaRevision || path != JavaPath || Lifetime.IsCancellationRequested) return;
             if (!java.Supports(Selected?.Java ?? 17)) { Report($"检测到 Java {java.Major} {java.Arch}，需要 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}。"); return; }
-            Report($"Java {java.Major} {DesktopTarget.Current.JavaArch} 验证通过。", false);
-            Save();
+            if (PrioritizeJava(Runtimes.Where(j => j.Path != java.Path).Prepend(java).ToArray()))
+                Report($"Java {java.Major} {DesktopTarget.Current.JavaArch} 验证通过。", false);
         }
         catch (Exception e) { Report(e.Message); }
     }
@@ -247,17 +267,29 @@ public partial class Workbench : ObservableObject
         if (Scanning) return;
         if (Selected == null) { Go(Route.Install); return; }
         if (Selected.Problem != null) { Instances(); return; }
-        if (string.IsNullOrWhiteSpace(runtime.JavaPath(JavaPath))) { Go(Route.Java); return; }
+        if (!Data.For(Selected).AllowsLogin(Account, External) || Account?.Expires <= DateTimeOffset.UtcNow ||
+            External?.Expires <= DateTimeOffset.UtcNow)
+        {
+            Notify("请先登录或选择与此实例匹配的角色。");
+            Go(Route.Accounts);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(runtime.JavaPath(JavaPath, Runtimes)))
+        {
+            Go(Data.For(Selected).EffectiveJavaMode == 0 ? Route.Java : Route.GameJava);
+            return;
+        }
         var access = PCLCS.LaunchAccess.Proceed;
         if (NeedsDemoChoice)
         {
             var sameTarget = runtime.CaptureSelection();
             var profile = Player;
+            var external = External;
             awaitingAccess = true;
             try
             {
                 if (!await ConfirmDemo() || Lifetime.IsCancellationRequested || !sameTarget() ||
-                    Player != profile || Account != null || Running || Working || Scanning) return;
+                    Player != profile || Account != null || External != external || Running || Working || Scanning) return;
             }
             finally { awaitingAccess = false; }
             access = PCLCS.LaunchAccess.Demo;
@@ -336,7 +368,7 @@ public partial class Workbench : ObservableObject
                     Append(line.Trim().Replace("<log4j:Message><![CDATA[", "").Replace("]]></log4j:Message>", ""));
             });
             var code = await runtime.LaunchAsync(JavaPath, Player, Account, world, server, LauncherSize(),
-                progress, stages, stop.Token, access);
+                progress, stages, stop.Token, access, External, javaCandidates: Runtimes);
             Report(code == 0 ? "游戏已退出。" : $"游戏异常退出（{code}），请查看日志。", code != 0);
             if (code != 0) LogVisible = true;
         }
@@ -354,8 +386,9 @@ public partial class Workbench : ObservableObject
     public async Task StopAsync()
     {
         var active = launch;
-        if (active == null) return;
-        if (Data.ConfirmStop && !Launching && ProcessActive && !await Confirm("停止游戏", "强制结束游戏可能丢失未保存的进度。建议使用游戏内菜单退出。")) return;
+        if (active == null || active.IsCancellationRequested) return;
+        // A client can enter a world without ever printing the known readiness markers.
+        if (Data.ConfirmStop && ProcessActive && !await Confirm("停止游戏", "强制结束游戏可能丢失未保存的进度。建议使用游戏内菜单退出。")) return;
         if (active == launch) active.Cancel();
     }
 }

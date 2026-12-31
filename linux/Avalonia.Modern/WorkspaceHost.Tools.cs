@@ -48,9 +48,10 @@ public sealed partial class WorkspaceHost
             {
                 token.ThrowIfCancellationRequested();
                 var info = new FileInfo(file);
-                if (!info.Exists || info.Directory?.LinkTarget != null || info.LinkTarget != null || info.LastWriteTimeUtc >= cutoff) continue;
-                await MoveToTrash(file, token);
-                progress.Report(new(++done, files.Count, info.Name));
+                bool skip = !info.Exists || info.Directory?.LinkTarget != null || info.LinkTarget != null || info.LastWriteTimeUtc >= cutoff;
+                if (!skip) await MoveToTrash(file, token);
+                progress.Report(new(++done, files.Count, skip ? "已跳过 " + info.Name : info.Name)
+                    { RemainingFiles = files.Count - done, CountsFiles = true });
             }
         }, retryable: false, access: JobAccess.Cleanup);
     }
@@ -63,6 +64,7 @@ public sealed partial class WorkspaceHost
             var score = LegacyDailyLuck.Score(DateTime.Now, Environment.MachineName + "/" + Environment.UserName);
             vm.Notify($"你今天的人品值是：{score}" + LegacyDailyLuck.Description(score));
         });
+        ToolTip.SetTip(luck, "看看今天的运气。同一天、同一设备的结果保持一致。");
         var optimize = AsyncBtn("内存优化", async () =>
         {
             thumbnails.Clear();
@@ -79,6 +81,7 @@ public sealed partial class WorkspaceHost
         foreach (var b in new[] { luck, optimize, cleanup })
         {
             b.HorizontalAlignment = HorizontalAlignment.Stretch;
+            b.Height = 36;
             b.Padding = new Thickness(4, 0);
             actions.Children.Add(b);
         }
@@ -109,13 +112,15 @@ public sealed partial class WorkspaceHost
         var pick = AsyncBtn("选择", async () =>
         {
             var selected = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFolderPickerAsync(new() { Title = "保存到" });
-            if (selected.FirstOrDefault()?.TryGetLocalPath() is { } path) folder.Text = path;
+            if (!ct.IsCancellationRequested && selected.FirstOrDefault()?.TryGetLocalPath() is { } path) folder.Text = path;
         });
         pick.Width = 60;
-        var start = new Button { Content = "开始下载", Width = 88, Classes = { "slim" } };
+        var start = new Button { Content = LauncherText.Get("开始下载"), Width = 140, Height = 35, Classes = { "slim" } };
         var open = Btn("打开文件夹", () => Open(folder.Text!.Trim()));
-        var buttons = Row(start, open);
-        buttons.Spacing = 12;
+        open.Width = 140;
+        open.Height = 35;
+        start.Margin = open.Margin = new Thickness(6, 3);
+        var buttons = new WrapPanel { Children = { start, open } };
         buttons.HorizontalAlignment = HorizontalAlignment.Center;
         buttons.Margin = new Thickness(0, 4, 0, 0);
         var form = Stack(Text("下载自定义文件", 15, true),
@@ -132,6 +137,8 @@ public sealed partial class WorkspaceHost
         Field("下载地址", url);
         Field("保存到", folder, pick);
         Field("文件名", filename);
+        var validation = Hint("");
+        form.Children.Add(validation);
         form.Children.Add(buttons);
         Add(new GlassPanel { Padding = new Thickness(21, 20), Child = form });
 
@@ -140,13 +147,21 @@ public sealed partial class WorkspaceHost
             var location = folder.Text?.Trim() ?? "";
             open.IsEnabled = Path.IsPathFullyQualified(location) && !File.Exists(location) && !location.Any(char.IsControl);
             start.IsEnabled = false;
+            validation.IsVisible = false;
             try
             {
+                if (string.IsNullOrWhiteSpace(url.Text)) return;
                 LegacyToolboxDownloadSession.ParseUrl(url.Text);
-                ToolboxDownload.Target(location, filename.Text ?? "");
+                var path = ToolboxDownload.Target(location, filename.Text ?? "");
+                if (File.Exists(path) || Directory.Exists(path)) throw new IOException("已有同名文件，请更换文件名。");
                 start.IsEnabled = !vm.Working;
+                if (vm.Working) { validation.Text = LauncherText.Get("请先等待当前任务结束。"); validation.IsVisible = true; }
             }
-            catch (Exception e) when (e is ArgumentException or IOException) { }
+            catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                validation.Text = e.Message;
+                validation.IsVisible = true;
+            }
         }
 
         string suggested = "";

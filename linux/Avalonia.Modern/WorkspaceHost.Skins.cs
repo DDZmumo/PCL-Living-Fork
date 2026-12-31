@@ -179,10 +179,13 @@ public sealed partial class WorkspaceHost
             var model = SkinModel.Classic;
             if (official != null)
             {
+                model = host.vm.Account!.Slim ? SkinModel.Slim : SkinModel.Classic;
                 using var bytes = new MemoryStream();
                 await official.CopyToAsync(bytes, token);
                 png = bytes.ToArray();
             }
+            else if (host.accountKind == AccountKind.Site)
+                throw new IOException("外置登录角色请从皮肤站下载 PNG 后导入。");
             else if (host.accountKind == AccountKind.Microsoft)
                 throw new IOException("当前正版账号没有可用的皮肤。");
             else if (wardrobe.Assigned(current, SkinTextureKind.Skin) is { } id)
@@ -225,8 +228,12 @@ public sealed partial class WorkspaceHost
                 tabs.Children.Add(pill);
             }
             stage.Children.Clear();
+            var waiting = new ProgressBar { Height = 3, IsIndeterminate = true, VerticalAlignment = VerticalAlignment.Top };
+            stage.Children.Add(waiting);
             controls.Children.Clear();
-            var result = await Task.Run(() => Store.List(requested), token);
+            IReadOnlyList<SkinLibraryEntry> result;
+            try { result = await Task.Run(() => Store.List(requested), token); }
+            finally { stage.Children.Remove(waiting); }
             if (turn != revision || token.IsCancellationRequested) return;
             entries = result;
             if (!entries.Any(e => e.Id == Selected)) selected[kind] = entries.FirstOrDefault()?.Id;
@@ -254,7 +261,22 @@ public sealed partial class WorkspaceHost
                     host.SmoothScroll(list);
                 }
                 stage.Children.Add(list);
-                foreach (var entry in entries) tiles.Children.Add(Tile(entry, turn));
+                int index = 0;
+                foreach (var entry in entries)
+                {
+                    var card = Tile(entry, turn);
+                    // Animate only the first visible rows. Loading a large gallery
+                    // must not create one perpetual animation per skin.
+                    if (Animated && index < 12)
+                    {
+                        var delay = index * .025;
+                        card.Opacity = 0;
+                        card.Loaded += (_, _) => new Motion(card, 0, .38, .88,
+                            t => card.Opacity = Motion.Unit((t - delay) / (1 - delay))).To(1);
+                    }
+                    tiles.Children.Add(card);
+                    index++;
+                }
             }
             await UpdatePreview();
         }
@@ -297,32 +319,83 @@ public sealed partial class WorkspaceHost
             var choices = new ContextMenu { Classes = { "folderMenu" }, Placement = PlacementMode.Bottom,
                 ItemsSource = host.Data.Profiles.Select(p => host.Menu("角色 " + p.Name, Icon(Route.Accounts), async () => {
                     host.skinName = p.Name;
+                    var companion = IsSkin ? SkinTextureKind.Cape : SkinTextureKind.Skin;
+                    selected[companion] = wardrobe.Assigned(p, companion);
                     await UpdatePreview();
                 })).ToList() };
             role.ContextMenu = choices;
             role.Click += (_, _) => choices.Open(role);
-            var apply = ShapePill(host.AsyncBtn("应用到此角色", () => Apply(target.Name, entry!.Id)), true);
+            var apply = ShapePill(host.AsyncBtn(entry != null && entry.Id == active ? "使用中" : "应用到此角色",
+                () => Apply(target.Name, entry!.Id)), true);
             apply.HorizontalAlignment = HorizontalAlignment.Stretch;
             apply.Height = 38;
-            apply.IsEnabled = entry != null;
+            apply.IsEnabled = entry != null && entry.Id != active;
             ToolTip.SetTip(apply, "只影响启动器内的离线角色预览");
             controls.Children.AddRange([role, apply]);
             if (active != null)
                 controls.Children.Add(ShapePill(host.AsyncBtn(IsSkin ? "恢复默认皮肤" : "隐藏披风",
                     () => Apply(target.Name, null)), false));
+            if (host.accountKind == AccountKind.Microsoft && host.vm.Account is { } session)
+            {
+                if (IsSkin && entry != null)
+                {
+                    var upload = ShapePill(host.AsyncBtn("上传到正版账号", () =>
+                        ChangeMicrosoft(session, "将「" + entry.Name + "」设为此账号的公开皮肤？",
+                            session.PrepareSkinUpload(Store, entry.Id))), false);
+                    controls.Children.Insert(0, upload);
+                }
+                if (!IsSkin)
+                {
+                    var owned = ShapePill(host.Btn("正版披风 ▾", () => { }), false);
+                    var items = session.Capes.Select(cape => host.Menu((cape.Active ? "✓ " : "") + cape.Name,
+                        Icon(Route.Skins), () => ChangeMicrosoft(session, $"显示披风「{cape.Name}」？",
+                            ct => session.SetCapeAsync(cape.Id, ct)))).ToList();
+                    items.Add(host.Menu("不显示披风", Icon(Route.Skins),
+                        () => ChangeMicrosoft(session, "隐藏此账号的正版披风？", ct => session.SetCapeAsync(null, ct))));
+                    var options = new ContextMenu { Classes = { "folderMenu" }, Placement = PlacementMode.Bottom, ItemsSource = items };
+                    owned.ContextMenu = options;
+                    owned.Click += (_, _) => options.Open(owned);
+                    controls.Children.Insert(0, owned);
+                }
+            }
+            if (host.accountKind == AccountKind.Site && host.vm.External is { } external &&
+                SkinLibraryService.WardrobeFor(new(AccountProvider.Auth, external.Name, external.Id, external.Server)) is { } closet)
+                controls.Children.Insert(0, ShapePill(host.Btn("前往皮肤站衣柜", () => Visit(closet.AbsoluteUri)), false));
 
             var skin = selected[SkinTextureKind.Skin];
             var cape = selected[SkinTextureKind.Cape];
-            var textures = await Task.Run(() => (
-                Skin: skin == null ? null : Store.ReadTexture(skin),
-                Cape: cape == null ? null : Store.ReadTexture(cape, SkinTextureKind.Cape).Png), token);
-            if (turn == revision && selection == id && !token.IsCancellationRequested)
-                preview.Show(textures.Skin, textures.Cape, !IsSkin);
+            var textures = await Task.Run(() => wardrobe.Preview(skin, cape), token);
+            if (turn != revision || selection != id || token.IsCancellationRequested) return;
+            preview.Show(textures.Skin, textures.Cape, !IsSkin);
+            if (entry != null && (IsSkin ? textures.Skin == null : textures.Cape == null))
+            {
+                meta.Text = LauncherText.Get("预览加载失败，请检查 PNG 文件后刷新。");
+                apply.IsEnabled = false;
+            }
+        }
+
+        private async Task ChangeMicrosoft(MicrosoftSession session, string description, Func<CancellationToken, Task> action)
+        {
+            host.RequireIdle();
+            if (token.IsCancellationRequested || host.vm.Account != session ||
+                !await host.vm.Confirm("确认修改正版外观", $"Microsoft · {session.Name}\n{description}")) return;
+            token.ThrowIfCancellationRequested();
+            host.RequireIdle();
+            if (host.vm.Account != session) throw new IOException("游戏账号或角色已切换，请重新选择。");
+            var job = host.vm.JobQueue.Enqueue(new("修改正版外观", (_, ct) => action(ct), Retryable: false));
+            using var cancel = token.Register(() => host.vm.JobQueue.Cancel(job));
+            await job.Completion;
+            if (job.State != DesktopJobState.Succeeded || token.IsCancellationRequested || host.vm.Account != session) return;
+            host.vm.LoadAvatar(null);
+            await UpdatePreview();
         }
 
         private async Task Apply(string player, string? id)
         {
+            host.RequireIdle();
+            token.ThrowIfCancellationRequested();
             wardrobe.Apply(player, kind, id);
+            selected[kind] = id;
             Save();
             host.vm.Notify(id == null ? "已还原角色外观" : $"已应用到 {player} 的启动器预览");
             await UpdatePreview();
@@ -331,7 +404,7 @@ public sealed partial class WorkspaceHost
         private void Save()
         {
             host.vm.Save();
-            if (host.vm.Account == null)
+            if (host.vm.EffectiveMethod == LoginMethod.Offline)
                 host.vm.LoadAvatar(host.Data.Profiles.FirstOrDefault(p => p.Name == host.vm.Player)?.Skin);
         }
 
@@ -360,6 +433,10 @@ public sealed partial class WorkspaceHost
                     RenderOptions.SetBitmapInterpolationMode(picture, BitmapInterpolationMode.None);
                     slot.Child = picture;
                 }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                if (turn == revision && !token.IsCancellationRequested) slot.Child = Hint("预览加载失败，请检查 PNG 文件后刷新。");
             }
             finally { Decoders.Release(); }
         }

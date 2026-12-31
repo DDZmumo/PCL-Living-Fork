@@ -2,6 +2,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -12,6 +13,22 @@ namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
+    private void InstallTransition(Control view, double distance)
+    {
+        var shift = new TranslateTransform();
+        view.RenderTransform = shift;
+        var slide = new Motion(view, 0, .30, .92, t =>
+        {
+            shift.X = (1 - t) * distance;
+            view.Opacity = Motion.Unit(t * 1.35);
+        });
+        view.Loaded += (_, _) =>
+        {
+            slide.To(0, true);
+            slide.To(1, !Data.Motion || TopLevel.GetTopLevel(view) is not { IsVisible: true });
+        };
+    }
+
     private Action? findVersion;
     public bool FindVersion()
     {
@@ -97,6 +114,13 @@ public sealed partial class WorkspaceHost
             Margin = new Thickness(10, 0, 10, 8),
             ItemTemplate = new FuncDataTemplate<Release>((entry, _) => VersionRow(entry, choose))
         };
+        Avalonia.Automation.AutomationProperties.SetName(list, name + "版本列表");
+        list.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || e.Source is Button || list.SelectedItem is not Release release) return;
+            e.Handled = true;
+            choose(release);
+        };
         var motion = new Motion(list, 0, .31, .96, v =>
         {
             var t = Motion.Unit(v);
@@ -116,9 +140,9 @@ public sealed partial class WorkspaceHost
         toggle.Classes.Add("row");
         toggle.Height = 57;
         toggle.Padding = new Thickness(18, 0);
-        var category = Text(name, 13);
-        category.Classes.Add("muted");
-        toggle.Content = Pair(category, circle);
+        var category = Text(name, 15, true);
+        toggle.Content = Pair(Row(category, Hint(rows.Length.ToString())), circle);
+        Avalonia.Automation.AutomationProperties.SetName(toggle, name + "，" + rows.Length + " 个版本");
         ToolTip.SetTip(toggle, $"{name}  ·  {rows.Length} 个版本");
         var group = Stack(toggle, list);
         group.Spacing = 0;
@@ -133,7 +157,7 @@ public sealed partial class WorkspaceHost
         var install = Text(item.Installable ? "安装 →" : "查看 →", 13, true);
         install.Margin = new Thickness(0, 7, 0, 0);
         var version = SingleLine(item.Name, 24);
-        version.FontWeight = FontWeight.Medium;
+        version.FontWeight = FontWeight.SemiBold;
         var labels = Stack(version, info, install);
         labels.Spacing = 3;
         var button = Btn(item.Name, () => choose(item));
@@ -150,20 +174,41 @@ public sealed partial class WorkspaceHost
     private Control Browse(Release[] versions, Action<string> install)
     {
         var wrapper = Stack();
+        InstallTransition(wrapper, -50);
         wrapper.Margin = new Thickness(24, 0, 24, 0);
         wrapper.Spacing = 0;
         var groups = Stack();
         groups.Spacing = 16;
         var query = Edit("搜索 Minecraft 版本");
+        bool onlyInstallable = false;
+        bool Matches(Release item, string term) => (!onlyInstallable || item.Installable) &&
+            (item.Name.Contains(term, StringComparison.OrdinalIgnoreCase) || item.Id.Contains(term, StringComparison.OrdinalIgnoreCase));
+        var filter = new CheckBox { Content = LauncherText.Get("仅可安装"), IsChecked = false };
         Control bar = null!;
-        bar = SearchBar(query, () => { Render(); return Task.CompletedTask; });
+        bar = SearchBar(query, () =>
+        {
+            var term = query.Text?.Trim() ?? "";
+            var exact = versions.FirstOrDefault(item => Matches(item, term) &&
+                (item.Id.Equals(term, StringComparison.OrdinalIgnoreCase) || item.Name.Equals(term, StringComparison.OrdinalIgnoreCase)));
+            if (exact != null) Choose(exact);
+            else Render();
+            return Task.CompletedTask;
+        }, filter, live: true);
+        filter.IsCheckedChanged += (_, _) => { onlyInstallable = filter.IsChecked == true; Render(); };
         bar.Margin = new Thickness(0, 0, 0, 12);
         bar.IsVisible = false;
-        findVersion = () => { bar.IsVisible = true; query.Focus(); query.SelectAll(); };
+        findVersion = () =>
+        {
+            bar.IsVisible = true;
+            viewer.Offset = default;
+            query.Focus();
+            query.SelectAll();
+        };
         escapeAction = () =>
         {
             if (!bar.IsVisible || cancelSelection != null) return false;
             query.Text = "";
+            filter.IsChecked = false;
             bar.IsVisible = false;
             return true;
         };
@@ -171,6 +216,7 @@ public sealed partial class WorkspaceHost
         wrapper.Children.Add(groups);
         void Choose(Release item)
         {
+            if (cancelSelection != null) return;
             if (item.Installable) { install(item.Id); return; }
             var offset = viewer.Offset;
             void Back()
@@ -183,10 +229,20 @@ public sealed partial class WorkspaceHost
             }
             cancelSelection = Back;
             wrapper.Children.Clear();
+            viewer.Offset = default;
             var back = Symbol("M14,5 L7,12 14,19", "返回版本列表", Back);
             var title = Row(back, Block(item.Channel, 36), Text(item.Name, 22, true));
-            wrapper.Children.Add(Card(title, Hint(item.Date), Text("当前预览版支持安装 Minecraft 1.19 至 1.21 系列正式版。此版本可以单独保存客户端或服务端文件。"),
-                Row(AsyncBtn("另存为", () => SaveJar(item, false)), AsyncBtn("下载服务端", () => SaveJar(item, true)))));
+            var actions = new WrapPanel();
+            foreach (var action in new[] { AsyncBtn("另存为", () => SaveJar(item, false)),
+                AsyncBtn("下载服务端", () => SaveJar(item, true)),
+                Btn("更新日志", () => Visit("https://zh.minecraft.wiki/w/Java版" + Uri.EscapeDataString(item.Name))) })
+            {
+                action.Margin = new Thickness(0, 0, 8, 4);
+                actions.Children.Add(action);
+            }
+            var card = Card(title, Hint(item.Date), Text("当前支持安装 Minecraft 1.19 至 1.21 系列正式版。此版本可以单独保存客户端或服务端文件。"), actions);
+            InstallTransition(card, 50);
+            wrapper.Children.Add(card);
         }
         void Render()
         {
@@ -194,7 +250,7 @@ public sealed partial class WorkspaceHost
             string term = query.Text?.Trim() ?? "";
             if (term.Length == 0)
             {
-                var latest = Release.Pinned(versions).ToArray();
+                var latest = Release.Pinned(versions.Where(item => Matches(item, term))).ToArray();
                 var tiles = new Grid { ColumnSpacing = 12, RowSpacing = 10 };
                 foreach (var entry in latest) tiles.Children.Add(Latest(entry, Choose));
                 bool? compact = null;
@@ -211,20 +267,15 @@ public sealed partial class WorkspaceHost
                 var directory = Symbol(Icon(Route.Instances), "更改游戏目录", () => Go(Route.Instances));
                 var tools = Row(search, directory);
                 foreach (var b in tools.Children) b.Height = b.Width = 27;
-                var head = Pair(Badge("最新版本"), tools);
-                tools.Opacity = 0;
-                head.PointerEntered += (_, _) => tools.Opacity = 1;
-                head.PointerExited += (_, _) => tools.Opacity = 0;
-                head.GotFocus += (_, _) => tools.Opacity = 1;
-                head.LostFocus += (_, _) => tools.Opacity = 0;
+                var head = Pair(Badge(onlyInstallable ? "最新可安装版本" : "最新版本"), tools);
                 var top = Stack(head, tiles);
                 top.Spacing = 7;
                 top.Margin = new Thickness(0, 0, 0, 6);
-                groups.Children.Add(top);
+                if (latest.Length > 0) groups.Children.Add(top);
             }
             foreach (var channel in Enum.GetValues<Channel>())
             {
-                var rows = versions.Where(item => item.Channel == channel && item.Name.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+                var rows = versions.Where(item => item.Channel == channel && Matches(item, term)).ToArray();
                 if (rows.Length == 0) continue;
                 string label = channel switch
                 {

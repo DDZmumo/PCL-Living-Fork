@@ -23,7 +23,9 @@ public sealed class DesktopJob(LauncherSession session, string title) : IProgres
 {
     private static int sequence;
     private readonly int id = Interlocked.Increment(ref sequence);
+    private readonly object cancelGate = new();
     private CancellationTokenSource? cancellation;
+    private Task? cancelCallbacks;
     private CancellationToken token;
     private IProgress<Transfer>? observer;
     private Transfer? latest;
@@ -32,6 +34,8 @@ public sealed class DesktopJob(LauncherSession session, string title) : IProgres
     private int started;
 
     public bool CancellationRequested => token.IsCancellationRequested;
+    public Transfer? Latest => Volatile.Read(ref latest);
+    public DesktopTransfer Bytes { get; } = new();
     public bool Cancel() => handle?.RequestCancellation() == true;
     public void DismissFailure()
     {
@@ -40,8 +44,10 @@ public sealed class DesktopJob(LauncherSession session, string title) : IProgres
 
     private void RequestCancellation()
     {
-        try { Volatile.Read(ref cancellation)?.Cancel(); }
-        catch (ObjectDisposedException) { } // The worker finished between sampling and cancellation.
+        // RequestCancellation can be called on the dispatcher. Mark the token synchronously,
+        // but never execute a producer's I/O cancellation callbacks on the window thread.
+        lock (cancelGate)
+            if (cancellation != null) cancelCallbacks ??= cancellation.CancelAsync();
     }
 
     void IProgress<Transfer>.Report(Transfer value)
@@ -61,7 +67,7 @@ public sealed class DesktopJob(LauncherSession session, string title) : IProgres
         if (Interlocked.Exchange(ref started, 1) != 0) throw new InvalidOperationException("请为重试创建新任务。");
         using var source = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         token = source.Token;
-        cancellation = source;
+        lock (cancelGate) cancellation = source;
         observer = progress;
         InstanceReservation? lease = null;
         bool cleaning = false;
@@ -82,7 +88,7 @@ public sealed class DesktopJob(LauncherSession session, string title) : IProgres
 
             var tasks = new TaskApplicationService<DesktopJob>(job => job.Read(), job => job.RequestCancellation(), () => session.Tasks);
             handle = tasks.Track(this);
-            await Task.Run(() => work(this, token), token).ConfigureAwait(false);
+            await Task.Run(() => Bytes.RunAsync(() => work(this, token)), token).ConfigureAwait(false);
             // A normally returning producer has committed. Only a producer that
             // actually aborted can turn a late cancellation request into cancellation.
             state = ApplicationTaskState.Succeeded;
@@ -102,7 +108,17 @@ public sealed class DesktopJob(LauncherSession session, string title) : IProgres
             // A cancel request is not the end of an installer. Keep the lease until its
             // worker has drained and any temporary files have been cleaned up.
             Volatile.Write(ref observer, null);
-            Volatile.Write(ref cancellation, null);
+            Task? callbacks;
+            lock (cancelGate)
+            {
+                cancellation = null;
+                callbacks = cancelCallbacks;
+            }
+            if (callbacks != null)
+            {
+                try { await callbacks.ConfigureAwait(false); }
+                catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("Cancellation callback: {0}", ex.GetType().Name); }
+            }
             lease?.Dispose();
             if (cleaning) session.EndCleanup();
             Volatile.Write(ref terminal, new(id, title, state, state == ApplicationTaskState.Succeeded ? 1 : Fraction,

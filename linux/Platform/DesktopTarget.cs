@@ -26,9 +26,10 @@ public sealed record DesktopTarget(DesktopFamily Family, Architecture Cpu)
     public string JavaArch => Cpu switch { Architecture.X64 => "x64", Architecture.Arm64 => "aarch64", _ => "unsupported" };
     public string Archive => Windows ? "zip" : "tar.gz";
     public bool SupportsTerracotta => Linux && Cpu == Architecture.X64;
-    public bool SupportsGameTitle => Linux && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")) &&
+    public bool SupportsGameTitle => Windows || Linux && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")) &&
         File.Exists("/usr/bin/xdotool");
-    public string TitleHelp => Linux ? "自定义游戏标题需要 X11 或 XWayland 及 xdotool。" : "此预览宿主尚未接入游戏窗口标题。";
+    public string TitleHelp => Windows ? "只修改本次启动的游戏窗口。支持 {date}、{time}。" :
+        Linux ? "自定义游戏标题需要 X11 或 XWayland 及 xdotool。" : "此预览宿主尚未接入游戏窗口标题。";
     public string Session => Linux ? (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? Label) + "  ·  " +
         (Environment.GetCommandLineArgs().Contains("--wayland") ? "原生 Wayland" : "X11 / XWayland") :
         Label + "  ·  " + Cpu;

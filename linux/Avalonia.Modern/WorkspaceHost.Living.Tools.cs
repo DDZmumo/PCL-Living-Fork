@@ -19,7 +19,7 @@ public sealed partial class WorkspaceHost
     {
         private void InspectionMenu()
         {
-            if (Vm.Selected == null)
+            if (Vm.Selected is not { HasDataDirectory: true })
             {
                 ShowMenu(add, 310, Stack(MenuLabel("请先选择要检查的游戏实例。"),
                     Option("选择实例", AccountGrid, () => host.Go(Route.Instances))));
@@ -42,7 +42,7 @@ public sealed partial class WorkspaceHost
 
         private async Task Inspect(InspectionKind kind)
         {
-            if (Vm.Selected is not { } game || !Settings.AgentInspectionEnabled) return;
+            if (Vm.Selected is not { HasDataDirectory: true } game || !Settings.AgentInspectionEnabled || current.Archived) return;
             var item = Suggestions[(int)kind];
             ShowMenu(add, 330, Stack(MenuLabel("正在检查 " + game.Id + "…")));
             var progress = popup;
@@ -50,7 +50,8 @@ public sealed partial class WorkspaceHost
             try
             {
                 var result = await Task.Run(() => AgentInspection.Inspect(game, kind, ct), ct);
-                if (popup != progress || Vm.Selected != game || !Vm.IsHome || !Vm.Living) return;
+                if (popup != progress || !ReferenceEquals(Vm.Selected, game) || !Vm.IsHome || !Vm.Living ||
+                    !Settings.AgentInspectionEnabled || current.Archived) return;
                 Dismiss();
                 Preview(item.Title + ".txt", result, item.Prompt, false);
             }
@@ -113,6 +114,7 @@ public sealed partial class WorkspaceHost
         private void Preview(string name, string source, string prompt, bool skill)
         {
             // Bind only the reviewed text to the request. Never re-open the file on send.
+            var owner = current;
             var review = Edit("", source);
             review.AcceptsReturn = true;
             review.TextWrapping = TextWrapping.Wrap;
@@ -120,6 +122,8 @@ public sealed partial class WorkspaceHost
             review.Height = Math.Clamp(overlay.Bounds.Height - 176, 110, 220);
             review.VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Top;
             var attach = host.Btn("加入草稿", () => {
+                if (owner != current || current.Archived || !Settings.AgentFiles || !Vm.IsHome || !Vm.Living ||
+                    !(skill ? Settings.AgentSkills : Settings.AgentInspectionEnabled)) return;
                 if (files.Count >= 4) throw new IOException("每条消息最多添加四个附件。");
                 var text = review.Text?.Trim() ?? "";
                 if (text.Length == 0 || System.Text.Encoding.UTF8.GetByteCount(text) > 128 * 1024)

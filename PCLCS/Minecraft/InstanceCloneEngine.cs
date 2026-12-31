@@ -300,7 +300,7 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
         if (SameText(inherit, oldName)) throw new IOException("版本 JSON 包含自引用继承关系，无法安全克隆。");
         if (inherit is not null) host.SafeName(inherit);
         if (data["jar"] is not null) { string jarName = data["jar"]!.ToString(); host.SafeName(jarName); if (SameText(jarName, oldName)) data["jar"] = newName; }
-        data["id"] = newName;
+        if (!host.PreserveMinecraftId) data["id"] = newName;
         RewritePaths(data, oldFolder, newFolder);
         string newAddress = Target(stage, newName + ".json");
         if (!host.SamePath(jsonAddress, newAddress)) staging.Rename(jsonAddress, newAddress);

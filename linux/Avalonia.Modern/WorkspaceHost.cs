@@ -29,8 +29,12 @@ public sealed partial class WorkspaceHost : UserControl
     private void UpdateWidth()
     {
         if (columns == null) return;
-        Margin = (Parent as Control)?.Bounds.Width < 800 ? new Thickness(18, 25, 18, 25) : new Thickness(25, 25, 68, 25);
-        double width = Bounds.Width switch { >= 760 => 230, >= 650 => 206, >= 560 => 172, _ => 148 };
+        double windowWidth = TopLevel.GetTopLevel(this)?.ClientSize.Width ?? Bounds.Width + 86;
+        double viewport = windowWidth - (vm.Expanded ? 104 : 0);
+        var fraction = Math.Clamp((viewport - 900) / 60, 0, 1);
+        var margin = 17 + 8 * fraction;
+        Margin = new Thickness(margin, 25, 18 + 50 * fraction, 25);
+        double width = Math.Min(206 + 24 * fraction, Math.Max(148, viewport - 600));
         if (ShellNavigation.IsAccount(vm.Page)) width = Math.Clamp(Bounds.Width - 420, 194, 280);
         if (width == sidebarWidth) return;
         sidebarWidth = width;
@@ -90,7 +94,12 @@ public sealed partial class WorkspaceHost : UserControl
         var token = document?.Token ?? default;
         try { await action(); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) { if (!token.IsCancellationRequested) vm.Notify(ex.GetBaseException().Message); }
+        catch (Exception ex)
+        {
+            if (token.IsCancellationRequested) return;
+            var cause = ex.GetBaseException();
+            vm.Notify(Data.DebugDetails ? $"{cause.GetType().Name} · {cause.Message}" : cause.Message);
+        }
     }
 
     public void Refresh() => _ = Guard(async () =>
@@ -99,7 +108,12 @@ public sealed partial class WorkspaceHost : UserControl
         if (vm.Page == Route.Help) { helpCatalog = null; if (!InHelpDetail) { helpQuery = ""; helpExpanded = ["指南"]; } }
         cached.Remove(vm.Page);
         if (vm.Page is Route.Instances or Route.Home) await vm.RefreshAsync();
-        else if (vm.Page is Route.Java or Route.GameJava) { await vm.DetectAsync(); vm.Redraw(); }
+        else if (vm.Page is Route.Java or Route.GameJava)
+        {
+            var page = Token;
+            await vm.DetectAsync();
+            if (!page.IsCancellationRequested) vm.Redraw();
+        }
         else vm.Redraw();
     });
 
@@ -231,8 +245,17 @@ public sealed partial class WorkspaceHost : UserControl
             var buy = new Button { Content = LauncherText.Get("购买正版") };
             buy.Click += (_, _) =>
             {
+                const string address = "https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj";
+                try { Visit(address); }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or NotSupportedException)
+                {
+                    var back = new Button { Content = LauncherText.Get("返回"), IsCancel = true };
+                    back.Click += (_, _) => dialog.Close(false);
+                    dialog.Content = Sheet(Stack(Text("无法打开浏览器", 18, true),
+                        Hint("请复制下方地址，在浏览器中打开。"), new TextBox { Text = address, IsReadOnly = true }, back));
+                    return;
+                }
                 dialog.Close(false);
-                Visit("https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj");
             };
             actions.Children.Insert(0, buy);
             dialog.Opened += (_, _) => ok.Focus();
@@ -253,6 +276,14 @@ public sealed partial class WorkspaceHost : UserControl
         columns = null;
         escapeAction = null;
         cancelSelection = null;
+        if (vm.IsHome || ShellNavigation.IsAccount(vm.Page))
+        {
+            // The old scene can finish its exit animation without keeping a detached
+            // workspace and all of its recycled row containers rooted until the next visit.
+            body = null!;
+            viewer = null!;
+            documentHost = null!;
+        }
         if (vm.IsHome) { Switch(null); return; }
         var group = vm.CurrentGroup;
         if (ShellNavigation.IsAccount(vm.Page)) { ShowAccountWorkspace(group); return; }
@@ -272,24 +303,22 @@ public sealed partial class WorkspaceHost : UserControl
         tabs.Children[0].Margin = new Thickness(10, 7, 0, 12);
         if (current == Route.Favorites) FavoriteTabs(tabs);
         else if (current == Route.Instances) FolderTabs(tabs);
+        else if (vm.Page is >= Route.Overview and <= Route.Clone && vm.Selected is { HasDataDirectory: false })
+            ManagedTabs(tabs);
         else if (current == Route.Tasks)
         {
-            tabs.Children.Add(SectionLabel("任务"));
-            tabs.Children.Add(SideTab("任务管理", Route.Tasks, true, Refresh));
-            tabs.Children.Add(Tab("返回", false, vm.Back));
+            TaskSidebar(tabs);
         }
         else
         {
+            string? label = null;
             foreach (var tab in group.Pages)
             {
-                var label = Section(tab.Page);
+                label = Section(tab.Page) ?? label;
+                if (vm.IsPageHidden(tab.Page)) continue;
                 if (label != null) tabs.Children.Add(SectionLabel(label, tabs.Children.Count == 1));
+                label = null;
                 var button = SideTab(tab.Label, tab.Page, current == tab.Page, () => Go(tab.Page));
-                if (tab.Page is Route.Link or Route.Join)
-                {
-                    button.IsEnabled = TerracottaConnection.Installed;
-                    if (!button.IsEnabled) button.Classes.Remove("chosen");
-                }
                 tabs.Children.Add(WithTabAction(tab.Page, button));
             }
         }
@@ -327,9 +356,23 @@ public sealed partial class WorkspaceHost : UserControl
         body.VerticalAlignment = VerticalAlignment.Top;
         body.Margin = new Thickness(0, 0, 0, 4);
         viewer = Scroll(body);
+        if (vm.Page is >= Route.Overview and <= Route.Clone && vm.Page != Route.GameAccount)
+        {
+            // Match GlassPageLayout.AlignSettingsColumn, including the scroll bar lane.
+            var column = body;
+            column.MaxWidth = 800;
+            column.HorizontalAlignment = HorizontalAlignment.Left;
+            column.Margin = new Thickness(0, 10, 0, 10);
+            if (vm.Page is Route.Overview or Route.Clone or Route.Export) column.Spacing = 22;
+            if (vm.Page == Route.GameOptions) column.Margin = new Thickness(0, 1, 0, 10);
+            viewer.SizeChanged += (_, e) =>
+            {
+                if (e.NewSize.Width > 12) column.Width = Math.Min(800, e.NewSize.Width - 12);
+            };
+        }
         if (Data.VisualMode != 2) FadeScrollEdges(viewer);
         SmoothScroll(viewer);
-        viewer.ScrollChanged += (_, _) => top.IsVisible = viewer.Offset.Y > 160;
+        viewer.ScrollChanged += (sender, _) => top.IsVisible = sender is ScrollViewer scroll && scroll.Offset.Y > 160;
         documentHost = new Grid { Children = { viewer } };
         Grid.SetRow(documentHost, 1);
         pane.Children.Add(documentHost);

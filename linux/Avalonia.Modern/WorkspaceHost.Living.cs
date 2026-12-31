@@ -111,10 +111,11 @@ public sealed partial class WorkspaceHost
             FadeScrollEdges(scroll);
             host.SmoothScroll(scroll, Vm.Lifetime.Token);
             stream.Children.Add(scroll);
-            queueRows.MaxHeight = 102;
             queueRows.Spacing = 2;
-            SetRow(queueRows, 1); SetRow(spacer, 2);
-            stream.Children.Add(queueRows); stream.Children.Add(spacer);
+            var queueView = Scroll(queueRows);
+            queueView.MaxHeight = 124;
+            SetRow(queueView, 1); SetRow(spacer, 2);
+            stream.Children.Add(queueView); stream.Children.Add(spacer);
             stage.Children.Add(stream);
             var title = Row(AgentIcon(Icon(Route.Agent), 24), Text("想让我帮你做什么？", 23, true));
             title.Spacing = 12;
@@ -192,8 +193,9 @@ public sealed partial class WorkspaceHost
         internal void Present()
         {
             Sync();
+            flushVisibleResponse?.Invoke();
             Position();
-            if (current.Messages.Count == 0)
+            if (current.Replies.Count == 0)
             {
                 ResetMood(false);
                 entrance.To(0, true);
@@ -217,14 +219,14 @@ public sealed partial class WorkspaceHost
             composerPose.Offset.Y = lift * (1 - t);
             heading.IsVisible = !Settings.AgentPersona && showHeading && fade > .01;
             headingPose.Apply(fade, lift - h - 22 - 16 * t, 1 - .04 * t);
-            suggestions.IsVisible = showSuggestions && fade > .01;
-            suggestions.IsHitTestVisible = current.Messages.Count == 0;
+            suggestions.IsVisible = showSuggestions && fade > .01 && !current.Archived;
+            suggestions.IsHitTestVisible = current.Replies.Count == 0;
             suggestionsPose.Apply(fade, lift + 48 + 8 * t);
             stream.Opacity = Motion.Unit((t - .34) / .66);
-            stream.IsVisible = stream.Opacity > .01 || current.Messages.Count > 0;
-            stream.IsHitTestVisible = current.Messages.Count > 0;
+            stream.IsVisible = stream.Opacity > .01 || current.Replies.Count > 0;
+            stream.IsHitTestVisible = current.Replies.Count > 0;
             hero.IsVisible = Settings.AgentPersona && showHeading && fade > .01;
-            hero.IsHitTestVisible = fade > .5 && current.Messages.Count == 0;
+            hero.IsHitTestVisible = fade > .5 && current.Replies.Count == 0;
             double above = Math.Max(0, space + lift);
             peek.Height = Math.Clamp(above - 32, 62, 126);
             double peekWidth = peek.Height * LivingPersona.Art("Peek").Size.AspectRatio;
@@ -238,7 +240,7 @@ public sealed partial class WorkspaceHost
             speechY = -Math.Min(peek.Height * .64 + Math.Min((overflow - shift) * .4, 24), Math.Max(peek.Height * .44, above - 54));
             heroPose.Offset.X = -shift;
             heroPose.Apply(fade, top - 10 * t, 1 - .04 * t);
-            Face();
+            Face(sample: false);
             thinking.Height = Math.Clamp(space * .24, 76, 108);
             thinkingPose.Element.IsVisible = Settings.AgentPersona && think > .01 && w >= 340 && stage.Bounds.Height >= 220;
             thinkingPose.Apply(think * 1.4, top);
@@ -254,7 +256,7 @@ public sealed partial class WorkspaceHost
             if (heading.IsVisible) heading.SampleBackdrop();
         }
 
-        private void Face()
+        private void Face(bool sample = true)
         {
             var p = Motion.Unit(reaction);
             var wave = Math.Sin(p * Math.PI) * (angry ? .055 : .04);
@@ -266,7 +268,7 @@ public sealed partial class WorkspaceHost
             talk.Opacity = Motion.Unit((rise - .26) / .74);
             bubblePose.Offset.X = speechX - (1 - talk.Opacity) * 8;
             bubblePose.Apply(1, speechY + (1 - talk.Opacity) * 10, (.78 + .22 * talk.Opacity) * (.88 + .12 * reaction));
-            if (hero.IsVisible) talk.SampleBackdrop();
+            if (sample && hero.IsVisible) talk.SampleBackdrop();
         }
 
         private void Poke()

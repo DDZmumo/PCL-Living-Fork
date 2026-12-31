@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Text;
 using System.Text.RegularExpressions;
+using PCLCS;
+using PCLCS.Applications;
 using static PCLLF.Desktop.Backend.LibraryFiles;
 
 namespace PCLLF.Desktop.Backend;
@@ -85,10 +87,101 @@ public static class GameFiles
 
     public static string Snapshots(Instance game) => Child(BackupFolder(game), "instances");
 
+    private static IEnumerable<string> AvailableNames(string directory, string stem, string suffix, string extension,
+        CancellationToken ct)
+    {
+        stem = Regex.Replace(stem, """[<>:"/\\|?*\p{Cc}]""", "_").Trim(' ', '.');
+        if (string.IsNullOrWhiteSpace(stem)) stem = "Minecraft";
+        // Prefix Windows device names (including e.g. CON.txt) after removing illegal characters.
+        try { InstanceInstaller.ValidateName(stem); }
+        catch (IOException) { stem = "_" + stem; }
+        for (int index = 1; index <= 10_000; index++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var name = FitLeaf(stem, index == 1 ? suffix : $"{suffix} ({index})", extension);
+            InstanceInstaller.ValidateName(name);
+            string path = Path.Combine(directory, name);
+            if (!Directory.Exists(path) && !File.Exists(path) && new FileInfo(path).LinkTarget == null)
+                yield return name;
+        }
+        throw new IOException("没有可用的还原名称，请检查目标目录。");
+    }
+
+    public static string NewCopyName(Instance game) =>
+        AvailableNames(Child(game.Root, "versions"), game.Id, $"-{DateTime.Now:MMdd-HHmmss}", ".json", default).First();
+
+    private static string FindWorld(string stage, CancellationToken ct)
+    {
+        string? world = null;
+        foreach (var candidate in Directory.EnumerateDirectories(stage).Prepend(stage))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (new DirectoryInfo(candidate).LinkTarget != null) throw new IOException("存档不能通过链接导入。");
+            if (!File.Exists(Child(candidate, "level.dat"))) continue;
+            if (world != null) throw new InvalidDataException("压缩包里有多个存档，请一次只导入一个。");
+            world = candidate;
+        }
+        if (world == null) throw new InvalidDataException("请在压缩包根目录或其下一层文件夹中放置存档的 level.dat。");
+        try
+        {
+            if (WorldMetadataFiles.Read(world, true, (folder, file) =>
+                Child(folder, Path.GetRelativePath(folder, file).Replace(Path.DirectorySeparatorChar, '/'))) != null)
+                return world;
+        }
+        catch (Exception e) when (e is InvalidDataException or EndOfStreamException or ArgumentOutOfRangeException)
+        {
+            throw new InvalidDataException("存档的 level.dat 已损坏，无法导入。", e);
+        }
+        throw new InvalidDataException("存档的 level.dat 不是可读取的 Minecraft 世界数据。");
+    }
+
+    public static async Task RestoreWorldAsync(string archive, string saves, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!Path.IsPathFullyQualified(saves) || new DirectoryInfo(saves).LinkTarget != null)
+            throw new IOException("请选择有效的存档目录。");
+        Directory.CreateDirectory(saves);
+        var binding = DirectoryBinding.Capture(saves);
+        var stage = Child(saves, ".world-" + Guid.NewGuid().ToString("N"));
+        await ExtractNew(archive, stage, ct);
+        try
+        {
+            binding.Validate();
+            var world = FindWorld(stage, ct);
+            var stem = Regex.Replace(Path.GetFileNameWithoutExtension(archive), @"-\d{8}-\d{6}-[a-f0-9]{5}\z", "");
+            foreach (var name in AvailableNames(saves, stem, "", "", ct))
+            {
+                var destination = Child(saves, name);
+                binding.Validate();
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    Directory.Move(world, destination);
+                    return;
+                }
+                catch (IOException) when (Directory.Exists(destination) || File.Exists(destination))
+                {
+                    // Another importer claimed this name since the existence check.
+                }
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(stage))
+            {
+                binding.Validate();
+                Directory.Delete(stage, true);
+            }
+        }
+    }
+
     public static async Task RestoreCopy(Instance game, string archive, string id, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        InstanceInstaller.ValidateName(game.Id);
+        InstanceInstaller.ValidateName(id);
         var folder = Child(game.Root, "versions/" + Leaf(id));
-        if (Directory.Exists(folder)) throw new IOException("已有同名实例。");
+        if (Directory.Exists(folder) || File.Exists(folder)) throw new IOException("已有同名实例。");
         var temp = Child(game.Root, ".restore-" + Guid.NewGuid().ToString("N"));
         await ExtractNew(archive, temp, ct);
         try
@@ -96,7 +189,8 @@ public static class GameFiles
             ct.ThrowIfCancellationRequested();
             _ = InstanceService.Read(temp, game.Id);
             foreach (var suffix in new[] { ".json", ".jar" })
-                File.Move(Child(temp, Leaf(game.Id) + suffix), Child(temp, id + suffix));
+                File.Move(Child(temp, game.Id + suffix), Child(temp, id + suffix));
+            ct.ThrowIfCancellationRequested();
             Directory.Move(temp, folder);
         }
         finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
