@@ -9,6 +9,10 @@ import tempfile
 
 from package import ROOT, OUT, verify
 
+# Both WPF projects load Lf.Build.Tasks.dll into the MSBuild worker. Match the
+# local CI isolation so a later publish can rebuild that assembly after a commit.
+BUILD_OPTIONS = ("--disable-build-servers", "-nodeReuse:false", "-m:1")
+
 
 def test_switching():
     """Exercise the optional Windows host without opening a user's launcher profile."""
@@ -25,16 +29,16 @@ def test_switching():
         subprocess.run(args, cwd=ROOT.parent, env=env, check=True)
 
     for project in (host, facade, desktop):
-        run("dotnet", "build", project, "-c", "Release", "-v:q")
+        run("dotnet", "build", project, "-c", "Release", "-v:q", *BUILD_OPTIONS)
     peer = host / "bin/Release/net10.0-windows/PCLLF.WpfHost.Tests.exe"
     run(peer)
     run(facade / "bin/Release/net10.0-windows/PCLLF.Native.Facade.Tests.exe", "--groups", "shell-preview")
-    run("dotnet", "run", "--project", desktop, "-c", "Release", "--no-build", "--", "--workbench-switch", peer)
+    run("dotnet", desktop / "bin/Release/net10.0/PCLLF.Desktop.Tests.dll", "--workbench-switch", peer)
 
 
 def publish(project, target, *options):
     subprocess.run(["dotnet", "publish", str(project), "-r", "win-x64", "-c", "Release",
-                    "--self-contained", "false", "-p:WorkbenchPreview=true", "-p:PublishTrimmed=false",
+                    *BUILD_OPTIONS, "--self-contained", "false", "-p:WorkbenchPreview=true", "-p:PublishTrimmed=false",
                     "-p:DebugType=None", "-o", str(target), *options], check=True)
 
 
