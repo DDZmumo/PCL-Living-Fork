@@ -176,6 +176,23 @@ struct WorkbenchBackdrop:View {
             if style.glass {Vibrancy(material:.underWindowBackground,dark:style.dark)}
             style.paper.opacity(scene==nil ? style.backdropDensity:1)
             if let scene {scene.layer(false).transition(.opacity)}
+            else if style.liquidGlass {
+                // The desktop can be completely neutral. Give the native glass
+                // a small amount of local color without replacing the live backdrop.
+                let accent = style.glassAccent
+                ZStack {
+                    EllipticalGradient(colors:[accent.opacity(0.64),.clear],
+                        center:UnitPoint(x:0.13,y:0.05),startRadiusFraction:0,endRadiusFraction:0.74)
+                    EllipticalGradient(colors:[Color(red:0.38,green:0.29,blue:0.88).opacity(0.40),.clear],
+                        center:UnitPoint(x:0.93,y:0.22),startRadiusFraction:0,endRadiusFraction:0.63)
+                    EllipticalGradient(colors:[Color(red:0.08,green:0.74,blue:0.77).opacity(0.42),.clear],
+                        center:UnitPoint(x:0.34,y:1.12),startRadiusFraction:0,endRadiusFraction:0.70)
+                    EllipticalGradient(stops:[
+                        .init(color:.clear,location:0.45),.init(color:accent.opacity(0.36),location:0.82),
+                        .init(color:.white.opacity(0.25),location:0.91),.init(color:.clear,location:0.98)],
+                        center:UnitPoint(x:0.04,y:-0.48),startRadiusFraction:0,endRadiusFraction:1.04)
+                }.opacity(style.glassLight)
+            }
         }.allowsHitTesting(false)
     }
 }

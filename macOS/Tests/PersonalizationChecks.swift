@@ -156,6 +156,14 @@ import SwiftUI
         try verify(native.liquidGlass == WorkbenchStyle.supportsLiquidGlass,"仅支持的系统开启液态玻璃")
         let still=WorkbenchStyle(dark:true,glass:true,motion:false,strength:0.85,wantsLiquidGlass:true)
         try verify(still.liquidGlass == native.liquidGlass,"减少动态效果不改变材质偏好")
+        if native.liquidGlass {
+            let lightest=WorkbenchStyle(dark:true,glass:true,motion:true,strength:0,wantsLiquidGlass:true)
+            try verify(lightest.backdropDensity < native.backdropDensity &&
+                       native.backdropDensity < 0.40 && native.backdropDensity < normal.backdropDensity,
+                       "液态玻璃的深色底保留窗后颜色并响应浓度调节")
+            try verify(lightest.glassLight == 0 && native.glassLight > 0 && native.glassLight < 1,
+                       "将面板不透明度调至零时清除补色，默认值保留窗后效果")
+        }
         try verify(WallpaperPalette.rail(settings:Preferences(),dark:true,picture:nil)==nil,"未设置壁纸时没有取色来源")
         try verify(WallpaperScene.selected(Preferences(),image:poster,size:bounds,style:normal)==nil,"清除后不保留上次壁纸")
         var customized=Preferences()

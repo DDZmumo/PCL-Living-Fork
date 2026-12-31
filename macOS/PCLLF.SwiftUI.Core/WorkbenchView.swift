@@ -29,6 +29,7 @@ struct WorkbenchView:View {
         let palette = style
         HStack(spacing:12) {
             NavigationRail()
+                .transformEnvironment(\.workbench) { $0.ambientRail = customPicture == nil && video == nil }
                 .frame(width:store.settings.expanded ? 168:64)
             GeometryReader { proxy in
                 let scene=WallpaperScene.selected(store.settings,image:customPicture,video:video,size:proxy.size,style:palette)
@@ -161,18 +162,10 @@ private struct NavigationRail:View {
             // first, then fits the six navigation rows to the available space.
             let fixed:CGFloat = (wide ? 116:64) + 12 + 79 + 8 + 42 + 8
             let rowGap = min(10,max(0,(bounds.size.height-fixed-6*42)/5))
-            groupedRail(spacing:rowGap).frame(width:bounds.size.width,height:bounds.size.height)
+            // Keep the two background effects local. A container around the
+            // whole rail can composite the symbols and account under the blur.
+            rail(spacing:rowGap).frame(width:bounds.size.width,height:bounds.size.height)
         }
-    }
-    @ViewBuilder private func groupedRail(spacing:CGFloat)->some View {
-        #if compiler(>=6.2) && canImport(SwiftUI, _version: 7.0)
-        if #available(macOS 26.0,*) {
-            // Render both panes together while preserving the 12 pt gap.
-            GlassEffectContainer(spacing:6) {rail(spacing:spacing)}
-        } else {rail(spacing:spacing)}
-        #else
-        rail(spacing:spacing)
-        #endif
     }
     private func rail(spacing:CGFloat)->some View {
         VStack(spacing:12) {
@@ -262,7 +255,7 @@ private struct Workspace:View {
             let side:CGFloat = (page == .home ? 284+20*progress:230+24*progress)-inset
             HStack(spacing:0) {
                 if page == .home {
-                    HomePanel().frame(width:side).frosted().padding(inset)
+                    HomePanel().frame(width:side).frosted(navigation:true).padding(inset)
                         .transition(style.motion ? .opacity.combined(with:.scale(scale:0.96,anchor:.leading)):.identity)
                     HomeWorkspace(agent:store.assistant).frame(maxWidth:.infinity,maxHeight:.infinity)
                         .transition(style.motion ? WorkbenchMotion.swap(direction:-1):.identity)

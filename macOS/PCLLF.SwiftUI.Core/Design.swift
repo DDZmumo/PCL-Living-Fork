@@ -23,11 +23,14 @@ struct WorkbenchStyle {
     var backdropDensity:Double {
         guard glass else {return 1}
         let level=min(1,max(0,strength)),low=max(0,1-2*level)
-        if liquidGlass {return (dark ? 0.34:0.26) + 0.34*level}
+        if liquidGlass {return (dark ? 0.08:0.12) + 0.24*level}
         return dark ? 0.83+0.02*level-0.11*low:0.70+0.04*level-0.10*low
     }
     var selectionTone:SelectionTone?
     var railTint:Color?
+    var ambientRail = false
+    var glassAccent:Color {selectionTone?.color ?? Color(red:0.20,green:0.51,blue:0.99)}
+    var glassLight:Double {(dark ? 0.70:0.48)*min(1,max(0,strength))}
     var selection:Color {
         guard let tone = selectionTone else {return ink.opacity(dark ? 0.15 : 0.085)}
         return tone.color.opacity(dark ? 0.36 : 0.25)
@@ -131,9 +134,9 @@ struct WorkbenchGlass:View {
                 .glassEffect(.regular.interactive(interactive),in:shape)
                 .overlay {
                     // Keep a visible edge when the window is inactive.
-                    shape.strokeBorder(LinearGradient(colors:[.white.opacity(style.dark ? 0.25:0.8),
-                        style.ink.opacity(0.06),style.ink.opacity(0.14)],
-                        startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:0.8)
+                    shape.strokeBorder(LinearGradient(colors:[.white.opacity(style.dark ? 0.50:0.88),
+                        .white.opacity(0.09),style.ink.opacity(0.06),.white.opacity(style.dark ? 0.24:0.62)],
+                        startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:1)
                 }
         }
         #else
@@ -156,6 +159,12 @@ private struct Frosted:ViewModifier {
             ZStack {
                 if rail && style.glass {Vibrancy(material:.sidebar,dark:style.dark)}
                 if liquid {
+                    if rail && style.ambientRail {
+                        LinearGradient(colors:[style.glassAccent.opacity(0.72),.clear,
+                            Color(red:0.08,green:0.74,blue:0.77).opacity(0.29)],
+                            startPoint:.topTrailing,endPoint:.bottomLeading)
+                            .opacity(style.glassLight)
+                    }
                     WorkbenchGlass(radius:corners,tint:style.railTint?.opacity(0.35))
                 } else if rail {
                     style.rail.opacity(!style.glass ? 1:style.railTint == nil ? 0.48:0.94)
