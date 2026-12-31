@@ -109,6 +109,7 @@ internal static partial class Program
             await CheckCustomHome(window, vm);
             await CheckAppearance(window, vm);
             await CheckSettings(window, vm, jdk);
+            await CheckGlassChoices(window, vm);
             var java = Path.Combine(jdk, "bin", "java.exe");
             vm.JavaPath = java;
             await vm.CheckJavaAsync();

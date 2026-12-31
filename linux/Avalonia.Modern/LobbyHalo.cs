@@ -19,6 +19,9 @@ internal sealed class LobbyHalo : Control
     };
     private readonly bool animate;
     private readonly Motion markMotion, badgeMotion, arcMotion;
+    private Window? window;
+    private int frameGeneration;
+    private bool CanTick => animate && IsEffectivelyVisible && window is { IsVisible: true, WindowState: not WindowState.Minimized };
     private bool busy, ticking, alert;
     private bool? result;
     private double speed, rotation, breath, arc, badge, mark = 1, elapsed, arrival = 1;
@@ -32,15 +35,42 @@ internal sealed class LobbyHalo : Control
         markMotion = new(this, 1, .6, .62, t => { mark = t; InvalidateVisual(); });
         badgeMotion = new(this, 0, .46, .52, t => { badge = Math.Max(0, t); InvalidateVisual(); });
         arcMotion = new(this, 0, .4, 1, t => { arc = Motion.Unit(t); InvalidateVisual(); });
+        AttachedToVisualTree += (_, _) =>
+        {
+            window = TopLevel.GetTopLevel(this) as Window;
+            if (window != null) window.PropertyChanged += WindowChanged;
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (window != null) window.PropertyChanged -= WindowChanged;
+            window = null;
+            Suspend();
+        };
         Loaded += (_, _) =>
         {
             if (!animate) return;
             arrival = 0;
-            markMotion.To(.65, true);
+            markMotion.To(.6, true);
             markMotion.To(1);
             RequestTick();
         };
         ActualThemeVariantChanged += (_, _) => InvalidateVisual();
+    }
+
+    private void WindowChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != Visual.IsVisibleProperty && e.Property != Window.WindowStateProperty) return;
+        if (!CanTick) Suspend();
+        else if (busy) RequestTick();
+    }
+
+    private void Suspend()
+    {
+        frameGeneration++;
+        ticking = false;
+        last = default;
+        arrival = 1;
+        speed = breath = 0;
     }
 
     public void SetState(bool working, bool? success = null)
@@ -65,16 +95,23 @@ internal sealed class LobbyHalo : Control
 
     private void RequestTick()
     {
-        if (ticking || TopLevel.GetTopLevel(this) is not { } root) return;
+        if (ticking || !CanTick || window == null) return;
         last = default;
         ticking = true;
-        root.RequestAnimationFrame(Tick);
+        int generation = frameGeneration;
+        void Frame(TimeSpan timestamp)
+        {
+            if (generation != frameGeneration) return;
+            ticking = false;
+            if (!CanTick || window == null) return;
+            Tick(timestamp);
+            if (ticking) window.RequestAnimationFrame(Frame);
+        }
+        window.RequestAnimationFrame(Frame);
     }
 
     private void Tick(TimeSpan frame)
     {
-        ticking = false;
-        if (TopLevel.GetTopLevel(this) is not { } root) return;
         double dt = last == default ? 1d / 60 : Math.Clamp((frame - last).TotalSeconds, .001, .08);
         last = frame;
         elapsed += dt;
@@ -87,7 +124,6 @@ internal sealed class LobbyHalo : Control
         if (arrival < 1 || busy || speed > 1 || breath > .002)
         {
             ticking = true;
-            root.RequestAnimationFrame(Tick);
         }
         else speed = breath = 0;
         InvalidateVisual();

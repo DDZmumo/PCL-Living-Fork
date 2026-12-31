@@ -1,31 +1,179 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using PCLCS;
 using PCLLF.Desktop.Backend;
+using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
-    private void InstallTransition(Control view, double distance)
+    // The development host checks the published release on request. Downloading
+    // or replacing the launcher is deliberately outside this preview's UI.
+    private void LauncherUpdatesPage()
+    {
+        var page = Token;
+        body.Margin = new Thickness(0, 6, 0, 18);
+        body.Spacing = 14;
+        var halo = new Grid { Width = 176, Height = 176, HorizontalAlignment = HorizontalAlignment.Center };
+        var glow = new Border { Width = 166, Height = 166, CornerRadius = new(83), Opacity = .3 };
+        glow.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Picked"));
+        var track = new Border { Width = 148, Height = 148, CornerRadius = new(74),
+            BorderThickness = new Thickness(4), Opacity = .55 };
+        track.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("LineBrush"));
+        var turn = new RotateTransform();
+        var arc = new Avalonia.Controls.Shapes.Path
+        {
+            Width = 176, Height = 176, Stretch = Stretch.None, IsVisible = false,
+            Data = Geometry.Parse("M88,14 A74,74 0 0 1 152.09,125"), StrokeThickness = 4,
+            StrokeLineCap = PenLineCap.Round, RenderTransformOrigin = RelativePoint.Center, RenderTransform = turn
+        };
+        arc.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, new DynamicResourceExtension("Action"));
+        var logo = new BrandMark { Width = 104, Height = 104 };
+        var badge = Surface(new Border(), "Action", 19);
+        badge.Width = badge.Height = 38;
+        badge.BorderThickness = new Thickness(3);
+        badge.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Sheet"));
+        badge.VerticalAlignment = VerticalAlignment.Bottom;
+        badge.HorizontalAlignment = HorizontalAlignment.Right;
+        badge.Margin = new Thickness(0, 0, 26, 26);
+        badge.IsVisible = false;
+        halo.Children.AddRange([glow, track, arc, logo, badge]);
+        var product = Text("PCL Living Fork", 30, true);
+        product.FontWeight = FontWeight.Bold;
+        product.Margin = new Thickness(0, 18, 0, 0);
+        var subtitle = Text("开发版  ·  " + DesktopTarget.Current.Label, 20, true);
+        subtitle.Classes.Add("muted");
+        subtitle.Margin = new Thickness(0, 2, 0, 0);
+        var title = Text("尚未检查更新", 16.5, true);
+        title.Margin = new Thickness(0, 14, 0, 0);
+        AutomationProperties.SetLiveSetting(title, AutomationLiveSetting.Polite);
+        var detail = Hint("点击“检查更新”读取最新正式版的发布信息。");
+        detail.FontSize = 13;
+        detail.Margin = new Thickness(20, 4, 20, 0);
+        var checkedAt = Hint("");
+        checkedAt.FontSize = 11.5;
+        checkedAt.Opacity = .8;
+        checkedAt.Margin = new Thickness(0, 12, 0, 0);
+        checkedAt.IsVisible = false;
+        foreach (var label in new[] { product, subtitle, title, detail, checkedAt })
+        {
+            label.HorizontalAlignment = HorizontalAlignment.Center;
+            label.TextAlignment = TextAlignment.Center;
+        }
+        var notes = Stack();
+        notes.IsVisible = false;
+        var revealTitle = JavaReveal(title, 14);
+        var revealBadge = JavaReveal(badge, 6);
+        bool busy = false;
+        int pass = 0;
+        void State(string headline, string description, string? icon = null)
+        {
+            title.Text = LauncherText.Get(headline);
+            detail.Text = LauncherText.Get(description);
+            revealTitle();
+            badge.IsVisible = icon != null;
+            if (icon == null) return;
+            var glyph = Glyph(icon);
+            glyph.Margin = default;
+            glyph.Width = glyph.Height = 18;
+            glyph.StrokeThickness = 2.6;
+            glyph.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, new DynamicResourceExtension("Contrast"));
+            badge.Child = glyph;
+            revealBadge();
+        }
+        Button check = null!;
+        async Task Check()
+        {
+            if (page.IsCancellationRequested || busy) return;
+            busy = true;
+            int run = ++pass;
+            notes.IsVisible = checkedAt.IsVisible = false;
+            notes.Children.Clear();
+            State("正在检查更新", "正在连接 GitHub Releases");
+            check.Content = LauncherText.Get("正在检查…");
+            arc.IsVisible = true;
+            turn.Angle = 0;
+            void Spin(TimeSpan time)
+            {
+                if (!busy || pass != run || page.IsCancellationRequested || !Data.Motion || Data.VisualMode == 2 ||
+                    TopLevel.GetTopLevel(arc) is not { IsVisible: true } top) return;
+                turn.Angle = time.TotalSeconds * 310 % 360;
+                top.RequestAnimationFrame(Spin);
+            }
+            if (Data.Motion && Data.VisualMode != 2) TopLevel.GetTopLevel(arc)?.RequestAnimationFrame(Spin);
+            try
+            {
+                var release = await Downloads.Json("https://api.github.com/repos/DDZmumo/PCL-Living-Fork/releases/latest", page);
+                page.ThrowIfCancellationRequested();
+                string tag = (string?)release["tag_name"] ?? throw new InvalidDataException("无法读取发布信息。");
+                var text = (string?)release["body"];
+                State("本机开发构建", $"最新正式版为 {tag}。开发构建不会自动更新。", "M5,12 L10,17 19,7");
+                checkedAt.Text = LauncherText.Format("上次检查 · 今天 {0}", DateTime.Now.ToString("HH:mm"));
+                checkedAt.IsVisible = true;
+                var contents = Text(string.IsNullOrWhiteSpace(text) ? "此版本未提供更新说明。" : text, 13);
+                var rule = Surface(new Border(), "Action", 2, false);
+                rule.Width = 3;
+                notes.Children.Add(new GlassPanel { CornerRadius = new(16), Padding = new Thickness(24, 20),
+                    Child = Lines(12, Pair(Text(LauncherText.Format("{0} 更新内容", tag), 18, true), Chip("正式版", 12, true)),
+                        Leading(rule, contents, 16)) });
+                notes.IsVisible = true;
+                InformationRise(notes, 0);
+            }
+            catch (Exception e) when (!page.IsCancellationRequested)
+            {
+                State("检查更新未完成", LauncherText.Format("读取版本列表失败：{0}", e.GetBaseException().Message),
+                    "M12,4 L21,20 3,20 Z M12,10 V14 M12,17 V17.1");
+            }
+            finally
+            {
+                busy = false;
+                arc.IsVisible = false;
+                check.Content = LauncherText.Get("检查更新");
+            }
+        }
+        check = AsyncBtn("检查更新", Check, true);
+        var releases = Btn("发布页", () => Visit(Repository + "/releases"));
+        var actions = Row(check, releases);
+        actions.HorizontalAlignment = HorizontalAlignment.Center;
+        actions.Margin = new Thickness(0, 22, 0, 0);
+        actions.Spacing = 12;
+        foreach (Button command in actions.Children)
+        {
+            command.CornerRadius = new(19);
+            command.MinHeight = 38;
+            command.MinWidth = 102;
+        }
+        var hero = Lines(0, halo, product, subtitle, title, detail, actions, checkedAt);
+        hero.Margin = new Thickness(0, 22, 0, 26);
+        var plate = new GlassPanel { Child = hero, CornerRadius = new(16), Padding = new Thickness(24, 20, 24, 22) };
+        Add(plate, notes);
+        InstallTransition(halo, 0, 10);
+    }
+
+    private void InstallTransition(Control view, double distance, double lift = 0)
     {
         var shift = new TranslateTransform();
         view.RenderTransform = shift;
         var slide = new Motion(view, 0, .30, .92, t =>
         {
             shift.X = (1 - t) * distance;
+            shift.Y = (1 - t) * lift;
             view.Opacity = Motion.Unit(t * 1.35);
         });
         view.Loaded += (_, _) =>
         {
-            slide.To(0, true);
-            slide.To(1, !Data.Motion || TopLevel.GetTopLevel(view) is not { IsVisible: true });
+            bool animate = Data.Motion && Data.VisualMode != 2 && TopLevel.GetTopLevel(view) is { IsVisible: true };
+            if (animate) slide.To(0, true);
+            slide.To(1, !animate);
         };
     }
 
@@ -90,7 +238,7 @@ public sealed partial class WorkspaceHost
         {
             bool visible = row.IsPointerOver || row.IsKeyboardFocusWithin;
             actions.IsHitTestVisible = visible;
-            motion.To(visible ? 1 : 0, !Data.Motion);
+            motion.To(visible ? 1 : 0, !Data.Motion || Data.VisualMode == 2);
         }
         row.PointerEntered += (_, _) => Update();
         row.PointerExited += (_, _) => Update();
@@ -129,13 +277,17 @@ public sealed partial class WorkspaceHost
             list.Opacity = t;
             list.IsVisible = t > 0;
         });
+        Button toggle = null!;
         void Expand(bool value, bool immediate)
         {
             expanded = value;
             if (expanded) list.ItemsSource ??= rows;
-            motion.To(expanded ? 1 : 0, immediate || !Data.Motion);
+            if (!expanded && list.IsKeyboardFocusWithin) toggle.Focus();
+            list.IsEnabled = list.IsHitTestVisible = expanded;
+            Avalonia.Automation.AutomationProperties.SetItemStatus(toggle, LauncherText.Get(expanded ? "已展开" : "已收起"));
+            motion.To(expanded ? 1 : 0, immediate || !Data.Motion || Data.VisualMode == 2);
         }
-        var toggle = Btn(name, () => Expand(!expanded, false));
+        toggle = Btn(name, () => Expand(!expanded, false));
         toggle.Classes.Clear();
         toggle.Classes.Add("row");
         toggle.Height = 57;
@@ -146,7 +298,7 @@ public sealed partial class WorkspaceHost
         ToolTip.SetTip(toggle, $"{name}  ·  {rows.Length} 个版本");
         var group = Stack(toggle, list);
         group.Spacing = 0;
-        if (expanded) Expand(true, true);
+        Expand(expanded, true);
         return new GlassPanel { Child = group, Padding = default };
     }
 
@@ -166,6 +318,18 @@ public sealed partial class WorkspaceHost
         button.MinHeight = 112;
         button.Padding = new Thickness(20, 14);
         button.Content = Leading(Block(item.Channel, 44), labels, 16);
+        var shift = new TranslateTransform();
+        install.RenderTransform = shift;
+        var highlight = new Motion(install, 0, .25, .91, t => shift.X = t * 5);
+        void UpdateAction()
+        {
+            bool animate = Data.Motion && Data.VisualMode != 2;
+            highlight.To(animate && (button.IsPointerOver || button.IsFocused) ? 1 : 0, !animate);
+        }
+        button.PointerEntered += (_, _) => UpdateAction();
+        button.PointerExited += (_, _) => UpdateAction();
+        button.GotFocus += (_, _) => UpdateAction();
+        button.LostFocus += (_, _) => UpdateAction();
         ToolTip.SetTip(button, info.Text);
         Avalonia.Automation.AutomationProperties.SetName(button, (item.Installable ? "安装 " : "查看 ") + item.Name);
         return new GlassPanel { Child = button, Padding = default, CornerRadius = new(8) };
@@ -179,6 +343,13 @@ public sealed partial class WorkspaceHost
         wrapper.Spacing = 0;
         var groups = Stack();
         groups.Spacing = 16;
+        var backShift = new TranslateTransform();
+        groups.RenderTransform = backShift;
+        var returnToList = new Motion(groups, 1, .30, .95, amount =>
+        {
+            groups.Opacity = Motion.Unit(amount * 1.5);
+            backShift.X = (amount - 1) * 32;
+        });
         var query = Edit("搜索 Minecraft 版本");
         bool onlyInstallable = false;
         bool Matches(Release item, string term) => (!onlyInstallable || item.Installable) &&
@@ -197,9 +368,23 @@ public sealed partial class WorkspaceHost
         filter.IsCheckedChanged += (_, _) => { onlyInstallable = filter.IsChecked == true; Render(); };
         bar.Margin = new Thickness(0, 0, 0, 12);
         bar.IsVisible = false;
+        var searchShift = new TranslateTransform();
+        bar.RenderTransform = searchShift;
+        var revealSearch = new Motion(bar, 0, .26, .92, amount =>
+        {
+            bar.Opacity = Motion.Unit(amount);
+            searchShift.Y = (amount - 1) * 9;
+        });
         findVersion = () =>
         {
+            bool opening = !bar.IsVisible;
             bar.IsVisible = true;
+            if (opening)
+            {
+                bool animate = Data.Motion && Data.VisualMode != 2;
+                if (animate) revealSearch.To(0, true);
+                revealSearch.To(1, !animate);
+            }
             viewer.Offset = default;
             query.Focus();
             query.SelectAll();
@@ -225,6 +410,7 @@ public sealed partial class WorkspaceHost
                 wrapper.Children.Clear();
                 wrapper.Children.Add(bar);
                 wrapper.Children.Add(groups);
+                InstallTransitionBack();
                 viewer.Offset = offset;
             }
             cancelSelection = Back;
@@ -243,6 +429,12 @@ public sealed partial class WorkspaceHost
             var card = Card(title, Hint(item.Date), Text("当前支持安装 Minecraft 1.19 至 1.21 系列正式版。此版本可以单独保存客户端或服务端文件。"), actions);
             InstallTransition(card, 50);
             wrapper.Children.Add(card);
+        }
+        void InstallTransitionBack()
+        {
+            bool animate = Data.Motion && Data.VisualMode != 2;
+            if (animate) returnToList.To(0, true);
+            returnToList.To(1, !animate);
         }
         void Render()
         {

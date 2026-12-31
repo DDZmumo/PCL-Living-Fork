@@ -72,8 +72,17 @@ public sealed partial class WorkspaceHost
         var allowInspection = Switch(Data.AgentInspectionEnabled);
         var allowSkills = Switch(Data.AgentSkills);
         var enabled = Switch(Data.AgentEnabled);
-        var badge = SingleLine("", 12);
+        var badge = SingleLine("", 12.5);
+        badge.Classes.Add("muted");
+        var statusDot = new Border { Width = 8, Height = 8, CornerRadius = new(4), VerticalAlignment = VerticalAlignment.Center };
+        var avatar = Persona("Avatar", 46);
+        avatar.Width = 46;
+        avatar.Clip = new EllipseGeometry(new Rect(0, 0, 46, 46));
+        var glyph = Surface(AgentIcon(Icon(Route.Agent), 22), "Picked", 23);
+        glyph.Width = glyph.Height = 46;
+        var identity = new Grid { Width = 46, Height = 46, Children = { glyph, avatar } };
         var status = Hint("所有更改都已保存");
+        status.FontSize = 12.5;
         Button save = null!;
         var connections = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 7 };
         var tiles = new List<Button>();
@@ -81,6 +90,7 @@ public sealed partial class WorkspaceHost
         int selected = Services.Any(x => x.Url == Data.Endpoint) ? 0 : AgentModelCatalogService.IsLoopbackEndpoint(Data.Endpoint) ? 1 : 2;
         var tabs = new Grid { ColumnDefinitions = new("*,*,*,*,*"), Width = 380, Height = 28 };
         var tabButtons = new List<Button>();
+        var markers = new List<Border>();
         var pane = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Top };
         var pages = new List<StackPanel>();
         bool manual = false, forgetKey = false, changed = false;
@@ -97,25 +107,63 @@ public sealed partial class WorkspaceHost
 
         void SyncHeader()
         {
-            string state = !Data.AgentEnabled ? "未启用" : model == null ? "未配置模型" : $"已开启 · {model.ModelId}";
-            if (model != null && Uri.TryCreate(model.BaseUrl, UriKind.Absolute, out var uri)) state += $" · {uri.Authority}";
-            badge.Text = "●  " + state;
+            string state = !Data.AgentEnabled ? "未开启 · 开启后，主页顶部会出现「Living」入口" :
+                model == null ? "已开启 · 模型服务还没有配置完整" : $"已开启 · {model.ModelId}";
+            if (Data.AgentEnabled && model != null && Uri.TryCreate(model.BaseUrl, UriKind.Absolute, out var uri))
+                state += $" · {uri.Authority}";
+            if (badge.Text != state)
+            {
+                badge.Text = state;
+                ToolTip.SetTip(badge, state);
+                statusDot.Bind(Border.BackgroundProperty,
+                    new DynamicResourceExtension(!Data.AgentEnabled ? "Muted" : model == null ? "WarningInk" : "Action"));
+            }
+            avatar.IsVisible = Data.AgentPersona;
+            glyph.IsVisible = !Data.AgentPersona;
+            bool[] sections = [
+                (provider.SelectedIndex == 1) != Data.Anthropic || (address.Text ?? "").Trim().TrimEnd('/') != Data.Endpoint ||
+                    (name.Text ?? "").Trim() != Data.Model || !string.IsNullOrWhiteSpace(credential.Text) ||
+                    forgetKey && model?.ApiKey.Length > 0,
+                effort.SelectedIndex != Data.AgentEffort || context.Text != Data.AgentContext.ToString() ||
+                    persona.IsChecked != Data.AgentPersona || (instructions.Text ?? "").Trim() != Data.AgentInstructions,
+                allowFiles.IsChecked != Data.AgentFiles || allowImages.IsChecked != Data.AgentImages ||
+                    allowInspection.IsChecked != Data.AgentInspectionEnabled,
+                allowSkills.IsChecked != Data.AgentSkills, false
+            ];
+            changed = sections.Any(dirty => dirty);
+            for (int i = 0; i < markers.Count; i++) markers[i].IsVisible = sections[i];
             save.IsEnabled = changed && !saving;
             status.Text = changed ? "有未保存的更改" : "所有更改都已保存";
+            status.Classes.Set("muted", !changed);
         }
 
         void Dirty()
         {
             if (ct.IsCancellationRequested) return;
-            changed = true;
             SyncHeader();
         }
 
         int drawnSelection = -1;
+        var officialLogo = new Border { Width = 25, Height = 25 };
+        var officialLabel = SingleLine("", 11);
+        officialLabel.Classes.Add("muted");
+        var arrowTurn = new RotateTransform();
+        var arrowMotion = new Motion(official, 0, .26, .94, v => arrowTurn.Angle = v * 180);
+        bool presetsOpen = false;
+        Service? shown = null;
         void DrawTiles()
         {
-            if (drawnSelection == selected) return;
+            var current = selected == 0 ? Services.FirstOrDefault(s => s.Url == address.Text &&
+                s.Anthropic == (provider.SelectedIndex == 1)) : null;
+            if (drawnSelection == selected && shown == current) return;
             drawnSelection = selected;
+            shown = current;
+            officialLogo.Child = current == null
+                ? AgentIcon("M4,4H10V10H4Z M14,4H20V10H14Z M4,14H10V20H4Z M14,14H20V20H14Z", 19)
+                : LivingBrands.Icon(current.Icon, 25);
+            officialLabel.Text = current?.Label ?? "12 家官方预设";
+            foreach (var tile in official.Children.OfType<Button>())
+                tile.Classes.Set("activeSegment", ReferenceEquals(tile.Tag, current) && current != null);
             for (int i = 0; i < tiles.Count; i++)
             {
                 var b = tiles[i];
@@ -157,8 +205,16 @@ public sealed partial class WorkspaceHost
         }
         void ApplyService(int index, Service? service = null)
         {
-            if (index == 0 && service == null) { official.IsVisible = !official.IsVisible; return; }
-            official.IsVisible = false;
+            if (index == 0 && service == null)
+            {
+                presetsOpen = !presetsOpen;
+                Reveal(official, presetsOpen);
+                arrowMotion.To(presetsOpen ? 1 : 0, !Data.Motion || Data.VisualMode == 2);
+                return;
+            }
+            presetsOpen = false;
+            Reveal(official, false);
+            arrowMotion.To(0, !Data.Motion || Data.VisualMode == 2);
             if (index == 2 && selected == 2) { address.Focus(); return; }
             selected = index;
             manual = true;
@@ -176,13 +232,14 @@ public sealed partial class WorkspaceHost
             b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             b.Height = 57; b.Padding = new(10, 5);
             var line = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 9, VerticalAlignment = VerticalAlignment.Center };
-            var caption = Stack(SingleLine(title, 12.5, true), SingleLine(detail, 11));
+            var caption = Stack(SingleLine(title, 12.5, true), index == 0 ? officialLabel : SingleLine(detail, 11));
             caption.Spacing = 2;
             Grid.SetColumn(caption, 1);
             line.Children.Add(mark); line.Children.Add(caption);
             if (index == 0)
             {
                 var arrow = AgentIcon("M1 2L6 7L11 2", 11);
+                arrow.RenderTransform = arrowTurn;
                 Grid.SetColumn(arrow, 2); line.Children.Add(arrow);
             }
             b.Content = line;
@@ -190,22 +247,26 @@ public sealed partial class WorkspaceHost
             connections.Children.Add(b);
             tiles.Add(b);
         }
-        Tile(0, AgentIcon("M4,4H10V10H4Z M14,4H20V10H14Z M4,14H10V20H4Z M14,14H20V20H14Z", 19), "选择官方服务", "12 家官方预设");
+        Tile(0, officialLogo, "选择官方服务", "");
         Tile(1, LivingBrands.Icon("Local", 25), "本地部署", "Ollama / LM Studio");
         Tile(2, AgentIcon(Icon(Route.Sync), 22), "自定义", "其他兼容接口或中转");
-        DrawTiles();
         for (int i = 0; i < Services.Length; i++)
         {
             var service = Services[i];
             var b = Btn(service.Label, () => ApplyService(0, service));
+            b.Tag = service;
+            b.Classes.Add("segment");
             b.Content = Row(LivingBrands.Icon(service.Icon, 18), SingleLine(service.Label, 12));
             b.HorizontalAlignment = HorizontalAlignment.Stretch;
+            b.CornerRadius = new(8);
+            b.Height = 34;
             b.Padding = new(4);
             ToolTip.SetTip(b, service.Note + "  ·  " + service.Url);
             if (i % 3 == 0) official.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             Grid.SetColumn(b, i % 3); Grid.SetRow(b, i / 3);
             official.Children.Add(b);
         }
+        DrawTiles();
         var fetch = AsyncBtn("获取模型", async () =>
         {
             string url = Url();
@@ -242,17 +303,34 @@ public sealed partial class WorkspaceHost
             Setting("图片附件", "允许添加 PNG、JPEG 和 WebP 图片。模型需支持图像输入。", allowImages),
             Setting("本地检查", "从对话加号选择报错、模组或目录。先在本地预览，手动加入草稿才会成为附件。", allowInspection))));
         var count = Hint("正在读取…");
+        var skillRows = Stack();
+        skillRows.Spacing = 0;
+        int skillRevision = 0;
         async Task RefreshSkills()
         {
-            var ct = Token;
+            int revision = ++skillRevision;
+            skillRows.Children.Clear();
+            skillRows.IsVisible = false;
+            if (allowSkills.IsChecked != true) { count.Text = "技能已关闭"; return; }
+            count.Text = "正在读取…";
             try
             {
                 var list = await FindSkills(ct);
-                if (!ct.IsCancellationRequested)
-                    count.Text = $"内置 {list.Count(s => s.IsBuiltIn)} 个，自定义 {list.Count(s => !s.IsBuiltIn)} 个";
+                if (ct.IsCancellationRequested || revision != skillRevision) return;
+                count.Text = $"内置 {list.Count(s => s.IsBuiltIn)} 个，自定义 {list.Count(s => !s.IsBuiltIn)} 个";
+                foreach (var skill in list.OrderBy(s => !s.IsBuiltIn).ThenBy(s => s.Name, StringComparer.CurrentCulture))
+                {
+                    var row = Pair(Caption(skill.Name, skill.Description), Chip(skill.IsBuiltIn ? "内置" : "自定义", 12, !skill.IsBuiltIn));
+                    row.Margin = new(0, 10);
+                    if (skillRows.Children.Count > 0) skillRows.Children.Add(Divider());
+                    skillRows.Children.Add(row);
+                }
+                skillRows.IsVisible = list.Count > 0;
             }
-            catch (Exception e) when (!ct.IsCancellationRequested) { count.Text = "读取技能失败 · " + e.Message; }
-            catch (OperationCanceledException) { }
+            catch (Exception e)
+            {
+                if (!ct.IsCancellationRequested && revision == skillRevision) count.Text = "读取技能失败 · " + e.Message;
+            }
         }
         var browseSkills = Btn("打开文件夹", () => {
             PclAgentSkillsCatalog.EnsureUserSkillsDirectory(SkillDirectory);
@@ -260,9 +338,10 @@ public sealed partial class WorkspaceHost
         });
         var skills = SectionBox("技能（Skills）",
             Setting("启用技能", "在对话加号中选择内置指南或自定义 SKILL.md，只读取说明，不运行脚本。", allowSkills),
-            Pair(Stack(Text("已发现的技能"), count), Row(AsyncBtn("刷新", RefreshSkills), browseSkills)),
+            Lines(0, Pair(Stack(Text("已发现的技能"), count), Row(AsyncBtn("刷新", RefreshSkills), browseSkills)), skillRows),
             Hint("把含 SKILL.md 的文件夹放进技能目录，文件夹名需与技能名称相同。"));
-        skills.Loaded += (_, _) => { if (allowSkills.IsChecked == true) _ = RefreshSkills(); else count.Text = "技能已关闭"; };
+        skills.Loaded += (_, _) => { if (skillRevision == 0) _ = RefreshSkills(); };
+        allowSkills.IsCheckedChanged += (_, _) => { if (agentTab == 3) _ = RefreshSkills(); else skillRevision = 0; };
         pages.Add(Stack(skills,
             SectionBox("MCP 服务器（高级）", Caption("外部工具", "此版本未接入 MCP 服务。"))));
         var paths = new List<Control>();
@@ -278,6 +357,8 @@ public sealed partial class WorkspaceHost
         void SelectTab(int index)
         {
             if (pane.Children.Count != 0 && index == agentTab) return;
+            bool opening = pane.Children.Count == 0;
+            double direction = index > agentTab ? 1 : -1;
             agentTab = index;
             pane.Children.Clear();
             pane.Children.Add(pages[index]);
@@ -285,15 +366,28 @@ public sealed partial class WorkspaceHost
                 tabButtons[i].Classes.Set("activeSegment", i == index);
             viewer.Offset = default;
             var pose = new Pose(pages[index]);
-            var motion = new Motion(pages[index], 0, .32, .93, t => pose.Apply(t, (1 - t) * 16));
+            var motion = new Motion(pages[index], 0, .32, .93, t =>
+            {
+                pose.Offset.X = direction * 24 * (1 - Motion.Unit(t));
+                pose.Apply(t, 0);
+            });
             motion.To(0, true);
-            motion.To(1, !Data.Motion);
+            motion.To(1, opening || !Data.Motion || Data.VisualMode == 2);
         }
         foreach (string title in new[] { "模型", "对话", "工具", "扩展", "文件夹" })
         {
             int i = tabButtons.Count;
             var b = Btn(title, () => SelectTab(i));
             b.Classes.Clear(); b.Classes.Add("segment");
+            var dot = new Border { Width = 5, Height = 5, CornerRadius = new(3), IsVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new(0, 2, 0, 0) };
+            dot.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Action"));
+            markers.Add(dot);
+            var tabTitle = SingleLine(title, 13);
+            tabTitle.HorizontalAlignment = HorizontalAlignment.Center;
+            b.Content = new Grid { MinWidth = 42, Children = { tabTitle, dot } };
+            Avalonia.Automation.AutomationProperties.SetName(b, title);
             Grid.SetColumn(b, i);
             tabs.Children.Add(b); tabButtons.Add(b);
         }
@@ -370,21 +464,22 @@ public sealed partial class WorkspaceHost
             Dirty();
         });
         reset.Bind(Button.ForegroundProperty, new DynamicResourceExtension("WarningInk"));
-        var avatar = Persona("Avatar", 44);
-        avatar.Width = 44;
-        avatar.Clip = new EllipseGeometry(new Rect(0, 0, 44, 44));
-        var label = Stack(Text("LivingAgent", 20, true), badge);
-        label.Spacing = 2;
+        var label = Stack(Text("LivingAgent", 20, true), Leading(statusDot, badge, 7));
+        label.Spacing = 4;
         var column = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 14 };
-        column.Children.Add(avatar); Grid.SetColumn(label, 1); column.Children.Add(label);
-        var header = new GlassPanel { Child = Pair(column, Row(Text("启用", 13), enabled)), Padding = new(18, 15) };
+        column.Children.Add(identity); Grid.SetColumn(label, 1); column.Children.Add(label);
+        var header = new GlassPanel { Child = Pair(column, Row(Text("启用", 13), enabled)), Padding = new(16, 14, 18, 14), CornerRadius = new(14) };
         var segments = new GlassPanel { Child = tabs, CornerRadius = new(18), Padding = new(4),
             HorizontalAlignment = HorizontalAlignment.Left };
         var top = Stack(header, Pair(segments, clear));
         top.Spacing = 14;
-        top.Margin = new(0, 5, 0, 8);
-        var footer = new GlassPanel { Child = Pair(status, Row(reset, save)), Padding = new(10, 9), Margin = new(0, 10, 0, 8) };
-        save.MinWidth = 88;
+        top.Margin = new(0, 10, 0, 8);
+        var footer = new GlassPanel { Child = Pair(status, Row(reset, save)), Padding = new(16, 9, 10, 9), Margin = new(0, 4, 0, 12) };
+        reset.MinWidth = save.MinWidth = 88;
+        var clearLabel = clear.Content;
+        var clearIcon = AgentIcon(Filled(PCLCS.LegacyBaseIcons.IconButtonDelete), 14);
+        ToolTip.SetTip(clear, "清除全部对话");
+        Avalonia.Automation.AutomationProperties.SetName(clear, "清除全部对话");
         documentHost.RowDefinitions = new("Auto,*,Auto");
         Grid.SetRow(viewer, 1); Grid.SetRow(footer, 2);
         documentHost.Children.Add(top); documentHost.Children.Add(footer);
@@ -392,8 +487,9 @@ public sealed partial class WorkspaceHost
         documentHost.SizeChanged += (_, _) =>
         {
             double w = documentHost.Bounds.Width;
-            tabs.Width = Math.Clamp(w - (w < 460 ? 24 : 136), 224, 380);
-            clear.IsVisible = w >= 460;
+            tabs.Width = Math.Clamp(w - (w < 460 ? 60 : 136), 210, 380);
+            clear.Content = w < 460 ? clearIcon : clearLabel;
+            clear.Padding = w < 460 ? new Thickness(8, 0) : new Thickness(12, 4);
             status.IsVisible = w >= 370;
             connections.ColumnDefinitions = new(w < 496 ? "*" : "*,*,*");
             connections.RowDefinitions = new(w < 496 ? "Auto,Auto,Auto" : "Auto");

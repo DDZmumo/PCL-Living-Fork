@@ -28,12 +28,12 @@ public sealed partial class WorkspaceHost
             Setting("自动备份存档", "启动前分别备份当前游戏目录下的世界。实例可以单独设置。备份可能占用较多时间与空间。",
                 Toggle("自动备份存档", Data.BackupWorlds, enabled => Data.BackupWorlds = enabled)),
             Setting("存档备份保留策略", "成功备份后才清理同一世界的旧自动备份，手动备份不计入。",
-                Choice(modes, Data.KeepAllWorlds ? 0 : 1, i => { Data.KeepAllWorlds = i == 0; worlds.IsVisible = i == 1; })),
+                Choice(modes, Data.KeepAllWorlds ? 0 : 1, i => { Data.KeepAllWorlds = i == 0; Reveal(worlds, i == 1); })),
             worlds,
             Setting("自动创建还原点", "在游戏启动前保存模组、资源和配置。实例可以单独设置。",
                 Toggle("自动创建还原点", Data.CaptureHistory, enabled => Data.CaptureHistory = enabled)),
             Setting("还原点保留策略", "只限制自动还原点的数量，手动还原点不计入。",
-                Choice(modes, Data.PruneHistory ? 1 : 0, i => points.IsVisible = Data.PruneHistory = i == 1)),
+                Choice(modes, Data.PruneHistory ? 1 : 0, i => { Data.PruneHistory = i == 1; Reveal(points, Data.PruneHistory); })),
             points,
             Setting("存储位置", DesktopPaths.Data,
                 Row(Btn("存档备份", () => Open(Path.Combine(DesktopPaths.Data, "backups"))),
@@ -52,6 +52,7 @@ public sealed partial class WorkspaceHost
     {
         var workers = new Slider { Minimum = 1, Maximum = 12, TickFrequency = 1, IsSnapToTickEnabled = true, Value = Data.Parallelism };
         var count = Text(Data.Parallelism.ToString());
+        SettingDragHint(workers, () => $"{workers.Value:0}");
         Avalonia.Automation.AutomationProperties.SetName(workers, "最大线程数");
         workers.ValueChanged += (_, _) => { Data.Parallelism = (int)workers.Value; count.Text = Data.Parallelism.ToString(); };
         workers.PointerCaptureLost += (_, _) => vm.Save();

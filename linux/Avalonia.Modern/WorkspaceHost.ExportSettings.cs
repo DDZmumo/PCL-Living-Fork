@@ -3,8 +3,10 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using PCLLF.Desktop.Backend;
 
 namespace PCLLF.Modern;
@@ -21,6 +23,29 @@ public sealed partial class WorkspaceHost
         arrow.Width = arrow.Height = 26;
         arrow.VerticalAlignment = VerticalAlignment.Center;
         return arrow;
+    }
+
+    // GlassPresentationExpander keeps the badge stationary. The glyph alone turns
+    // and can reverse without waiting for the body reveal or restarting at zero.
+    private Motion ExportChevron(Button header, Border arrow)
+    {
+        var rotation = new RotateTransform();
+        var glyph = arrow.Child!;
+        glyph.RenderTransform = rotation;
+        var track = Surface(new Border(), "Picked", 13, false);
+        track.Opacity = .55;
+        arrow.Child = null;
+        arrow.Background = Brushes.Transparent;
+        arrow.Child = new Grid { Children = { track, glyph } };
+        var hover = new Motion(header, .55, .16, 1, t => track.Opacity = Motion.Unit(t));
+        header.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != Button.IsPressedProperty && e.Property != InputElement.IsPointerOverProperty &&
+                e.Property != InputElement.IsKeyboardFocusWithinProperty) return;
+            hover.To(header.IsPressed ? .75 : header.IsPointerOver || header.IsKeyboardFocusWithin ? 1 : .55,
+                !Data.Motion || Data.VisualMode == 2 || !header.IsEffectivelyVisible);
+        };
+        return new Motion(header, 0, .33, .81, t => rotation.Angle = t * 90);
     }
 
     // Only standalone packages can be imported by this runtime. Keep the two other
@@ -56,11 +81,12 @@ public sealed partial class WorkspaceHost
         var include = new CheckBox { Content = Text("打包资源文件，以避免在导入时下载"), IsChecked = true };
         var warn = Hint("请确认模组和资源允许分发，未经许可请勿公开发布。");
         warn.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("WarningInk"));
+        bool advancedOpen = false, guideOpen = false;
         void Reflect()
         {
             bool local = hosted.IsChecked != true;
             include.IsChecked = local;
-            warn.IsVisible = local;
+            Reveal(warn, local, !advancedOpen);
             detail.Text = local ? "已选择直接打包资源文件，请先确认分发权限。"
                 : "仅发送资源归档的 SHA-512 校验值，未匹配时停止导出。文件夹和设置仍会打包。";
         }
@@ -81,8 +107,8 @@ public sealed partial class WorkspaceHost
         guide.IsVisible = false;
         var showGuide = Btn("整合包制作指南", () =>
         {
-            guide.IsVisible = !guide.IsVisible;
-            if (guide.IsVisible) InformationRise(guide, 0);
+            guideOpen = !guideOpen;
+            Reveal(guide, guideOpen);
         });
         var commands = new WrapPanel();
         foreach (var button in new[] { read, save, showGuide })
@@ -92,9 +118,43 @@ public sealed partial class WorkspaceHost
         }
         var policy = Hint((game.Isolated ? "" : "共用游戏目录可能包含其他实例的资源。") +
             $"已过滤 {excluded} 项。账号文件、检测到凭据的配置及链接不会加入列表。个人内容默认关闭，分享前请复核第三方内容。");
-        var advanced = Disclosure("高级选项", () => Lines(9, Divider(), isolation, warn, include,
-            Pair(Text("文件格式"), format), Pair(Text("压缩方式"), compression), summary, policy, config, commands, guide));
-        advanced.Margin = new Thickness(0, 5, 0, 0);
-        return Lines(0, choices, standalone, Divider(), advanced, result);
+        var rule = Divider();
+        rule.Margin = new Thickness(0, 8, 0, 0);
+        var advanced = Lines(9, rule, isolation, warn, include, Pair(Text("文件格式"), format),
+            Pair(Text("压缩方式"), compression), summary, policy, config, commands, guide);
+        advanced.VerticalAlignment = VerticalAlignment.Top;
+        advanced.IsVisible = false;
+        var arrow = ExportArrow();
+        var header = new Button
+        {
+            Classes = { "row" }, MinHeight = 36, Padding = new Thickness(0, 4),
+            Margin = new Thickness(0, 5, 0, 0), Content = Pair(Text("高级选项", 14, true), arrow)
+        };
+        AutomationProperties.SetName(header, "高级选项");
+        var turn = ExportChevron(header, arrow);
+        void Expand(bool open)
+        {
+            if (open == advancedOpen) return;
+            bool entering = open && !advanced.IsVisible;
+            advancedOpen = open;
+            if (!open && advanced.IsKeyboardFocusWithin) header.Focus();
+            turn.To(open ? 1 : 0, !Data.Motion || Data.VisualMode == 2);
+            Reveal(advanced, open);
+            if (entering) Cascade(advanced.Children.Skip(1).Where(child => child.IsVisible && child != warn && child != guide));
+        }
+        header.Click += (_, _) => Expand(!advancedOpen);
+        header.KeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Left or Key.Right)) return;
+            Expand(e.Key == Key.Right);
+            e.Handled = true;
+        };
+        advanced.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || !advancedOpen || format.IsDropDownOpen || compression.IsDropDownOpen) return;
+            Expand(false);
+            e.Handled = true;
+        };
+        return Lines(0, choices, standalone, Divider(), header, advanced, result);
     }
 }

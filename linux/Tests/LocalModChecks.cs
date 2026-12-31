@@ -77,20 +77,24 @@ public sealed class LocalModChecks : IDisposable
     }
 
     [Fact]
-    public void LockFollowsStatusChangesAndBlocksRemovalUntilUnlocked()
+    public async Task LockFollowsStatusChangesAndBlocksRemovalUntilUnlocked()
     {
+        var desktop = new TestResourceTrash(game.Root);
         string[] paths = [Jar("first.jar"), Jar("second.jar")];
         LocalMods.Lock(game, paths, true, default);
         Assert.All(paths, path => Assert.True(ResourceUpdateLocks.IsLocked(path)));
         LocalMods.SetEnabled(game, paths, false, default);
         string[] disabled = paths.Select(path => path + ".disabled").ToArray();
         Assert.All(disabled, path => Assert.True(LocalMods.IsLocked(game, path)));
-        Assert.ThrowsAny<IOException>(() => LocalMods.MoveToTrash(game, disabled, false, default));
+        await Assert.ThrowsAnyAsync<IOException>(() => LocalMods.DeleteAsync(game, disabled, default, desktop.Move));
+        Assert.Empty(desktop.Moves);
         LocalMods.SetEnabled(game, disabled, true, default);
         LocalMods.Lock(game, paths, false, default);
-        LocalMods.MoveToTrash(game, paths, false, default);
+        await LocalMods.DeleteAsync(game, paths, default, desktop.Move);
         Assert.Empty(LocalMods.List(game));
-        LocalMods.MoveToTrash(game, paths, true, default);
+        Assert.Equal(2, desktop.Moves.Count);
+        Assert.False(Directory.Exists(Path.Combine(Mods, ".pcllf-trash")));
+        desktop.Restore();
         Assert.All(paths, path => Assert.False(LocalMods.IsLocked(game, path)));
     }
 
@@ -123,28 +127,62 @@ public sealed class LocalModChecks : IDisposable
     }
 
     [Fact]
-    public void RejectsForeignFilesAndHonorsCancellation()
+    public async Task RejectsForeignFilesAndHonorsCancellation()
     {
+        var desktop = new TestResourceTrash(game.Root);
         string path = Jar("test.jar");
         string other = Path.Combine(game.Root, "other.jar");
         File.Copy(path, other);
         Assert.ThrowsAny<IOException>(() => LocalMods.Validate(game, other));
         Assert.ThrowsAny<IOException>(() => LocalMods.SetEnabled(game, [path, other], false, default));
         Assert.ThrowsAny<IOException>(() => LocalMods.Lock(game, [other], true, default));
-        Assert.ThrowsAny<IOException>(() => LocalMods.MoveToTrash(game, [other], false, default));
+        await Assert.ThrowsAnyAsync<IOException>(() => LocalMods.DeleteAsync(game, [path, other], default, desktop.Move));
         var stop = new CancellationToken(true);
         Assert.ThrowsAny<OperationCanceledException>(() => LocalMods.ReadInfo(game, path, stop));
         Assert.ThrowsAny<OperationCanceledException>(() => LocalMods.Install(game, [other], stop));
         Assert.ThrowsAny<OperationCanceledException>(() => LocalMods.SetEnabled(game, [path], false, stop));
         Assert.ThrowsAny<OperationCanceledException>(() => LocalMods.Lock(game, [path], true, stop));
-        Assert.ThrowsAny<OperationCanceledException>(() => LocalMods.MoveToTrash(game, [path], false, stop));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => LocalMods.DeleteAsync(game, [path], stop, desktop.Move));
+        Assert.Empty(desktop.Moves);
         Assert.False(LocalMods.IsLocked(game, path));
         Assert.True(File.Exists(other));
         Assert.Equal(path, Assert.Single(LocalMods.List(game)));
     }
 
     [Fact]
-    public void LinksAreSkippedAndCannotRedirectRemovalOrPreferences()
+    public async Task RemainingModsAreRecheckedAfterTheDesktopPrompt()
+    {
+        string first = Jar("first.jar"), second = Jar("second.jar");
+        var desktop = new TestResourceTrash(game.Root);
+        int calls = 0;
+        await Assert.ThrowsAnyAsync<IOException>(() => LocalMods.DeleteAsync(game, [first, second], default, async (path, ct) =>
+        {
+            calls++;
+            await desktop.Move(path, ct);
+            File.WriteAllText(second, "replacement");
+        }));
+        Assert.Equal(1, calls);
+        Assert.Equal(first, Assert.Single(desktop.Moves).Original);
+        Assert.Equal("replacement", File.ReadAllText(second));
+    }
+
+    [Fact]
+    public async Task FailedDesktopRemovalKeepsUnprocessedMods()
+    {
+        string first = Jar("first.jar"), second = Jar("second.jar"), third = Jar("third.jar");
+        var desktop = new TestResourceTrash(game.Root);
+        var problem = await Assert.ThrowsAsync<IOException>(() => LocalMods.DeleteAsync(game, [first, second, third], default,
+            (path, ct) => path == second ? throw new IOException("unavailable") : desktop.Move(path, ct)));
+        Assert.Contains("前 1 项", problem.Message);
+        Assert.Contains("second.jar", problem.Message);
+        Assert.True(File.Exists(second));
+        Assert.True(File.Exists(third));
+        Assert.Equal(first, Assert.Single(desktop.Moves).Original);
+        Assert.False(Directory.Exists(Path.Combine(Mods, ".pcllf-trash")));
+    }
+
+    [Fact]
+    public async Task LinksAreSkippedAndCannotRedirectRemovalOrPreferences()
     {
         if (OperatingSystem.IsWindows()) return; // Windows runner accounts may lack link creation privileges.
         string path = Jar("test.jar");
@@ -152,8 +190,11 @@ public sealed class LocalModChecks : IDisposable
         File.CreateSymbolicLink(alias, path);
         Assert.Equal(path, Assert.Single(LocalMods.List(game)));
         Assert.ThrowsAny<IOException>(() => LocalMods.Validate(game, alias));
-        Directory.CreateSymbolicLink(Path.Combine(Mods, ".pcllf-trash"), game.Root);
-        Assert.ThrowsAny<IOException>(() => LocalMods.MoveToTrash(game, [path], false, default));
+        var desktop = new TestResourceTrash(game.Root);
+        var legacy = Directory.CreateSymbolicLink(Path.Combine(Mods, ".pcllf-trash"), game.Root);
+        await Assert.ThrowsAnyAsync<IOException>(() => LocalMods.DeleteAsync(game, [alias], default, desktop.Move));
+        Assert.Empty(desktop.Moves);
+        Assert.Equal(game.Root, legacy.LinkTarget);
         Directory.CreateSymbolicLink(Path.Combine(game.Data, "PCL"), game.Root);
         Assert.ThrowsAny<IOException>(() => LocalMods.Lock(game, [path], true, default));
         Assert.False(File.Exists(Path.Combine(game.Root, "ResourceUpdateLocks.json")));

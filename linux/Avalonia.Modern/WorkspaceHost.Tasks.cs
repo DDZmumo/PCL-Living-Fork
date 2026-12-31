@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 
@@ -14,20 +15,29 @@ public sealed partial class WorkspaceHost
 {
     private sealed class TaskMeter
     {
-        internal readonly ProgressBar Bar = new() { Height = 4, Minimum = 0, Maximum = 1 };
+        internal readonly Grid Bar = new() { Height = 4, ClipToBounds = true };
+        private readonly ProgressBar busyBar = new() { Height = 4, IsVisible = false };
         private readonly Motion slide;
         private double? last;
 
         public TaskMeter(string label)
         {
             AutomationProperties.SetName(Bar, label);
-            slide = new Motion(Bar, 0, .4, 1, value => Bar.Value = Motion.Unit(value));
+            var scale = new ScaleTransform(0, 1);
+            var track = new Border { CornerRadius = new(2) };
+            track.Bind(Border.BackgroundProperty, new DynamicResourceExtension("GlassTrack"));
+            var fill = new Border { CornerRadius = new(2), RenderTransform = scale, RenderTransformOrigin = new(0, .5, RelativeUnit.Relative) };
+            fill.Bind(Border.BackgroundProperty, new DynamicResourceExtension("GlassAccent"));
+            Bar.Children.AddRange([track, fill, busyBar]);
+            slide = new Motion(Bar, 0, .4, 1, value => scale.ScaleX = Motion.Unit(value));
+            Bar.DetachedFromVisualTree += (_, _) => busyBar.IsIndeterminate = false;
         }
 
         public void Update(double? progress, bool animate, bool busy)
         {
-            Bar.IsIndeterminate = animate && progress == null && busy;
-            if (last == progress) return;
+            bool indeterminate = animate && progress == null && busy;
+            if (busyBar.IsVisible != indeterminate) busyBar.IsVisible = busyBar.IsIndeterminate = indeterminate;
+            if (last == progress || last is double prior && progress is double next && Math.Abs(prior - next) < .0005 && next != 1) return;
             slide.To(progress ?? 0, !animate || last == null || progress == null);
             last = progress;
         }
@@ -37,7 +47,7 @@ public sealed partial class WorkspaceHost
     {
         var model = vm;
         var jobs = model.JobQueue;
-        var total = SingleLine("—", 26, true);
+        var total = SingleLine("—", 28, true);
         var meter = new TaskMeter("总进度");
         var head = Stack(Hint("总进度"), total, meter.Bar);
         head.Spacing = 5;
@@ -47,12 +57,13 @@ public sealed partial class WorkspaceHost
 
         TextBlock Tile(string name, string tip)
         {
-            var value = SingleLine("—", 17, true);
+            var value = SingleLine("—", 20, true);
             var labels = Stack(Hint(name), value);
             labels.Spacing = 1;
             var tile = Surface(labels, "Picked", 10, false);
-            tile.Padding = new Thickness(10, 7);
-            tile.Margin = new Thickness(0, 0, 0, 6);
+            tile.Padding = new Thickness(12, 6);
+            tile.MinHeight = 52;
+            tile.Margin = new Thickness(0, 0, 0, 8);
             ToolTip.SetTip(tile, tip);
             tabs.Children.Add(tile);
             return value;
@@ -69,7 +80,7 @@ public sealed partial class WorkspaceHost
         {
             var item = jobs.Current;
             var progress = jobs.Overall;
-            total.Text = progress is { } value ? $"{value * 100:0.##} %" : "—";
+            total.Text = progress is { } value ? value >= 1 ? "100 %" : $"{value * 100:F2} %" : "—";
             meter.Update(progress, Data.Motion, item != null);
             files.Text = item?.Latest?.RemainingFiles?.ToString() ?? "—";
             if (sampled != item)
@@ -115,8 +126,12 @@ public sealed partial class WorkspaceHost
     {
         var model = vm;
         var jobs = model.JobQueue;
-        var empty = Card(Pair(Hint("当前没有进行中的任务"), Nav("前往下载", Route.Install)));
+        var empty = Stack(Hint("当前没有进行中的任务"), Nav("前往下载", Route.Install));
+        empty.HorizontalAlignment = HorizontalAlignment.Center;
+        empty.Children[1].HorizontalAlignment = HorizontalAlignment.Center;
+        empty.Margin = new(0, 24, 0, 12);
         var running = Stack();
+        running.Spacing = 12;
         var history = Stack();
         var historyLabel = Text("历史记录", 15, true);
         var header = Pair(historyLabel, Btn("清空记录", jobs.ClearHistory));
@@ -127,10 +142,13 @@ public sealed partial class WorkspaceHost
         var active = new Dictionary<DesktopJobItem, (Control Card, Action Update)>();
         var finished = new Dictionary<DesktopJobItem, (Control Card, bool Retry)>();
         bool opened = false;
+        var emptyEntrance = new StatusEntrance(empty);
         void RefreshCards()
         {
+            bool hadActive = running.IsVisible;
             empty.IsVisible = jobs.Pending.Count == 0;
             running.IsVisible = !empty.IsVisible;
+            if (opened && hadActive && empty.IsVisible) emptyEntrance.Play(Data.Motion, empty);
             previous.IsVisible = jobs.History.Count != 0;
             historyLabel.Text = $"{LauncherText.Get("历史记录")}  ·  {jobs.History.Count}";
             foreach (var item in active.Keys.Where(item => item.Ended.HasValue).ToArray())
@@ -144,12 +162,7 @@ public sealed partial class WorkspaceHost
                 {
                     active[item] = view = ActiveTask(item, jobs);
                     running.Children.Add(view.Card);
-                    if (opened && Data.Motion)
-                    {
-                        var pose = new Pose(view.Card);
-                        pose.Apply(0, 12);
-                        new Motion(view.Card, 0, .36, .92, t => pose.Apply(t, (1 - t) * 12)).To(1);
-                    }
+                    if (opened) new StatusEntrance(view.Card).Play(Data.Motion, view.Card);
                 }
                 view.Update();
             }
@@ -166,6 +179,7 @@ public sealed partial class WorkspaceHost
                 var card = CompletedTask(item);
                 finished[item] = (card, item.CanRetry);
                 history.Children.Insert(i, card);
+                if (opened) new StatusEntrance(card).Play(Data.Motion, card);
             }
             opened = true;
         }
@@ -182,22 +196,46 @@ public sealed partial class WorkspaceHost
         AutomationProperties.SetName(cancel, LauncherText.Format("取消任务：{0}", item.Title));
         var status = Hint("");
         var percent = SingleLine("", 13, true);
-        var detail = SingleLine("", 12);
-        detail.Classes.Add("muted");
+        var detail = SingleLine("", 13, true);
+        var count = SingleLine("", 11.5);
+        count.Classes.Add("muted");
+        var labels = Stack(detail, count);
+        labels.Spacing = 2;
+        var stage = SingleLine("…", 12, true);
+        stage.HorizontalAlignment = HorizontalAlignment.Center;
+        var row = Leading(stage, labels, 4);
+        row.ColumnDefinitions[0].Width = new GridLength(56);
+        row.MinHeight = 26;
         var bar = new TaskMeter(item.Title);
-        var heading = Pair(title, Row(status, percent, cancel));
-        var card = Card(heading, bar.Bar, detail);
+        var heading = Pair(Pair(title, status), Row(percent, cancel));
+        var card = Card(heading, bar.Bar, row);
+        var stateMotion = new StatusEntrance(card);
+        string? lastState = null;
         AutomationProperties.SetName(card, item.Title);
         void Update()
         {
             bool waiting = item.State == DesktopJobState.Waiting;
-            status.Text = LauncherText.Get(waiting ? "等待中" : item.Cancelling ? "取消中" :
+            var state = LauncherText.Get(waiting ? "等待中" : item.Cancelling ? "取消中" :
                 item.State == DesktopJobState.Finishing ? "收尾中" : "进行中");
+            if (state != lastState)
+            {
+                status.Text = state;
+                if (lastState != null) stateMotion.Play(Data.Motion, status, row);
+                lastState = state;
+                ToolTip.SetTip(cancel, item.CanCancel ? "取消本次任务" : "正在等待当前操作结束");
+            }
             percent.Text = !waiting && item.Fraction is { } f ? $"{Math.Floor(f * 100)} %" : "";
             cancel.IsEnabled = item.CanCancel;
-            detail.IsVisible = bar.Bar.IsVisible = !waiting;
-            if (waiting) return;
-            string text = Workbench.DescribeJob(item);
+            stage.Text = waiting ? "•••" : item.Cancelling ? LauncherText.Get("取消中") :
+                item.State == DesktopJobState.Finishing ? "✓" : item.Fraction is { } progress
+                    ? $"{Math.Floor(progress * 100)}%" : LauncherText.Get("进行中");
+            var latest = item.Latest;
+            var text = waiting ? LauncherText.Get("等待前序任务完成") :
+                item.State == DesktopJobState.Running && !item.Cancelling && latest != null
+                    ? latest.Label : Workbench.DescribeJob(item);
+            labels.Opacity = waiting ? .65 : 1;
+            count.IsVisible = !waiting && latest is { CountsFiles: true, Total: > 0 };
+            if (count.IsVisible) count.Text = $"{latest!.Done} / {latest.Total}";
             if (detail.Text != text)
             {
                 detail.Text = text;
@@ -224,7 +262,20 @@ public sealed partial class WorkspaceHost
             DesktopJobState.Canceled => "Muted",
             _ => "Good"
         }));
-        var actions = Row(Hint($"{item.Ended:HH:mm:ss}"), status);
+        var mark = Glyph(item.State switch
+        {
+            DesktopJobState.Failed => "M2,2 L12,12 M12,2 L2,12",
+            DesktopJobState.Canceled => "M1,7 H13",
+            _ => "M1,6 L5,10 14,1"
+        });
+        mark.Width = 12;
+        mark.Height = 11;
+        mark.Margin = default;
+        mark.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, new DynamicResourceExtension(item.State switch
+        {
+            DesktopJobState.Failed => "DangerInk", DesktopJobState.Canceled => "Muted", _ => "Good"
+        }));
+        var actions = Row(Hint($"{item.Ended:HH:mm:ss}"), mark, status);
         if (item.CanRetry)
         {
             var retry = AsyncBtn("重试", () => vm.RetryJob(item));
@@ -234,6 +285,8 @@ public sealed partial class WorkspaceHost
         var heading = Pair(name, actions);
         if (item.Error is not { } error) return Card(heading);
         var message = Text(error, 12);
+        ToolTip.SetTip(message, "单击复制错误详情");
+        message.Tapped += (_, e) => { e.Handled = true; _ = Guard(() => Copy(error)); };
         message.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(
             item.State == DesktopJobState.Failed ? "DangerInk" : "WarningInk"));
         return Card(heading, Pair(message, AsyncBtn("复制", () => Copy(error))));

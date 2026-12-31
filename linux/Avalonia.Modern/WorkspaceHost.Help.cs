@@ -3,6 +3,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -48,14 +49,10 @@ public sealed partial class WorkspaceHost
             if (categories.IsVisible) return;
             var matches = helpCatalog.Find(query);
             var rows = Lines(0);
-            if (matches.Count == 0) rows.Children.Add(Note("无搜索结果"));
-            foreach (var topic in matches)
-            {
-                var row = HelpRow(topic);
-                rows.Children.Add(row);
-                InformationRise(row, (rows.Children.Count - 1) * 40);
-            }
-            results.Children.Add(new GlassPanel { Child = rows, Padding = new Thickness(20) });
+            if (matches.Count == 0) { var empty = Hint("无搜索结果"); empty.FontSize = 14; rows.Children.Add(empty); }
+            foreach (var topic in matches) rows.Children.Add(new Border { Child = HelpRow(topic) });
+            results.Children.Add(new GlassPanel { Child = rows, Padding = new Thickness(20), CornerRadius = new(14) });
+            Cascade(rows.Children);
         }
         if (!InHelpDetail)
         {
@@ -67,7 +64,19 @@ public sealed partial class WorkspaceHost
                 query.Clear();
                 return true;
             };
-            var bar = SearchBar(query, () => { Search(); return Task.CompletedTask; });
+            void ScheduleSearch()
+            {
+                if (token.IsCancellationRequested || scheduled) return;
+                scheduled = true;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    scheduled = false;
+                    if (token.IsCancellationRequested) return;
+                    scroller.Offset = default;
+                    Search();
+                }, DispatcherPriority.Background);
+            }
+            var bar = SearchBar(query, () => { ScheduleSearch(); return Task.CompletedTask; });
             bar.Margin = new Thickness(0, 0, 0, 15);
             host.RowDefinitions = new("Auto,*");
             Grid.SetRow(scroller, 1);
@@ -77,15 +86,7 @@ public sealed partial class WorkspaceHost
                 if (token.IsCancellationRequested) return;
                 if (helpQuery == (query.Text ?? "")) return;
                 helpQuery = query.Text ?? "";
-                if (scheduled) return;
-                scheduled = true;
-                Dispatcher.UIThread.Post(() =>
-                {
-                    scheduled = false;
-                    if (token.IsCancellationRequested) return;
-                    scroller.Offset = default;
-                    Search();
-                }, DispatcherPriority.Background);
+                ScheduleSearch();
             };
         }
         _ = Guard(async () =>
@@ -95,8 +96,12 @@ public sealed partial class WorkspaceHost
                 var catalog = helpCatalog;
                 if (catalog == null)
                 {
-                    var busy = Card(LogBusy("正在加载帮助列表"));
+                    var label = Hint("正在加载帮助列表");
+                    label.FontSize = 13;
+                    label.HorizontalAlignment = HorizontalAlignment.Center;
+                    var busy = Card(ResourceLoader(42), label);
                     busy.HorizontalAlignment = HorizontalAlignment.Center;
+                    busy.Margin = new Thickness(0, 12, 0, 0);
                     content.Children.Add(busy);
                     catalog = await Task.Run(() => InformationCatalog.Load(token), token);
                     if (token.IsCancellationRequested) return;
@@ -114,13 +119,13 @@ public sealed partial class WorkspaceHost
                     foreach (var category in catalog.Categories)
                     {
                         var section = Disclosure(category, () => Lines(0, catalog.Entries
-                                .Where(entry => entry.Categories.Contains(category)).Select(HelpRow).ToArray()),
+                                .Where(entry => entry.Categories.Contains(category)).Select(entry => new Border { Child = HelpRow(entry) }).ToArray()),
                             helpExpanded.Contains(category), expanded =>
                             {
                                 if (expanded) helpExpanded.Add(category);
                                 else helpExpanded.Remove(category);
                             });
-                        categories.Children.Add(new GlassPanel { Child = section, Padding = new Thickness(18, 10) });
+                        categories.Children.Add(new GlassPanel { Child = section, Padding = new Thickness(18, 10), CornerRadius = new(14) });
                     }
                     content.Children.AddRange([categories, results]);
                     Search();
@@ -131,7 +136,8 @@ public sealed partial class WorkspaceHost
                     Dispatcher.UIThread.Post(() => { if (!token.IsCancellationRequested) scroller.Offset = offset; }, DispatcherPriority.Loaded);
                 }
             }
-            catch (Exception e) when (!token.IsCancellationRequested)
+            catch (Exception) when (token.IsCancellationRequested) { }
+            catch (Exception e)
             {
                 content.Children.Clear();
                 content.Children.Add(Card(Note("加载帮助内容失败。" + e.Message), Btn("重试", Refresh)));
@@ -202,49 +208,76 @@ public sealed partial class WorkspaceHost
 
     // Keep the same 36 DIP hit area, 26 DIP badge and deferred body in Help and About.
     private StackPanel Disclosure(string title, Func<Control> create, bool open = false, Action<bool>? changed = null,
-        Control? caption = null, Control? extra = null)
+        Control? caption = null, Control? extra = null, bool deferred = false, bool animate = true)
     {
-        var arrow = Glyph("M7,4 L15,12 7,20");
-        arrow.Width = arrow.Height = 9;
-        arrow.Margin = default;
-        var rotation = new RotateTransform();
+        var token = Token;
+        var arrow = Glyph("M1,1 L5,5 9,1");
+        arrow.Width = 10;
+        arrow.Height = 5.5;
+        arrow.StrokeThickness = 1.6;
+        arrow.HorizontalAlignment = HorizontalAlignment.Center;
+        arrow.Margin = new Thickness(0, 1, 0, 0);
+        var rotation = new RotateTransform(open ? 0 : -90);
         arrow.RenderTransform = rotation;
-        var badge = Surface(arrow, "Picked", 13, false);
-        badge.Width = badge.Height = 26;
-        var clip = new Border { ClipToBounds = true };
+        var fill = Surface(new Border(), "Picked", 13, false);
+        fill.Opacity = .55;
+        var badge = new Grid { Width = 26, Height = 26, Children = { fill, arrow } };
+        var turn = new Motion(arrow, rotation.Angle, .24, .72, value => rotation.Angle = value);
+        var rule = Divider();
+        rule.Margin = new Thickness(0, 8, 0, 8);
+        var panel = new Border();
+        var inner = Lines(0, rule, panel);
+        inner.VerticalAlignment = VerticalAlignment.Top;
+        var clip = new Border { Child = inner, ClipToBounds = true, IsVisible = open, IsHitTestVisible = open };
+        var label = caption ?? Text(title, 14, true);
+        label.Opacity = .92;
         Control Build()
         {
             try { return create(); }
             catch (Exception e) { return Note("无法读取此内容。" + e.Message); }
         }
-        var panel = new Border { Padding = new Thickness(0, 8, 0, 0) };
-        clip.Child = panel;
         if (open) panel.Child = Build();
-        double height = 0;
-        var motion = new Motion(clip, open ? 1 : 0, .34, .87, value =>
+        int revision = 0;
+        void ShowBody(int current)
         {
-            double t = Motion.Unit(value);
-            rotation.Angle = 90 * value;
-            clip.MaxHeight = t == 1 ? double.PositiveInfinity : height * t;
-            clip.Opacity = t;
-            clip.IsVisible = t > 0;
-        });
+            if (token.IsCancellationRequested || current != revision || !open) return;
+            panel.Child ??= Build();
+            Reveal(clip, true, !animate);
+            if (!animate) return;
+            // Authored help cards often wrap their actual rows in another StackPanel.
+            Control? content = panel.Child;
+            while (content is StackPanel { Children.Count: 1 } single) content = single.Children[0];
+            if (content is StackPanel rows && rows.Children.Count > 1)
+                Cascade(rows.Children.Where(row => row is not Border { Child.Height: 1 }));
+        }
         var header = Btn(title, () =>
         {
+            if (token.IsCancellationRequested) return;
+            int current = ++revision;
             open = !open;
             changed?.Invoke(open);
-            panel.Child ??= Build();
-            panel.Measure(new Size(clip.Parent is Control parent ? parent.Bounds.Width : Bounds.Width, double.PositiveInfinity));
-            height = panel.DesiredSize.Height;
-            motion.To(open ? 1 : 0, !Data.Motion);
+            turn.To(open ? 0 : -90, !animate || !Data.Motion || Data.VisualMode == 2);
+            clip.IsHitTestVisible = open;
+            if (!open) Reveal(clip, false, !animate);
+            else if (deferred && panel.Child == null)
+                Dispatcher.UIThread.Post(() => ShowBody(current), DispatcherPriority.Background);
+            else ShowBody(current);
         });
         header.Classes.Clear();
         header.Classes.Add("row");
         header.MinHeight = 36;
         header.Padding = new Thickness(0, 4);
-        header.Content = Pair(caption ?? Text(title, 14, true), extra == null ? badge : Row(extra, badge));
+        header.Cursor = new Cursor(StandardCursorType.Hand);
+        var line = Pair(label, extra == null ? badge : Row(extra, badge));
+        line.ColumnSpacing = 12;
+        header.Content = line;
+        header.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != InputElement.IsPointerOverProperty && e.Property != Button.IsPressedProperty) return;
+            fill.Opacity = header.IsPressed ? .75 : header.IsPointerOver ? 1 : .55;
+            label.Opacity = header.IsPointerOver ? 1 : .92;
+        };
         AutomationProperties.SetName(header, title);
-        motion.To(open ? 1 : 0, true);
         return Lines(0, header, clip);
     }
 }

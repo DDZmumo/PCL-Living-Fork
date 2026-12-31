@@ -6,6 +6,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -26,6 +27,52 @@ public sealed partial class WorkspaceHost
     private const string PlayGlyph = "F1 M6,3 L21,12 6,21 Z";
     private const string PauseGlyph = "F1 M5,3 H10 V21 H5 Z M15,3 H20 V21 H15 Z";
     private const string NoteGlyph = "M8,17 V5 L20,2 V14 M8,17 A3,3 0 1 1 2,17 A3,3 0 0 1 8,17 M20,14 A3,3 0 1 1 14,14 A3,3 0 0 1 20,14";
+    private static readonly string[] MusicModeIcons =
+    [
+        "M3,5 H16 M3,12 H21 M16,7 L21,12 L16,17 M3,19 H12",
+        "M4,7 H7 C11,7 13,17 17,17 H20 M17,14 L20,17 L17,20 M4,17 H7 C8.5,17 9.6,15.6 10.6,14 M13.4,10 C14.4,8.4 15.5,7 17,7 H20 M17,4 L20,7 L17,10",
+        "M3,11 V9 Q3,5 7,5 H19 M16,2 L19,5 L16,8 M21,13 V15 Q21,19 17,19 H5 M8,16 L5,19 L8,22 M10,10 L12,8.5 V15.5"
+    ];
+
+    // GlassMusicCapsule's 40 DIP progress disc. Share the same progress clock
+    // with the compact button and avoid a second timer or per-frame layout.
+    private sealed class MusicRing : Control
+    {
+        private double fraction;
+        private StreamGeometry? arc;
+
+        public MusicRing()
+        {
+            Width = Height = 40;
+            IsHitTestVisible = false;
+            ActualThemeVariantChanged += (_, _) => InvalidateVisual();
+        }
+
+        public void Set(double progress)
+        {
+            if (Math.Abs(fraction - progress) < .0005 && (progress != 0 || fraction == 0)) return;
+            fraction = progress;
+            arc = null;
+            if (progress > .001)
+            {
+                double angle = Math.Min(.9999, progress) * Math.Tau;
+                arc = new StreamGeometry();
+                using var path = arc.Open();
+                path.BeginFigure(new(20, 1.1), false);
+                path.ArcTo(new Point(20 + 18.9 * Math.Sin(angle), 20 - 18.9 * Math.Cos(angle)),
+                    new Size(18.9, 18.9), 0, angle > Math.PI, SweepDirection.Clockwise, true);
+                path.EndFigure(false);
+            }
+            InvalidateVisual();
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            var pen = new Pen(this.FindResource("Ink") as IBrush ?? Brushes.Gray, 2.2, lineCap: PenLineCap.Round);
+            using (context.PushOpacity(.2)) context.DrawEllipse(null, pen, new(20, 20), 18.9, 18.9);
+            if (arc != null) context.DrawGeometry(null, pen, arc);
+        }
+    }
 
     internal void AttachMedia(MainWindow window, Workbench model)
     {
@@ -37,19 +84,43 @@ public sealed partial class WorkspaceHost
         if (!Enum.IsDefined(model.Data.MusicPolicy)) model.Data.MusicPolicy = MusicGamePolicy.Keep;
         var spectrum = new MediaVisualizer(player) { IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Bottom, Height = 118 };
         window.WallpaperStage.Children.Insert(1, spectrum);
-        var title = SingleLine("", 14, true);
-        var time = SingleLine("", 11);
-        var position = new Slider { Minimum = 0, Maximum = 1, Height = 20, MinHeight = 0, SmallChange = .01 };
+        var title = SingleLine("", 13, true);
+        var place = SingleLine("", 11);
+        var time = SingleLine("", 10.5);
+        var length = SingleLine("", 10.5);
+        foreach (var label in new[] { time, length, place }) label.Classes.Add("muted");
+        length.TextAlignment = TextAlignment.Right;
+        var position = new Slider { Minimum = 0, Maximum = 1, Height = 20, MinHeight = 0,
+            SmallChange = .01, LargeChange = .1, IsSnapToTickEnabled = false };
         position.Classes.Add("compact");
         AutomationProperties.SetName(position, "播放进度");
-        bool syncing = false, expanded = false, listing = false, seeking = false;
-        position.AddHandler(PointerPressedEvent, (_, _) => seeking = true, RoutingStrategies.Tunnel, true);
-        position.AddHandler(PointerReleasedEvent, (_, _) => seeking = false, RoutingStrategies.Tunnel, true);
-        position.PointerCaptureLost += (_, _) => seeking = false;
-        position.ValueChanged += (_, _) => { if (!syncing) player.Seek(position.Value); };
+        bool syncing = false, expanded = false, listing = false, seeking = false, homeMinimised = false;
+        string? seekTrack = null;
+        position.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (!e.GetCurrentPoint(position).Properties.IsLeftButtonPressed) return;
+            seeking = true;
+            seekTrack = music.Current;
+        }, RoutingStrategies.Tunnel, true);
+        void CommitSeek()
+        {
+            if (!seeking) return;
+            seeking = false;
+            if (seekTrack == music.Current) player.Seek(position.Value);
+        }
+        position.AddHandler(PointerReleasedEvent, (_, _) => CommitSeek(), RoutingStrategies.Bubble, true);
+        position.PointerCaptureLost += (_, _) => CommitSeek();
+        static string Format(TimeSpan value) => value.TotalHours >= 1
+            ? $"{(int)value.TotalHours}:{value.Minutes:00}:{value.Seconds:00}" : $"{value.Minutes}:{value.Seconds:00}";
+        position.ValueChanged += (_, _) =>
+        {
+            if (syncing) return;
+            if (seeking) time.Text = Format(TimeSpan.FromTicks((long)(player.Duration.Ticks * position.Value)));
+            else player.Seek(position.Value);
+        };
         var tracks = new ListBox
         {
-            MaxHeight = 178, Background = Brushes.Transparent, BorderThickness = default,
+            MaxHeight = 220, Background = Brushes.Transparent, BorderThickness = default,
             ItemTemplate = new FuncDataTemplate<string>((path, _) =>
             {
                 var text = SingleLine(Path.GetFileNameWithoutExtension(path) ?? "", 13);
@@ -62,8 +133,25 @@ public sealed partial class WorkspaceHost
             if (syncing || tracks.SelectedItem is not string track) return;
             PlayTrack(music.Select(track));
         };
-        var list = Stack(Pair(Text("播放列表", 15, true), AsyncBtn("添加音乐", AddMusic)), tracks);
+        var volume = VolumeSlider();
+        volume.Height = 20;
+        volume.Classes.Add("compact");
+        var speaker = Glyph("M5,9.5 H8 L12,6 V18 L8,14.5 H5 Z M15.5,9 C16.5,10 16.5,14 15.5,15 M18,7 C20.3,9.3 20.3,14.7 18,17");
+        var listTitle = SingleLine("播放列表", 12, true);
+        var add = Symbol("M12,4 V20 M4,12 H20", "添加音乐", () => _ = Guard(AddMusic));
+        add.Width = add.Height = 26;
+        var list = Stack(Pair(listTitle, add), Leading(speaker, volume, 6), tracks);
+        list.Spacing = 6;
         var playlist = new GlassPanel { Child = list, Padding = new Thickness(12), CornerRadius = new(15), IsVisible = false };
+        playlist.RenderTransformOrigin = new(1, 1, RelativeUnit.Relative);
+        var listPose = new Pose(playlist);
+        listPose.Apply(0, 14, .92);
+        var listMotion = new Motion(playlist, 0, .44, .8, t =>
+        {
+            listPose.Apply(t, 14 * (1 - Motion.Unit(t)), .92 + .08 * Math.Clamp(t, 0, 1.1));
+            playlist.IsHitTestVisible = listing && t > .5;
+            if (t < .01 && !listing) playlist.IsVisible = false;
+        });
 
         var play = Symbol(PlayGlyph, "播放", () =>
         {
@@ -77,61 +165,89 @@ public sealed partial class WorkspaceHost
             else PlayTrack(music.Previous());
         });
         var next = Symbol("F1 M17,4 H20 V20 H17 Z M4,4 L16,12 4,20 Z", "下一首", () => PlayTrack(music.Next()));
-        var toggleList = Symbol("M3,5 H21 M3,12 H21 M3,19 H21", "播放列表", () =>
+        void ToggleList()
         {
             listing = !listing;
             updatePlayer?.Invoke();
             if (listing && music.Current != null) tracks.ScrollIntoView(music.Current);
-        });
+        }
+        var toggleList = Symbol("M5,7 H19 M5,12 H19 M5,17 H13", "播放列表", ToggleList);
         var collapse = Symbol("M3,6 L12,15 21,6", "收起播放器", () =>
         {
             expanded = listing = false;
+            if (model.IsHome && !model.Living) homeMinimised = true;
             updatePlayer?.Invoke();
         });
-        var mode = Btn("", () => ChangeOrder((MusicOrder)(((int)music.Order + 1) % 3)));
-        mode.FontSize = 12;
-        mode.Padding = new(7, 2);
-        var volume = VolumeSlider();
-        volume.Width = 78;
-        volume.Classes.Add("compact");
-        var actions = Row(previous, play, next, mode, volume);
-        actions.Spacing = 3;
-        foreach (var button in new[] { play, previous, next, toggleList, collapse }) button.Width = button.Height = 30;
-        var controls = Stack(Pair(Stack(title, time), Row(toggleList, collapse)), position, actions);
-        controls.Spacing = 3;
+        var mode = Symbol(MusicModeIcons[0], "播放模式", () => ChangeOrder((MusicOrder)(((int)music.Order + 1) % 3)));
+        var actions = new Grid { ColumnDefinitions = new("*,*,*,*,*,*") };
+        foreach (var button in new[] { mode, previous, play, next, toggleList, collapse })
+        {
+            button.Width = button.Height = 32;
+            button.CornerRadius = new(16);
+            button.HorizontalAlignment = HorizontalAlignment.Center;
+            Grid.SetColumn(button, actions.Children.Count);
+            actions.Children.Add(button);
+        }
+        play.Bind(Button.BackgroundProperty, new DynamicResourceExtension("GlassSelected"));
+        var headerRing = new MusicRing();
+        var disc = Symbol(NoteGlyph, "选择曲目", ToggleList);
+        disc.Width = disc.Height = 32;
+        disc.CornerRadius = new(16);
+        disc.Bind(Button.BackgroundProperty, new DynamicResourceExtension("GlassSelected"));
+        var names = Stack(title, place);
+        names.Spacing = 2;
+        var header = Leading(new Grid { Children = { disc, headerRing } }, names, 10);
+        var timeline = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 6 };
+        time.MinWidth = length.MinWidth = 30;
+        Grid.SetColumn(position, 1);
+        Grid.SetColumn(length, 2);
+        timeline.Children.AddRange([time, position, length]);
+        var controls = Stack(header, timeline, actions);
+        controls.Spacing = 4;
         var bar = new GlassPanel { Child = controls, Padding = new(14, 10), CornerRadius = new(17) };
         var panel = Stack(playlist, bar);
-        panel.Width = 320;
+        panel.Width = 280;
+        panel.Spacing = 8;
         var launch = Symbol(NoteGlyph, "展开播放器", () => openPlayer?.Invoke());
+        launch.RightTapped += (_, e) => { PlayTrack(music.Next()); e.Handled = true; };
         launch.Width = launch.Height = 44;
         launch.CornerRadius = new(22);
-        var progress = new ProgressBar { Minimum = 0, Maximum = 1, Width = 24, Height = 2, VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new(0, 0, 0, 5), IsHitTestVisible = false };
+        var progress = new MusicRing();
         var compact = new GlassPanel { CornerRadius = new(22), Child = new Grid { Children = { launch, progress } } };
         var host = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
             IsVisible = false, Children = { panel, compact } };
         window.WallpaperStage.Children.Add(host);
+        host.RenderTransformOrigin = new(1, 1, RelativeUnit.Relative);
         var pose = new Pose(host);
-        var motion = new Motion(host, 0, .35, .8, t => pose.Apply(t, (1 - t) * 9, .94 + t * .06));
+        var motion = new Motion(host, 0, .42, .78, t => pose.Apply(t, (1 - t) * 9, .86 + t * .14));
         bool? wasPlaying = null;
+        MusicOrder? shownMode = null;
+        bool listOpen = false;
+        string? shownTrack = null;
+        IReadOnlyList<string>? shownTracks = null;
+        int shownIndex = -1;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
         timer.Tick += (_, _) => UpdateProgress();
         player.PositionChanged += UpdateProgress;
 
         void UpdateProgress()
         {
-            if (mediaClosed || !host.IsVisible || !window.IsVisible || window.WindowState == WindowState.Minimized) return;
+            if (mediaClosed || !host.IsEffectivelyVisible || !window.IsVisible || window.WindowState == WindowState.Minimized) return;
             var duration = player.Duration;
             var elapsed = player.Position;
             syncing = true;
             try
             {
-                progress.Value = duration.Ticks <= 0 ? 0 : Math.Clamp((double)elapsed.Ticks / duration.Ticks, 0, 1);
-                if (!expanded) return;
+                var fraction = duration.Ticks <= 0 ? 0 : Math.Clamp((double)elapsed.Ticks / duration.Ticks, 0, 1);
+                if (!expanded) { progress.Set(fraction); return; }
+                headerRing.Set(fraction);
                 position.IsEnabled = duration.Ticks > 0;
-                if (!seeking) position.Value = progress.Value;
-                static string Format(TimeSpan value) => $"{(int)value.TotalMinutes}:{value.Seconds:00}";
-                time.Text = $"{Format(elapsed)} / {Format(duration)}";
+                if (!seeking)
+                {
+                    position.Value = fraction;
+                    time.Text = Format(elapsed);
+                }
+                length.Text = Format(duration);
             }
             finally { syncing = false; }
         }
@@ -139,13 +255,22 @@ public sealed partial class WorkspaceHost
         void Update()
         {
             if (mediaClosed) return;
-            bool visible = window.IsVisible && window.WindowState != WindowState.Minimized;
+            bool visible = window.IsVisible && window.WindowState != WindowState.Minimized && host.IsAttachedToVisualTree();
             bool animate = !host.IsVisible || panel.IsVisible != expanded;
             host.IsVisible = MediaMusic.Available && music.Tracks.Count != 0 && !model.LogVisible;
-            host.Margin = new(0, 0, 16, model.ShowTaskButton ? 102 : 66);
+            double bottom = model.ShowTaskButton ? 102 : 66;
+            host.Margin = new(0, 0, 16, bottom);
+            tracks.MaxHeight = Math.Clamp(window.ClientSize.Height - bottom - 295, 80, 220);
             panel.IsVisible = expanded;
             compact.IsVisible = !expanded;
-            playlist.IsVisible = listing;
+            if (!expanded || !host.IsVisible) listing = false;
+            if (listing != listOpen)
+            {
+                listOpen = listing;
+                if (listing) playlist.IsVisible = true;
+                playlist.IsHitTestVisible = false;
+                listMotion.To(listing ? 1 : 0, !visible || !model.Data.Motion || !expanded || !host.IsVisible);
+            }
             if (animate && host.IsVisible)
             {
                 motion.To(0, true);
@@ -154,6 +279,16 @@ public sealed partial class WorkspaceHost
             if (visible && host.IsVisible && player.Playing) timer.Start();
             else timer.Stop();
             spectrum.Update(model, visible && player.Playing && model.IsHome && !model.Living && !model.LogVisible);
+            if (music.Tracks.Count == 0 && shownTracks != null)
+            {
+                shownTracks = null;
+                shownTrack = null;
+                seekTrack = null;
+                seeking = false;
+                tracks.ItemsSource = null;
+                title.Text = "";
+                ToolTip.SetTip(title, null);
+            }
             if (!host.IsVisible) return;
             if (wasPlaying != player.Playing)
             {
@@ -163,11 +298,35 @@ public sealed partial class WorkspaceHost
                 string hint = player.Playing ? "暂停" : "播放";
                 ToolTip.SetTip(play, hint);
                 AutomationProperties.SetName(play, hint);
+                var mark = Glyph(player.Playing ? NoteGlyph : PlayGlyph);
+                mark.Margin = default;
+                launch.Content = mark;
                 wasPlaying = player.Playing;
             }
-            title.Text = Path.GetFileNameWithoutExtension(music.Current ?? music.Tracks[0]);
-            ToolTip.SetTip(title, music.Current);
-            mode.Content = MusicModes[(int)music.Order];
+            if (shownTracks != music.Tracks || shownTrack != music.Current)
+            {
+                if (seekTrack != music.Current) seeking = false;
+                shownTracks = music.Tracks;
+                shownTrack = music.Current;
+                shownIndex = shownTrack == null ? -1 : shownTracks.TakeWhile(p => !MusicLibrary.Paths.Equals(p, shownTrack)).Count();
+                title.Text = Path.GetFileNameWithoutExtension(shownTrack ?? shownTracks[0]);
+                ToolTip.SetTip(title, shownTrack ?? shownTracks[0]);
+                listTitle.Text = $"播放列表 · 共 {shownTracks.Count} 首";
+                if (!listing) tracks.ItemsSource = null;
+            }
+            place.Text = (player.Playing ? "正在播放" : player.Loaded ? "已暂停" : "待播放") +
+                (shownIndex < 0 ? $" · 共 {music.Tracks.Count} 首" : $" · 第 {shownIndex + 1} / {music.Tracks.Count} 首");
+            if (shownMode != music.Order)
+            {
+                shownMode = music.Order;
+                int index = (int)music.Order;
+                var hint = $"{MusicModes[index]}，点击切换到{MusicModes[(index + 1) % 3]}";
+                var mark = Glyph(MusicModeIcons[index]);
+                mark.Margin = default;
+                mode.Content = mark;
+                ToolTip.SetTip(mode, hint);
+                AutomationProperties.SetName(mode, hint);
+            }
             syncing = true;
             try
             {
@@ -182,7 +341,18 @@ public sealed partial class WorkspaceHost
         }
 
         updatePlayer = Update;
-        openPlayer = () => { expanded = true; Update(); };
+        host.DetachedFromVisualTree += (_, _) => { timer.Stop(); spectrum.Stop(); };
+        host.AttachedToVisualTree += (_, _) => Update();
+        openPlayer = () =>
+        {
+            if (model.IsHome && !model.Living) homeMinimised = false;
+            expanded = true;
+            Update();
+        };
+        window.SizeChanged += (_, _) =>
+        {
+            if (listing) tracks.MaxHeight = Math.Clamp(window.ClientSize.Height - host.Margin.Bottom - 295, 80, 220);
+        };
         window.AddHandler(PointerPressedEvent, (_, e) =>
         {
             if (!expanded || e.Source is Visual visual && visual.GetSelfAndVisualAncestors().Contains(host)) return;
@@ -205,7 +375,7 @@ public sealed partial class WorkspaceHost
             {
                 case nameof(model.Page):
                 case nameof(model.Living):
-                    expanded = model.IsHome && !model.Living;
+                    expanded = model.IsHome && !model.Living && !homeMinimised;
                     listing = false;
                     break;
                 case nameof(model.ProcessActive):

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using PCLLF.Desktop.Backend;
@@ -76,6 +77,8 @@ public sealed partial class WorkspaceHost
         projectPosition = null;
         var applied = queries.GetValueOrDefault(page) ?? new ProjectSearch();
         var query = Edit("搜索", applied.Query);
+        query.Name = "ResourceSearchInput";
+        findVersion = () => { query.Focus(); query.SelectAll(); };
         if (page == Route.Map)
         {
             Task BrowseMaps()
@@ -91,33 +94,37 @@ public sealed partial class WorkspaceHost
         }
 
         var version = VersionPicker(applied.Version, ct);
-        var source = Combo(["Modrinth"]);
+        var source = Surface(SingleLine("Modrinth", 13), "Field");
+        source.Padding = new Thickness(12, 0);
+        source.Height = 38;
         var categories = new[] { "" }.Concat(Catalog.Tags.Keys).ToArray();
         var type = Combo(categories.Select(k => k == "" ? "全部" : Catalog.Tags[k]),
             Catalog.Tags.GetValueOrDefault(applied.Category, "全部"));
         bool loaderFilter = page is Route.Mod or Route.Modpack or Route.Shader;
         var loader = Combo(ProjectLoaders(page), applied.Loader);
-        var fields = new Grid { ColumnDefinitions = new(loaderFilter ? "1.4*,*,*,*" : "1.4*,*,*"), ColumnSpacing = 10 };
+        var fields = new UniformGrid { Columns = 2 };
         void Field(string label, Control field)
         {
-            var panel = Stack(Hint(label), field);
-            panel.Spacing = 5;
-            Grid.SetColumn(panel, fields.Children.Count);
+            Avalonia.Automation.AutomationProperties.SetName(field, label);
+            var panel = Stack(Text(label, 13), field);
+            panel.Spacing = 6;
+            panel.Margin = new Thickness(0, 0, 12, 12);
             fields.Children.Add(panel);
         }
         Field("版本", version);
         Field("来源", source);
         Field("类型", type);
         if (loaderFilter) Field("加载器", loader);
-        Func<Task> apply = null!;
-        var actions = Row(Btn("重置条件", () =>
+        Func<bool, Task> apply = null!;
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        actions.Children.Add(Btn("重置条件", () =>
         {
             version.SelectedIndex = -1;
             version.Text = "";
             type.SelectedIndex = loader.SelectedIndex = 0;
             query.Text = "";
-        }), AsyncBtn("应用筛选", () => apply(), true));
-        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        }));
+        actions.Children.Add(AsyncBtn("应用筛选", () => apply(true), true));
         if (page == Route.Modpack)
             actions.Children.Insert(0, AsyncBtn("安装已有整合包", async () =>
             {
@@ -125,36 +132,55 @@ public sealed partial class WorkspaceHost
                 if (await Pick("选择 Modrinth 整合包", "*.mrpack", "*.zip") is { } path)
                     await ImportPack(root, Path.GetFileNameWithoutExtension(path), path);
             }));
-        var options = Card(fields, actions);
-        options.ClipToBounds = true;
-        options.IsVisible = false;
-        options.Height = 0;
-        var slide = new Motion(options, 0, .28, .96, v =>
-        {
-            options.Height = Math.Max(0, v) * 142;
-            options.Opacity = Motion.Unit(v * 1.5);
-            options.IsVisible = v > 0;
-        });
+        foreach (var action in actions.Children) action.Margin = new Thickness(8, 2, 0, 2);
+        var filterBody = Stack(fields, actions);
+        filterBody.Spacing = 0;
+        filterBody.Margin = new Thickness(14, 12);
+        var filterScroll = Scroll(filterBody);
+        var options = new GlassPanel { Name = "ResourceFilterPanel", Child = filterScroll, ClipToBounds = true,
+            IsVisible = false, Height = 0, CornerRadius = new(10) };
+        var host = documentHost;
         bool opened = false;
+        double filterHeight = 0, position = 0;
+        void ApplyFilterPose(double value)
+        {
+            position = Motion.Unit(value);
+            options.Height = filterHeight * position;
+            options.Opacity = position;
+            options.IsVisible = opened || position > .001;
+            options.Margin = new Thickness(0, 0, 0, 18 * position);
+            filterScroll.VerticalScrollBarVisibility = opened && position > .999
+                ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden;
+        }
+        void MeasureFilter()
+        {
+            filterBody.Measure(new Size(Math.Max(160, host.Bounds.Width - 2), double.PositiveInfinity));
+            filterHeight = Math.Min(filterBody.DesiredSize.Height + 2, Math.Max(72, host.Bounds.Height - 156));
+            ApplyFilterPose(position);
+        }
+        var slide = new Motion(options, 0, .28, 1, ApplyFilterPose);
+        var filters = Btn("筛选设置", () => Filters(!opened));
+        filters.Name = "ResourceFilterButton";
+        filters.Height = 32;
         void Filters(bool open)
         {
             opened = open;
-            if (open) options.IsVisible = true;
-            slide.To(open ? 1 : 0, !Data.Motion);
+            options.IsHitTestVisible = open;
+            options.IsEnabled = open;
+            if (open) { options.IsVisible = true; MeasureFilter(); }
+            slide.To(open ? 1 : 0, !Data.Motion || Data.VisualMode == 2);
         }
-        escapeAction = () => { if (!opened) return false; Filters(false); return true; };
-        var filters = Btn("筛选设置", () => Filters(!opened));
-        filters.Height = 32;
-        var bar = SearchBar(query, () => apply(), filters);
+        host.SizeChanged += (_, _) => { if (opened) MeasureFilter(); };
+        escapeAction = () => { if (!opened) return false; Filters(false); filters.Focus(); return true; };
+        var bar = SearchBar(query, () => apply(!string.IsNullOrEmpty(query.Text)), filters);
         bar.Margin = new Thickness(0, 0, 0, 18);
         version.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter || version.IsDropDownOpen) return;
             e.Handled = true;
-            _ = Guard(apply);
+            _ = Guard(() => apply(true));
         };
 
-        var host = documentHost;
         var list = viewer;
         var results = body;
         ProjectListFrame(bar, options);
@@ -174,18 +200,33 @@ public sealed partial class WorkspaceHost
             arrow.Width = arrow.Height = 32;
             if (arrow.Content is Control shape) shape.Width = shape.Height = 13;
         }
-        var pager = Row(sorting, first, prev, number, next, sizes);
+        var pager = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var navigation = Row(first, prev, number, next);
+        foreach (var control in new Control[] { sorting, navigation, sizes })
+        {
+            control.Margin = new Thickness(4, 2);
+            pager.Children.Add(control);
+        }
+        ToolTip.SetTip(sorting, "排序方式");
         ToolTip.SetTip(sizes, "每页数量");
         pager.Margin = new Thickness(8, 12, 0, 10);
         CancellationTokenSource? running = null;
         apply = Apply;
         paginate = offset => _ = Search(applied with { Offset = Math.Max(0, offset) });
-        sizes.SelectionChanged += (_, _) => _ = Search(applied with { Size = int.Parse((string)sizes.SelectedItem!), Offset = 0 });
-        sorting.SelectionChanged += (_, _) => _ = Search(applied with { Order = sorting.SelectedIndex, Offset = 0 });
-
-        Task Apply()
+        sizes.SelectionChanged += (_, _) =>
         {
-            Filters(false);
+            if (sizes.SelectedItem is not string value || !int.TryParse(value, out var size) || size == applied.Size) return;
+            _ = Search(applied with { Size = size, Offset = applied.Offset / size * size });
+        };
+        sorting.SelectionChanged += (_, _) =>
+        {
+            if (sorting.SelectedIndex >= 0 && sorting.SelectedIndex != applied.Order)
+                _ = Search(applied with { Order = sorting.SelectedIndex, Offset = 0 });
+        };
+
+        Task Apply(bool closeFilters)
+        {
+            if (closeFilters) Filters(false);
             return Search(applied with
             {
                 Query = query.Text?.Trim() ?? "", Version = version.Text?.Trim() ?? "", Offset = 0,
@@ -208,9 +249,7 @@ public sealed partial class WorkspaceHost
             first.IsEnabled = prev.IsEnabled = offset > 0;
             next.IsEnabled = false;
             list.Offset = default;
-            var busy = Stack(new ProgressBar { IsIndeterminate = true, Width = 138, Height = 3 }, Text("正在搜索…", 13));
-            busy.HorizontalAlignment = HorizontalAlignment.Center;
-            busy.Margin = new Thickness(0, 80, 0, 0);
+            var busy = ResourceStatus("正在搜索…", 44, true);
             await LoadInto(results, async () =>
             {
                 var rows = reuse && cached.TryGetValue(page, out var prior) && prior.Filter == search ? prior.Results :
@@ -219,20 +258,26 @@ public sealed partial class WorkspaceHost
                 token.ThrowIfCancellationRequested();
                 cached[page] = (search, rows);
                 next.IsEnabled = offset + search.Size < rows.Total;
+                ToolTip.SetTip(number, $"第 {offset / search.Size + 1} 页，共 {rows.Total} 项");
                 List<Control> cards = [];
                 foreach (var item in rows.Hits)
                     cards.Add(ProjectRow(item, token, search.Version == "", search.Loader == ""));
-                if (cards.Count == 0) cards.Add(Hint("没有找到符合条件的资源。"));
+                if (cards.Count == 0)
+                {
+                    cards.Add(ResourceStatus("没有符合条件的结果", 48, true, empty: true));
+                    if (offset == 0) return cards.ToArray();
+                }
+                else if (!reuse || restore == null) Cascade(cards);
                 cards.Add(pager);
                 return cards.ToArray();
-            }, token, busy);
+            }, token, busy, (message, retry) => ResourceStatus(message, 48, true, retry));
             if (reuse && restore is { } prior && prior.Page == page && !token.IsCancellationRequested)
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
                     if (!token.IsCancellationRequested) list.Offset = prior.Offset;
                 }, Avalonia.Threading.DispatcherPriority.Loaded);
         }
-        host.DetachedFromVisualTree += (_, _) => { running?.Dispose(); running = null; };
+        host.DetachedFromVisualTree += (_, _) => { running?.Cancel(); running?.Dispose(); running = null; };
         _ = Search(applied, true);
     }
 }

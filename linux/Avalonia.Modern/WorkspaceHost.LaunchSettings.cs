@@ -2,8 +2,12 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
@@ -12,6 +16,162 @@ namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
+    private bool AnimateSettings => Data.Motion && Data.VisualMode != 2;
+
+    // Each settings card owns its header. Body motion is shared with the other workspaces.
+    private Control SettingsFold(string title, StackPanel content, bool open = false,
+        Control? summary = null, Action<bool>? changed = null)
+    {
+        var token = Token;
+        var label = Text(title, 15, true);
+        label.HorizontalAlignment = HorizontalAlignment.Left;
+        label.Opacity = .92;
+        label.RenderTransformOrigin = new RelativePoint(0, .5, RelativeUnit.Relative);
+        var scale = new ScaleTransform();
+        label.RenderTransform = scale;
+        var glyph = Glyph("M1,1 L5,5 9,1");
+        glyph.Width = 10;
+        glyph.Height = 5.5;
+        glyph.Margin = new Thickness(0, 1, 0, 0);
+        glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        var rotation = new RotateTransform(open ? 0 : -90);
+        glyph.RenderTransform = rotation;
+        var circle = Surface(new Border(), "GlassTrack", 13, false);
+        circle.Opacity = .55;
+        var chevron = new Grid { Width = 26, Height = 26, Children = { circle, glyph } };
+        var rule = Divider();
+        rule.Margin = new Thickness(16, 0, 16, 8);
+        rule.Opacity = open ? 1 : 0;
+        var inside = Stack(rule, content);
+        inside.Spacing = 0;
+        inside.VerticalAlignment = VerticalAlignment.Top;
+        var viewport = new Border { Child = inside, ClipToBounds = true };
+        Reveal(viewport, open, snap: true);
+        var turn = new Motion(glyph, open ? 1 : 0, .31, .73, p => rotation.Angle = 90 * (p - 1));
+        var line = new Motion(rule, open ? 1 : 0, .2, 1, p => rule.Opacity = Motion.Unit(p));
+        Button header = null!;
+        header = Btn(title, () =>
+        {
+            if (token.IsCancellationRequested) return;
+            open = !open;
+            Avalonia.Automation.AutomationProperties.SetItemStatus(header, LauncherText.Get(open ? "已展开" : "已收起"));
+            changed?.Invoke(open);
+            Reveal(viewport, open);
+            turn.To(open ? 1 : 0, !AnimateSettings);
+            line.To(open ? 1 : 0, !AnimateSettings);
+            if (open && AnimateSettings) Cascade(content.Children.Where(item => item is Grid or StackPanel).Take(16));
+        });
+        header.Classes.Clear();
+        header.Classes.Add("row");
+        header.MinHeight = 50;
+        header.Padding = new Thickness(16, 4);
+        header.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        header.Content = Pair(label, chevron);
+        Avalonia.Automation.AutomationProperties.SetName(header, LauncherText.Get(title));
+        Avalonia.Automation.AutomationProperties.SetItemStatus(header, LauncherText.Get(open ? "已展开" : "已收起"));
+        var hover = new Motion(header, 0, .18, 1, p =>
+        {
+            label.Opacity = .92 + .08 * Motion.Unit(p);
+            circle.Opacity = .55 + .45 * Motion.Unit(p);
+        });
+        void Highlight()
+        {
+            bool pressed = header.IsPressed;
+            scale.ScaleX = scale.ScaleY = pressed && AnimateSettings ? .985 : 1;
+            hover.To(pressed ? .44 : header.IsPointerOver || header.IsKeyboardFocusWithin ? 1 : 0, !AnimateSettings);
+        }
+        header.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Button.IsPressedProperty || e.Property == InputElement.IsPointerOverProperty ||
+                e.Property == InputElement.IsKeyboardFocusWithinProperty) Highlight();
+        };
+        var bar = new Grid { Children = { header } };
+        if (summary != null)
+        {
+            summary.HorizontalAlignment = HorizontalAlignment.Right;
+            summary.VerticalAlignment = VerticalAlignment.Center;
+            summary.Margin = new Thickness(0, 0, 54, 0);
+            summary.IsHitTestVisible = summary is CheckBox;
+            bar.Children.Add(summary);
+            bar.SizeChanged += (_, e) =>
+            {
+                // Keep the category checkbox reachable at narrow widths.
+                label.MaxWidth = Math.Max(50, e.NewSize.Width - summary.Bounds.Width - 90);
+            };
+        }
+        var group = Stack(bar, viewport);
+        group.Spacing = 0;
+        return new GlassPanel { Child = group, Padding = default };
+    }
+
+    // Keep the readout in this document so it follows the thumb through scrolling
+    // and disappears with the page.
+    private void SettingDragHint(Slider slider, Func<string> format)
+    {
+        var layer = documentHost;
+        var token = Token;
+        var label = Text("", 12, true);
+        var bubble = Surface(label, "Sheet", 7);
+        bubble.Padding = new Thickness(9, 4);
+        bubble.HorizontalAlignment = HorizontalAlignment.Left;
+        bubble.VerticalAlignment = VerticalAlignment.Top;
+        bubble.IsHitTestVisible = false;
+        bubble.ZIndex = 40;
+        var move = new TranslateTransform();
+        bubble.RenderTransform = move;
+        Thumb? thumb = null;
+        Window? owner = null;
+        bool showing = false;
+        void Place(object? sender, EventArgs args)
+        {
+            if (!showing || thumb == null || token.IsCancellationRequested) return;
+            if (!slider.IsEffectivelyVisible) { Close(true); return; }
+            if (thumb.TranslatePoint(default, layer) is not { } point) return;
+            label.Text = format();
+            bubble.Measure(Size.Infinity);
+            var size = bubble.DesiredSize;
+            move.X = Math.Clamp(point.X + (thumb.Bounds.Width - size.Width) / 2, 0, Math.Max(0, layer.Bounds.Width - size.Width));
+            move.Y = point.Y >= size.Height + 5 ? point.Y - size.Height - 5 : point.Y + thumb.Bounds.Height + 5;
+        }
+        var fade = new Motion(bubble, 0, .15, 1, p =>
+        {
+            bubble.Opacity = Motion.Unit(p);
+            if (!showing && p <= 0) layer.Children.Remove(bubble);
+        });
+        void Close(bool immediate)
+        {
+            if (owner != null) owner.Deactivated -= Blur;
+            owner = null;
+            showing = false;
+            slider.LayoutUpdated -= Place;
+            thumb = null;
+            if (bubble.Parent != null) fade.To(0, immediate || !AnimateSettings);
+        }
+        void Blur(object? sender, EventArgs args) => Close(true);
+        slider.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (!slider.IsEffectivelyEnabled || token.IsCancellationRequested || showing ||
+                !e.GetCurrentPoint(slider).Properties.IsLeftButtonPressed) return;
+            thumb = slider.GetVisualDescendants().OfType<Thumb>().FirstOrDefault();
+            if (thumb == null) return;
+            showing = true;
+            owner = TopLevel.GetTopLevel(slider) as Window;
+            if (owner != null) owner.Deactivated += Blur;
+            if (bubble.Parent == null) { bubble.Opacity = 0; layer.Children.Add(bubble); }
+            slider.LayoutUpdated += Place;
+            Place(null, EventArgs.Empty);
+            fade.To(1, !AnimateSettings);
+        }, RoutingStrategies.Tunnel, true);
+        slider.AddHandler(InputElement.PointerReleasedEvent, (_, _) => Close(false), RoutingStrategies.Tunnel, true);
+        slider.PointerCaptureLost += (_, _) => Close(false);
+        slider.PropertyChanged += (_, e) =>
+        {
+            if (showing && e.Property == InputElement.IsEffectivelyEnabledProperty && !slider.IsEffectivelyEnabled)
+                Close(true);
+        };
+        slider.DetachedFromVisualTree += (_, _) => Close(true);
+    }
+
     private Control InstanceServerSettings(GameSettings local)
     {
         var server = Edit("", local.AutoServer);
@@ -51,30 +211,66 @@ public sealed partial class WorkspaceHost
         field.ColumnSpacing = 0;
         field.Classes.Add("memorySlider");
         var manual = Setting("自定义内存", "仅在分配方式为“自定义”时生效。", field, 300);
-        var meter = new Grid { ColumnDefinitions = new("*,*,*"), Height = 8, ColumnSpacing = 2 };
-        var allocation = Surface(new Border(), "Action", 4, false);
-        Grid.SetColumn(allocation, 1);
-        var usedBar = Surface(new Border(), "Muted", 4, false);
-        usedBar.Opacity = .32;
-        meter.Children.AddRange([usedBar, allocation]);
+        SettingDragHint(memory, () => amount.Text ?? "");
+        // One clipped 8 DIP track. Only the fill transforms change on a frame,
+        // so dragging never remeasures the whole settings column.
+        var meter = new Grid { Height = 8, ClipToBounds = true };
+        var loadFill = Surface(new Border(), "Muted", 0, false);
+        loadFill.Opacity = .32;
+        var dangerFill = Surface(new Border(), "DangerInk", 0, false);
+        var gameFill = new Grid { Children = { Surface(new Border(), "GlassAccent", 0, false), dangerFill } };
+        var loadTransform = new MatrixTransform();
+        var gameTransform = new MatrixTransform();
+        loadFill.RenderTransformOrigin = gameFill.RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Relative);
+        loadFill.RenderTransform = loadTransform;
+        gameFill.RenderTransform = gameTransform;
+        meter.Children.AddRange([loadFill, gameFill]);
+        var track = Surface(meter, "GlassTrack", 4, false);
+        track.ClipToBounds = true;
         var info = Hint("");
         var legend = new WrapPanel();
-        var used = Hint(""); var reserved = Text("", 12, true); var remaining = Hint("");
-        foreach (var item in new[] { used, reserved, remaining })
+        TextBlock Legend(string caption, Border dot)
         {
-            item.Margin = new Thickness(0, 0, 12, 0);
-            legend.Children.Add(item);
+            dot.Width = dot.Height = 8;
+            dot.VerticalAlignment = VerticalAlignment.Center;
+            var value = Text("", 13, true);
+            var entry = Row(dot, Hint(caption), value);
+            entry.Margin = new Thickness(0, 0, 18, 0);
+            legend.Children.Add(entry);
+            return value;
         }
+        var usedDot = Surface(new Border(), "Muted", 4, false);
+        usedDot.Opacity = .32;
+        var dangerDot = Surface(new Border(), "DangerInk", 4, false);
+        var used = Legend("已使用", usedDot);
+        var reserved = Legend("游戏分配", Surface(dangerDot, "GlassAccent", 4, false));
+        var remaining = Legend("剩余可用", Surface(new Border(), "GlassTrack", 4, false));
         var warning = Hint("游戏分配超过了当前剩余可用内存，启动时可能需要使用虚拟内存。");
-        var detail = Stack(Text("内存使用"), Surface(meter, "Field", 4, false), Pair(legend, info), warning);
+        warning.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("DangerInk"));
+        var detail = Stack(Text("内存使用"), track, Pair(legend, info), warning);
         detail.Margin = new Thickness(0, 12, 0, 15);
         detail.Spacing = 10;
         ToolTip.SetTip(meter, "根据运行时最近一次垃圾回收时记录的内存负载估算。");
+        double shownLoad = 0, shownGame = 0;
+        double lastLoad = -1, lastGame = -1;
+        bool? wasOver = null;
+        void Paint()
+        {
+            double width = meter.Bounds.Width;
+            if (width <= 0) return;
+            double start = width * Motion.Unit(shownLoad);
+            double length = Math.Clamp(width * shownGame, 0, Math.Max(0, width - start));
+            loadTransform.Matrix = new Matrix(Math.Max(0, start - 2) / width, 0, 0, 1, 0, 0);
+            gameTransform.Matrix = new Matrix(Math.Max(0, length - 2) / width, 0, 0, 1, start, 0);
+        }
+        var loadMotion = new Motion(meter, 0, .22, 1, p => { shownLoad = p; Paint(); });
+        var gameMotion = new Motion(meter, 0, .22, 1, p => { shownGame = p; Paint(); });
+        var tone = new Motion(meter, 0, .18, 1, p => dangerFill.Opacity = dangerDot.Opacity = Motion.Unit(p));
+        meter.SizeChanged += (_, _) => Paint();
         void RefreshMemory(bool commit)
         {
             int mib = WorkspaceData.RamMiB((int)Math.Round(memory.Value));
             amount.Text = $"{mib / 1024d:0.##} GB";
-            ToolTip.SetTip(memory, amount.Text);
             if (commit && manual.IsEnabled)
             {
                 if (local == null) Data.Memory = mib;
@@ -87,14 +283,23 @@ public sealed partial class WorkspaceHost
             double load = Math.Clamp(sample.MemoryLoadBytes / 1073741824d, 0, total);
             double allocated = heap / 1024d;
             double free = Math.Max(0, total - load - allocated);
-            meter.ColumnDefinitions[0].Width = new GridLength(load, GridUnitType.Star);
-            meter.ColumnDefinitions[1].Width = new GridLength(Math.Min(total - load, allocated), GridUnitType.Star);
-            meter.ColumnDefinitions[2].Width = new GridLength(free, GridUnitType.Star);
-            used.Text = $"已使用 {load:F1} GB";
-            reserved.Text = $"游戏分配 {allocated:F1} GB";
-            remaining.Text = $"剩余可用 {free:F1} GB";
+            double usedRatio = total > 0 ? load / total : 0;
+            double gameRatio = total > 0 ? Math.Min(total - load, allocated) / total : 0;
+            bool snap = !AnimateSettings || !wasOver.HasValue;
+            if (lastLoad != usedRatio) loadMotion.To(lastLoad = usedRatio, snap);
+            if (lastGame != gameRatio) gameMotion.To(lastGame = gameRatio, snap);
+            used.Text = $"{load:F1} GB";
+            reserved.Text = $"{allocated:F1} GB";
+            remaining.Text = $"{free:F1} GB";
             info.Text = $"共 {total:F1} GB";
-            warning.IsVisible = total > 0 && load + allocated > total + .05;
+            Avalonia.Automation.AutomationProperties.SetName(meter, $"内存：已使用 {used.Text}，游戏分配 {reserved.Text}，{info.Text}");
+            bool over = total > 0 && load + allocated > total + .05;
+            if (over != wasOver)
+            {
+                tone.To(over ? 1 : 0, snap);
+                Reveal(warning, over, snap);
+                wasOver = over;
+            }
         }
         int mode = local == null ? Data.AutomaticMemory ? 0 : 1 :
             local.AutomaticMemory ? 2 : local.Memory > 0 ? 1 : 0;
@@ -131,9 +336,36 @@ public sealed partial class WorkspaceHost
         method.MaxWidth = 300;
         modes.SizeChanged += (_, e) => method.MaxWidth = Math.Clamp(e.NewSize.Width - 126, 120, 300);
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        timer.Tick += (_, _) => { if (TopLevel.GetTopLevel(detail) is Window { IsActive: true }) RefreshMemory(false); };
-        detail.Loaded += (_, _) => timer.Start();
-        detail.Unloaded += (_, _) => timer.Stop();
+        var page = Token;
+        Window? owner = null;
+        void Resume(object? sender, EventArgs e)
+        {
+            if (page.IsCancellationRequested) return;
+            RefreshMemory(false);
+            timer.Start();
+        }
+        void Pause(object? sender, EventArgs e) => timer.Stop();
+        timer.Tick += (_, _) =>
+        {
+            if (page.IsCancellationRequested) timer.Stop();
+            else RefreshMemory(false);
+        };
+        detail.Loaded += (_, _) =>
+        {
+            owner = TopLevel.GetTopLevel(detail) as Window;
+            if (owner == null) return;
+            owner.Activated += Resume;
+            owner.Deactivated += Pause;
+            if (owner.IsActive) Resume(owner, EventArgs.Empty);
+        };
+        detail.Unloaded += (_, _) =>
+        {
+            timer.Stop();
+            if (owner == null) return;
+            owner.Activated -= Resume;
+            owner.Deactivated -= Pause;
+            owner = null;
+        };
         Control optimize = local is null
             ? Toggle("启动前优化内存", Data.CompactBeforeLaunch, v => Data.CompactBeforeLaunch = v)
             : Choice(["跟随全局设置", "开启", "不启用"], local.CompactBeforeLaunch switch { true => 1, false => 2, _ => 0 },
@@ -220,7 +452,7 @@ public sealed partial class WorkspaceHost
                 Choice(["跟随全局", "全屏", "窗口"], local.Fullscreen switch { true => 1, false => 2, _ => 0 },
                     v => local.Fullscreen = v switch { 1 => true, 2 => false, _ => null })));
         }
-        return FoldSection("高级选项", local == null ? 3 : 5, fields, false);
+        return SettingsFold("高级选项", fields);
     }
 
     private Control ExperimentalToggle(string label, string key, bool initial, Action<bool> apply)

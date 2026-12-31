@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -54,13 +55,20 @@ public sealed partial class WorkspaceHost
         var radius = new CornerRadius(14);
         var card = new GlassPanel { CornerRadius = radius, Child = stack, Padding = new Thickness(21, 17, 21, 19) };
         var frame = new Grid { Margin = new Thickness(0, 0, 0, 18), Children = { card } };
-        if (step == 1)
+        double restingEdge = step == 1 ? .35 : 0;
+        var edge = new Border { CornerRadius = radius, BorderThickness = new Thickness(1),
+            Opacity = restingEdge, IsHitTestVisible = false };
+        edge.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Ink"));
+        frame.Children.Add(edge);
+        // Keep the first disc primary. Show which step currently owns keyboard
+        // focus without moving any controls or displacing the connector.
+        var focus = new Motion(frame, restingEdge, .22, 1, value => edge.Opacity = Motion.Unit(value));
+        grid.PropertyChanged += (_, e) =>
         {
-            var edge = new Border { CornerRadius = radius, BorderThickness = new Thickness(1),
-                Opacity = .35, IsHitTestVisible = false };
-            edge.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Ink"));
-            frame.Children.Add(edge);
-        }
+            if (e.Property != InputElement.IsKeyboardFocusWithinProperty) return;
+            bool snap = grid.DataContext is not Workbench { Data.Motion: true, Data.VisualMode: not 2 };
+            focus.To(grid.IsKeyboardFocusWithin ? .6 : restingEdge, snap);
+        };
         Grid.SetColumn(frame, 1);
         grid.Children.Add(frame);
         AutomationProperties.SetName(grid, $"第 {step} 步 · {title}");
@@ -120,6 +128,12 @@ public sealed partial class WorkspaceHost
         var chooseLabel = Text("选择图片", 12);
         chooseLabel.HorizontalAlignment = HorizontalAlignment.Center;
         choose.Content = Lines(6, artwork, chooseLabel);
+        var press = new Motion(choose, 0, .16, 1, p => artwork.Opacity = chooseLabel.Opacity = 1 - .2 * p);
+        choose.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Button.IsPressedProperty || e.Property == IsEnabledProperty)
+                press.To(choose.IsEnabled && choose.IsPressed ? 1 : 0, !Data.Motion || Data.VisualMode == 2);
+        };
         choose.CornerRadius = new(10);
         choose.Height = 108;
         choose.Width = 112;
@@ -145,45 +159,74 @@ public sealed partial class WorkspaceHost
         var info = ExportStep(1, "整合包信息", identity, "设置整合包的名称和版本，不会修改当前实例。");
         var list = Lines(0);
         var privateFolder = Path.Combine(DesktopPaths.Data, "exports", "private");
+        var createBackup = AsyncBtn("备份实例目录", async () =>
+        {
+            RequireIdle();
+            if (!await vm.Confirm("创建私人备份", "此备份可能含有账号和个人数据。请仅保存在你信任的本地目录。\n" + privateFolder)) return;
+            token.ThrowIfCancellationRequested();
+            RequireIdle();
+            if (game != vm.Selected) throw new IOException("实例已切换，请刷新后重试。");
+            await vm.Job("私人备份 " + game.Id, (_, ct) => Backup(game.Folder, privateFolder, ct),
+                access: JobAccess.Snapshot(game));
+        });
+        var openBackup = Btn("打开备份目录", () => Open(privateFolder));
+        createBackup.Margin = new Thickness(0, 0, 6, 6);
+        openBackup.Margin = new Thickness(0, 0, 0, 6);
         var backup = Card(Caption("私人备份", "单独备份整个实例目录，可能包含登录信息、配置和存档。请勿分享此 ZIP。"),
             Hint((game.Isolated ? "" : "不包含共用游戏目录。") + BackupLimits),
-            Row(AsyncBtn("备份实例目录", async () =>
-            {
-                RequireIdle();
-                if (!await vm.Confirm("创建私人备份", "此备份可能含有账号和个人数据。请仅保存在你信任的本地目录。\n" + privateFolder)) return;
-                token.ThrowIfCancellationRequested();
-                RequireIdle();
-                if (game != vm.Selected) throw new IOException("实例已切换，请刷新后重试。");
-                await vm.Job("私人备份 " + game.Id, (_, ct) => Backup(game.Folder, privateFolder, ct),
-                    access: JobAccess.Snapshot(game));
-            }), Btn("打开备份目录", () => Open(privateFolder))));
+            new WrapPanel { Children = { createBackup, openBackup } });
         backup.Margin = new Thickness(48, 0, 0, 10);
         body.Children.AddRange([info, list, backup]);
-        InformationRise(info, 0);
+        Cascade([info]);
 
         Func<Task>? submit = null;
         var start = AsyncBtn("开始导出", () => submit?.Invoke() ?? Task.CompletedTask, true);
         start.IsEnabled = false;
         var glyph = Glyph(Icon(Route.Export));
         glyph.Margin = default;
-        glyph.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, new DynamicResourceExtension("Contrast"));
         var caption = Text("开始导出", 14, true);
-        caption.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("Contrast"));
         start.Content = Row(glyph, caption);
         start.Padding = new Thickness(13, 6);
         AutomationProperties.SetName(start, "开始导出");
         var preview = SingleLine("", 14, true);
         var details = SingleLine("正在检查可导出的游戏文件…", 12);
         details.Classes.Add("muted");
+        var labels = Lines(3, preview, details);
+        var actions = Pair(labels, start);
+        actions.RowDefinitions = new("Auto,Auto");
         var footer = new GlassPanel { CornerRadius = new(14), Margin = new Thickness(48, 8, 12, 10),
             HorizontalAlignment = HorizontalAlignment.Left,
-            Padding = new Thickness(16, 10), Child = Pair(Lines(3, preview, details), start) };
+            Padding = new Thickness(16, 10), Child = actions };
         body.SizeChanged += (_, e) =>
         {
-            if (e.NewSize.Width > 48) footer.Width = e.NewSize.Width - 48;
+            if (e.NewSize.Width <= 48) return;
+            footer.Width = e.NewSize.Width - 48;
+            bool narrow = footer.Width < 300;
+            Grid.SetColumnSpan(labels, narrow ? 2 : 1);
+            Grid.SetColumn(start, narrow ? 0 : 1);
+            Grid.SetRow(start, narrow ? 1 : 0);
+            Grid.SetColumnSpan(start, narrow ? 2 : 1);
+            start.HorizontalAlignment = narrow ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
+            actions.RowSpacing = narrow ? 6 : 0;
         };
         Grid.SetRow(footer, 1);
         documentHost.Children.Add(footer);
+        var owner = vm;
+        void UpdateAvailability()
+        {
+            bool idle = !owner.Running && !owner.Working;
+            actions.IsEnabled = idle;
+            createBackup.IsEnabled = idle;
+            ToolTip.SetTip(footer, idle ? null : "请先退出游戏并等待任务结束。");
+        }
+        void BusyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (!token.IsCancellationRequested && e.PropertyName is nameof(Workbench.Working) or nameof(Workbench.Running))
+                UpdateAvailability();
+        }
+        owner.PropertyChanged += BusyChanged;
+        token.Register(() => owner.PropertyChanged -= BusyChanged);
+        UpdateAvailability();
         void UpdatePreview()
         {
             preview.Text = FileStem();
@@ -263,6 +306,7 @@ public sealed partial class WorkspaceHost
             var contents = ExportStep(2, "导出内容列表", groups, extra: reset);
             format.SelectionChanged += (_, _) => UpdateSummary();
             var result = Stack();
+            result.IsVisible = false;
             ExportOptions Options() => new(PackName(), string.IsNullOrWhiteSpace(version.Text) ? "1.0.0" : version.Text.Trim(), icon,
                 hosted.IsChecked == true, compression.SelectedIndex == 1);
             var read = AsyncBtn("读取配置", async () =>
@@ -304,20 +348,23 @@ public sealed partial class WorkspaceHost
                 if (path == null) return;
                 RequireIdle();
                 if (game != vm.Selected) throw new IOException("实例已切换，请刷新后重试。");
+                Reveal(result, false, true);
                 result.Children.Clear();
                 await vm.Job("导出整合包 " + options.Name, (p, ct) => catalog.WriteAsync(path, options, selection, p, ct),
                     () =>
                     {
                         if (!token.IsCancellationRequested)
+                        {
                             result.Children.Add(Pair(Hint(path), Btn("打开所在目录", () => Open(Path.GetDirectoryName(path)!))));
+                            Reveal(result, true);
+                        }
                         return Task.CompletedTask;
                     }, access: JobAccess.Snapshot(game));
             };
             var settings = ExportStep(3, "打包设置", ExportSettings(game, format, hosted, compression, summary,
                 catalog.Excluded, read, save, result));
             start.IsEnabled = true;
-            InformationRise(contents, 30);
-            InformationRise(settings, 65);
+            Cascade([contents, settings]);
             return [contents, settings];
         }, token, ExportStep(2, "导出内容列表", LogBusy("正在检查可导出的游戏文件…")));
     }

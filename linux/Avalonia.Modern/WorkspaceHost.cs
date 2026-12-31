@@ -194,6 +194,7 @@ public sealed partial class WorkspaceHost : UserControl
     private static ScrollViewer Scroll(Control control) => new()
     {
         Content = control,
+        AllowAutoHide = false,
         HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
         VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
     };
@@ -343,7 +344,7 @@ public sealed partial class WorkspaceHost : UserControl
         var backing = new Grid { Margin = new Thickness(-12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
             Children = { shade, title } };
         back.IsVisible = InHelpDetail || ShellNavigation.HasBack(vm.Page);
-        var headerRow = new Grid { Margin = new Thickness(0, 0, 75, 0), ColumnDefinitions = new("Auto,*,Auto"),
+        var headerRow = new Grid { Tag = heading, Margin = new Thickness(0, 0, 75, 0), ColumnDefinitions = new("Auto,*,Auto"),
             HorizontalAlignment = HorizontalAlignment.Left };
         Grid.SetColumn(backing, 1);
         Grid.SetColumn(top, 2);

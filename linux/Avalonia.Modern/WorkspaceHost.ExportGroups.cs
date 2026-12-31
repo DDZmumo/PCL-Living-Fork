@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using PCLCS;
@@ -108,29 +109,93 @@ public sealed partial class WorkspaceHost
         options.SizeChanged += (_, e) => options.Columns = e.NewSize.Width >= 500 ? 2 : 1;
         var panel = Lines(7, Divider(), options, filter, rows, noMatches, pager);
         panel.Margin = new Thickness(29, 0, 56, 10);
-        panel.IsVisible = false;
+        panel.VerticalAlignment = VerticalAlignment.Top;
+        // Include bottom padding inside the reveal. Collapsing the viewport must
+        // not release a final strip of margin on the last frame.
+        var viewport = new Border { Child = panel, IsVisible = false, VerticalAlignment = VerticalAlignment.Top };
+        var header = new Button { Classes = { "row" }, MinHeight = 48 };
+        var turn = ExportChevron(header, arrow);
+        // Expansion is the user's intent, independent of the shrinking viewport's
+        // visibility. Leave the rows mounted until a close finishes. A reversal then
+        // retains its search, keyboard selection, decoded icons and spring velocity.
+        bool open = false, mounted = false;
+        int coverLimit = 3;
+        ExportItem[]? previousCovers = null;
+        bool updating = false;
+        var visibleItems = new Dictionary<ExportItem, CheckBox>();
+        var categories = members.GroupBy(item => item.Group).Where(g => g.Key != group)
+            .ToDictionary(g => g.Key, g => g.ToArray());
+        var categoryToggles = new Dictionary<ExportGroup, CheckBox>();
+        void SyncChecks()
+        {
+            updating = true;
+            try
+            {
+                foreach (var (item, checkbox) in visibleItems) checkbox.IsChecked = selected.Contains(item.Key);
+                foreach (var (kind, checkbox) in categoryToggles)
+                {
+                    var all = categories[kind];
+                    int chosen = all.Count(x => selected.Contains(x.Key));
+                    checkbox.IsChecked = chosen == 0 ? false : chosen == all.Length ? true : null;
+                }
+            }
+            finally { updating = false; }
+        }
+        foreach (var (kind, files) in categories)
+        {
+            var check = new CheckBox { Content = Text(Label(kind), 13) };
+            AutomationProperties.SetName(check, Label(kind));
+            check.IsCheckedChanged += (_, _) =>
+            {
+                if (updating || token.IsCancellationRequested) return;
+                foreach (var item in files)
+                    if (check.IsChecked == true) selected.Add(item.Key); else selected.Remove(item.Key);
+                SyncChecks();
+                UpdateHeader();
+                updateSummary();
+            };
+            options.Children.Add(check);
+            categoryToggles.Add(kind, check);
+        }
+        options.IsVisible = options.Children.Count > 0;
+        void ReleaseRows()
+        {
+            if (open || viewport.IsVisible) return;
+            mounted = false;
+            rows.Children.Clear();
+            visibleItems.Clear();
+            arrow.IsVisible = members.Length > 0 && group != ExportGroup.Servers && (required || toggle.IsChecked == true);
+        }
+        viewport.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty && !viewport.IsVisible) ReleaseRows();
+        };
         void Expand(bool expanded)
         {
-            panel.IsVisible = expanded;
-            arrow.IsVisible = expanded || required || toggle.IsChecked == true;
-            arrow.RenderTransform = new RotateTransform(expanded ? 90 : 0);
-            if (expanded)
+            if (open == expanded || token.IsCancellationRequested) return;
+            open = expanded;
+            bool firstFrame = open && !mounted;
+            if (open)
             {
-                Render();
-                InformationRise(panel, 0);
+                arrow.IsVisible = true;
+                if (firstFrame) Render();
+                else SyncChecks();
             }
-            else rows.Children.Clear();
+            else if (panel.IsKeyboardFocusWithin) header.Focus();
+            turn.To(open ? 1 : 0, !Data.Motion || Data.VisualMode == 2);
+            Reveal(viewport, open);
+            if (firstFrame)
+                Cascade(options.Children.Concat(rows.Children));
+            else if (!open) ReleaseRows();
         }
-        var header = new Button { Classes = { "row" }, MinHeight = 48 };
         var heading = Text(title, 14, true);
         var actions = Row(count, arrow);
         actions.Spacing = 12;
         header.Content = Pair(Leading(art, Lines(2, heading, subtitle), 10), actions);
         header.Padding = new Thickness(0, 9);
         AutomationProperties.SetName(header, title + " · 查看文件");
-        int coverLimit = 3;
-        previous.Click += (_, _) => { page--; Render(); };
-        next.Click += (_, _) => { page++; Render(); };
+        previous.Click += (_, _) => { page--; Render(); Cascade(rows.Children); };
+        next.Click += (_, _) => { page++; Render(); Cascade(rows.Children); };
         header.Click += (_, _) =>
         {
             if (group == ExportGroup.Servers)
@@ -138,7 +203,20 @@ public sealed partial class WorkspaceHost
                 toggle.IsChecked = toggle.IsChecked != true;
                 SelectGroup();
             }
-            else if (members.Length > 0) Expand(!panel.IsVisible);
+            else if (members.Length > 0) Expand(!open);
+        };
+        header.KeyDown += (_, e) =>
+        {
+            if (members.Length == 0 || group == ExportGroup.Servers || e.Key is not (Key.Left or Key.Right)) return;
+            Expand(e.Key == Key.Right);
+            e.Handled = true;
+        };
+        panel.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || !open) return;
+            if (filter.IsKeyboardFocusWithin && !string.IsNullOrEmpty(filter.Text)) filter.Clear();
+            else Expand(false);
+            e.Handled = true;
         };
         InputChanges.Coalesce(filter, token, () => { page = 0; Render(); });
         header.SizeChanged += (_, e) =>
@@ -146,6 +224,9 @@ public sealed partial class WorkspaceHost
             int limit = e.NewSize.Width switch { < 230 => 1, < 310 => 3, _ => 5 };
             panel.Margin = e.NewSize.Width < 260 ? new Thickness(0, 0, 0, 10) : new Thickness(29, 0, 56, 10);
             actions.Spacing = e.NewSize.Width < 260 ? 5 : 12;
+            // Choose columns before first measure, so the spring does not start
+            // with the height of four rows when two columns will be displayed.
+            rows.Columns = options.Columns = e.NewSize.Width - panel.Margin.Left >= 500 ? 2 : 1;
             if (limit == coverLimit) return;
             coverLimit = limit;
             UpdateHeader();
@@ -160,8 +241,8 @@ public sealed partial class WorkspaceHost
                     selected.Add(item.Key);
                 else selected.Remove(item.Key);
             if (!on) Expand(false);
-            else if (group == ExportGroup.Saves && !panel.IsVisible) Expand(true);
-            else if (panel.IsVisible) Render();
+            else if (group == ExportGroup.Saves && !open) Expand(true);
+            else if (open) SyncChecks();
             UpdateHeader();
             updateSummary();
         }
@@ -174,7 +255,7 @@ public sealed partial class WorkspaceHost
             header.IsHitTestVisible = expandable || group == ExportGroup.Servers;
             header.Focusable = header.IsHitTestVisible;
             header.Opacity = on ? 1 : .72;
-            arrow.IsVisible = expandable && (on || panel.IsVisible);
+            arrow.IsVisible = expandable && (on || open || viewport.IsVisible);
             count.IsVisible = on && expandable && coverLimit > 1;
             var sample = chosen.Where(item => HasArtwork(item)).ToArray();
             ((TextBlock)count.Child!).Text = group switch
@@ -195,11 +276,13 @@ public sealed partial class WorkspaceHost
             subtitle.IsVisible = !string.IsNullOrWhiteSpace(subtitle.Text);
             ToolTip.SetTip(header, required ? $"Minecraft {game.Version} · {game.Loader} · 导入时下载" :
                 subtitle.IsVisible ? subtitle.Text : title);
+            var covers = group == ExportGroup.Saves ? Array.Empty<ExportItem>() : sample.Take(coverLimit).ToArray();
+            if (previousCovers != null && covers.SequenceEqual(previousCovers)) return;
+            previousCovers = covers;
             art.Children.Clear();
             fallback.IsVisible = true;
             art.Children.Add(fallback);
-            if (group == ExportGroup.Saves || sample.Length == 0) return;
-            var covers = sample.Take(coverLimit).Select(item => Thumbnail(item, 26)).ToArray();
+            if (covers.Length == 0) return;
             var tiles = new List<Border>();
             void Fit()
             {
@@ -211,8 +294,9 @@ public sealed partial class WorkspaceHost
                 }
                 fallback.IsVisible = index == 0;
             }
-            foreach (var picture in covers)
+            foreach (var item in covers)
             {
+                var picture = Thumbnail(item, 26);
                 var tile = Surface(picture, "Sheet", 9);
                 tile.BorderThickness = new Thickness(2);
                 tile.HorizontalAlignment = HorizontalAlignment.Left;
@@ -228,24 +312,9 @@ public sealed partial class WorkspaceHost
         }
         void Render()
         {
-            if (!panel.IsVisible || token.IsCancellationRequested) return;
+            if (!open || token.IsCancellationRequested) return;
             var query = filter.Text?.Trim() ?? "";
-            options.Children.Clear();
-            foreach (var category in members.GroupBy(x => x.Group).Where(g => g.Key != group))
-            {
-                var check = new CheckBox { Content = Text(Label(category.Key), 13),
-                    IsChecked = category.All(item => selected.Contains(item.Key)) };
-                check.IsCheckedChanged += (_, _) =>
-                {
-                    foreach (var item in category)
-                        if (check.IsChecked == true) selected.Add(item.Key); else selected.Remove(item.Key);
-                    UpdateHeader();
-                    Render();
-                    updateSummary();
-                };
-                options.Children.Add(check);
-            }
-            options.IsVisible = options.Children.Count > 0;
+            mounted = true;
             var matches = query.Length == 0 ? members : members.Where(item =>
                 item.Key.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
             int pages = (matches.Length + pageSize - 1) / pageSize;
@@ -256,6 +325,7 @@ public sealed partial class WorkspaceHost
             noMatches.IsVisible = matches.Length == 0;
             pager.IsVisible = pages > 1;
             rows.Children.Clear();
+            visibleItems.Clear();
             foreach (var item in matches.Skip(page * pageSize).Take(pageSize))
             {
                 var size = InstanceResourceDetailsRules.FormatSize(item.Size);
@@ -275,17 +345,20 @@ public sealed partial class WorkspaceHost
                 AutomationProperties.SetName(check, item.Key);
                 check.IsCheckedChanged += (_, _) =>
                 {
+                    if (updating || token.IsCancellationRequested) return;
                     if (check.IsChecked == true) selected.Add(item.Key); else selected.Remove(item.Key);
                     UpdateHeader();
-                    if (item.Group != group) Render();
+                    if (item.Group != group) SyncChecks();
                     updateSummary();
                 };
+                visibleItems.Add(item, check);
                 rows.Children.Add(check);
             }
+            SyncChecks();
         }
         UpdateHeader();
         var row = Pair(header, required ? mandatory : toggle);
         row.ColumnSpacing = 12;
-        return Lines(0, row, panel);
+        return Lines(0, row, viewport);
     }
 }

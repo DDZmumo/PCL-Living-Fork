@@ -55,7 +55,7 @@ public sealed partial class WorkspaceHost
         return toggle;
     }
 
-    private static void SizeCloneCommand(Button command)
+    private void SizeCloneCommand(Button command)
     {
         command.HorizontalAlignment = HorizontalAlignment.Left;
         command.MinWidth = 88;

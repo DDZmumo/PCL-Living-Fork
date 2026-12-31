@@ -4,6 +4,7 @@ using PCLCS;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -46,24 +47,38 @@ public sealed partial class WorkspaceHost
         {
             RememberDraft();
             var menu = Stack(Option("新建对话", Plus, NewChat), Divider(),
-                Pair(MenuLabel("聊天记录"), MenuLabel(threads.Count.ToString())));
+                Pair(MenuLabel("聊天记录"), MenuLabel($"{threads.Count} 条")));
             if (threads.Count == 0) menu.Children.Add(MenuLabel("暂无聊天记录"));
             foreach (var thread in threads.OrderByDescending(x => x.Updated))
             {
                 var choose = host.Btn(thread.Title, () => { Dismiss(); Select(thread); });
                 choose.Classes.Clear(); choose.Classes.Add("row");
+                var elapsed = DateTime.Now - thread.Updated;
                 string status = thread.Archived ? "只读 · 旧服务" : thread.Queue.Count > 0 ? $"暂停 {thread.Queue.Count} 条" :
-                    thread.Draft != null ? "草稿" : thread == current ? "当前对话" : "";
-                choose.Content = Stack(SingleLine(thread.Title, 13, thread == current),
-                    Hint((thread.Updated.ToString("MM-dd HH:mm") + "  " + status).TrimEnd()));
-                var remove = Circle(Filled(LegacyBaseIcons.IconButtonDelete), "删除对话", () => _ = host.Guard(async () =>
+                    thread.Draft != null ? "草稿" : elapsed.TotalMinutes < 1 ? "刚刚" :
+                    elapsed.TotalHours < 1 ? $"{(int)elapsed.TotalMinutes} 分钟前" :
+                    elapsed.TotalDays < 1 ? $"{(int)elapsed.TotalHours} 小时前" :
+                    elapsed.TotalDays < 30 ? $"{(int)elapsed.TotalDays} 天前" : thread.Updated.ToString("MM-dd");
+                var age = Hint(status);
+                age.FontSize = 11;
+                choose.Content = Pair(SingleLine(thread.Title, 12.5, thread == current), age);
+                choose.Padding = new(10, 7, 6, 7);
+                choose.MinHeight = 32;
+                if (thread == current) choose.Bind(Button.BackgroundProperty, new DynamicResourceExtension("Picked"));
+                ToolTip.SetTip(choose, thread.Title + "\n" + thread.Updated.ToString("yyyy-MM-dd HH:mm"));
+                var remove = Circle(Cross, "删除对话", () => _ = host.Guard(async () =>
                 {
                     Dismiss();
                     if (!await Vm.Confirm("删除对话", "删除这条聊天记录及其中的草稿、附件和排队消息？此操作无法撤销。") || Busy) return;
                     threads.Remove(thread);
                     if (thread == current) Select(new(), remember: false);
                 }));
-                menu.Children.Add(Pair(choose, remove));
+                remove.Width = remove.Height = 24;
+                remove.Content = AgentIcon(Cross, 11);
+                Avalonia.Automation.AutomationProperties.SetName(remove, "删除对话 " + thread.Title);
+                var row = Pair(choose, remove);
+                row.ColumnSpacing = 2;
+                menu.Children.Add(row);
             }
             ShowMenu(history, 292, menu);
         }
@@ -136,16 +151,43 @@ public sealed partial class WorkspaceHost
             draft.Focus();
         }
 
+        private int firstDisplayedTurn;
+        private Button? earlier;
         private void RenderMessages()
         {
             messages.Children.Clear();
-            foreach (var reply in current.Replies)
-            {
-                var body = AppendTurn(reply.Input);
-                RenderReply(reply, body);
-            }
+            firstDisplayedTurn = current.Replies.Count;
+            earlier = host.Btn("加载更早的消息", LoadEarlier);
+            earlier.HorizontalAlignment = HorizontalAlignment.Center;
+            earlier.Margin = new(0, 0, 0, 8);
+            messages.Children.Add(earlier);
+            LoadEarlier();
             slide.To(current.Replies.Count > 0 ? 1 : 0, !Settings.Motion);
             Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Loaded);
+        }
+
+        private void LoadEarlier()
+        {
+            if (earlier == null) return;
+            // A turn contains a user bubble and an assistant bubble. Match WPF's
+            // 24-message pages without re-rendering the current Markdown or live reply.
+            var anchor = messages.Children.Count > 1 ? messages.Children[1] : null;
+            var offset = scroll.Offset.Y;
+            double top = anchor?.Bounds.Y ?? 0;
+            int end = firstDisplayedTurn;
+            firstDisplayedTurn = Math.Max(0, end - 12);
+            earlier.IsVisible = firstDisplayedTurn != 0;
+            for (int i = firstDisplayedTurn; i < end; i++)
+            {
+                var reply = current.Replies[i];
+                var body = AppendTurn(reply.Input, 1 + 2 * (i - firstDisplayedTurn));
+                RenderReply(reply, body);
+            }
+            if (anchor != null)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (anchor.Parent == messages) scroll.Offset = new Vector(0, offset + anchor.Bounds.Y - top);
+                }, DispatcherPriority.Loaded);
         }
 
         private Control AssistantHeader()
@@ -157,17 +199,19 @@ public sealed partial class WorkspaceHost
             return Row(avatar, Text("予生 · LivingAgent", 13, true));
         }
 
-        private StackPanel AppendTurn(AgentPrompt input)
+        private StackPanel AppendTurn(AgentPrompt input, int? position = null)
         {
+            int at = position ?? messages.Children.Count;
             var prompt = Stack();
-            if (!string.IsNullOrWhiteSpace(input.Text)) prompt.Children.Add(Paragraph(input.Text.Trim()));
+            prompt.Spacing = 6;
             if (input.Files.Count > 0)
                 prompt.Children.Add(AttachmentButton(input.Files));
-            messages.Children.Add(new GlassPanel { Child = prompt, Padding = new(14, 9), CornerRadius = new(18, 18, 6, 18),
+            if (!string.IsNullOrWhiteSpace(input.Text)) prompt.Children.Add(Paragraph(input.Text.Trim()));
+            messages.Children.Insert(at, new GlassPanel { Child = prompt, Padding = new(14, 9), CornerRadius = new(18, 18, 6, 18),
                 HorizontalAlignment = HorizontalAlignment.Right, Margin = new(92, 4, 4, 12) });
             var body = Stack(AssistantHeader());
             body.Spacing = 6;
-            messages.Children.Add(new GlassPanel { Child = body, Padding = new(16, 12), CornerRadius = new(18, 18, 18, 6),
+            messages.Children.Insert(at + 1, new GlassPanel { Child = body, Padding = new(16, 12), CornerRadius = new(18, 18, 18, 6),
                 Margin = new(4, 2, 42, 14) });
             return body;
         }
@@ -190,8 +234,14 @@ public sealed partial class WorkspaceHost
                 }
                 ShowMenu(add, 460, preview, center: true);
             });
-            open.Content = SingleLine("附件 · " + names, 12);
-            open.MaxWidth = 260;
+            open.Classes.Clear();
+            open.Classes.Add("row");
+            open.Content = Leading(AgentIcon(Folder, 13), SingleLine(names, 12), 5);
+            open.HorizontalAlignment = HorizontalAlignment.Left;
+            open.MaxWidth = 242;
+            open.MinHeight = 0;
+            open.Height = 27;
+            open.Padding = new(6, 2);
             ToolTip.SetTip(open, names);
             return open;
         }
@@ -215,7 +265,13 @@ public sealed partial class WorkspaceHost
                 }
             }
             if (reply.Answer.Length > 0)
-                actions.Children.Add(host.AsyncBtn("复制回复", () => host.Copy(reply.Answer)));
+            {
+                var copy = Circle("M8,8 H20 V21 H8 Z M4,16 V3 H16", "复制回复", () => _ = host.Guard(() => host.Copy(reply.Answer)));
+                copy.Width = copy.Height = 24;
+                var author = body.Children[0];
+                body.Children.RemoveAt(0);
+                body.Children.Insert(0, Pair(author, copy));
+            }
             if (actions.Children.Count > 0) body.Children.Add(actions);
         }
 
@@ -258,10 +314,16 @@ public sealed partial class WorkspaceHost
             foreach (var file in files)
             {
                 var remove = Circle(Cross, "移除附件", () => { files.Remove(file); RefreshFiles(); });
+                remove.Width = remove.Height = 21;
+                remove.Content = AgentIcon(Cross, 10);
                 remove.IsVisible = !current.Archived;
                 var row = Pair(AttachmentButton([file]), remove);
-                ToolTip.SetTip(row, file.Text is { } text ? text[..Math.Min(400, text.Length)] : file.MediaType);
-                fileStrip.Children.Add(row);
+                row.ColumnSpacing = 0;
+                var chip = Surface(row, "Field", 9);
+                chip.Margin = new(0, 0, 6, 5);
+                chip.MaxWidth = 264;
+                ToolTip.SetTip(chip, file.Text is { } text ? text[..Math.Min(400, text.Length)] : file.MediaType);
+                fileStrip.Children.Add(chip);
             }
             SyncSend();
         }
@@ -288,12 +350,15 @@ public sealed partial class WorkspaceHost
                 var contents = Leading(Hint(status), line, 10);
                 var actions = Row();
                 actions.Spacing = 0;
+                var promptRow = new Grid { ColumnDefinitions = new("Auto,*"), Height = 42, ColumnSpacing = 4,
+                    Margin = new(24, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
                 if (!current.Archived)
                 {
                     var send = Circle(SendArrow, pending.Paused ? "发送此消息" : "优先发送",
                         () => _ = host.Guard(() => SendPending(pending)));
                     send.IsEnabled = !confirming && (!pending.Paused || response == null);
-                    actions.Children.Add(send);
+                    promptRow.Children.Add(new GlassPanel { Child = send, CornerRadius = new(15), Width = 30, Height = 30,
+                        VerticalAlignment = VerticalAlignment.Center });
                     actions.Children.Add(Circle("M4 16L16 4L20 8L8 20H4Z", "移回草稿", () =>
                     {
                         if (confirming || picking || !current.Queue.Contains(pending)) return;
@@ -314,9 +379,11 @@ public sealed partial class WorkspaceHost
                     if (!string.IsNullOrWhiteSpace(input.Text))
                         actions.Children.Add(host.AsyncBtn("复制", () => host.Copy(input.Text)));
                 }
-                var panel = Surface(Pair(contents, actions), "Sheet", 14);
-                panel.Padding = new(12, 2, 4, 2);
-                queueRows.Children.Add(panel);
+                var panel = new GlassPanel { Child = Pair(contents, actions), Height = 36, VerticalAlignment = VerticalAlignment.Center,
+                    CornerRadius = new(16, 16, 6, 16), Padding = new(12, 2, 6, 2) };
+                Grid.SetColumn(panel, 1);
+                promptRow.Children.Add(panel);
+                queueRows.Children.Add(promptRow);
             }
             SyncSend();
         }
@@ -453,8 +520,11 @@ public sealed partial class WorkspaceHost
             var body = AppendTurn(request);
             if (current.Replies.Count == 1) slide.To(1, !Settings.Motion);
             var output = Paragraph("思考中…");
-            var live = Pair(output, Circle(Cross, "停止生成", Stop));
+            var spinner = new KeybindingLoader();
+            var activity = new Viewbox { Width = 17, Height = 17, Child = spinner, VerticalAlignment = VerticalAlignment.Center };
+            var live = Pair(Leading(activity, output, 8), Circle(Cross, "停止生成", Stop));
             body.Children.Add(live);
+            spinner.Start(Settings.Motion && Settings.VisualMode != 2);
             Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Loaded);
             RefreshQueue();
             var answer = new StringBuilder();
@@ -465,6 +535,8 @@ public sealed partial class WorkspaceHost
                 flush.Stop();
                 if (answer.Length == 0 || response != source || !Vm.IsHome || !Vm.Living) return;
                 bool follow = NearEnd();
+                spinner.Stop();
+                activity.IsVisible = false;
                 output.Text = answer.ToString();
                 if (follow) Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Loaded);
             }
@@ -503,6 +575,7 @@ public sealed partial class WorkspaceHost
             finally
             {
                 flush.Stop();
+                spinner.Stop();
                 flushVisibleResponse = null;
                 current.Finish(answer.ToString(), state);
                 response = null;

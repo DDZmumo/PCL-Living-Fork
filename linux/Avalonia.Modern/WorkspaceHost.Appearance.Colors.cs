@@ -34,6 +34,7 @@ public sealed partial class WorkspaceHost
         var plane = new ColorPlane { Height = 108, Focusable = true };
         AutomationProperties.SetName(plane, LauncherText.Get("饱和度与明度"));
         var hue = new Slider { Classes = { "hue" }, Minimum = 0, Maximum = 359, SmallChange = 1, LargeChange = 15 };
+        SettingDragHint(hue, () => $"{hue.Value:0}°");
         AutomationProperties.SetName(hue, LauncherText.Get("色相"));
         var rainbow = new LinearGradientBrush { StartPoint = new(0, .5, RelativeUnit.Relative), EndPoint = new(1, .5, RelativeUnit.Relative) };
         for (int i = 0; i <= 6; i++) rainbow.GradientStops.Add(new GradientStop(HsvColor.FromHsv(60 * i % 360, 1, 1).ToRgb(), i / 6d));
@@ -59,6 +60,7 @@ public sealed partial class WorkspaceHost
         var edits = Stack(suggestions, Text("预设", 13, true), presets, picker);
         var section = Stack(Badge("导航栏配色"), Card(summary, mode, edits, intensity));
         bool syncing = false;
+        bool? showPalette = null, showIntensity = null;
 
         void UpdateDraft(Color value, bool typed = false, bool updatePlane = true)
         {
@@ -128,8 +130,11 @@ public sealed partial class WorkspaceHost
             indicator.Background = new SolidColorBrush(color);
             status.Text = labels[mode.SelectedIndex] + (indicator.IsVisible ? "  " + WallpaperPalette.Hex(color) : "");
             undo.IsVisible = selection != original;
-            intensity.IsVisible = !neutral;
-            edits.IsVisible = custom;
+            if (showIntensity != !neutral)
+            {
+                Reveal(intensity, !neutral, !showIntensity.HasValue);
+                showIntensity = !neutral;
+            }
             suggestions.IsVisible = colors.Length > 0;
             samples.Children.Clear();
             foreach (var tone in colors) Swatch(samples, tone);
@@ -142,6 +147,12 @@ public sealed partial class WorkspaceHost
             recentColors.IsVisible = recentColors.Children.Count > 0;
             remove.IsVisible = saved.Contains(WallpaperPalette.Hex(draft), StringComparer.OrdinalIgnoreCase);
             syncing = false;
+            if (showPalette != custom)
+            {
+                Reveal(edits, custom, !showPalette.HasValue);
+                if (custom && showPalette.HasValue) Cascade(edits.Children);
+                showPalette = custom;
+            }
         }
 
         undo.Click += (_, _) => Select(original);

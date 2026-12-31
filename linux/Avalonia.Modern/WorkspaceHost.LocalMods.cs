@@ -13,7 +13,7 @@ namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
-    private string[] removedMods = [];
+
 
     private void LocalModsPage(Instance game) => new ModPage(this, game).Show();
 
@@ -23,14 +23,11 @@ public sealed partial class WorkspaceHost
         private readonly Instance game;
         private readonly CancellationToken lifetime;
         private readonly ScrollViewer scroll;
-        private readonly TextBox search = Edit("搜索 Mod 名称 / 描述 / 文件名 / ID");
+        private readonly TextBox search = Edit("搜索 Mod 名称 / 描述 / 标签");
         private readonly TextBlock report = Hint("");
         private readonly TextBlock empty = Text("");
         private readonly TextBlock status = Hint("");
         private readonly WrapPanel commands = new();
-        private readonly GlassPanel dock = new() { Padding = new Thickness(10, 6), IsVisible = false,
-            VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(6, 0, 6, 8) };
         private readonly Dictionary<string, LocalModInfo> info = [];
         private readonly Dictionary<string, LocalModUpdate> updates = [];
         private readonly HashSet<string> selected = [];
@@ -43,7 +40,8 @@ public sealed partial class WorkspaceHost
         private int generation;
         private bool reviewing, checkedUpdates;
         private ViewportList<string> rows = null!;
-        private Button selectAll = null!, updateAll = null!, undo = null!;
+        private Button selectAll = null!, updateAll = null!;
+        private ResourcePager pager = null!;
         private Workbench Model => host.vm;
         private bool ShowUpdates => !Model.IsFeatureHidden("UiHiddenFunctionModUpdate") && !Model.Data.For(game).DisableModUpdates;
         private enum Filter { All, Enabled, Disabled, Update, Duplicate, Locked }
@@ -60,57 +58,42 @@ public sealed partial class WorkspaceHost
         {
             string folder = LocalMods.Folder(game);
             rows = new ViewportList<string>(RenderRow);
+            WireRange();
+            scroll.ScrollChanged += (_, _) => { if (!entered && scroll.Offset.Y > 0) FinishEntrance(); };
+            rows.DetachedFromVisualTree += (_, _) => FinishEntrance();
             selectAll = host.Btn("全选", SelectAll);
             updateAll = host.AsyncBtn("全部更新", () => ApplyUpdates(all));
-            undo = host.AsyncBtn("撤销上次移除", () => Remove(host.removedMods, true));
             var install = host.AsyncBtn("从文件安装", PickFiles);
-            var checkUpdates = host.AsyncBtn("检查更新", CheckUpdates);
             var download = host.Nav("下载新 Mod", Route.Mod);
             download.IsVisible = !Model.IsPageHidden(Route.Mod);
             var open = host.Btn("打开文件夹", () => Open(LocalMods.Folder(game)));
-            open.Content = Label(LegacyBaseIcons.IconButtonOpen, "打开文件夹", 15, true);
-            open.Classes.Add("emphasis");
-            AutomationProperties.SetName(open, "打开文件夹");
-            AddCommands(commands, open, install, download, selectAll, host.AsyncBtn("检查依赖", Review), checkUpdates, undo);
-            commands.Margin = new Thickness(-4);
-            commands.SizeChanged += (_, e) =>
-            {
-                bool compact = e.NewSize.Width < 630;
-                foreach (var item in commands.Children.OfType<Button>())
-                {
-                    item.Margin = new Thickness(compact ? 2 : 4);
-                    item.Padding = new Thickness(compact ? 8 : 13, 4);
-                }
-            };
+            ResourceCommand(commands, open, Filled(LegacyBaseIcons.IconButtonOpen), true);
+            ResourceCommand(commands, install, Filled(WorkbenchIcons.Install));
+            ResourceCommand(commands, download, Filled(LegacyBaseIcons.IconButtonArrowDown));
+            if (game.Fabric == null)
+                ToolTip.SetTip(download, "原版不会加载 Mod，请先安装对应加载器。");
+            ResourceCommand(commands, selectAll, Filled(LegacyBaseIcons.IconButtonCheck));
+            ResourceCommand(commands, host.AsyncBtn("检查依赖", Review), Filled(LegacyBaseIcons.IconButtonList));
+            var checkUpdates = host.ResourceCheckUpdates(commands, CheckUpdates);
             checkUpdates.IsVisible = ShowUpdates;
             ToolTip.SetTip(checkUpdates, "使用 Modrinth 按文件哈希检查当前游戏版本的更新，跳过已锁定的 Mod。");
             ToolTip.SetTip(install, "也可以将一个或多个 .jar 文件拖到此页面。");
             ToolTip.SetTip(open, folder);
             var bar = host.SearchBar(search, () => { Fill(true); return Task.CompletedTask; });
             report.IsVisible = false;
-            var header = new GlassPanel { Padding = new Thickness(13, 12), Child = Stack(commands, status, report) };
-            UpdateBanner();
+            host.ResourceUpdateBanner(updateBanner, updateCount, updateAll,
+                () => { filter = Filter.Update; Fill(true); },
+                () => { dismissed = true; updateBanner.IsVisible = false; });
             var tabs = new WrapPanel();
             foreach (var key in Enum.GetValues<Filter>())
             {
                 if (!ShowUpdates && key == Filter.Update) continue;
-                var button = host.Btn("", () => { filter = key; Fill(true); });
-                button.Classes.Clear();
-                button.Classes.Add("segment");
-                button.CornerRadius = new CornerRadius(9);
-                button.Padding = new Thickness(10, 0);
-                button.Height = 30;
-                button.Margin = new Thickness(0, 0, 5, 2);
-                tabs.Children.Add(filters[key] = button);
+                filters[key] = host.ResourceFilter(tabs, Filled(FilterIcon(key)), () => { filter = key; Fill(true); });
             }
-            var sort = SortButton();
-            empty.Margin = new Thickness(10, 28);
-            empty.HorizontalAlignment = HorizontalAlignment.Center;
-            var list = Stack(Pair(tabs, sort), rows, empty);
-            list.Spacing = 3;
-            host.body.Children.AddRange([bar, header, updateBanner, new GlassPanel { Padding = new Thickness(13, 12), Child = list }]);
-            host.documentHost.Children.Add(dock);
-            dock.SizeChanged += (_, _) => SetClearance();
+            pager = new ResourcePager(host, () => { scroll.Offset = default; Fill(false, force: true); });
+            host.ResourceList(bar, commands, [status, report], updateBanner, tabs,
+                mode => { sortIndex = mode; Fill(true); }, rows, empty, pager);
+            CreateSelectionDock();
             host.findVersion = () => { search.Focus(); search.SelectAll(); };
             InputChanges.Coalesce(search, lifetime, () => Fill(true));
             host.documentHost.KeyDown += (_, e) =>
@@ -135,16 +118,6 @@ public sealed partial class WorkspaceHost
             Reload();
         }
 
-        private static void AddCommands(WrapPanel panel, params Control[] controls)
-        {
-            foreach (var item in controls)
-            {
-                item.Margin = new Thickness(2);
-                if (item is Button button) button.Padding = new Thickness(10, 4);
-                panel.Children.Add(item);
-            }
-        }
-
         private void Reload(bool keepUpdates = false)
         {
             if (lifetime.IsCancellationRequested) return;
@@ -165,8 +138,6 @@ public sealed partial class WorkspaceHost
                 foreach (string removed in updates.Keys.Except(all).ToArray()) updates.Remove(removed);
             }
             report.IsVisible = false;
-            undo.IsVisible = host.removedMods.Length > 0 &&
-                Path.GetDirectoryName(host.removedMods[0]) == LocalMods.Folder(game);
             Fill(false, force: true);
             _ = host.Guard(() => ReadMetadata(generation));
         }
@@ -226,25 +197,27 @@ public sealed partial class WorkspaceHost
                 };
                 int count = matches.Count(path => Matches(path, key));
                 string label = $"{LauncherText.Get(name)} ({count})";
-                button.Content = Label(FilterIcon(key), label);
-                AutomationProperties.SetName(button, label);
-                button.Classes.Set("activeSegment", key == filter);
-                button.IsVisible = key is not (Filter.Update or Filter.Duplicate or Filter.Locked) || count != 0 || key == filter;
+                if (key == Filter.All && query != "") label = $"{LauncherText.Get("搜索结果")} ({count})";
+                SetResourceFilter(button, label, key == filter, key switch
+                {
+                    Filter.All => true, Filter.Enabled => count > 0 && count < matches.Length, _ => count > 0
+                });
             }
             var chosen = matches.Where(path => Matches(path, filter));
             var next = (sortIndex switch
             {
                 1 => chosen.Reverse(),
-                2 => chosen.OrderBy(path => Path.GetFileName(path), StringComparer.CurrentCultureIgnoreCase),
-                3 => chosen.OrderByDescending(path => Path.GetFileName(path), StringComparer.CurrentCultureIgnoreCase),
+                2 or 3 => LocalResourceSort.ByName(chosen, sortIndex == 2, path => Path.GetFileName(path), path => path),
                 _ => chosen
             }).ToArray();
-            if (reset) scroll.Offset = default;
-            if (force || !visible.SequenceEqual(next))
+            var pageItems = pager.Slice(next, reset);
+            if (reset) { FinishEntrance(); scroll.Offset = default; }
+            if (reset || force || !visible.SequenceEqual(next))
             {
+                EndRange();
                 visible = next;
                 selected.IntersectWith(visible);
-                rows.ItemsSource = visible;
+                rows.ItemsSource = pageItems;
             }
             rows.IsVisible = visible.Length > 0;
             empty.IsVisible = !rows.IsVisible;
@@ -255,8 +228,8 @@ public sealed partial class WorkspaceHost
             int available = updates.Keys.Count(CanUpdate);
             updateCount.Text = $"{available} 个 Mod 有可用更新";
             updateBanner.IsVisible = ShowUpdates && !dismissed && available > 0;
-            status.IsVisible = game.Fabric == null || checkedUpdates && available == 0;
-            status.Text = game.Fabric == null ? "原版不会加载 Mod，请先安装 Fabric。" : "Modrinth 未找到可用的更新。";
+            status.IsVisible = checkedUpdates && available == 0;
+            status.Text = "Modrinth 未找到可用的更新。";
             RefreshSelection();
         }
 
@@ -333,14 +306,10 @@ public sealed partial class WorkspaceHost
             return Task.CompletedTask;
         }, keepUpdates: true);
 
-        private async Task Remove(string[] paths, bool restore = false)
+        private async Task Remove(string[] paths)
         {
-            if (!restore && !await Confirm("移除 Mod", paths, "将选中的 Mod 移至此目录下的 .pcllf-trash 文件夹？")) return;
-            await Write(restore ? "撤销移除" : "移除 Mod", (_, ct) =>
-            {
-                LocalMods.MoveToTrash(game, paths, restore, ct);
-                return Task.CompletedTask;
-            }, () => host.removedMods = restore ? [] : paths);
+            if (!await Confirm("删除 Mod", paths, "将选中的 Mod 移到系统回收站？")) return;
+            await Write("删除 Mod", (_, ct) => LocalMods.DeleteAsync(game, paths, ct));
         }
 
         private async Task CheckUpdates()

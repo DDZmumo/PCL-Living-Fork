@@ -45,14 +45,24 @@ public sealed partial class WorkspaceHost
         var heading = SingleLine(name, 17, true);
         ToolTip.SetTip(heading, name);
         var exit = Btn("关闭", () => dialog.Close());
-        var header = Pair(heading, exit);
+        var emblem = Surface(Glyph(Filled(LegacyBaseIcons.IconButtonList)), "Picked", 9, false);
+        emblem.Padding = new Thickness(9, 8, 5, 8);
+        var header = Pair(Leading(emblem, heading, 9), exit);
         Grid.SetRow(tabs, 1);
         Grid.SetRow(content, 2);
-        dialog.Content = new Grid
+        var layout = new Grid
         {
             Margin = new Thickness(18, 10, 18, 16), RowDefinitions = new("Auto,Auto,*"), RowSpacing = 10,
             Children = { header, tabs, content }
         };
+        dialog.Content = layout;
+        var entry = new Pose(layout);
+        if (ResourceMotion)
+        {
+            entry.Apply(0, 12, .975);
+            dialog.Opened += (_, _) => new Motion(layout, 0, .29, .9,
+                progress => entry.Apply(progress, 12 * (1 - progress), .975 + .025 * progress)).To(1, !ResourceMotion);
+        }
         dialog.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;
@@ -90,15 +100,32 @@ public sealed partial class WorkspaceHost
         IReadOnlyList<ModCandidateGroup>? groups = null;
         string? details = null;
         int revision = 0;
+        int active = -1;
+        var pose = new Pose(content);
+        int direction = 1;
+        var show = new Motion(content, 0, .28, .94, value =>
+        {
+            pose.Apply(value, 0, .99 + .01 * value);
+            pose.Offset.X = direction * 12 * (1 - value);
+        });
+        void Present(Control next)
+        {
+            content.Child = next;
+            if (!ResourceMotion) { show.To(1, true); return; }
+            show.To(0, true);
+            show.To(1);
+        }
         string[] labels = ["依赖关系", "模组星图", "候选版本", "文字详情"];
         void Select(int index, string? id = null)
         {
-            if (token.IsCancellationRequested) return;
+            if (token.IsCancellationRequested || active == index && id == null) return;
+            direction = index > active ? 1 : -1;
+            active = index;
             int version = ++revision;
             for (int i = 0; i < tabs.Children.Count; i++)
-                tabs.Children[i].Classes.Set("chosen", i == index);
-            if (index == 0) content.Child = ModRelationColumns(data, target => Select(2, target));
-            else if (index == 1) content.Child = stars ??= ModStarMap(data, token);
+                tabs.Children[i].Classes.Set("activeSegment", i == index);
+            if (index == 0) Present(ModRelationColumns(data, target => Select(2, target)));
+            else if (index == 1) Present(stars ??= ModStarMap(data, token));
             else _ = ShowDetails();
 
             async Task ShowDetails()
@@ -110,7 +137,7 @@ public sealed partial class WorkspaceHost
                     {
                         groups ??= await Task.Run(() => data.Candidates(token), token);
                         if (!token.IsCancellationRequested && version == revision)
-                            content.Child = ModCandidates(data, groups, id, token);
+                            Present(ModCandidates(data, groups, id, token));
                     }
                     else
                     {
@@ -120,11 +147,11 @@ public sealed partial class WorkspaceHost
                         var text = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13 };
                         // Bound text layout too. A nested archive may declare many hundreds of requirements.
                         var lines = details.Split('\n');
-                        content.Child = RelationPages(lines, 80, page =>
+                        Present(RelationPages(lines, 80, page =>
                         {
                             text.Text = string.Join("\n", page);
                             return text;
-                        }, copy);
+                        }, copy));
                     }
                 }
                 catch (Exception ex)
@@ -137,8 +164,26 @@ public sealed partial class WorkspaceHost
         for (int i = 0; i < labels.Length; i++)
         {
             int index = i;
-            var button = Tab(labels[i], i == 0, () => Select(index));
+            var button = Btn(labels[i], () => Select(index));
+            button.Classes.Clear();
+            button.Classes.Add("segment");
+            button.CornerRadius = new CornerRadius(9);
+            button.Padding = new Thickness(12, 0);
+            button.Height = 32;
             button.Margin = new Thickness(0, 0, 5, 0);
+            button.KeyDown += (_, e) =>
+            {
+                int target = e.Key switch
+                {
+                    Key.Left => (index + labels.Length - 1) % labels.Length,
+                    Key.Right => (index + 1) % labels.Length,
+                    Key.Home => 0, Key.End => labels.Length - 1, _ => -1
+                };
+                if (target < 0) return;
+                e.Handled = true;
+                Select(target);
+                tabs.Children[target].Focus();
+            };
             tabs.Children.Add(button);
         }
         Select(0);
@@ -153,7 +198,7 @@ public sealed partial class WorkspaceHost
         grid.Children.Add(note);
         void Lane(int column, string title, IReadOnlyList<ModRelations.Row> rows, string empty)
         {
-            var header = SingleLine(title + "  " + (column == 1 ? data.Contents.Count : rows.Count), 14, true);
+            var header = Pair(SingleLine(title, 14, true), Chip((column == 1 ? data.Contents.Count : rows.Count).ToString(), 12, true));
             Control Tiles(IEnumerable<ModRelations.Row> page)
             {
                 var list = Stack();
@@ -169,7 +214,22 @@ public sealed partial class WorkspaceHost
                         var node = Btn(item.Name, () => lookup(item.DependencyId));
                         node.Classes.Remove("slim");
                         node.Bind(Button.BackgroundProperty, new DynamicResourceExtension("Sheet"));
-                        node.Content = labels;
+                        var mark = Glyph("M8,4 L16,12 8,20");
+                        mark.Width = mark.Height = 11;
+                        mark.Margin = default;
+                        node.Content = Pair(labels, mark);
+                        var offset = new TranslateTransform();
+                        mark.RenderTransform = offset;
+                        var emphasis = new Motion(node, 0, .22, .91, t =>
+                        {
+                            mark.Opacity = .52 + .48 * Motion.Unit(t);
+                            offset.X = 3 * t;
+                        });
+                        emphasis.To(0, true);
+                        node.PointerEntered += (_, _) => emphasis.To(1, !ResourceMotion);
+                        node.PointerExited += (_, _) => emphasis.To(node.IsKeyboardFocusWithin ? 1 : 0, !ResourceMotion);
+                        node.GotFocus += (_, _) => emphasis.To(1, !ResourceMotion);
+                        node.LostFocus += (_, _) => emphasis.To(node.IsPointerOver ? 1 : 0, !ResourceMotion);
                         node.MinHeight = 54;
                         node.HorizontalAlignment = HorizontalAlignment.Stretch;
                         node.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -201,6 +261,7 @@ public sealed partial class WorkspaceHost
         Control? action = null)
     {
         var view = Scroll(new Border());
+        SmoothScroll(view);
         var pager = Row();
         int page = 0;
         void Render()

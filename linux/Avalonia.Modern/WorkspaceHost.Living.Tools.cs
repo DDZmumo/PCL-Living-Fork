@@ -119,8 +119,10 @@ public sealed partial class WorkspaceHost
             review.AcceptsReturn = true;
             review.TextWrapping = TextWrapping.Wrap;
             review.FontSize = 12;
-            review.Height = Math.Clamp(overlay.Bounds.Height - 176, 110, 220);
+            review.Height = Math.Clamp(stage.Bounds.Height - 176, 110, 220);
             review.VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Top;
+            Avalonia.Automation.AutomationProperties.SetName(review, name + " · 本地预览");
+            var size = Hint("");
             var attach = host.Btn("加入草稿", () => {
                 if (owner != current || current.Archived || !Settings.AgentFiles || !Vm.IsHome || !Vm.Living ||
                     !(skill ? Settings.AgentSkills : Settings.AgentInspectionEnabled)) return;
@@ -134,10 +136,17 @@ public sealed partial class WorkspaceHost
                 else if (skill) Insert("请参考附件 " + name + "，只根据已提供的资料回答。");
                 Dismiss();
             }, true);
-            attach.IsEnabled = Settings.AgentFiles;
+            void UpdateSize()
+            {
+                int bytes = System.Text.Encoding.UTF8.GetByteCount(review.Text?.Trim() ?? "");
+                size.Text = $"{bytes / 1024d:N1} / 128 KiB";
+                attach.IsEnabled = Settings.AgentFiles && bytes is > 0 and <= 131072;
+            }
+            review.TextChanged += (_, _) => UpdateSize();
+            UpdateSize();
             var controls = Pair(host.AsyncBtn("复制", () => host.Copy(review.Text ?? "")), Row(host.Btn("取消", () => Dismiss()), attach));
             controls.Margin = new Thickness(0, 6, 0, 0);
-            ShowMenu(add, 448, Stack(MenuLabel(name + "  ·  本地预览"), review, MenuLabel(!Settings.AgentFiles ?
+            ShowMenu(add, 448, Stack(Pair(MenuLabel(name + "  ·  本地预览"), size), review, MenuLabel(!Settings.AgentFiles ?
                 "添加前请在工具设置中开启文件附件。" : skill ? "只会将以上文字加入附件，请确认指南来源可信。" : "发送前请检查并删去敏感信息。"), controls), center: true);
         }
     }

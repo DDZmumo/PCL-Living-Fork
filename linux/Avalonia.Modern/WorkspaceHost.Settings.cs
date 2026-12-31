@@ -55,7 +55,7 @@ public sealed partial class WorkspaceHost
             var custom = Setting("自定义尺寸", "游戏窗口的宽与高，单位为像素。", size);
             custom.IsVisible = !Data.Fullscreen && Data.WindowMode == 3;
             var mode = Choice(["全屏", "默认", "与启动器尺寸一致", "自定义尺寸"], Data.Fullscreen ? 0 : Data.WindowMode,
-                v => { Data.Fullscreen = v == 0; Data.WindowMode = v; custom.IsVisible = v == 3; });
+                v => { Data.Fullscreen = v == 0; Data.WindowMode = v; Reveal(custom, v == 3); });
             Add(SectionBox("启动选项",
                 Setting("默认版本隔离", "新安装的版本据此决定存档、Mod 等是否与其他版本分开存放。", isolate),
                 Setting("游戏窗口标题", "留空则不修改。可以使用替换标记，详见“更多 → 帮助”。", title),
@@ -84,7 +84,7 @@ public sealed partial class WorkspaceHost
             var dependencies = Setting("自动补全依赖", "通过 Modrinth 文件哈希查询并安装必需的依赖。", Toggle("自动补全依赖", vm.AutoFill, v => vm.AutoFill = v));
             dependencies.IsVisible = vm.CheckMods;
             Add(SectionBox("启动前检查",
-                Setting("检查模组依赖", "启动前检查 Fabric 模组的依赖情况。", Toggle("检查模组依赖", vm.CheckMods, v => { vm.CheckMods = v; dependencies.IsVisible = v; })),
+                Setting("检查模组依赖", "启动前检查 Fabric 模组的依赖情况。", Toggle("检查模组依赖", vm.CheckMods, v => { vm.CheckMods = v; Reveal(dependencies, v); })),
                 dependencies, Setting("强制结束游戏前确认", "避免丢失未保存的游戏进度。", Toggle("强制结束游戏前确认", Data.ConfirmStop, v => Data.ConfirmStop = v))));
         }
         if (local != null) Add(InstanceServerSettings(local));
@@ -361,11 +361,16 @@ public sealed partial class WorkspaceHost
         };
         Filter();
         var downloads = new StackPanel { IsVisible = false };
+        bool downloadsOpen = false;
         var actions = Row(refresh, import, Btn("下载 Java", () =>
         {
             if (downloads.Children.Count == 0) downloads.Children.Add(JavaDownloadSettings(expected));
-            downloads.IsVisible = !downloads.IsVisible;
-            if (downloads.IsVisible) Avalonia.Threading.Dispatcher.UIThread.Post(() => downloads.BringIntoView());
+            downloadsOpen = !downloadsOpen;
+            Reveal(downloads, downloadsOpen);
+            if (downloadsOpen) Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (!ct.IsCancellationRequested && downloadsOpen) downloads.BringIntoView();
+            });
         }));
         actions.Spacing = 8;
         foreach (var button in actions.Children) button.MinWidth = 88;
@@ -454,14 +459,7 @@ public sealed partial class WorkspaceHost
                 Add(SectionBox("语言", Setting("界面语言", "仅更改启动器的显示语言，不影响 Minecraft 的语言设置。", languages)), sample);
                 break;
             case Route.Updates:
-                var result = Stack();
-                var ct = Token;
-                Add(Card(Caption("PCL Living Fork  ·  " + DesktopTarget.Current.Label, "本地开发分支  ·  仅查看上游发布信息。"),
-                    Row(AsyncBtn("检查更新", () => LoadInto(result, async () =>
-                    {
-                        var release = await Downloads.Json("https://api.github.com/repos/DDZmumo/PCL-Living-Fork/releases/latest", ct);
-                        return [Card(Caption((string?)release["tag_name"] ?? "", (string?)release["body"]))];
-                    }, ct), true), Btn("发布页", () => Visit(Repository + "/releases")))), result);
+                LauncherUpdatesPage();
                 break;
         }
     }

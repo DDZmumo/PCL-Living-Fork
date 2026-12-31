@@ -2,6 +2,8 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
@@ -19,19 +21,31 @@ public sealed partial class WorkspaceHost
         {
             if (!Selected()) throw new IOException("实例已更改，请重新进入实例设置。");
         }
-        var name = Text(game.Id, 16, true);
+        var name = Text("整合包", 16, true);
         var version = Text("正在读取…", 26, true);
         var platform = Hint("");
+        platform.FontSize = 13;
         var caption = Stack(name, version, platform);
-        caption.Spacing = 4;
-        var actions = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        var notice = Text("选择新版本后，可以预览文件变更并检查模组兼容性。", 13);
+        version.Margin = new(0, 3, 0, 5);
+        caption.Spacing = 0;
+        var actions = new WrapPanel { Margin = new Thickness(0, 20, 0, 0) };
+        var notice = Text("选择新版本后，可以预览文件变更并检查模组兼容性。");
         var query = Edit("搜索版本名称或 Minecraft 版本");
-        var channels = new WrapPanel();
+        var channels = new WrapPanel { Margin = new Thickness(3, 0, 3, 4) };
         var status = Hint("正在读取…");
+        status.FontSize = 13;
+        status.Margin = new(5, 0, 5, 10);
         var list = Stack();
-        var versionCard = Card(Text("版本列表", 16, true), channels, status, list);
+        list.Spacing = 0;
+        // WPF's GlassPageLayout lifts top-level titles out of their cards after loading.
+        static StackPanel PackCard(string title, params Control[] controls)
+        {
+            var card = new GlassPanel { Child = Lines(0, controls), CornerRadius = new(10), Padding = new(16, 14) };
+            return Lines(10, Badge(title), card);
+        }
+        var versionCard = PackCard("版本列表", channels, status, list);
         var waiting = Stack();
+        waiting.IsVisible = false;
         var online = Btn("检查更新", vm.Redraw, true);
         DesktopPackUpdate? state = null;
         CatalogFile[] releases = [];
@@ -43,6 +57,7 @@ public sealed partial class WorkspaceHost
             if (await Pick("选择当前版本原始整合包", "*.mrpack", "*.zip") is { } path) previous.Text = path;
         }), Symbol("M4,4 L20,20 M4,20 L20,4", "清除原始包", () => previous.Text = "")));
         original.IsVisible = false;
+        original.Margin = new(0, 10, 0, 0);
         var local = AsyncBtn("从文件更新", async () =>
         {
             CheckTarget();
@@ -58,10 +73,13 @@ public sealed partial class WorkspaceHost
             if (Directory.Exists(folder)) DesktopPaths.OpenFolder(folder);
             else vm.Notify("此实例暂无整合包更新备份。");
         });
+        local.Bind(Button.ForegroundProperty, new DynamicResourceExtension("WarningInk"));
         foreach (var command in new[] { online, local, backups })
         {
-            command.Width = 140;
-            command.Height = 35;
+            command.MinWidth = 88;
+            command.Height = 34;
+            command.FontSize = 13.5;
+            command.Padding = new(14, 0);
             command.Margin = new Thickness(0, 4, 15, 4);
             command.IsEnabled = false;
             actions.Children.Add(command);
@@ -69,12 +87,30 @@ public sealed partial class WorkspaceHost
         if (managed)
         {
             var origin = new Button { Content = LauncherText.Get("核实平台来源"), Classes = { "slim" }, IsEnabled = false,
-                Width = 140, Height = 35, Margin = new Thickness(0, 4, 15, 4) };
+                MinWidth = 88, Height = 34, FontSize = 13.5, Padding = new Thickness(14, 0), Margin = new Thickness(0, 4, 15, 4) };
             ToolTip.SetTip(origin, "平台绑定需要支持 MMC 事务的完整启动器。可用「从文件更新」核对原始 ZIP。");
             actions.Children.Add(origin);
         }
-        Add(Card(Text("整合包更新", 16, true), Leading(InstanceIcon(game, 72, page), caption, 20), actions, original),
-            Card(notice), waiting, Card(Text("搜索版本", 16, true), SearchBar(query, () => Task.CompletedTask, live: true)), versionCard);
+        body.Margin = new(0, 12, 0, 10);
+        body.Spacing = 22;
+        var noticeBand = Surface(notice, "Picked", 10, false);
+        noticeBand.Padding = new(14, 10, 12, 10);
+        var hintCard = new GlassPanel { CornerRadius = new(10), Child = noticeBand };
+        void Notice(string message, bool warning)
+        {
+            notice.Text = LauncherText.Get(message);
+            notice.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(warning ? "WarningInk" : "Ink"));
+        }
+        var bar = SearchBar(query, () => Task.CompletedTask, live: true);
+        body.Children.AddRange([PackCard("整合包更新", Leading(InstanceIcon(game, 72, page), caption, 20), actions, original),
+            hintCard, waiting, PackCard("搜索版本", bar), versionCard]);
+        findVersion = () => { query.BringIntoView(); query.Focus(); query.SelectAll(); };
+        escapeAction = () =>
+        {
+            if (string.IsNullOrEmpty(query.Text)) return false;
+            query.Clear();
+            return true;
+        };
         var buttons = new List<Button>();
         int channel = 0;
         string[] labels = ["正式版", "测试版", "早期测试版", "全部"];
@@ -84,14 +120,57 @@ public sealed partial class WorkspaceHost
         for (int i = 0; i < labels.Length; i++)
         {
             var index = i;
-            var button = Btn(labels[index], () => { channel = index; Render(); });
+            var button = Btn(labels[index], () =>
+            {
+                if (channel == index) return;
+                channel = index;
+                Render();
+                if (Data.Motion && Data.VisualMode != 2)
+                {
+                    var pose = new Pose(list);
+                    var reveal = new Motion(list, 0, .24, .95, t => pose.Apply(t, (1 - t) * 7));
+                    reveal.To(0, true);
+                    reveal.To(1);
+                }
+            });
             button.Classes.Clear();
             button.Classes.Add("segment");
-            button.Padding = new Thickness(10, 0);
+            button.Padding = new(12, 8);
+            button.Margin = new(2, 0, 2, 6);
+            button.Height = 38;
+            button.CornerRadius = new(10);
+            button.FontSize = 14;
             channels.Children.Add(button);
             buttons.Add(button);
         }
-        query.TextChanged += (_, _) => Render();
+        InputChanges.Coalesce(query, page, Render);
+        static Border VersionBadge(string title, bool current = false)
+        {
+            var label = SingleLine(title, 11, true);
+            var badge = Surface(label, current ? "Picked" : "Field", 5, false);
+            badge.Padding = new(7, 2);
+            badge.Margin = new(0, 0, 6, 0);
+            return badge;
+        }
+        void VersionRow(Button row, string title, string detail, bool current, string? type, bool downloadOnly = false)
+        {
+            var badges = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
+            if (current) badges.Children.Add(VersionBadge("当前版本", true));
+            if (type != null) badges.Children.Add(VersionBadge(type));
+            if (downloadOnly) badges.Children.Add(VersionBadge("另存为"));
+            row.Classes.Clear();
+            row.Classes.Add("row");
+            row.Content = Leading(InstanceIcon(game, 34, page), Lines(0, Text(title, 14, true), Hint(detail), badges));
+            row.MinHeight = 58;
+            row.Margin = new(0, 0, 0, 3);
+            row.Padding = new(8, 6);
+            row.CornerRadius = new(6);
+            row.IsHitTestVisible = row.Focusable = !current;
+            if (!current) ToolTip.SetTip(row, detail);
+            Avalonia.Automation.AutomationProperties.SetName(row, title);
+            Avalonia.Automation.AutomationProperties.SetHelpText(row, detail);
+            list.Children.Add(row);
+        }
         void Render()
         {
             if (page.IsCancellationRequested) return;
@@ -107,7 +186,7 @@ public sealed partial class WorkspaceHost
                 buttons[i].Classes.Set("activeSegment", i == channel);
             }
             list.Children.Clear();
-            var rows = filtered.Where(f => channel == 3 || f.Channel == kinds[channel]).ToArray();
+            var rows = filtered.Where(f => channel == 3 || f.Channel == kinds[channel]).OrderByDescending(f => f.Published).ToArray();
             int offset = 0;
             var more = new Button { Content = LauncherText.Get("显示更多"), Classes = { "slim" } };
             more.Click += (_, _) => Append();
@@ -124,34 +203,31 @@ public sealed partial class WorkspaceHost
                         if (!ProjectCompatibility.SupportsPack(file)) { await SaveProjectFile(file); return; }
                         await Review(null, file);
                     });
-                    row.Classes.Clear();
-                    row.Classes.Add("row");
-                    row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                    var badges = Row(Chip(labels[Array.IndexOf(kinds, file.Channel)]));
-                    if (current) badges.Children.Insert(0, Chip("当前版本", 11, true));
-                    else if (!ProjectCompatibility.SupportsPack(file)) badges.Children.Add(Chip("另存为"));
                     var detail = current ? "当前已安装版本" : $"{file.Published:yyyy-MM-dd} · Minecraft {games}";
-                    row.Content = Leading(InstanceIcon(game, 34, page), Lines(3, SingleLine(file.Title, 14, true),
-                        SingleLine(detail, 12), badges));
-                    row.MinHeight = 68;
-                    row.IsHitTestVisible = row.Focusable = !current;
-                    ToolTip.SetTip(row, detail);
-                    Avalonia.Automation.AutomationProperties.SetName(row, file.Title);
-                    list.Children.Add(row);
+                    int kind = Array.IndexOf(kinds, file.Channel);
+                    VersionRow(row, file.Title, detail, current, kind is >= 0 and < 3 ? labels[kind] : "发布类型未知",
+                        !current && !ProjectCompatibility.SupportsPack(file));
                     offset++;
                 }
                 if (offset < rows.Length) list.Children.Add(more);
                 else if (channel == 3 && showLocal)
-                    list.Children.Add(Leading(InstanceIcon(game, 34, page), Lines(3, Text(state!.Version, 14, true),
-                        Hint("本地整合包记录 · 发布类型未记录"), Row(Chip("当前版本", 11, true)))));
+                    VersionRow(new Button(), state!.Version!, managed ? "MMC 原整合包记录 · 发布类型未记录" :
+                        "本地整合包记录 · 发布类型未记录", true, null);
             }
             Append();
-            status.Text = reading ? "正在读取发布平台的版本列表…" : error ??
-                (state?.Online == true ? $"已获取 {releases.Length} 个版本，点击版本可查看更新。" :
+            string scope = channel == 3 ? "全部版本" : labels[channel];
+            status.Text = reading ? "正在读取发布平台的版本列表…" : error != null ? "读取失败：" + error :
+                (state?.Online == true ? $"已获取 {releases.Length} 个版本，{scope}显示 {rows.Length + (channel == 3 && showLocal ? 1 : 0)} 个。点击版本查看并选择更新。" :
                     managed ? "此处仅显示已核实的本地 MMC 记录。" : "没有可用的在线来源记录，可从文件预览。");
             if (!reading && localOnly && channel != 3) status.Text += " 当前版本仅有本地记录，可在“全部”中查看。";
             if (!reading && error == null && list.Children.Count == 0)
-                list.Children.Add(Hint(filter.Length > 0 ? "没有找到符合搜索条件的版本。" : "暂无可显示的版本。"));
+            {
+                var empty = Hint(filter.Length > 0 ? $"没有找到符合搜索条件的{(channel == 3 ? "版本" : scope)}。" :
+                    $"暂无{(channel == 3 ? "可显示的版本" : scope)}。");
+                empty.FontSize = 13;
+                empty.Margin = new(5, 4, 5, 0);
+                list.Children.Add(empty);
+            }
         }
         async Task InspectManaged()
         {
@@ -174,6 +250,7 @@ public sealed partial class WorkspaceHost
             var info = Text("正在读取整合包…");
             var progress = new Progress<Transfer>(value => info.Text = value.Label);
             waiting.Children.Add(Card(Pair(info, Btn("取消", work.Cancel)), new ProgressBar { Height = 3, IsIndeterminate = true }));
+            waiting.IsVisible = true;
             actions.IsEnabled = versionCard.IsEnabled = false;
             try
             {
@@ -189,6 +266,7 @@ public sealed partial class WorkspaceHost
             finally
             {
                 waiting.Children.Clear();
+                waiting.IsVisible = false;
                 actions.IsEnabled = versionCard.IsEnabled = true;
             }
         }
@@ -198,22 +276,22 @@ public sealed partial class WorkspaceHost
             {
                 state = await Task.Run(() => new DesktopPackUpdate(game, page), page);
                 if (page.IsCancellationRequested || !Selected()) return;
-                name.Text = state.Name;
+                name.Text = string.IsNullOrWhiteSpace(state.Name) || state.Name == state.Version ? game.Id : state.Name;
                 version.Text = state.Version ?? "未记录整合包版本";
                 platform.Text = $"{state.Platform ?? (managed ? "MMC / Prism 本地整合包" : "本地整合包")} · Minecraft {state.Minecraft}";
                 local.IsEnabled = !PackGuard.Locked(PackFeature.LocalUpdate);
                 original.IsVisible = !managed && !state.HasBaseline && local.IsEnabled;
                 backups.IsEnabled = true;
-                notice.Text = managed ? "从文件更新可只读核对原始 ZIP。平台绑定和更新需要支持 MMC 事务的完整启动器。" :
-                    !state.HasBaseline ? "缺少完整的整合包记录。可先选择当前版本原始包，再从文件预览变更。" :
-                    "先比较作者与本地文件。只有来源、游戏版本、加载器及文件归属均通过核对后才能原地更新。";
+                Notice(managed ? "从文件更新可只读核对原始 ZIP。平台绑定和更新需要支持 MMC 事务的完整启动器。" :
+                    !state.HasBaseline ? "尚未找到完整的整合包记录。从文件更新时，可选择正确的原始整合包补全记录。" :
+                    "以整合包新版为准，保留兼容的个人修改。确认更新前可查看全部文件变更。", managed || !state.HasBaseline);
                 if (state.Online) releases = await Task.Run(() => state.Versions(page), page);
                 else if (state.Platform != null && !managed) error = "此平台来源暂不可用于在线更新，请从文件预览。";
             }
             catch (OperationCanceledException) when (page.IsCancellationRequested) { }
             catch (Exception e)
             {
-                if (state == null) version.Text = "记录读取失败";
+                if (state == null) { version.Text = "记录读取失败"; Notice(e.Message, true); }
                 error = e.Message;
                 backups.IsEnabled = true;
             }

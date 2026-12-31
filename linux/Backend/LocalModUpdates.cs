@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Newtonsoft.Json.Linq;
 using PCLCS;
 using PCLCS.Applications;
+using PCLLF.Desktop.Platform;
 using static PCLLF.Desktop.Backend.LibraryFiles;
 
 namespace PCLLF.Desktop.Backend;
@@ -141,20 +142,20 @@ public static class LocalModUpdates
             ? file : null;
     }
 
-    private sealed class Change(LocalModUpdate update, string target, string temp, string backup)
+    private sealed class Change(LocalModUpdate update, string target, string temp)
     {
         public LocalModUpdate Update => update;
         public string Target => target;
         public string Temp => temp;
-        public string Backup => backup;
+        public string Backup = null!;
         public bool Saved, Published;
     }
 
     public static Task Apply(Instance game, IReadOnlyList<LocalModUpdate> updates, IProgress<Transfer> progress,
-        CancellationToken token) => Apply(game, updates, progress, token, Downloads.GetAsync);
+        CancellationToken token) => Apply(game, updates, progress, token, Downloads.GetAsync, DesktopPaths.MoveToTrash);
 
     internal static async Task Apply(Instance game, IReadOnlyList<LocalModUpdate> updates, IProgress<Transfer> progress,
-        CancellationToken token, Func<Fetch, CancellationToken, Task> download)
+        CancellationToken token, Func<Fetch, CancellationToken, Task> download, Func<string, CancellationToken, Task> move)
     {
         token.ThrowIfCancellationRequested();
         if (updates.Count == 0) return;
@@ -172,11 +173,10 @@ public static class LocalModUpdates
             string target = Child(mods, update.Name);
             if (!targets.Add(ModFileNames.EnabledPath(target))) throw new IOException("多个更新指向同一个模组，请分别检查。");
             CheckPaths(update, target);
-            changes.Add(new(update, target, Child(stage, changes.Count + ".new"), Child(stage, changes.Count + ".bak")));
+            changes.Add(new(update, target, Child(stage, changes.Count + ".new")));
         }
         Directory.CreateDirectory(stage);
         var owner = DirectoryBinding.Capture(stage);
-        bool committed = false;
         try
         {
             int done = 0;
@@ -201,6 +201,7 @@ public static class LocalModUpdates
                 CheckPaths(change.Update, change.Target);
             }
             using var lease = ResourceUpdateLocks.BeginReplace(changes.SelectMany(c => new[] { c.Update.Path, c.Target }));
+            using var backups = new UpdateOriginals(owner);
             try
             {
                 foreach (var change in changes)
@@ -219,19 +220,18 @@ public static class LocalModUpdates
                     CheckPaths(update, change.Target);
                     token.ThrowIfCancellationRequested();
                     PackGuard.ThrowIfLocked(PackFeature.Mods);
-                    File.Move(update.Path, change.Backup);
+                    change.Backup = backups.Save(update.Path, update.OriginalHash);
                     change.Saved = true;
                     File.Move(change.Temp, change.Target);
                     change.Published = true;
                     progress.Report(new(++done, changes.Count * 2, update.Name));
                 }
-                foreach (var instance in instances) instance.Validate(game.Data);
-                lock (PackGuard.Session)
+                await backups.Send(token, move, () =>
                 {
+                    foreach (var instance in instances) instance.Validate(game.Data);
                     token.ThrowIfCancellationRequested();
                     PackGuard.ThrowIfLocked(PackFeature.Mods);
-                    committed = true;
-                }
+                }).ConfigureAwait(false);
             }
             catch (Exception failure)
             {
@@ -241,6 +241,7 @@ public static class LocalModUpdates
                     try
                     {
                         owner.Validate();
+                        backups.Validate();
                         change.Update.Mods.Validate(mods);
                         await Restore(change).ConfigureAwait(false);
                     }
@@ -259,7 +260,6 @@ public static class LocalModUpdates
                 foreach (var change in changes)
                 {
                     if (!change.Published) File.Delete(change.Temp);
-                    if (committed) File.Delete(change.Backup);
                 }
                 if (!Directory.EnumerateFileSystemEntries(stage).Any()) Directory.Delete(stage);
             }

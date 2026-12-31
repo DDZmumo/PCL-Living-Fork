@@ -11,8 +11,8 @@
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="GlassAccent" Color="#E7E7E7"/>
-          <SolidColorBrush x:Key="GlassOnAccent" Color="#191A1C"/>
+          <SolidColorBrush x:Key="GlassAccent" Color="#E6E6E6"/>
+          <SolidColorBrush x:Key="GlassOnAccent" Color="#1A1A1A"/>
           <SolidColorBrush x:Key="GlassKnob" Color="#E8EEF5"/>
           <SolidColorBrush x:Key="GlassField" Color="#48000000"/>
           <SolidColorBrush x:Key="GlassHover" Color="#34000000"/>
@@ -26,29 +26,32 @@
           <SolidColorBrush x:Key="GlassSelection" Color="#66FFFFFF"/>
           <LinearGradientBrush x:Key="GlassLine" StartPoint="0%,0%" EndPoint="0%,100%">
             <GradientStop Offset="0" Color="#1CFFFFFF"/>
+            <GradientStop Offset="0.9" Color="#1CFFFFFF"/>
             <GradientStop Offset="1" Color="#10FFFFFF"/>
           </LinearGradientBrush>
-          <SolidColorBrush x:Key="WarningInk" Color="#FFCB57"/>
-          <SolidColorBrush x:Key="DangerInk" Color="#FF766A"/>
+          <SolidColorBrush x:Key="CommandFill" Color="#34FFFFFF"/>
+          <SolidColorBrush x:Key="CommandEdge" Color="#46FFFFFF"/>
+          <SolidColorBrush x:Key="WarningInk" Color="#FFCC66"/>
+          <SolidColorBrush x:Key="DangerInk" Color="#FF8A80"/>
           <SolidColorBrush x:Key="HomeShade" Color="#FE1E2021"/>
           <SolidColorBrush x:Key="TitleShade" Color="#93101522"/>
           <SolidColorBrush x:Key="FieldLine" Color="#32FFFFFF"/>
           <SolidColorBrush x:Key="Sheet" Color="#FA1B202C"/>
-          <SolidColorBrush x:Key="Ink" Color="#F6F6F7"/>
-          <SolidColorBrush x:Key="Muted" Color="#DADEE6"/>
+          <SolidColorBrush x:Key="Ink" Color="#F4F4F4"/>
+          <SolidColorBrush x:Key="Muted" Color="#D6D6D6"/>
           <SolidColorBrush x:Key="Rail" Color="#FB152552"/>
           <SolidColorBrush x:Key="WindowControlShade" Color="#EF172444"/>
           <SolidColorBrush x:Key="PanelBrush" Color="#AC19243B"/>
           <SolidColorBrush x:Key="LineBrush" Color="#27FFFFFF"/>
-          <SolidColorBrush x:Key="Action" Color="#E7E7E7"/>
-          <SolidColorBrush x:Key="Contrast" Color="#191A1C"/>
+          <SolidColorBrush x:Key="Action" Color="#E6E6E6"/>
+          <SolidColorBrush x:Key="Contrast" Color="#1A1A1A"/>
           <SolidColorBrush x:Key="Hover" Color="#19FFFFFF"/>
           <SolidColorBrush x:Key="Picked" Color="#22FFFFFF"/>
           <SolidColorBrush x:Key="Field" Color="#64101620"/>
           <SolidColorBrush x:Key="Good" Color="#8CE1BB"/>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="GlassAccent" Color="#28292A"/>
+          <SolidColorBrush x:Key="GlassAccent" Color="#2B2B2B"/>
           <SolidColorBrush x:Key="GlassOnAccent" Color="#FFFFFF"/>
           <SolidColorBrush x:Key="GlassKnob" Color="#FFFFFF"/>
           <SolidColorBrush x:Key="GlassField" Color="#8CFFFFFF"/>
@@ -63,21 +66,24 @@
           <SolidColorBrush x:Key="GlassSelection" Color="#66000000"/>
           <LinearGradientBrush x:Key="GlassLine" StartPoint="0%,0%" EndPoint="0%,100%">
             <GradientStop Offset="0" Color="#12000000"/>
+            <GradientStop Offset="0.9" Color="#12000000"/>
             <GradientStop Offset="1" Color="#2A000000"/>
           </LinearGradientBrush>
-          <SolidColorBrush x:Key="WarningInk" Color="#8C5000"/>
-          <SolidColorBrush x:Key="DangerInk" Color="#AF2626"/>
+          <SolidColorBrush x:Key="CommandFill" Color="#B6FFFFFF"/>
+          <SolidColorBrush x:Key="CommandEdge" Color="#28000000"/>
+          <SolidColorBrush x:Key="WarningInk" Color="#9E6200"/>
+          <SolidColorBrush x:Key="DangerInk" Color="#C42B1C"/>
           <SolidColorBrush x:Key="HomeShade" Color="#FEF2F4F8"/>
           <SolidColorBrush x:Key="TitleShade" Color="#CFFFFFFF"/>
           <SolidColorBrush x:Key="FieldLine" Color="#440B1E30"/>
           <SolidColorBrush x:Key="Sheet" Color="#FAF1F6FC"/>
-          <SolidColorBrush x:Key="Ink" Color="#202C38"/>
-          <SolidColorBrush x:Key="Muted" Color="#384659"/>
+          <SolidColorBrush x:Key="Ink" Color="#242424"/>
+          <SolidColorBrush x:Key="Muted" Color="#262B34"/>
           <SolidColorBrush x:Key="Rail" Color="#F2D3E6FA"/>
           <SolidColorBrush x:Key="WindowControlShade" Color="#F2D3E6FA"/>
           <SolidColorBrush x:Key="PanelBrush" Color="#99F1F5FB"/>
           <SolidColorBrush x:Key="LineBrush" Color="#160F2640"/>
-          <SolidColorBrush x:Key="Action" Color="#28292A"/>
+          <SolidColorBrush x:Key="Action" Color="#2B2B2B"/>
           <SolidColorBrush x:Key="Contrast" Color="#FFFFFF"/>
           <SolidColorBrush x:Key="Hover" Color="#10071B34"/>
           <SolidColorBrush x:Key="Picked" Color="#190A1E36"/>

@@ -77,11 +77,12 @@ public sealed partial class WorkspaceHost
         private readonly HashSet<string> selected = new(StringComparer.Ordinal);
         private readonly TextBox search = Edit("搜索还原点 / 版本 / 时间");
         private readonly TextBlock empty = Text("暂无还原点。");
-        private readonly TextBlock summary = Text("");
+        private readonly TextBlock summary = SingleLine("", 12.5, true);
         private readonly StackPanel status = Lines(8);
-        private readonly GlassPanel dock = new() { CornerRadius = new(14), Padding = new Thickness(16, 12),
-            Margin = new Thickness(16, 0, 16, 14), VerticalAlignment = VerticalAlignment.Bottom,
-            HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
+        private readonly GlassPanel dock = new() { CornerRadius = new(14), Padding = new Thickness(6, 5),
+            Margin = new Thickness(20, 0, 20, 18), VerticalAlignment = VerticalAlignment.Bottom,
+            HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false, IsHitTestVisible = false };
+        private Motion dockMotion = null!;
         private readonly GlassPanel list = new() { CornerRadius = new(10), MinHeight = 55,
             Padding = new Thickness(16, 14), VerticalAlignment = VerticalAlignment.Top };
         private Button all = null!, healthy = null!, restore = null!, create = null!, selectAll = null!;
@@ -122,7 +123,8 @@ public sealed partial class WorkspaceHost
             var delete = host.AsyncBtn("删除", () => Delete(Selected()));
             delete.Bind(Button.ForegroundProperty, new DynamicResourceExtension("DangerInk"));
             var commands = new WrapPanel();
-            summary.Margin = new Thickness(0, 0, 14, 0);
+            summary.Margin = new Thickness(10, 0, 14, 0);
+            summary.MaxWidth = 240;
             commands.Children.Add(summary);
             void AddCommand(Button command, string icon)
             {
@@ -135,12 +137,23 @@ public sealed partial class WorkspaceHost
                 AutomationProperties.SetName(command, label);
                 host.documentHost.SizeChanged += (_, e) => caption.IsVisible = e.NewSize.Width >= 530;
                 command.Margin = new Thickness(4, 0);
+                command.Height = command.MinHeight = 32;
+                command.MinWidth = 0;
                 commands.Children.Add(command);
             }
             AddCommand(restore, ReloadIcon);
             AddCommand(delete, Filled(LegacyBaseIcons.IconButtonDelete));
             AddCommand(host.Btn("取消选择", () => SelectAll(false)), Filled(LegacyBaseIcons.IconButtonCross));
             dock.Child = commands;
+            var dockPose = new Pose(dock);
+            dockPose.Apply(0, 12, .96);
+            dockMotion = new Motion(dock, 0, .24, .86, progress =>
+            {
+                if (page.IsCancellationRequested) return;
+                dockPose.Apply(progress, 12 * (1 - progress), .96 + .04 * progress);
+                if (progress <= 0 && !dock.IsHitTestVisible) dock.IsVisible = false;
+                else if (dock.IsVisible) dock.SampleBackdrop();
+            });
             host.documentHost.Children.Add(dock);
             host.documentHost.Children.Add(status);
             status.HorizontalAlignment = HorizontalAlignment.Center;
@@ -241,9 +254,13 @@ public sealed partial class WorkspaceHost
         private void UpdateSelection()
         {
             restore.IsEnabled = selected.Count == 1;
-            summary.Text = $"已选择 {selected.Count} 个还原点";
-            dock.IsVisible = selected.Count > 0;
-            list.Margin = new Thickness(0, 0, 0, dock.IsVisible ? 95 : 14);
+            bool show = selected.Count > 0;
+            if (show) summary.Text = $"已选择 {selected.Count} 个还原点";
+            list.Margin = new Thickness(0, 0, 0, show ? 95 : 14);
+            if (show == dock.IsHitTestVisible) return;
+            dock.IsHitTestVisible = dock.IsEnabled = show;
+            if (show) dock.IsVisible = true;
+            dockMotion.To(show ? 1 : 0, !host.Data.Motion || host.Data.VisualMode == 2);
         }
 
         private Control PointRow(EnvironmentPoint point)

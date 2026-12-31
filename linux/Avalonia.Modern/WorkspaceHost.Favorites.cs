@@ -12,6 +12,79 @@ public sealed partial class WorkspaceHost
 {
     private bool showFavoriteNotes = true;
 
+    // Like GlassFavoriteNote, measure the two labels at their final widths. Only
+    // the capsule changes size, so wrapped text never reflows during a toggle.
+    private sealed class FavoriteNoteBody : Panel
+    {
+        private readonly TextBlock summary = SingleLine("备注", 13);
+        private readonly TextBlock body;
+        private readonly Control icon = Glyph("M4,3 H14 L19,8 V21 H4 Z M14,3 V8 H19 M8,13 H15 M8,17 H13");
+        private double amount;
+
+        public FavoriteNoteBody(string text)
+        {
+            ClipToBounds = true;
+            icon.Width = icon.Height = 12;
+            icon.Margin = default;
+            summary.Classes.Add("muted");
+            summary.LineHeight = 20;
+            body = new TextBlock { Text = "“" + text + "”", FontSize = 13, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
+            Children.AddRange([icon, summary, body]);
+        }
+
+        public void Apply(double value)
+        {
+            amount = Motion.Unit(value);
+            summary.Opacity = 1 - amount;
+            body.Opacity = amount;
+            InvalidateMeasure();
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var room = new Size(Math.Max(0, availableSize.Width - 41), double.PositiveInfinity);
+            icon.Measure(new Size(12, 12));
+            summary.Measure(room);
+            body.Measure(room);
+            var closed = summary.DesiredSize;
+            var open = body.DesiredSize;
+            return new Size(41 + closed.Width + (open.Width - closed.Width) * amount,
+                11 + Math.Max(20, closed.Height + (open.Height - closed.Height) * amount));
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            icon.Arrange(new Rect(10, 9, 12, 12));
+            summary.Arrange(new Rect(new Point(29, 5), summary.DesiredSize));
+            body.Arrange(new Rect(new Point(29, 5), body.DesiredSize));
+            return finalSize;
+        }
+    }
+
+    private Button FavoriteNote(string text, List<Action<bool>> toggles)
+    {
+        var note = new FavoriteNoteBody(text);
+        bool expanded = showFavoriteNotes;
+        var button = new Button
+        {
+            Content = note, Padding = default, CornerRadius = new(10),
+            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(86, 2, 16, 8)
+        };
+        Avalonia.Automation.AutomationProperties.SetName(button, LauncherText.Get("备注") + " " + text);
+        var motion = new Motion(note, expanded ? 1 : 0, .22, 1, note.Apply);
+        void Update(bool next)
+        {
+            bool snap = next == expanded || !ResourceMotion;
+            expanded = next;
+            ToolTip.SetTip(button, LauncherText.Get(expanded ? "点击收起备注" : "点击展开备注"));
+            motion.To(expanded ? 1 : 0, snap);
+        }
+        button.Click += (_, _) => Update(!expanded);
+        toggles.Add(Update);
+        Update(expanded);
+        return button;
+    }
+
     private ResourceFavoriteCompatibilityState CheckFavorite(Favorite item)
     {
         var (query, version, loader, tag, _, _, _) = favoriteFilter;
@@ -90,19 +163,27 @@ public sealed partial class WorkspaceHost
         });
         var options = Card(fields, Row(reset, Btn("应用筛选", () => applyFilters(), true)));
         options.IsVisible = false;
-        var notes = Btn(showFavoriteNotes ? "收起备注" : "展开备注", () =>
+        bool filtersOpen = false;
+        void Filters(bool open)
+        {
+            filtersOpen = open;
+            Reveal(options, open);
+        }
+        var toggles = new List<Action<bool>>();
+        var notes = new Button { Classes = { "slim" }, Content = LauncherText.Get(showFavoriteNotes ? "收起备注" : "展开备注") };
+        notes.Click += (_, _) =>
         {
             showFavoriteNotes = !showFavoriteNotes;
-            projectPosition = (Route.Favorites, viewer.Offset);
-            vm.Redraw();
-        });
+            notes.Content = LauncherText.Get(showFavoriteNotes ? "收起备注" : "展开备注");
+            foreach (var toggle in toggles) toggle(showFavoriteNotes);
+        };
         notes.IsVisible = items.Any(item => !string.IsNullOrWhiteSpace(item.Note));
         var bar = SearchBar(query, () => { applyFilters(); return Task.CompletedTask; },
-            Row(notes, Btn("筛选设置", () => options.IsVisible = !options.IsVisible)));
+            Row(notes, Btn("筛选设置", () => Filters(!filtersOpen))));
         bar.Margin = new Thickness(0, 0, 0, 12);
         void Apply()
         {
-            options.IsVisible = false;
+            Filters(false);
             favoriteFilter = favoriteFilter with
             {
                 Query = query.Text?.Trim() ?? "", Version = version.Text?.Trim() ?? "",
@@ -182,11 +263,11 @@ public sealed partial class WorkspaceHost
             if (selecting == (total > 0)) return;
             selecting = total > 0;
             dock.IsHitTestVisible = selecting;
-            slide.To(selecting ? 1 : 0, !Data.Motion);
+            slide.To(selecting ? 1 : 0, !ResourceMotion);
         }
         escapeAction = () =>
         {
-            if (options.IsVisible) { options.IsVisible = false; return true; }
+            if (filtersOpen) { Filters(false); return true; }
             if (!selecting) return false;
             Clear();
             return true;
@@ -208,10 +289,12 @@ public sealed partial class WorkspaceHost
             favoriteFilter = favoriteFilter with { Offset = page * size };
             cards.Children.Clear();
             visible.Clear();
+            toggles.Clear();
             list.Offset = default;
             foreach (var (item, state) in hits.Skip(page * size).Take(size))
             {
-                var check = new CheckBox { IsChecked = selectedFavorites.Contains(item.Id), VerticalAlignment = VerticalAlignment.Center };
+                var check = new CheckBox { IsChecked = selectedFavorites.Contains(item.Id), VerticalAlignment = VerticalAlignment.Center,
+                    Width = 28, MinHeight = 52, Margin = new Thickness(6, 0, 0, 0) };
                 visible[item.Id] = check;
                 Avalonia.Automation.AutomationProperties.SetName(check, "选择 " + item.Title);
                 check.IsCheckedChanged += (_, _) =>
@@ -222,18 +305,8 @@ public sealed partial class WorkspaceHost
                 var line = Pair(ProjectRow(item, ct, favoriteFilter.Version == "", favoriteFilter.Loader == "", true,
                     unverified: state == ResourceFavoriteCompatibilityState.Unverified), edit);
                 line.ColumnSpacing = 0;
-                var entry = Leading(check, line, 0);
-                entry.Margin = new Thickness(8, 0, 0, 0);
-                cards.Children.Add(entry);
-                if (showFavoriteNotes && item.Note.Length > 0)
-                {
-                    var text = Hint(item.Note);
-                    text.Margin = new Thickness(90, 3, 18, 8);
-                    text.MaxLines = 3;
-                    text.TextTrimming = TextTrimming.CharacterEllipsis;
-                    ToolTip.SetTip(text, item.Note);
-                    cards.Children.Add(text);
-                }
+                cards.Children.Add(ResourceBand(Leading(check, line, 0), check));
+                if (item.Note.Length > 0) cards.Children.Add(FavoriteNote(item.Note, toggles));
             }
             UpdateSelection();
             if (hits.Length == 0)

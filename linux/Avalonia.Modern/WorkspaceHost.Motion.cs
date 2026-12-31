@@ -24,6 +24,7 @@ public sealed partial class WorkspaceHost
 
     private Scene? scene;
     private Scene? retiring;
+    private Motion? changePage, changeTitle;
     private readonly Grid deck = new();
     private int navigation;
     private readonly Dictionary<Group, double> selection = [];
@@ -33,6 +34,10 @@ public sealed partial class WorkspaceHost
     private void Switch(Scene? next)
     {
         int turn = ++navigation;
+        // A superseded frame must not write into, or keep scheduling, an old page.
+        changePage?.To(1, true);
+        changeTitle?.To(1, true);
+        changePage = changeTitle = null;
         if (Content != deck) Content = deck;
         var old = scene;
         if (retiring != null) deck.Children.Remove(retiring.Root);
@@ -50,15 +55,19 @@ public sealed partial class WorkspaceHost
             var behind = new Pose(old.Root);
             var entering = new Pose(next.Root);
             entering.Apply(0, 0, opening ? 1.06 : .93);
-            new Motion(this, 0, .32, 1, p => {
+            changePage = new Motion(this, 0, .32, 1, p => {
                 if (turn != navigation) return;
+                if (p == 1) changePage = null;
                 behind.Apply(1 - p, 0, 1 + (opening ? -.08 : .06) * p);
                 if (p >= .995 && retiring == old) { deck.Children.Remove(old.Root); retiring = null; }
-            }).To(1, !Data.Motion);
-            new Motion(this, 0, .46, .84, p => {
+            });
+            changePage.To(1, !Data.Motion);
+            changeTitle = new Motion(this, 0, .46, .84, p => {
                 if (turn != navigation) return;
+                if (p == 1) changeTitle = null;
                 entering.Apply(p * 1.3 - .2, 0, 1 + (opening ? .06 : -.07) * (1 - p));
-            }).To(1, !Data.Motion);
+            });
+            changeTitle.To(1, !Data.Motion);
             return;
         }
         int direction = next == null || old != null && (same ? next.Page < old.Page :
@@ -68,10 +77,26 @@ public sealed partial class WorkspaceHost
         double initialY = old?.Body.Offset.Y ?? 0;
         double initialScale = old?.Body.Scale.ScaleY ?? 1;
         double sideOpacity = old?.Side.Element.Opacity ?? 1;
+        double titleOpacity = old?.Title.Element.Opacity ?? 1;
+        double titleY = old?.Title.Offset.Y ?? 0;
+
+        // WPF keeps an unchanged section title still while its subpages swap.
+        // A changed title has a separate, faster spring with a 10/12 DIP travel.
+        var sameHeading = same && old!.Title.Element.Tag is string previous &&
+            next!.Title.Element.Tag is string current && previous == current;
+        void PaintTitle(double value)
+        {
+            if (turn != navigation) return;
+            if (value == 1) changeTitle = null;
+            double fade = Motion.Unit(value / .45);
+            old?.Title.Apply(titleOpacity * (1 - fade), titleY - 10 * fade);
+            next?.Title.Apply(Motion.Smooth(value), 12 * (1 - value));
+        }
 
         void Paint(double value)
         {
             if (turn != navigation) return;
+            if (value == 1) changePage = null;
             var leaving = Motion.Unit(value / .68);
             var recede = 1 - (1 - leaving) * (1 - leaving);
             var enter = Math.Clamp((value - .34) / .66, 0, 1.10);
@@ -80,7 +105,6 @@ public sealed partial class WorkspaceHost
             {
                 old.Body.Apply(initialOpacity * (1 - Motion.Smooth(leaving)),
                     initialY + (-16 * direction - initialY) * recede, initialScale + (.94 - initialScale) * recede);
-                old.Title.Apply(1 - Motion.Unit(value / .45), -10 * Motion.Unit(value / .45));
                 old.Side.Apply(same ? 0 : sideOpacity * (1 - Motion.Smooth(leaving)),
                     -direction * 38 * recede, 1 - .04 * recede);
                 if (leaving >= 1 && retiring == old)
@@ -91,11 +115,14 @@ public sealed partial class WorkspaceHost
             }
             if (next == null) return;
             next.Body.Apply(opacity, 22 * direction * (1 - enter), .97 + .03 * enter);
-            next.Title.Apply(Motion.Smooth((value - .25) / .68), 10 * (1 - enter));
             if (!same) next.Side.Apply(opacity, (account ? 56 : 38) * direction * (1 - enter), .96 + .04 * enter);
         }
+        PaintTitle(0);
+        changeTitle = new Motion(this, 0, .32, .9, PaintTitle);
+        changeTitle.To(1, !Data.Motion || sameHeading);
         Paint(0);
-        new Motion(this, 0, .46, .86, Paint).To(1, !Data.Motion);
+        changePage = new Motion(this, 0, .46, .86, Paint);
+        changePage.To(1, !Data.Motion || sameHeading && old!.Page == next!.Page);
     }
 
     private GlassPanel Sidebar(StackPanel tabs, Group group)

@@ -45,6 +45,8 @@ public sealed partial class WorkspaceHost
         private readonly Grid viewport;
         private readonly Image image = new() { Stretch = Stretch.Fill, IsHitTestVisible = false };
         private readonly TranslateTransform drag = new();
+        private readonly Motion panelMotion;
+        private bool sideOpen;
         private readonly WrapPanel commands = new() { ItemSpacing = 6, LineSpacing = 6 };
         private readonly StackPanel seedBar = Stack();
         private readonly Button cancel, retry;
@@ -71,6 +73,7 @@ public sealed partial class WorkspaceHost
                 MinWidth = 590, MinHeight = 455
             };
             dialog.Bind(Window.BackgroundProperty, new DynamicResourceExtension("Sheet"));
+            dialog.Classes.Set("reducedMotion", !host.ResourceMotion);
             title.Text = caption;
             description.Classes.Add("muted");
             var header = Stack(title, description);
@@ -107,15 +110,29 @@ public sealed partial class WorkspaceHost
             var stage = Surface(viewport, "Field", 12);
             stage.ClipToBounds = true;
             sidePanel.Width = 192;
+            sidePanel.Padding = new Thickness(10, 8);
+            sidePanel.CornerRadius = new CornerRadius(12);
+            sidePanel.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Picked"));
+            var shift = new TranslateTransform();
+            sidePanel.RenderTransform = shift;
+            panelMotion = new Motion(sidePanel, 0, .22, 1, t =>
+            {
+                sidePanel.Opacity = Motion.Unit(t);
+                shift.X = 8 * (1 - t);
+                if (!sideOpen && t <= 0) sidePanel.IsVisible = false;
+            });
+            panelMotion.To(0, true);
             var middle = Pair(stage, sidePanel);
             var footer = Pair(detail, position);
             Grid.SetRow(middle, 1);
             Grid.SetRow(footer, 2);
-            dialog.Content = new Grid
+            var layout = new Grid
             {
                 Margin = new Thickness(18, 12, 18, 14), RowDefinitions = new("Auto,*,Auto"), RowSpacing = 10,
                 Children = { toolbar, middle, footer }
             };
+            dialog.Content = layout;
+            dialog.Opened += (_, _) => host.ResourceEnter(layout);
             dialog.KeyDown += (_, e) =>
             {
                 if (e.Key != Key.Escape) return;
@@ -175,8 +192,20 @@ public sealed partial class WorkspaceHost
 
         private void ShowMessage(string text)
         {
+            bool appearing = !notice.IsVisible && text.Length > 0;
             notice.IsVisible = text.Length > 0;
             message.Text = text;
+            if (appearing) host.ResourceEnter(notice);
+        }
+
+        private void ShowSidePanel(bool visible, bool snap = false)
+        {
+            if (sideOpen == visible && !snap) return;
+            // Keep the viewport size stable during the transition. Animating the column
+            // width would schedule a fresh CPU map render for every intermediate width.
+            sideOpen = sidePanel.IsHitTestVisible = sidePanel.IsEnabled = visible;
+            if (visible) sidePanel.IsVisible = true;
+            panelMotion.To(visible ? 1 : 0, snap || !host.ResourceMotion);
         }
 
         private void ClearImage()
@@ -196,8 +225,15 @@ public sealed partial class WorkspaceHost
                     new PixelSize(frame.Width, frame.Height), new Vector(96, 96), frame.Width * 4);
             }
             finally { pinned.Free(); }
+            bool firstFrame = image.Source == null;
             ClearImage();
             image.Source = result;
+            if (firstFrame && host.ResourceMotion)
+            {
+                // Leave the pan transform and all subsequent interactive frames alone.
+                image.Opacity = 0;
+                new Motion(image, 0, .22, 1, t => image.Opacity = Motion.Unit(t)).To(1);
+            }
             drag.X = drag.Y = 0;
             detail.Text = frame.Detail.Length > 0 ? frame.Detail : view.ThreeD ? "左键平移 · 右键旋转 · 滚轮缩放" : "拖动平移 · 滚轮缩放";
             ToolTip.SetTip(detail, frame.Detail);

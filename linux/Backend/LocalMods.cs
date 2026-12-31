@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using PCLCS;
 using PCLCS.Applications;
+using PCLLF.Desktop.Platform;
 using static PCLLF.Desktop.Backend.LibraryFiles;
 
 namespace PCLLF.Desktop.Backend;
@@ -210,56 +211,22 @@ public static class LocalMods
             throw new IOException("已有同名 Mod，已保留原文件。");
     }
 
-    // Keep the desktop's reversible removal semantics on every platform. There is no permanent delete.
-    public static void MoveToTrash(Instance game, string[] originals, bool restore, CancellationToken token)
+    public static Task DeleteAsync(Instance game, string[] paths, CancellationToken token) =>
+        DeleteAsync(game, paths, token, DesktopPaths.MoveToTrash);
+
+    internal static async Task DeleteAsync(Instance game, string[] paths, CancellationToken token,
+        Func<string, CancellationToken, Task> move)
     {
-        token.ThrowIfCancellationRequested();
-        PackGuard.ThrowIfLocked(PackFeature.Mods);
-        CheckPreferences(game);
-        var folder = Folder(game);
-        var trash = Child(folder, ".pcllf-trash");
-        var live = DirectoryBinding.Capture(folder);
-        var moves = new List<(string From, string To)>();
-        foreach (var path in originals)
+        paths = paths.ToArray();
+        CheckBatch(game, paths, token);
+        if (paths.Length == 0) return;
+        var live = DirectoryBinding.Capture(Folder(game));
+        using var lease = ResourceUpdateLocks.BeginReplace(paths);
+        await ResourceTrash.Delete(paths, i =>
         {
-            token.ThrowIfCancellationRequested();
-            var name = Path.GetFileName(path);
-            if (!Supported(name) || path != Child(folder, name)) throw new IOException("无效的 Mod 路径。");
-            var saved = Child(trash, name);
-            var (from, to) = restore ? (saved, path) : (path, saved);
-            if (!File.Exists(from) || File.Exists(to)) throw new IOException("文件已移动或目标有同名文件：" + name);
-            moves.Add((from, to));
-        }
-        using var lease = ResourceUpdateLocks.BeginReplace(originals);
-        token.ThrowIfCancellationRequested();
-        live.Validate();
-        if (!restore) Directory.CreateDirectory(Child(folder, ".pcllf-trash"));
-        var bin = DirectoryBinding.Capture(Child(folder, ".pcllf-trash"));
-        int completed = 0;
-        try
-        {
-            foreach (var move in moves)
-            {
-                token.ThrowIfCancellationRequested();
-                live.Validate();
-                bin.Validate();
-                if (new FileInfo(move.From).LinkTarget != null)
-                    throw new IOException("文件已被替换为链接，请刷新 Mod 列表。");
-                File.Move(move.From, move.To);
-                completed++;
-            }
-        }
-        catch (Exception failure)
-        {
-            List<Exception> errors = [failure];
-            while (completed > 0)
-            {
-                var move = moves[--completed];
-                try { live.Validate(); bin.Validate(); File.Move(move.To, move.From); }
-                catch (Exception error) { errors.Add(error); }
-            }
-            if (errors.Count > 1) throw new AggregateException("部分文件未能还原，请检查 " + trash, errors);
-            throw;
-        }
+            PackGuard.ThrowIfLocked(PackFeature.Mods);
+            live.Validate(Folder(game));
+            Validate(game, paths[i]);
+        }, token, move).ConfigureAwait(false);
     }
 }

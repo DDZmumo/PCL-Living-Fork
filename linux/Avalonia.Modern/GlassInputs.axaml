@@ -1,6 +1,180 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <!-- Keep Avalonia's TextPresenter, IME, password masking and editable selection support. -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:PCLLF.Modern">
+  <!-- Separate themes keep Fluent's state-specific foreground, border and
+       disabled-fill selectors out of the glass templates. The native controls
+       still own editing, input methods, selection and popup dismissal. -->
+  <Styles.Resources>
+    <ControlTheme x:Key="GlassTextBoxTheme" TargetType="TextBox">
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Padding" Value="12,0"/>
+      <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/>
+      <Setter Property="SelectionBrush" Value="{DynamicResource GlassSelection}"/>
+      <Setter Property="SelectionForegroundBrush" Value="{DynamicResource Ink}"/>
+      <Setter Property="PlaceholderForeground" Value="{DynamicResource Muted}"/>
+      <Setter Property="ContextFlyout" Value="{DynamicResource DefaultTextBoxContextFlyout}"/>
+      <Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="True"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid>
+            <Border Name="PART_BorderElement" Classes="glassInputMotion"
+                    Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+              <Border.Transitions>
+                <Transitions><BrushTransition Property="Background" Duration="0:0:0.1"/></Transitions>
+              </Border.Transitions>
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <ContentPresenter Content="{TemplateBinding InnerLeftContent}"
+                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                <DockPanel Grid.Column="1" Name="PART_InnerDockPanel" Margin="{TemplateBinding Padding}" ClipToBounds="True">
+                  <TextBlock Name="PART_FloatingPlaceholder" DockPanel.Dock="Top" FontSize="11" IsVisible="False"
+                             Foreground="{TemplateBinding PlaceholderForeground}" Text="{TemplateBinding PlaceholderText}"
+                             TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
+                  <Grid Background="Transparent" Cursor="IBeam">
+                    <TextBlock Name="PART_Placeholder" IsVisible="False" IsHitTestVisible="False"
+                               Text="{TemplateBinding PlaceholderText}" TextTrimming="CharacterEllipsis"
+                               Foreground="{TemplateBinding PlaceholderForeground}"
+                               TextAlignment="{TemplateBinding TextAlignment}" TextWrapping="{TemplateBinding TextWrapping}"
+                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                    <ScrollViewer Name="PART_ScrollViewer"
+                                  HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                  VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"
+                                  IsScrollChainingEnabled="{TemplateBinding ScrollViewer.IsScrollChainingEnabled}"
+                                  AllowAutoHide="{TemplateBinding ScrollViewer.AllowAutoHide}"
+                                  BringIntoViewOnFocusChange="{TemplateBinding ScrollViewer.BringIntoViewOnFocusChange}">
+                      <TextPresenter Name="PART_TextPresenter" Text="{TemplateBinding Text, Mode=TwoWay}"
+                                     CaretBlinkInterval="{TemplateBinding CaretBlinkInterval}"
+                                     CaretIndex="{TemplateBinding CaretIndex}" CaretBrush="{TemplateBinding CaretBrush}"
+                                     SelectionStart="{TemplateBinding SelectionStart}" SelectionEnd="{TemplateBinding SelectionEnd}"
+                                     SelectionBrush="{TemplateBinding SelectionBrush}"
+                                     SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                                     PasswordChar="{TemplateBinding PasswordChar}" RevealPassword="{TemplateBinding RevealPassword}"
+                                     TextAlignment="{TemplateBinding TextAlignment}"
+                                     TextWrapping="{TemplateBinding TextWrapping}" LineHeight="{TemplateBinding LineHeight}"
+                                     LetterSpacing="{TemplateBinding LetterSpacing}"
+                                     HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                     VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                    </ScrollViewer>
+                  </Grid>
+                </DockPanel>
+                <ContentPresenter Grid.Column="2" Content="{TemplateBinding InnerRightContent}"
+                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+              </Grid>
+            </Border>
+            <!-- Overlay rather than replacing the border: caret and text stay still on focus. -->
+            <Border Name="FocusLine" Classes="glassInputMotion" Height="2" Margin="6,0" CornerRadius="1"
+                    VerticalAlignment="Bottom" Background="{DynamicResource GlassAccent}"
+                    Opacity="0" IsHitTestVisible="False">
+              <Border.Transitions>
+                <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.12" Easing="CubicEaseOut"/></Transitions>
+              </Border.Transitions>
+            </Border>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
+    <ControlTheme x:Key="GlassComboBoxTheme" TargetType="ComboBox">
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="Padding" Value="12,0,36,0"/>
+      <Setter Property="MaxDropDownHeight" Value="260"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="PlaceholderForeground" Value="{DynamicResource Muted}"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid Background="Transparent">
+            <Border Name="ComboSurface" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}"/>
+            <Border Name="ComboTint" Classes="glassInputMotion" Background="{DynamicResource Ink}" Opacity="0"
+                    CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False">
+              <Border.Transitions>
+                <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.1"/></Transitions>
+              </Border.Transitions>
+            </Border>
+            <ContentPresenter Name="ContentPresenter" Margin="{TemplateBinding Padding}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              Foreground="{TemplateBinding Foreground}"
+                              Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                              IsVisible="{Binding !IsEditable, RelativeSource={RelativeSource TemplatedParent}}"
+                              IsHitTestVisible="False" ClipToBounds="True" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+            <TextBlock Text="{TemplateBinding PlaceholderText}" Name="PlaceholderTextBlock" IsVisible="False"
+                       TextTrimming="CharacterEllipsis" Foreground="{TemplateBinding PlaceholderForeground}"
+                       IsHitTestVisible="False" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+            <TextBox Name="PART_EditableTextBox" Classes="search" IsVisible="{TemplateBinding IsEditable}"
+                     Text="{TemplateBinding Text, Mode=TwoWay}" Background="Transparent" BorderThickness="0"
+                     Foreground="{TemplateBinding Foreground}" PlaceholderText="{TemplateBinding PlaceholderText}"
+                     PlaceholderForeground="{TemplateBinding PlaceholderForeground}" FontSize="{TemplateBinding FontSize}"
+                     MinHeight="0" Margin="0,0,36,0" VerticalContentAlignment="Center" Padding="12,0"/>
+            <Path Name="Chevron" Classes="glassInputMotion" Data="M1,1 L6,6 11,1" Width="11" Height="6" Stretch="Uniform"
+                  Stroke="{DynamicResource Muted}" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round"
+                  VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,14,0" IsHitTestVisible="False"
+                  RenderTransformOrigin="50%,50%" RenderTransform="rotate(0deg)">
+              <Path.Transitions>
+                <Transitions>
+                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+                </Transitions>
+              </Path.Transitions>
+            </Path>
+            <Border Name="ComboKeyboardFocus" IsVisible="False" IsHitTestVisible="False"
+                    Margin="2" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource Ink}"/>
+            <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
+                   Placement="Bottom" IsLightDismissEnabled="True" WindowManagerAddShadowHint="False"
+                   InheritsTransform="True" PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                   HorizontalOffset="-12">
+              <local:GlassComboPopup Name="DropDownShadowHost" Padding="12,2,12,18">
+                <Border Name="DropDownSurface" Background="{DynamicResource GlassPopup}" BorderBrush="{DynamicResource LineBrush}"
+                        MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
+                        MaxHeight="{TemplateBinding MaxDropDownHeight}" Padding="4" BorderThickness="1" CornerRadius="10"
+                        BoxShadow="0 6 22 0 #47000000" RenderTransformOrigin="50%,0%">
+                  <ScrollViewer Name="PART_ScrollViewer" HorizontalScrollBarVisibility="Disabled"
+                                VerticalScrollBarVisibility="Auto" IsDeferredScrollingEnabled="False"
+                                IsScrollChainingEnabled="False" ClipToBounds="True">
+                    <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
+                                    KeyboardNavigation.TabNavigation="Contained"/>
+                  </ScrollViewer>
+                </Border>
+              </local:GlassComboPopup>
+            </Popup>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
+    <ControlTheme x:Key="GlassComboBoxItemTheme" TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Margin" Value="0,1"/>
+      <Setter Property="Padding" Value="14,6,12,6"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="FontWeight" Value="Normal"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="MinHeight" Value="34"/>
+      <Setter Property="FocusAdorner" Value="{x:Null}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid Background="Transparent">
+            <Border Name="ItemSurface" Background="{TemplateBinding Background}" CornerRadius="6"/>
+            <Border Name="SelectionPill" Width="3" Height="16" Margin="1,0,0,0" CornerRadius="1.5"
+                    HorizontalAlignment="Left" VerticalAlignment="Center" IsVisible="False" Background="{DynamicResource GlassAccent}"/>
+            <ContentPresenter Name="PART_ContentPresenter" Margin="{TemplateBinding Padding}"
+                              Foreground="{TemplateBinding Foreground}" TextTrimming="CharacterEllipsis"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" ClipToBounds="True"/>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Styles.Resources>
+
   <Style Selector="TextBox, ComboBox">
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
     <Setter Property="Background" Value="{DynamicResource GlassField}"/>
@@ -14,107 +188,41 @@
     <Setter Property="FocusAdorner" Value="{x:Null}"/>
   </Style>
   <Style Selector="TextBox">
-    <Setter Property="VerticalContentAlignment" Value="Center"/>
-    <Setter Property="Padding" Value="12,0"/>
-    <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/>
-    <Setter Property="SelectionBrush" Value="{DynamicResource GlassSelection}"/>
-    <Setter Property="SelectionForegroundBrush" Value="{DynamicResource Ink}"/>
-    <Setter Property="PlaceholderForeground" Value="{DynamicResource Muted}"/>
+    <Setter Property="Theme" Value="{StaticResource GlassTextBoxTheme}"/>
+  </Style>
+  <Style Selector="TextBox:touch-mode">
+    <Setter Property="ContextFlyout" Value="{DynamicResource HorizontalTextBoxContextFlyout}"/>
   </Style>
   <Style Selector="TextBox[AcceptsReturn=True]">
     <Setter Property="Padding" Value="12,8"/>
   </Style>
-  <Style Selector="TextBox /template/ Border#PART_BorderElement">
-    <Setter Property="CornerRadius" Value="8"/>
-    <Setter Property="Transitions">
-      <Transitions><BrushTransition Property="Background" Duration="0:0:0.1"/></Transitions>
-    </Setter>
+  <Style Selector="TextBox:empty:not(:focus-within) /template/ TextBlock#PART_Placeholder">
+    <Setter Property="IsVisible" Value="True"/>
+  </Style>
+  <Style Selector="TextBox[UseFloatingPlaceholder=True]:not(:empty) /template/ TextBlock#PART_FloatingPlaceholder">
+    <Setter Property="IsVisible" Value="True"/>
   </Style>
   <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="{DynamicResource GlassHover}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource GlassLine}"/>
-    <Setter Property="BorderThickness" Value="1"/>
   </Style>
   <Style Selector="TextBox:focus-within /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="{DynamicResource GlassFieldFocused}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource GlassAccent}"/>
-    <Setter Property="BorderThickness" Value="0,0,0,2"/>
   </Style>
-  <Style Selector="TextBox:focus /template/ TextBlock#PART_Placeholder">
-    <Setter Property="Opacity" Value="0"/>
+  <Style Selector="TextBox:focus-within /template/ Border#FocusLine">
+    <Setter Property="Opacity" Value="1"/>
   </Style>
-  <Style Selector="TextBox:disabled, ComboBox:disabled">
-    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-    <Setter Property="Opacity" Value="0.5"/>
-    <Setter Property="Cursor" Value="Arrow"/>
+  <Style Selector="TextBox:error /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource DangerInk}"/>
   </Style>
-  <Style Selector="TextBox:disabled /template/ Border#PART_BorderElement">
-    <Setter Property="Background" Value="{DynamicResource GlassField}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource GlassLine}"/>
-    <Setter Property="BorderThickness" Value="1"/>
-  </Style>
-  <Style Selector="TextBox:disabled /template/ TextBlock#PART_Placeholder">
-    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-  </Style>
-  <Style Selector="TextBox.search /template/ Border#PART_BorderElement, TextBox.search:focus /template/ Border#PART_BorderElement, TextBox.search:pointerover /template/ Border#PART_BorderElement">
+  <Style Selector="TextBox.search /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
   </Style>
+  <Style Selector="TextBox.search /template/ Border#FocusLine">
+    <Setter Property="IsVisible" Value="False"/>
+  </Style>
   <Style Selector="ComboBox">
-    <Setter Property="VerticalContentAlignment" Value="Center"/>
-    <Setter Property="Height" Value="34"/>
-    <Setter Property="Padding" Value="12,0,36,0"/>
-    <Setter Property="MaxDropDownHeight" Value="260"/>
-    <Setter Property="Cursor" Value="Hand"/>
-    <Setter Property="PlaceholderForeground" Value="{DynamicResource Muted}"/>
-    <Setter Property="Template">
-      <ControlTemplate>
-        <Grid>
-          <Border Name="ComboSurface" Background="{TemplateBinding Background}"
-                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="{TemplateBinding CornerRadius}"/>
-          <Border Name="ComboTint" Background="{DynamicResource Ink}" Opacity="0"
-                  CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False">
-            <Border.Transitions>
-              <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.1"/></Transitions>
-            </Border.Transitions>
-          </Border>
-          <ContentPresenter Name="ContentPresenter" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
-                            Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                            IsVisible="{Binding !IsEditable, RelativeSource={RelativeSource TemplatedParent}}"
-                            IsHitTestVisible="False" ClipToBounds="True" TextBlock.TextTrimming="CharacterEllipsis"/>
-          <TextBlock Text="{TemplateBinding PlaceholderText}" Name="PlaceholderTextBlock" IsVisible="False"
-                     TextTrimming="CharacterEllipsis" Foreground="{TemplateBinding PlaceholderForeground}"
-                     IsHitTestVisible="False" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
-          <TextBox Name="PART_EditableTextBox" Classes="search" IsVisible="{TemplateBinding IsEditable}"
-                   Text="{TemplateBinding Text, Mode=TwoWay}" Background="Transparent" BorderThickness="0"
-                   Foreground="{TemplateBinding Foreground}" PlaceholderText="{TemplateBinding PlaceholderText}"
-                   MinHeight="0" Margin="0,0,34,0" VerticalContentAlignment="Center" Padding="12,0"/>
-          <Path Name="Chevron" Data="M1,1 L6,6 11,1" Width="11" Height="6" Stretch="Uniform"
-                Stroke="{DynamicResource Muted}" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round"
-                VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,14,0" IsHitTestVisible="False"
-                RenderTransformOrigin="50%,50%" RenderTransform="rotate(0deg)">
-            <Path.Transitions>
-              <Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut"/></Transitions>
-            </Path.Transitions>
-          </Path>
-          <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
-                 Placement="Bottom" IsLightDismissEnabled="True" WindowManagerAddShadowHint="False"
-                 InheritsTransform="True" PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
-                 MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
-                 MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalOffset="3">
-            <Border Name="DropDownSurface" Background="{DynamicResource GlassPopup}" BorderBrush="{DynamicResource LineBrush}"
-                    Padding="4" BorderThickness="1" CornerRadius="10" ClipToBounds="True">
-              <ScrollViewer Name="PART_ScrollViewer" HorizontalScrollBarVisibility="Disabled"
-                            VerticalScrollBarVisibility="Auto" IsDeferredScrollingEnabled="False">
-                <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
-                                KeyboardNavigation.TabNavigation="Contained"/>
-              </ScrollViewer>
-            </Border>
-          </Popup>
-        </Grid>
-      </ControlTemplate>
-    </Setter>
+    <Setter Property="Theme" Value="{StaticResource GlassComboBoxTheme}"/>
   </Style>
   <Style Selector="ComboBox[SelectedIndex=-1][IsEditable=False] /template/ TextBlock#PlaceholderTextBlock">
     <Setter Property="IsVisible" Value="True"/>
@@ -122,42 +230,51 @@
   <Style Selector="ComboBox:pointerover /template/ Border#ComboTint">
     <Setter Property="Opacity" Value="0.06"/>
   </Style>
-  <Style Selector="ComboBox:focus-within /template/ Border#ComboSurface">
+  <Style Selector="ComboBox:focus-within /template/ Border#ComboSurface, ComboBox:dropdownopen /template/ Border#ComboSurface">
     <Setter Property="BorderBrush" Value="{DynamicResource GlassFocusEdge}"/>
   </Style>
-  <Style Selector="ComboBox[IsDropDownOpen=True] /template/ Border#ComboTint">
+  <Style Selector="ComboBox:focus-visible /template/ Border#ComboKeyboardFocus">
+    <Setter Property="IsVisible" Value="True"/>
+  </Style>
+  <Style Selector="ComboBox:pressed /template/ Border#ComboTint, ComboBox:dropdownopen /template/ Border#ComboTint">
     <Setter Property="Opacity" Value="0.1"/>
   </Style>
-  <Style Selector="ComboBox[IsDropDownOpen=True] /template/ Path#Chevron">
+  <Style Selector="ComboBox:dropdownopen /template/ Path#Chevron">
     <Setter Property="RenderTransform" Value="rotate(180deg)"/>
-  </Style>
-  <Style Selector="ComboBoxItem">
-    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Margin" Value="0,1"/>
-    <Setter Property="Padding" Value="14,6,12,6"/>
-    <Setter Property="FontWeight" Value="Normal"/>
-    <Setter Property="MinHeight" Value="34"/>
-    <Setter Property="Cursor" Value="Hand"/>
-    <Setter Property="Template">
-      <ControlTemplate>
-        <Grid Background="Transparent">
-          <Border Name="ItemSurface" CornerRadius="6"/>
-          <Border Name="SelectionPill" Width="3" Height="16" Margin="1,0,0,0" CornerRadius="1.5"
-                  HorizontalAlignment="Left" VerticalAlignment="Center" IsVisible="False" Background="{DynamicResource GlassAccent}"/>
-          <ContentPresenter Name="PART_ContentPresenter" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
-                            TextBlock.TextTrimming="CharacterEllipsis" Content="{TemplateBinding Content}"
-                            ContentTemplate="{TemplateBinding ContentTemplate}" ClipToBounds="True"/>
-        </Grid>
-      </ControlTemplate>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut"/>
+      </Transitions>
     </Setter>
   </Style>
-  <Style Selector="ComboBoxItem:selected /template/ Border#ItemSurface, ComboBoxItem:pointerover /template/ Border#ItemSurface">
+  <Style Selector="ComboBoxItem">
+    <Setter Property="Theme" Value="{StaticResource GlassComboBoxItemTheme}"/>
+  </Style>
+  <Style Selector="ComboBoxItem:selected /template/ Border#ItemSurface, ComboBoxItem:pointerover /template/ Border#ItemSurface, ComboBoxItem:focus-visible /template/ Border#ItemSurface">
     <Setter Property="Background" Value="{DynamicResource GlassHover}"/>
   </Style>
-  <Style Selector="ComboBoxItem:selected /template/ Border#SelectionPill"><Setter Property="IsVisible" Value="True"/></Style>
-  <Style Selector="ComboBoxItem:disabled"><Setter Property="Opacity" Value=".5"/></Style>
-  <Style Selector=":is(Window).reducedMotion ComboBox /template/ Path#Chevron, :is(Window).reducedMotion ComboBox /template/ Border#ComboTint, :is(Window).reducedMotion TextBox /template/ Border#PART_BorderElement">
+  <Style Selector="ComboBoxItem:selected /template/ Border#SelectionPill">
+    <Setter Property="IsVisible" Value="True"/>
+  </Style>
+  <Style Selector="TextBox:disabled, ComboBox:disabled">
+    <Setter Property="Opacity" Value="0.5"/>
+    <Setter Property="Cursor" Value="Arrow"/>
+  </Style>
+  <Style Selector="TextBox:disabled:not(.search) /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource GlassField}"/>
+  </Style>
+  <Style Selector="ComboBox:disabled /template/ Border#ComboTint">
+    <Setter Property="Opacity" Value="0"/>
+  </Style>
+  <!-- The disabled outer combo already attenuates its embedded editor. -->
+  <Style Selector="ComboBox:disabled /template/ TextBox#PART_EditableTextBox">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="ComboBoxItem:disabled">
+    <Setter Property="Cursor" Value="Arrow"/>
+    <Setter Property="Opacity" Value="0.4"/>
+  </Style>
+  <Style Selector=":is(Window).reducedMotion ComboBox /template/ :is(Control).glassInputMotion, :is(Window).reducedMotion TextBox /template/ :is(Control).glassInputMotion">
     <Setter Property="Transitions" Value="{x:Null}"/>
   </Style>
 </Styles>

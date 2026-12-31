@@ -14,6 +14,7 @@ namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
+    private (AccountKind Kind, string? Server)? displayedDeck;
     private sealed class AccountFace
     {
         internal Grid Content { get; } = new();
@@ -28,7 +29,7 @@ public sealed partial class WorkspaceHost
         internal AccountFace()
         {
             Body.Spacing = 0;
-            Body.Margin = new Thickness(22, 16);
+            Body.Margin = new Thickness(22, 25);
             Content.Children.Add(Body);
             Frame = Surface(new Grid { Children = { Content, Shade } }, "Sheet", 18);
             Frame.UseLayoutRounding = false;
@@ -39,23 +40,25 @@ public sealed partial class WorkspaceHost
             Pose = new Pose(Frame);
         }
 
-        internal void Place(AccountCarousel layout, double rank, bool active, double presence)
+        internal void Place(AccountCarousel layout, double rank, int fromFront, double presence)
         {
             var distance = Math.Abs(rank);
-            Frame.IsVisible = distance < AccountCarousel.Depth + 1;
+            var opacity = Motion.Unit(AccountCarousel.Depth + 1 - distance) * Motion.Unit(presence);
+            Frame.IsVisible = opacity > .01;
             if (!Frame.IsVisible) return;
             double depth = Math.Min(AccountCarousel.Depth, distance);
             Frame.Width = layout.Width;
             Frame.Height = layout.Height;
             Pose.Offset.X = Math.Sign(rank) * layout.Shift(depth);
-            Pose.Apply(Motion.Unit(AccountCarousel.Depth + 1 - distance) * presence, 120 * (1 - presence), AccountCarousel.Scale(depth));
-            Frame.ZIndex = 1001 - (int)Math.Round(distance);
+            Pose.Apply(opacity, 120 * (1 - presence), AccountCarousel.Scale(depth));
+            Frame.ZIndex = 1001 - Math.Abs(fromFront);
+            Frame.IsHitTestVisible = opacity > .05 && distance < AccountCarousel.Depth + .5;
             Shade.Opacity = .06 * Math.Min(depth, 3);
-            Content.IsEnabled = Content.IsHitTestVisible = active;
+            Content.IsEnabled = Content.IsHitTestVisible = fromFront == 0;
             Body.Opacity = layout.Preview(distance);
             if (Footer != null)
             {
-                FooterShift.X = Motion.Unit(rank) * Math.Max(0, layout.Width - Footer.Bounds.Width - 30);
+                FooterShift.X = Motion.Unit(rank) * Math.Max(0, layout.Width - Footer.Bounds.Width - 32);
                 Footer.Opacity = Body.Opacity;
             }
             foreach (var part in FrontOnly) part.Opacity = Motion.Unit(1 - 2 * distance);
@@ -77,32 +80,45 @@ public sealed partial class WorkspaceHost
                 x.Server == vm.DefaultExternal?.Server && x.Id == vm.DefaultExternal?.Id);
         if (selected < 0) selected = Math.Max(0, entries.FindIndex(x => x.Current(vm)));
         var cards = entries.Select(ProfileCard).Append(site == null ? NewAccountCard() : SiteCard()).ToArray();
-        var stage = new Grid { ColumnDefinitions = new("50,*,50"), Margin = new Thickness(4, 12, 4, 12), MaxHeight = 564 };
-        var lane = new Grid { Background = Brushes.Transparent, Focusable = true };
+        var stage = new Grid { ColumnDefinitions = new("50,*,50"), MaxHeight = 564 };
+        var lane = new Grid { Background = Brushes.Transparent, Focusable = true, Margin = new Thickness(0, 12) };
         Grid.SetColumn(lane, 1);
         double position = selected;
-        double presence = scene?.Page == Route.Accounts || !Data.Motion ? 1 : 0;
+        var deckKey = (accountKind, site?.Server);
+        bool animate = Data.Motion && scene?.Page != Route.Skins && (scene?.Page != Route.Accounts || displayedDeck != deckKey);
+        displayedDeck = deckKey;
+        var lifetime = Token;
+        var presence = Enumerable.Repeat(1d, cards.Length).ToArray();
+        int initial = selected;
+        if (animate)
+            for (int i = Math.Max(0, initial - AccountCarousel.Depth); i <= Math.Min(last, initial + AccountCarousel.Depth); i++)
+                presence[i] = 0;
+        double widest = 0;
         AccountCarousel fit = default;
         void Layout(double value)
         {
+            if (lifetime.IsCancellationRequested) return;
             position = value;
-            for (int i = 0; i <= last; i++) cards[i].Place(fit, i - value, i == selected, presence);
+            var front = AccountCarousel.Front(value, last);
+            for (int i = 0; i <= last; i++) cards[i].Place(fit, i - value, i - front, presence[i]);
         }
         var slide = new Motion(lane, position, .42, .82, Layout);
         var dots = Row();
-        var back = RoundAction("M14,6 L8,12 14,18", "上一个账号", null, 42, 18);
-        var next = RoundAction("M10,6 L16,12 10,18", "下一个账号", null, 42, 18);
+        var back = RoundAction("M14,6 L8,12 14,18", "上一个", null, 40, 18);
+        var next = RoundAction("M10,6 L16,12 10,18", "下一个", null, 40, 18);
         back.Click += (_, _) => Move(selected - 1);
         next.Click += (_, _) => Move(selected + 1);
         foreach (var arrow in new[] { back, next })
         {
-            arrow.Bind(Button.BackgroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("TitleShade"));
-            arrow.HorizontalAlignment = arrow == back ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            arrow.Background = Brushes.Transparent;
+            var frame = new GlassPanel { Child = arrow, CornerRadius = new(21), Padding = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            Grid.SetColumn(frame, arrow == back ? 0 : 2);
+            stage.Children.Add(frame);
         }
-        Grid.SetColumn(next, 2);
-        stage.Children.AddRange([lane, back, next]);
+        stage.Children.Add(lane);
         dots.Spacing = 0;
-        var indicator = Surface(dots, "TitleShade", 11);
+        var indicator = new GlassPanel { Child = dots, CornerRadius = new(11) };
         indicator.HorizontalAlignment = HorizontalAlignment.Center;
         indicator.VerticalAlignment = VerticalAlignment.Top;
         indicator.Margin = new Thickness(0, 11, 0, 0);
@@ -110,33 +126,49 @@ public sealed partial class WorkspaceHost
         header.SizeChanged += (_, e) => indicator.HorizontalAlignment = e.NewSize.Width < 530 ?
             HorizontalAlignment.Right : HorizontalAlignment.Center;
         header.Children.Add(indicator);
+        for (int i = 0; i <= last; i++)
+        {
+            int target = i;
+            var label = i == last ? site != null ? "切换验证服务器" : "添加账号" : entries[i].Name;
+            var dot = Btn(label, () => Move(target));
+            dot.Classes.Remove("slim");
+            dot.Content = Surface(new Border { Width = 6, Height = 6 }, "Ink", 3, false);
+            dot.Width = 12;
+            dot.Height = 18;
+            dot.Padding = default;
+            dot.Background = Brushes.Transparent;
+            Avalonia.Automation.AutomationProperties.SetName(dot, label);
+            ToolTip.SetTip(dot, label);
+            dots.Children.Add(dot);
+        }
         void Move(int index)
         {
-            if (selected != index && focusedAccount != null) escapeAction?.Invoke();
-            selected = Math.Clamp(index, 0, last);
+            if (lifetime.IsCancellationRequested) return;
+            index = Math.Clamp(index, 0, last);
+            if (selected != index)
+            {
+                escapeAction?.Invoke();
+                // A swipe owns the stack immediately. A delayed entrance must
+                // not hide a card again after the user has brought it forward.
+                if (animate)
+                {
+                    animate = false;
+                    Array.Fill(presence, 1d);
+                    Layout(position);
+                }
+            }
+            selected = index;
             focusedAccount = selected == last ? "add" : entries[selected].Key;
             back.IsEnabled = selected > 0;
             next.IsEnabled = selected < last;
             back.Opacity = back.IsEnabled ? 1 : .36;
             next.Opacity = next.IsEnabled ? 1 : .36;
-            dots.Children.Clear();
-            int count = Math.Min(last + 1, 11);
-            int first = Math.Clamp(selected - count / 2, 0, last + 1 - count);
-            for (int i = first; i < first + count; i++)
+            int first = Math.Clamp(selected - 5, 0, Math.Max(0, last - 10));
+            for (int i = 0; i <= last; i++)
             {
-                int target = i;
-                var label = i == last ? site != null ? "切换验证服务器" : "添加账号" : entries[i].Name;
-                var dot = Btn(label, () => Move(target));
-                dot.Classes.Remove("slim");
-                dot.Content = Surface(new Border { Width = 6, Height = 6 }, "Ink", 3, false);
-                dot.Width = 12;
-                dot.Height = 18;
-                dot.Padding = default;
-                dot.Background = Brushes.Transparent;
+                var dot = dots.Children[i];
+                dot.IsVisible = i >= first && i < first + 11;
                 dot.Opacity = selected == i ? 1 : .36;
-                Avalonia.Automation.AutomationProperties.SetName(dot, label);
-                ToolTip.SetTip(dot, label);
-                dots.Children.Add(dot);
             }
             slide.To(selected, !Data.Motion);
         }
@@ -147,19 +179,41 @@ public sealed partial class WorkspaceHost
             // Layout runs before the footer is measured on the first frame. Update
             // its side offset once its natural width (including the edit icon) is known.
             if (cards[i].Footer is { } footer) footer.SizeChanged += (_, _) =>
-                cards[target].Place(fit, target - position, target == selected, presence);
-            cards[i].Frame.PointerPressed += (_, e) => {
+            {
+                widest = Math.Max(widest, footer.Bounds.Width);
+                fit = AccountCarousel.Fit(lane.Bounds.Width, lane.Bounds.Height, widest);
+                Layout(position);
+            };
+            cards[i].Frame.AddHandler(PointerPressedEvent, (_, e) => {
                 if (target == selected || !e.GetCurrentPoint(lane).Properties.IsLeftButtonPressed) return;
                 Move(target);
                 e.Handled = true;
-            };
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         }
         lane.SizeChanged += (_, e) => {
-            fit = AccountCarousel.Fit(e.NewSize.Width, e.NewSize.Height);
+            fit = AccountCarousel.Fit(e.NewSize.Width, e.NewSize.Height, widest);
             Layout(position);
         };
-        if (presence == 0) lane.Loaded += (_, _) =>
-            new Motion(lane, 0, .48, .82, t => { presence = t; Layout(position); }).To(1);
+        if (animate) lane.Loaded += async (_, _) =>
+        {
+            var order = Enumerable.Range(0, cards.Length).Where(i => presence[i] == 0)
+                .OrderBy(i => AccountCarousel.EnterOrder(i, initial, last)).ToArray();
+            try
+            {
+                foreach (var index in order)
+                {
+                    if (!animate || lifetime.IsCancellationRequested) return;
+                    new Motion(lane, 0, .48, .82, t =>
+                    {
+                        if (!animate || lifetime.IsCancellationRequested) return;
+                        presence[index] = t;
+                        cards[index].Place(fit, index - position, index - AccountCarousel.Front(position, last), t);
+                    }).To(1, !Data.Motion);
+                    if (Data.Motion) await Task.Delay(50, lifetime);
+                }
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        };
         stage.PointerWheelChanged += (_, e) => {
             var delta = e.Delta.Y != 0 ? e.Delta.Y : e.Delta.X;
             if (delta == 0) return;
@@ -180,6 +234,7 @@ public sealed partial class WorkspaceHost
             lane.Focus();
             start = e.GetPosition(lane);
             origin = position;
+            slide.To(position, true);
             e.Pointer.Capture(lane);
             e.Handled = true;
         };
@@ -187,13 +242,14 @@ public sealed partial class WorkspaceHost
             if (start == null || fit.Width <= 0) return;
             var dx = e.GetPosition(lane).X - start.Value.X;
             if (!dragging && Math.Abs(dx) < 8) return;
+            if (animate) { animate = false; Array.Fill(presence, 1d); }
             dragging = true;
             slide.To(Math.Clamp(origin - dx / fit.DragStep, -.4, last + .4), true);
         };
         void Release()
         {
             start = null;
-            if (dragging) Move((int)Math.Round(position));
+            Move(dragging ? AccountCarousel.Front(position, last) : selected);
             dragging = false;
         }
         lane.PointerCaptureLost += (_, _) => Release();
@@ -280,8 +336,8 @@ public sealed partial class WorkspaceHost
             (entry.Role == null || SiteAccount?.Owns(vm.External) == true);
         var name = IdentityText(entry.Name, 19, 16, true);
         ToolTip.SetTip(name, entry.Name);
-        var action = current ? "正在使用" : expired ? "重新登录" :
-            entry.Role != null ? "选择此角色" : vm.PickingAccount != null ? "选择此账号" : "使用此账号";
+        var action = current ? "正在使用" : expired ? "重新登录" : entry.Role != null ? "选择此角色" :
+            vm.PickingAccount != null && entry.Local != null ? "使用此角色" : "使用此账号";
         var use = ShapePill(AsyncBtn(action, async () => {
             RequireIdle();
             if (entry.Role != null) await SelectRole(entry);
@@ -293,38 +349,13 @@ public sealed partial class WorkspaceHost
             }
         }), !current);
         use.Margin = new Thickness(0, 22, 0, 0);
+        Avalonia.Automation.AutomationProperties.SetAutomationId(use, "Account.Use");
         use.IsEnabled = !current;
         if (current) use.Opacity = .7;
-        card.Body.Children.AddRange([PixelHead(entry.Local, entry.Session), name, IdentityText(entry.Kind, 12.5, 4), use]);
+        var kind = IdentityText(entry.Kind, 12.5, 4);
+        card.Body.Children.AddRange([PixelHead(entry.Local, entry.Session), name, kind, use]);
         var loading = Token;
-        bool hasPicture = Data.AccountPictures.TryGetValue(entry.Key, out var path) && File.Exists(path);
-        if (hasPicture)
-        {
-            try
-            {
-                var bitmap = AccountBackground(path!);
-                var image = new Image { Source = bitmap, Stretch = Stretch.UniformToFill, Opacity = vm.Dark ? .35 : .28 };
-                image.DetachedFromVisualTree += (_, _) => bitmap.Dispose();
-                card.Content.Children.Insert(0, image);
-            }
-            catch (Exception e) { vm.Notify("卡片图片读取失败 · " + e.Message); }
-        }
-        var picture = RoundAction("M3,5H21V20H3Z M3,17L10,10L14,15L17,12L21,17 M17,9 A1,1 0 1 1 15,9 A1,1 0 1 1 17,9",
-            hasPicture ? "更换卡片背景，右键还原" : "设置卡片背景", () => _ = Guard(async () => {
-                if (await Pick("选择卡片背景", "*.png", "*.jpg", "*.jpeg", "*.webp") is not { } file || loading.IsCancellationRequested) return;
-                using var bitmap = AccountBackground(file);
-                Data.AccountPictures[entry.Key] = file;
-                vm.Save();
-                vm.Redraw();
-            }), 32, 14);
-        if (hasPicture) picture.RightTapped += (_, e) => {
-            Data.AccountPictures.Remove(entry.Key);
-            vm.Save();
-            vm.Redraw();
-            e.Handled = true;
-        };
-        picture.HorizontalAlignment = HorizontalAlignment.Left;
-        var top = new Grid { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(14, 15), Children = { picture } };
+        var top = new Grid { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(15, 16) };
         if (!entry.Current(vm) && vm.PickingAccount == null && entry.Role == null && (entry.Session != null || Data.Profiles.Count > 1))
             top.Children.Add(DeleteAccountButton(entry));
         var id = entry.Id;
@@ -342,12 +373,114 @@ public sealed partial class WorkspaceHost
         footer.HorizontalAlignment = HorizontalAlignment.Left;
         footer.RenderTransform = card.FooterShift;
         footer.VerticalAlignment = VerticalAlignment.Bottom;
-        footer.Margin = new Thickness(15, 0, 6, 9);
+        footer.Margin = new Thickness(16, 0, 16, 9);
         if (entry.Local is { } local)
             footer.Children.Add(RoundAction(AccountEdit, "修改 UUID", () => EditPlayerId(card, local), 24, 12));
         card.Content.Children.AddRange([top, footer]);
         card.FrontOnly.AddRange([top, use]);
+        AccountPicture(card, entry.Key, name, kind, copy, top, loading);
         return card;
+    }
+
+    private static readonly SemaphoreSlim BackgroundReaders = new(2);
+
+    // The picture belongs to the existing card. Replacing it must not rebuild
+    // the deck or restart a swipe, including when a file picker returns late.
+    private void AccountPicture(AccountFace card, string key, TextBlock name, TextBlock kind, Button uuid,
+        Grid top, CancellationToken page)
+    {
+        var layer = new Border { CornerRadius = new(17), ClipToBounds = true, IsHitTestVisible = false };
+        card.Content.Children.Insert(0, layer);
+        int revision = 0;
+        Bitmap? shown = null;
+        Button clear = null!;
+        clear = RoundAction("M4,6 H20 V18 H4 Z M4,15 L9,10 L13,14 M3,3 L21,21", "去掉自定义背景", Clear, 32, 14);
+        clear.IsVisible = Data.AccountPictures.ContainsKey(key);
+        if (vm.PickingAccount == null)
+        {
+            var pick = RoundAction("M4,6 H20 V18 H4 Z M4,15 L9,10 L13,14 L16,11 L20,15 M15.5,8.2 A1.3,1.3 0 1 1 15.49,8.2",
+                "自定义卡片背景", () => _ = Guard(async () =>
+                {
+                    if (await Pick("选择卡片背景", "*.png", "*.jpg", "*.jpeg", "*.webp") is { } file && !page.IsCancellationRequested)
+                        await Load(file, true);
+                }), 32, 14);
+            pick.RightTapped += (_, e) => { Clear(); e.Handled = true; };
+            var tools = Row(pick, clear);
+            tools.HorizontalAlignment = HorizontalAlignment.Left;
+            top.Children.Add(tools);
+        }
+        void Clear()
+        {
+            if (page.IsCancellationRequested) return;
+            revision++;
+            if (Data.AccountPictures.Remove(key, out var previous) && !vm.TrySave())
+            {
+                Data.AccountPictures[key] = previous;
+                return;
+            }
+            clear.IsVisible = false;
+            layer.Child = null;
+            shown?.Dispose();
+            shown = null;
+            foreach (var label in new[] { name, kind })
+            {
+                label.ClearValue(TextBlock.ForegroundProperty);
+                label.Effect = null;
+            }
+            uuid.ClearValue(Button.ForegroundProperty);
+        }
+        async Task Load(string path, bool replace)
+        {
+            int ticket = ++revision;
+            Bitmap? bitmap = null;
+            await BackgroundReaders.WaitAsync(page);
+            try
+            {
+                if (ticket != revision) return;
+                bitmap = await Task.Run(() => AccountBackground(path), page);
+                if (page.IsCancellationRequested || ticket != revision) return;
+                if (replace)
+                {
+                    var previous = Data.AccountPictures.GetValueOrDefault(key);
+                    Data.AccountPictures[key] = path;
+                    if (!vm.TrySave())
+                    {
+                        if (previous == null) Data.AccountPictures.Remove(key);
+                        else Data.AccountPictures[key] = previous;
+                        return;
+                    }
+                }
+                var image = new Image { Source = bitmap, Stretch = Stretch.UniformToFill, Margin = new Thickness(-28),
+                    Effect = Data.VisualMode == 2 ? null : new BlurEffect { Radius = 14 } };
+                var shade = new Border { Background = new LinearGradientBrush {
+                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                    GradientStops = { new(Color.Parse("#26000000"), 0), new(Color.Parse("#4D000000"), .45),
+                        new(Color.Parse("#BF000000"), 1) } } };
+                layer.Child = new Grid { Children = { image, new Border { Background = Brush.Parse("#1AFFFFFF") }, shade } };
+                shown?.Dispose();
+                shown = bitmap;
+                bitmap = null;
+                clear.IsVisible = true;
+                uuid.Foreground = Brushes.White;
+                foreach (var label in new[] { name, kind })
+                {
+                    label.Foreground = Brushes.White;
+                    if (Data.VisualMode != 2)
+                        label.Effect = new DropShadowEffect { OffsetX = 0, OffsetY = 0, BlurRadius = label == name ? 8 : 6,
+                            Color = Colors.Black, Opacity = .55 };
+                }
+                layer.Opacity = 0;
+                new Motion(layer, 0, .3, 1, t => layer.Opacity = Motion.Unit(t)).To(1, !Data.Motion);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                if (!page.IsCancellationRequested && ticket == revision) vm.Notify("卡片图片读取失败 · " + error.Message);
+            }
+            finally { bitmap?.Dispose(); BackgroundReaders.Release(); }
+        }
+        if (Data.AccountPictures.TryGetValue(key, out var path) && File.Exists(path))
+            layer.Loaded += (_, _) => _ = Guard(() => Load(path, false));
+        layer.DetachedFromVisualTree += (_, _) => { revision++; shown?.Dispose(); shown = null; };
     }
 
     private static Bitmap AccountBackground(string path)

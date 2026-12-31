@@ -75,6 +75,8 @@ public sealed partial class WorkspaceHost
         return Stack(Badge("界面样式"), Card(mode));
     }
 
+    private int? refocusProfile;
+
     private Control VisualProfilesCard()
     {
         var look = new Grid { ColumnDefinitions = new("*,*,*"), ColumnSpacing = 8 };
@@ -92,7 +94,7 @@ public sealed partial class WorkspaceHost
             "关闭面板磨砂和频谱，暂停动态壁纸，精简界面动效。背景音乐仍可播放。"
         ];
         int selected = Data.VisualMode is >= 0 and <= 2 ? Data.VisualMode : 1;
-        void SelectProfile(int index)
+        void SelectProfile(int index, bool keyboard = false)
         {
             if (Data.VisualMode == index) return;
             var previous = (Data.VisualMode, Data.Motion);
@@ -100,6 +102,7 @@ public sealed partial class WorkspaceHost
             Data.Motion = index != 2;
             if (!vm.TrySave()) { (Data.VisualMode, Data.Motion) = previous; return; }
             Wallpaper.Scene(vm)?.Refresh();
+            refocusProfile = keyboard ? index : null;
             ReopenAppearance();
         }
         for (int i = 0; i < names.Length; i++)
@@ -108,24 +111,40 @@ public sealed partial class WorkspaceHost
             bool active = selected == index;
             var item = Btn(names[i], () => SelectProfile(index), active);
             var glyph = Glyph(icons[i]);
+            glyph.Width = glyph.Height = 20;
+            glyph.Margin = default;
             var label = SingleLine(names[i], 14, true);
-            if (active)
-            {
-                glyph.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, new DynamicResourceExtension("Contrast"));
-                label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("Contrast"));
-            }
             item.Content = Row(glyph, label);
             item.HorizontalAlignment = HorizontalAlignment.Stretch;
             item.Padding = new Thickness(4);
             item.Height = 40;
+            item.CornerRadius = new CornerRadius(9);
             AutomationProperties.SetName(item, LauncherText.Get(names[i]));
+            AutomationProperties.SetHelpText(item, LauncherText.Get(notes[i]));
+            AutomationProperties.SetItemStatus(item, active ? LauncherText.Get("正在使用") : "");
+            var feedback = new Motion(item, 1, .16, 1, value => item.Opacity = Motion.Unit(value));
+            item.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == Button.IsPressedProperty)
+                    feedback.To(item.IsPressed ? .78 : 1, !AnimateSettings);
+            };
+            if (refocusProfile == index)
+            {
+                var page = Token;
+                refocusProfile = null;
+                item.Loaded += (_, _) =>
+                {
+                    if (!page.IsCancellationRequested && TopLevel.GetTopLevel(item) is Window { IsActive: true })
+                        item.Focus();
+                };
+            }
             ToolTip.SetTip(item, LauncherText.Get(notes[i]));
             item.KeyDown += (_, e) =>
             {
                 int step = e.Key switch { Key.Left or Key.Up => -1, Key.Right or Key.Down => 1, _ => 0 };
                 if (step == 0) return;
                 e.Handled = true;
-                SelectProfile((index + step + names.Length) % names.Length);
+                SelectProfile((index + step + names.Length) % names.Length, true);
             };
             Grid.SetColumn(item, i);
             look.Children.Add(item);
@@ -153,6 +172,7 @@ public sealed partial class WorkspaceHost
             TickFrequency = 1, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetName(slider, LauncherText.Get(name));
+        SettingDragHint(slider, () => $"{slider.Value * 100 / maximum:0.#}%");
         void Display() => label.Text = $"{slider.Value * 100 / maximum:0.#}%";
         Display();
         var save = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };

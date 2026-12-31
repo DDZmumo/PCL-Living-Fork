@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using PCLCS;
 using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 
@@ -18,9 +19,12 @@ public sealed partial class WorkspaceHost
         if (!Art.TryGetValue(path, out var bitmap))
         {
             using var stream = AssetLoader.Open(new Uri("avares://PCLLF.Avalonia.Modern/Assets/" + path));
-            Art[path] = bitmap = new Bitmap(stream);
+            Art[path] = bitmap = path.EndsWith(".ico", StringComparison.OrdinalIgnoreCase)
+                ? LinkIconFrame(stream) : new Bitmap(stream);
         }
-        return new Image { Width = size, Height = size, Source = bitmap, Stretch = Stretch.UniformToFill };
+        var image = new Image { Width = size, Height = size, Source = bitmap, Stretch = Stretch.UniformToFill };
+        RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.HighQuality);
+        return image;
     }
 
     // The same artwork and stroked symbols used by the shared WPF About view.
@@ -76,8 +80,10 @@ public sealed partial class WorkspaceHost
         icon.Margin = default;
         icon.Width = icon.Height = 14;
         icon.StrokeThickness = 1.45;
-        button.Content = Row(icon, Text(title, 13, primary));
-        button.Padding = new Thickness(14, 0);
+        var content = Row(icon, Text(title, 13, primary));
+        content.Spacing = 8;
+        button.Content = content;
+        button.Padding = new Thickness(13, 0);
         button.MinWidth = 88;
         if (primary) button.Classes.Add("emphasis");
         Avalonia.Automation.AutomationProperties.SetName(button, title);
@@ -87,7 +93,12 @@ public sealed partial class WorkspaceHost
     private static Border CreditPhoto(AboutContent.Credit person, int size)
     {
         var head = new Border { Width = size, Height = size, CornerRadius = new(size / 2d), ClipToBounds = true };
-        if (person.Image != null) head.Child = Artwork("Heads/" + Path.GetFileName(person.Image), size);
+        if (person.Image != null)
+        {
+            var photo = Artwork("Heads/" + Path.GetFileName(person.Image), size);
+            photo.Clip = new EllipseGeometry(new Rect(0, 0, size, size));
+            head.Child = photo;
+        }
         return head;
     }
 
@@ -142,7 +153,8 @@ public sealed partial class WorkspaceHost
         var info = await Downloads.Json(Repository.Replace("https://github.com/", "https://api.github.com/repos/") + "/releases/latest", token);
         token.ThrowIfCancellationRequested();
         var tag = (string?)info["tag_name"] ?? throw new InvalidDataException("无法读取发布信息。");
-        if (await vm.Confirm("检查更新", $"当前为开发版，基线版本 1.8.4。\n最新公开版本为 {tag}。是否打开发布页？"))
+        if (await vm.Confirm("检查更新", $"当前为开发版，基线版本 1.8.4。\n最新公开版本为 {tag}。是否打开发布页？") &&
+            !token.IsCancellationRequested && !vm.IsPageHidden(Route.Updates) && !PackGuard.ModeEnabled())
             OpenInformationSite(Repository + "/releases");
     }
 
@@ -169,6 +181,7 @@ public sealed partial class WorkspaceHost
         description.FontSize = 13;
         description.Margin = new Thickness(0, 10, 0, 8);
         var update = AboutCommand("检查更新", AboutRefresh, CheckAboutUpdate, true);
+        update.IsVisible = !vm.IsPageHidden(Route.Updates) && !PackGuard.ModeEnabled();
         var repo = AboutCommand(AboutContent.Repository.Caption, AboutArrow, () => OpenInformationSite(AboutContent.Repository.Address));
         update.Margin = repo.Margin = new Thickness(0, 0, 8, 4);
         var info = Lines(0, Leading(brand, name, 14), description,
@@ -208,7 +221,8 @@ public sealed partial class WorkspaceHost
                 count.Margin = new Thickness(8, 0, 8, 0);
                 faces.Children.Add(count);
             }
-            var section = Disclosure(title, buildContent, caption: Leading(glyph, Text(title, 14, true), 14), extra: faces);
+            var section = Disclosure(title, buildContent, caption: Leading(glyph, Text(title, 14, true), 14),
+                extra: faces, deferred: true);
             section.Margin = new Thickness(0, 2);
             if (details.Children.Count > 0) details.Children.Add(Divider());
             details.Children.Add(section);
@@ -217,8 +231,8 @@ public sealed partial class WorkspaceHost
         SectionRow("项目说明", AboutInfo, () => AboutText(AboutContent.ProjectText, AboutContent.ProjectLinks));
         SectionRow("隐私与法律", AboutPrivacy, () => AboutText(AboutContent.LegalText, AboutContent.LegalLinks));
         SectionRow("许可与版权声明", AboutDocument, LicenseList);
-        Add(new GlassPanel { Child = summary, Padding = new Thickness(18, 0) },
-            new GlassPanel { Child = details, Padding = new Thickness(18, 3) });
+        Add(new GlassPanel { Child = summary, Padding = new Thickness(18, 0), CornerRadius = new(14) },
+            new GlassPanel { Child = details, Padding = new Thickness(18, 3), CornerRadius = new(14) });
     }
 
     private StackPanel AboutText(IEnumerable<string> paragraphs, IEnumerable<AboutContent.Link> links, bool source = false)
@@ -263,14 +277,14 @@ public sealed partial class WorkspaceHost
             var offline = AboutText(AboutContent.OfflineText, AboutContent.OfflineLinks);
             offline.Children.Add(Read([AboutContent.ThirdPartyNotices]));
             return offline;
-        }));
+        }, deferred: true));
         foreach (var license in AboutContent.Licenses)
         {
             var block = AboutText([license.Name, license.Copyright], license.Actions, license.IncludesSource);
             ((TextBlock)block.Children[0]).FontWeight = FontWeight.SemiBold;
             block.Margin = new Thickness(0, 6, 0, 11);
             if (!license.Files.IsEmpty)
-                block.Children.Add(Disclosure("随程序附带的许可", () => Read(license.Files)));
+                block.Children.Add(Disclosure("随程序附带的许可", () => Read(license.Files), deferred: true));
             list.Children.Add(Divider());
             list.Children.Add(block);
         }

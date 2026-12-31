@@ -69,18 +69,16 @@ public sealed partial class WorkspaceHost
         form.Children.Add(notice);
         if (original?.Notice != null) form.Children.Add(Card(Hint(original.Notice)));
         form.Children.Add(warning);
-        if (original != null)
-        {
-            form.Children.Add(UnavailableComponent("Forge"));
-            form.Children.Add(neo);
-        }
+        // Keep the component order used by PageDownloadInstall. Unsupported
+        // loaders remain non-interactive and never enter the installation request.
+        form.Children.Add(UnavailableComponent("Forge"));
+        form.Children.Add(neo);
         form.Children.Add(fabric.View);
         form.Children.Add(api.View);
-        if (original != null) form.Children.Add(UnavailableComponent("OptiFine"));
+        form.Children.Add(UnavailableComponent("OptiFine"));
         form.Children.Add(summary);
         start = AsyncBtn(caption, Start, true);
         var save = Glyph(Filled(original == null ? LegacyBaseIcons.IconButtonSave : LegacyBaseIcons.IconButtonEdit));
-        save.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, new DynamicResourceExtension("Contrast"));
         save.Width = save.Height = 16;
         save.Margin = default;
         start.Content = Row(save, action);
@@ -190,9 +188,10 @@ public sealed partial class WorkspaceHost
                 canPickApi && (keepApi || selection.PreferredApiId != null),
                 canPickApi && apiChanged && original?.ApiName != null && version == id,
                 apiChanged ? original!.ApiName ?? "无" : null);
-            api.View.IsVisible = original == null || loader != null || original.ApiName != null;
-            neo.IsVisible = Version.TryParse(version, out var number) && number >= new Version(1, 20, 1);
-            warning.IsVisible = loader != null && selection.PreferredApiId == null && !keepApi && !recommending;
+            bool snap = TopLevel.GetTopLevel(form) == null;
+            Reveal(api.View, loader != null || original?.ApiName != null, snap);
+            Reveal(neo, Version.TryParse(version, out var number) && number >= new Version(1, 20, 1), snap);
+            Reveal(warning, loader != null && selection.PreferredApiId == null && !keepApi && !recommending, snap);
             destination.Text = selection.Api != null ? "安装到独立游戏目录。将校验 Fabric API 与所选组件的兼容性。"
                 : Isolated() ? "使用独立游戏目录" : "共用游戏目录、存档与模组";
             if (original != null)

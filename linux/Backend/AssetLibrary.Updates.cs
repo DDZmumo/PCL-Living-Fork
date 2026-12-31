@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Newtonsoft.Json.Linq;
 using PCLCS;
 using PCLCS.Applications;
+using PCLLF.Desktop.Platform;
 using static PCLLF.Desktop.Backend.LibraryFiles;
 
 namespace PCLLF.Desktop.Backend;
@@ -140,10 +141,10 @@ public sealed partial class AssetLibrary
     }
 
     public Task ApplyUpdates(AssetUpdate[] updates, IProgress<Transfer> progress, CancellationToken token) =>
-        ApplyUpdates(updates, progress, token, Downloads.GetAsync);
+        ApplyUpdates(updates, progress, token, Downloads.GetAsync, DesktopPaths.MoveToTrash);
 
     internal async Task ApplyUpdates(AssetUpdate[] updates, IProgress<Transfer> progress, CancellationToken token,
-        Func<Fetch, CancellationToken, Task> download)
+        Func<Fetch, CancellationToken, Task> download, Func<string, CancellationToken, Task> move)
     {
         token.ThrowIfCancellationRequested();
         if (updates.Length == 0) return;
@@ -169,7 +170,6 @@ public sealed partial class AssetLibrary
         }
         Directory.CreateDirectory(stage);
         var staging = DirectoryBinding.Capture(stage);
-        var recycle = Folder(true);
         var saved = new List<(AssetUpdate Update, string From, string Backup, string To, string Temp)>();
         int published = 0;
         try
@@ -192,15 +192,14 @@ public sealed partial class AssetLibrary
             foreach (var validate in updates.Select(u => u.Validate).Distinct()) await validate(token).ConfigureAwait(false);
             CheckLockPaths();
             using var lease = ResourceUpdateLocks.BeginReplace(names.Concat(originals));
-            Directory.CreateDirectory(Folder(true));
-            var backups = DirectoryBinding.Capture(recycle);
+            using var backups = new UpdateOriginals(staging);
             try
             {
                 foreach (var update in updates)
                 {
                     token.ThrowIfCancellationRequested();
                     staging.Validate();
-                    backups.Validate(Folder(true));
+                    backups.Validate();
                     var temp = Child(stage, published + ".zip");
                     string source = Resolve(update.Entry);
                     if (await Digest(source, token).ConfigureAwait(false) != update.Hash ||
@@ -208,21 +207,19 @@ public sealed partial class AssetLibrary
                         throw new IOException("资源已变化，请重新检查更新。");
                     await update.Validate(token).ConfigureAwait(false);
                     staging.Validate();
-                    backups.Validate(Folder(true));
+                    backups.Validate();
                     var target = Check(update);
-                    var original = update.Entry.Name;
-                    var backup = Child(recycle, original);
-                    if (File.Exists(backup) || Directory.Exists(backup))
-                        backup = Free(recycle, FitLeaf(Path.GetFileNameWithoutExtension(original), "-" + Guid.NewGuid().ToString("N")[..8], ".zip") + ".zip");
                     token.ThrowIfCancellationRequested();
                     RequireEditable();
-                    File.Move(source, backup);
+                    var backup = backups.Save(source, update.Hash);
                     saved.Add((update, source, backup, target, temp));
                     File.Move(temp, target);
                     progress.Report(new(updates.Length + ++published, updates.Length * 2, update.Name));
                 }
                 token.ThrowIfCancellationRequested();
                 RequireEditable();
+                foreach (var validate in updates.Select(u => u.Validate).Distinct()) await validate(token).ConfigureAwait(false);
+                await backups.Send(token, move, RequireEditable).ConfigureAwait(false);
             }
             catch (Exception error)
             {
@@ -233,7 +230,7 @@ public sealed partial class AssetLibrary
                     try
                     {
                         staging.Validate();
-                        backups.Validate(Folder(true));
+                        backups.Validate();
                         if (await Digest(item.Backup, default).ConfigureAwait(false) != item.Update.Hash)
                             throw new IOException("备份已变化，未覆盖。");
                         if (index < published && File.Exists(item.To))
@@ -246,7 +243,7 @@ public sealed partial class AssetLibrary
                     }
                     catch (Exception failed) { failures.Add(failed); }
                 }
-                if (failures.Count > 1) throw new AggregateException("部分原文件保存在回收站：" + recycle, failures);
+                if (failures.Count > 1) throw new AggregateException("部分资源未能自动恢复，请检查原件：" + stage, failures);
                 throw;
             }
         }

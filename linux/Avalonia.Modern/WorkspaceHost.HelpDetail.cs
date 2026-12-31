@@ -60,11 +60,13 @@ public sealed partial class WorkspaceHost
             case "MyCard":
                 if (Flag("CanSwap"))
                 {
-                    var expandable = Disclosure(title, Children, !Flag("IsSwapped") && !Attr("IsSwapped").StartsWith("{variable"));
-                    return new GlassPanel { Child = expandable, Padding = new Thickness(18, 10) };
+                    var expanded = !Flag("IsSwapped") && !Attr("IsSwapped").StartsWith("{variable", StringComparison.Ordinal);
+                    bool animate = !string.Equals(Attr("UseAnimation"), "False", StringComparison.OrdinalIgnoreCase);
+                    var expandable = Disclosure(title, Children, expanded, caption: Text(title, 15, true), animate: animate);
+                    return new GlassPanel { Child = expandable, Padding = new Thickness(18, 10), CornerRadius = new(14) };
                 }
                 return new GlassPanel { Child = title.Length == 0 ? Children() : Lines(12, Text(title, 15, true), Children()),
-                    Padding = new Thickness(20) };
+                    Padding = new Thickness(20), CornerRadius = new(14) };
             case "StackPanel":
                 if (Attr("Orientation") != "Horizontal") return Children();
                 var wrap = new WrapPanel();
@@ -103,7 +105,6 @@ public sealed partial class WorkspaceHost
                 var button = AsyncBtn(content, () => HelpAction(action, data), primary);
                 if (VectorIcon(Attr("Logo"), Math.Clamp(16 * Dimension("LogoScale", 1, 2), 12, 28)) is { } logo)
                 {
-                    if (primary) logo.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, new DynamicResourceExtension("Contrast"));
                     button.Content = node.Name.LocalName == "MyIconButton" ? logo : Row(logo, Text(content, 14));
                 }
                 if (node.Name.LocalName == "MyIconButton")

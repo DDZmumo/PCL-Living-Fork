@@ -37,7 +37,7 @@ public sealed partial class WorkspaceHost
         private Action? renderChoices;
 
         public GlassPanel View { get; }
-        public bool Open => content.IsVisible;
+        public bool Open { get; private set; }
         public bool Loading => request != null;
 
         public InstallPicker(WorkspaceHost host, string title, Action load, Action? remove, Action? reset, CancellationToken lifetime,
@@ -77,17 +77,9 @@ public sealed partial class WorkspaceHost
             arrow.RenderTransform = rotate;
             var circle = Surface(arrow, "Picked", 13, false);
             circle.Width = circle.Height = 26;
-            var transform = new TranslateTransform();
-            content.RenderTransform = transform;
             content.Margin = new Thickness(10, 0, 10, 10);
             content.IsVisible = false;
-            expansion = new Motion(content, 0, .25, .96, amount =>
-            {
-                var progress = Motion.Unit(amount);
-                rotate.Angle = 90 * progress;
-                transform.Y = -8 * (1 - progress);
-                content.Opacity = progress;
-            });
+            expansion = new Motion(arrow, 0, .25, .96, amount => rotate.Angle = 90 * Motion.Unit(amount));
             clear = host.Symbol("M5,5 L19,19 M19,5 L5,19", "取消选择 " + title, () => remove?.Invoke());
             restore = host.Symbol(ReloadIcon, "恢复原有 " + title + " 版本", () => reset?.Invoke());
             restore.Width = restore.Height = clear.Width = clear.Height = 26;
@@ -141,9 +133,10 @@ public sealed partial class WorkspaceHost
 
         private void Expand()
         {
-            if (Open) return;
-            content.IsVisible = true;
-            expansion.To(1, !host.Data.Motion);
+            Open = true;
+            content.IsHitTestVisible = true;
+            host.Reveal(content, true);
+            expansion.To(1, !host.Data.Motion || host.Data.VisualMode == 2);
         }
 
         public void Dismiss()
@@ -156,8 +149,10 @@ public sealed partial class WorkspaceHost
         {
             if (!Open) return;
             bool restoreFocus = content.IsKeyboardFocusWithin;
-            content.IsVisible = false;
-            expansion.To(0, true);
+            Open = false;
+            content.IsHitTestVisible = false;
+            host.Reveal(content, false);
+            expansion.To(0, !host.Data.Motion || host.Data.VisualMode == 2);
             if (restoreFocus && header.IsEffectivelyEnabled) header.Focus();
         }
 
@@ -177,7 +172,7 @@ public sealed partial class WorkspaceHost
             request = current;
             var token = current.Token;
             var cancel = host.Btn("取消", Reset);
-            var wait = Stack(Hint("正在读取 " + title + " 版本列表"), new ProgressBar { IsIndeterminate = true, Height = 3 });
+            var wait = Leading(host.ResourceLoader(28), Hint("正在读取 " + title + " 版本列表"));
             content.Children.Add(Pair(wait, cancel));
             Expand();
             try

@@ -2,7 +2,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using PCLCS;
 using PCLCS.Applications;
@@ -87,27 +89,48 @@ public sealed partial class WorkspaceHost
         }, retryable: false, access: JobAccess.Copy(game, id));
     }
 
+    private static void FrostFeedback(Button button, Control frost)
+    {
+        button.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == InputElement.IsPointerOverProperty || e.Property == InputElement.IsKeyboardFocusWithinProperty)
+                frost.Opacity = button.IsPointerOver || button.IsKeyboardFocusWithin ? .82 : 1;
+        };
+    }
+
     private void OverviewPage(Instance game, GameSettings options)
     {
         var page = Token;
         var heading = Text(game.Id, 20, true);
-        var logo = InstanceIcon(game, 56, page);
-        logo.Clip = new RectangleGeometry(new Rect(0, 0, 56, 56), 12, 12);
-        var detail = Hint(options.Notes);
+        var logo = new Border { Width = 56, Height = 56, VerticalAlignment = VerticalAlignment.Center,
+            Clip = new RectangleGeometry(new Rect(0, 0, 56, 56), 12, 12), Child = InstanceIcon(game, 56, page) };
+        var detail = Hint("");
         detail.FontSize = 13;
-        var tags = new WrapPanel();
-        foreach (var value in new[]{ "Minecraft " + game.Version, game.Fabric == null ? null : "Fabric " + game.Fabric })
+        detail.Margin = new Thickness(0, 4, 0, 0);
+        var tags = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        void UpdateHeader()
         {
-            if (value == null) continue;
-            var tag = Chip(value, 12, tags.Children.Count == 0);
-            tag.Padding = new Thickness(9, 3);
-            tag.CornerRadius = new CornerRadius(10);
-            tag.Margin = new Thickness(0, 0, 6, 1);
-            tags.Children.Add(tag);
+            string info = string.IsNullOrWhiteSpace(options.Notes)
+                ? $"正式版 {game.Version}" + (game.Fabric == null ? "" : ", Fabric " + game.Fabric)
+                : options.Notes;
+            var parts = info.Split([',', '，'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            tags.Children.Clear();
+            tags.IsVisible = parts.Length > 0 && parts.All(p => p.Length <= 32 && p.Any(char.IsDigit));
+            detail.Text = info;
+            detail.IsVisible = !tags.IsVisible;
+            if (!tags.IsVisible) return;
+            foreach (var part in parts)
+            {
+                var tag = Chip(part, 12, tags.Children.Count == 0);
+                if (tags.Children.Count > 0) ((TextBlock)tag.Child!).Classes.Add("muted");
+                tag.Padding = new Thickness(9, 3);
+                tag.CornerRadius = new CornerRadius(10);
+                tag.Margin = new Thickness(0, 0, 6, 0);
+                tags.Children.Add(tag);
+            }
         }
-        detail.IsVisible = !string.IsNullOrWhiteSpace(options.Notes);
-        tags.IsVisible = !detail.IsVisible;
-        var header = Leading(logo, Stack(heading, tags, detail), 18);
+        UpdateHeader();
+        var header = Leading(logo, Lines(0, heading, detail, tags), 18);
         header.MinHeight = 64;
         var tiles = new UniformGrid { Rows = 1, Margin = new Thickness(0, 0, -10, 0) };
         var meters = new List<(TextBlock Value, string Folder, Func<string, bool> Filter)>();
@@ -120,7 +143,14 @@ public sealed partial class WorkspaceHost
             button.Margin = new Thickness(0, 0, 10, 0);
             button.Padding = new Thickness(14, 8);
             button.Height = 72;
-            var line = Row(Glyph(Icon(route)), Hint(label));
+            button.MinWidth = 0;
+            var glyph = Glyph(Icon(route));
+            glyph.Height = glyph.Width = 14;
+            glyph.Margin = default;
+            var line = Row(glyph, Hint(label));
+            line.VerticalAlignment = VerticalAlignment.Center;
+            ToolTip.SetTip(button, "打开" + label);
+            Avalonia.Automation.AutomationProperties.SetName(button, label);
             var field = Stack(value, line);
             field.Spacing = 2;
             button.Content = field;
@@ -161,7 +191,7 @@ public sealed partial class WorkspaceHost
                         page.ThrowIfCancellationRequested();
                         if (!Path.GetFileName(file).StartsWith('.') && new FileInfo(file).LinkTarget == null && item.Filter(file)) count++;
                     }
-                    return count.ToString("N0");
+                    return count.ToString();
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return "—"; }
             }).ToArray(), page);
@@ -182,15 +212,22 @@ public sealed partial class WorkspaceHost
             mark.Width = mark.Height = 20;
             mark.Margin = default;
             mark.HorizontalAlignment = HorizontalAlignment.Center;
-            var caption = Text(label, 13);
+            var caption = SingleLine(label, 13);
             caption.TextAlignment = TextAlignment.Center;
             var content = Stack(mark, caption);
             content.Spacing = 8;
             button.Height = 78;
+            button.MinWidth = 0;
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
-            button.Padding = new Thickness(6,8);
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            button.VerticalContentAlignment = VerticalAlignment.Stretch;
+            button.Padding = button.BorderThickness = default;
             button.Margin = new Thickness(0, 0, 10, 0);
-            button.Content = content;
+            var frost = new GlassPanel { CornerRadius = new(8), IsHitTestVisible = false };
+            button.Content = new Grid { Children = { frost, new Border { Child = content, Padding = new Thickness(10, 8) } } };
+            ToolTip.SetTip(button, label);
+            Avalonia.Automation.AutomationProperties.SetName(button, label);
+            FrostFeedback(button, frost);
             shortcuts.Children.Add(button);
         }
         Shortcut("版本文件夹", Route.Instances, null);
@@ -214,6 +251,12 @@ public sealed partial class WorkspaceHost
         choice.SelectedIndex = options.DisplayIcon?.StartsWith("local:", StringComparison.Ordinal) == true ? 1 :
             iconIndex > 0 ? iconIndex + 1 : 0;
         var savedIcon = choice.SelectedIndex;
+        Button editIcon = null!;
+        Grid iconPicker = null!;
+        editIcon = Symbol(Filled(LegacyBaseIcons.IconButtonEdit), "更换图标", () => _ = Guard(Custom));
+        editIcon.IsVisible = savedIcon == 1;
+        iconPicker = Pair(choice, editIcon);
+        iconPicker.ColumnSpacing = editIcon.IsVisible ? 8 : 0;
         async Task Custom()
         {
             if (await Pick("选择实例图标", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp") is not { } source) return;
@@ -243,7 +286,10 @@ public sealed partial class WorkspaceHost
             options.DisplayIcon = value;
             if (!vm.TrySave()) { options.DisplayIcon = old; return; }
             savedIcon = choice.SelectedIndex;
-            vm.Redraw();
+            editIcon.IsVisible = savedIcon == 1;
+            iconPicker.ColumnSpacing = editIcon.IsVisible ? 8 : 0;
+            logo.Child = InstanceIcon(game, 56, page);
+            vm.RefreshInstanceIcon();
         }
         choice.SelectionChanged += (_, _) =>
         {
@@ -259,9 +305,6 @@ public sealed partial class WorkspaceHost
                 finally { if (!page.IsCancellationRequested) choice.SelectedIndex = savedIcon; }
             });
         };
-        Control iconPicker = choice;
-        if (savedIcon == 1)
-            iconPicker = Pair(choice, Symbol(Filled(PCLCS.LegacyBaseIcons.IconButtonEdit), "更换图标", () => _ = Guard(Custom)));
         var groups = Combo(["自动", "从版本列表中隐藏", "可安装 Mod 的版本", "常规版本", "不常用版本", "愚人节版本"]);
         var selected = groups.SelectedIndex = options.Hidden ? 1 : Math.Clamp(options.DisplayGroup, 0, 5);
         groups.SelectionChanged += (_, _) =>
@@ -293,18 +336,26 @@ public sealed partial class WorkspaceHost
             if (await InstanceTextDialog("修改描述", options.Notes, 300, page) is not { } next) return;
             var old = options.Notes;
             options.Notes = next;
-            if (vm.TrySave()) vm.Redraw();
+            if (vm.TrySave()) UpdateHeader();
             else options.Notes = old;
         });
-        var star = Btn(options.Pinned ? "从收藏夹中移除" : "加入收藏夹", () =>
+        var starCaption = Text(options.Pinned ? "从收藏夹中移除" : "加入收藏夹", 13.5);
+        var star = Btn("", () =>
         {
             options.Pinned = !options.Pinned;
-            if (vm.TrySave()) vm.Redraw();
+            if (vm.TrySave()) starCaption.Text = LauncherText.Get(options.Pinned ? "从收藏夹中移除" : "加入收藏夹");
             else options.Pinned = !options.Pinned;
         });
+        star.Content = starCaption;
         var edit = Row(rename, description, star);
         edit.Spacing = 8;
-        foreach (var b in edit.Children) b.MinWidth = 88;
+        foreach (var b in edit.Children.OfType<Button>()) SizeCommand(b);
+        void SizeCommand(Button button)
+        {
+            button.MinWidth = 88;
+            button.FontSize = 13.5;
+            button.Padding = new Thickness(14, 0);
+        }
         var editRow = Setting("名称与描述", "修改版本名会重命名版本文件夹。", edit);
         edit.MaxWidth = double.PositiveInfinity;
         editRow.ColumnDefinitions[1].Width = GridLength.Auto;
@@ -324,21 +375,24 @@ public sealed partial class WorkspaceHost
                 game.Version, game.Fabric, Data.Parallelism, p, ct, true), access: JobAccess.Update(game));
         });
         repair.Classes.Add("toolWarning");
-        repair.MinWidth = 88;
+        SizeCommand(repair);
         var export = AsyncBtn("导出", () => ExportLaunchScriptAsync(game));
-        export.MinWidth = 88;
+        SizeCommand(export);
         export.IsEnabled = OperatingSystem.IsWindows();
         GroupBox("管理",
             Setting("补全文件", "校验依赖文件，重新下载缺失的文件和资源索引。游戏缺少音效时可以试试。", repair),
             Setting("导出启动脚本", export.IsEnabled ? "生成一个批处理文件，不打开启动器界面也能启动这个版本。" : "当前仅 Windows 预览支持导出批处理文件。", export));
         var remove = AsyncBtn("删除", () => TrashInstance(game));
-        remove.MinWidth = 88;
+        SizeCommand(remove);
         remove.Classes.Add("toolDanger");
         var warningPanel = new Border { CornerRadius = new(12), BorderThickness = new(1),
             BorderBrush = new SolidColorBrush(Color.Parse(vm.Dark ? "#3CFF6961" : "#36D70015")),
             Background = new SolidColorBrush(Color.Parse(vm.Dark ? "#1EFF453A" : "#14FF3B30")),
+            Padding = new Thickness(16, 2),
             Child = Setting("删除版本", "版本文件夹中的资源、配置和独立存档会一并移入回收站。", remove) };
-        var danger = Stack(Badge("危险操作"), warningPanel);
+        var dangerTitle = Badge("危险操作");
+        ((TextBlock)dangerTitle.Child!).Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("DangerInk"));
+        var danger = Stack(dangerTitle, warningPanel);
         danger.Spacing = 8;
         Add(danger);
     }

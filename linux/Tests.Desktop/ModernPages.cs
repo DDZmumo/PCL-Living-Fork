@@ -51,6 +51,7 @@ internal static partial class Program
             await Page(Route.PackUpdate);
             await Page(Route.Clone);
             await Page(Route.Export, "导出内容列表");
+            await CheckExportMotion(window, vm, host);
             await Page(Route.Backups, "还原点设置");
             await Page(Route.Saves, "森林营地");
             var folder = host.GetVisualDescendants().OfType<Button>().FirstOrDefault(b =>
@@ -67,6 +68,11 @@ internal static partial class Program
             await Page(Route.Screenshots);
             await Page(Route.Keybindings);
             await Page(Route.Tasks, "总进度");
+            await Page(Route.Updates, "检查更新");
+            await Page(Route.Tools);
+            await Page(Route.Links);
+            await Page(Route.BackupSettings);
+            await CheckResourceLayout(window, vm, host);
             window.Width = 810;
             window.Height = 620;
             await Page(Route.Overview, "快捷方式", "-compact");

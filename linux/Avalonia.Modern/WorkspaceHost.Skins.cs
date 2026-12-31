@@ -20,6 +20,7 @@ namespace PCLLF.Modern;
 public sealed partial class WorkspaceHost
 {
     private PlayerWardrobe? wardrobe;
+    private (string Owner, string? Skin, string? Cape)? skinPreview;
     private PlayerWardrobe Wardrobe => wardrobe ??= new PlayerWardrobe(Data,
         new SkinLibraryStore(Path.Combine(DesktopPaths.Data, "skins"), png =>
         {
@@ -45,9 +46,10 @@ public sealed partial class WorkspaceHost
 
     private sealed class SkinGallery(WorkspaceHost host)
     {
-        private const string ImportIcon = "M12,16 V3 M6,9 L12,3 18,9 M3,15 V21 H21 V15";
-        private const string FolderIcon = "M2,6 Q2,4 4,4 H9 L12,7 H20 Q22,7 22,9 V18 Q22,20 20,20 H4 Q2,20 2,18 Z M2,10 H22";
-        private const string RefreshIcon = "M20,10 A8,8 0 1 0 19,16 M20,4 V10 H14";
+        private const string ImportIcon = "M12,4 V15 M7,10 L12,15 L17,10 M5,19 H19";
+        private const string FolderIcon = "M3,7 V18 A1,1 0 0 0 4,19 H20 A1,1 0 0 0 21,18 V9 A1,1 0 0 0 20,8 H12 L10,5 H4 A1,1 0 0 0 3,6 Z";
+        private const string RefreshIcon = "M19,8 A8,8 0 1 0 20,13 M19,3 V8 H14";
+        private const string AccountIcon = "M12,12 A4,4 0 1 0 12,4 A4,4 0 1 0 12,12 M4,20 A8,6 0 0 1 20,20";
         private readonly PlayerWardrobe wardrobe = host.Wardrobe;
         private SkinLibraryStore Store => wardrobe.Store;
         private readonly CancellationToken token = host.Token;
@@ -55,8 +57,9 @@ public sealed partial class WorkspaceHost
         private readonly StackPanel controls = Stack(), models = Row(), tabs = Row();
         private readonly TextBlock name = IdentityText("", 19, 8, true), meta = IdentityText("", 12.5, 3);
         private readonly Grid stage = new();
-        private readonly WrapPanel tiles = new() { Margin = new(4, 4, 0, 12) };
+        private readonly WrapPanel tiles = new() { Margin = new(4, 2, 4, 12) };
         private ScrollViewer? list;
+        private Button? importButton;
         private readonly Dictionary<SkinTextureKind, string?> selected = [];
         private readonly Dictionary<string, Border> borders = [];
         private readonly Dictionary<string, TextBlock> labels = [];
@@ -66,6 +69,13 @@ public sealed partial class WorkspaceHost
         private string? Selected => selected.GetValueOrDefault(kind);
         private Profile Player => host.Data.Profiles.FirstOrDefault(p => p.Name == host.skinName) ?? host.Data.Profiles[0];
         private bool Animated => host.Data.Motion;
+        private MicrosoftSession? Official => host.accountKind == AccountKind.Microsoft ? host.vm.Account : null;
+        private ExternalSession? Site => host.accountKind == AccountKind.Site ? host.vm.External : null;
+        private string Owner => Official is { } ms ? "msa:" + ms.Id :
+            Site is { } external ? ExternalKey(external.Server, external.Id) : "offline:" + Player.Name;
+        private bool Offline => Official == null && Site == null;
+        private Border? noCapeBorder;
+        private TextBlock? noCapeLabel;
         private Action? cancelRename;
         private int revision, selection;
 
@@ -78,7 +88,12 @@ public sealed partial class WorkspaceHost
 
         internal Task OpenAsync()
         {
-            foreach (var k in Enum.GetValues<SkinTextureKind>()) selected[k] = wardrobe.Assigned(Player, k);
+            foreach (var k in Enum.GetValues<SkinTextureKind>()) selected[k] = Offline ? wardrobe.Assigned(Player, k) : null;
+            if (host.skinPreview is { } previous && previous.Owner == Owner)
+            {
+                selected[SkinTextureKind.Skin] = previous.Skin ?? selected[SkinTextureKind.Skin];
+                selected[SkinTextureKind.Cape] = previous.Cape ?? selected[SkinTextureKind.Cape];
+            }
             return Reload();
         }
 
@@ -108,25 +123,29 @@ public sealed partial class WorkspaceHost
 
         internal Control Header()
         {
-            var header = new Grid { ColumnDefinitions = new("Auto,Auto,*,Auto"), Margin = new Thickness(4, 0, 4, 12) };
-            var title = Text("皮肤库", 22, true);
-            title.Margin = new Thickness(0, 0, 16, 0);
-            tabs.Spacing = 3;
-            var bar = Row(
-                host.RoundAction(ImportIcon, "导入 PNG", () => _ = host.Guard(PickFiles), 34),
-                host.RoundAction(Icon(Route.Accounts), "导入当前账号的皮肤", () => _ = host.Guard(ImportCurrent), 34),
+            var header = new Grid { ColumnDefinitions = new("Auto,Auto,*,Auto"), Margin = new Thickness(4, 6, 4, 14) };
+            var title = AccountHeading("皮肤库");
+            title.Margin = new Thickness(0, 0, 6, 0);
+            tabs.Spacing = 6;
+            importButton = host.RoundAction(ImportIcon, "导入 PNG", () => _ = host.Guard(PickFiles), 34);
+            var bar = Row(importButton,
+                host.RoundAction(AccountIcon, "导入当前账号的皮肤", () => _ = host.Guard(ImportCurrent), 34),
                 host.RoundAction(FolderIcon, "打开文件夹", () => Open(Store.DirectoryFor(kind)), 34),
                 host.RoundAction(RefreshIcon, "刷新", () => _ = host.Guard(Reload), 34));
             bar.Spacing = 4;
             foreach (Button button in bar.Children) button.Background = Brushes.Transparent;
-            var stripe = Surface(tabs, "Sheet", 22);
-            var actions = Surface(bar, "Sheet", 22);
-            stripe.Padding = actions.Padding = new Thickness(3);
+            var stripe = new GlassPanel { Child = tabs, CornerRadius = new(21) };
+            var actions = new GlassPanel { Child = bar, CornerRadius = new(21) };
+            stripe.Padding = actions.Padding = new Thickness(4);
             stripe.VerticalAlignment = actions.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(stripe, 1);
             Grid.SetColumn(actions, 3);
             header.Children.AddRange([title, stripe, actions]);
-            header.SizeChanged += (_, e) => title.IsVisible = e.NewSize.Width >= 390;
+            header.SizeChanged += (_, e) =>
+            {
+                title.IsVisible = e.NewSize.Width >= 402;
+                actions.Margin = new Thickness(0, 0, Math.Clamp(e.NewSize.Width - 418, 0, 112), 0);
+            };
             return header;
         }
 
@@ -156,6 +175,7 @@ public sealed partial class WorkspaceHost
 
         private async Task Import(IEnumerable<IStorageItem> items)
         {
+            if (!IsSkin && Official != null) throw new IOException("正版披风只能从账号拥有的披风中选择。");
             string[] files = items.OfType<IStorageFile>().Select(file => file.TryGetLocalPath()).OfType<string>()
                 .Where(file => file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).ToArray();
             if (files.Length == 0) throw new IOException("请选择本地 PNG 文件。");
@@ -214,12 +234,14 @@ public sealed partial class WorkspaceHost
             cancelRename?.Invoke();
             int turn = ++revision;
             var requested = kind;
+            if (importButton != null) importButton.IsEnabled = IsSkin || Official == null;
             tabs.Children.Clear();
             foreach (var k in Enum.GetValues<SkinTextureKind>())
             {
                 var pill = ShapePill(host.Btn(k == SkinTextureKind.Skin ? "皮肤" : "披风", () => {
                     if (kind == k) return;
                     kind = k;
+                    preview.TurnToBack(!IsSkin);
                     if (list != null) list.Offset = default;
                     _ = host.Guard(Reload);
                 }), k == kind);
@@ -228,19 +250,21 @@ public sealed partial class WorkspaceHost
                 tabs.Children.Add(pill);
             }
             stage.Children.Clear();
-            var waiting = new ProgressBar { Height = 3, IsIndeterminate = true, VerticalAlignment = VerticalAlignment.Top };
+            var waiting = new ProgressBar { Height = 3, IsIndeterminate = Animated, VerticalAlignment = VerticalAlignment.Top };
             stage.Children.Add(waiting);
             controls.Children.Clear();
             IReadOnlyList<SkinLibraryEntry> result;
-            try { result = await Task.Run(() => Store.List(requested), token); }
+            try { result = !IsSkin && Official != null ? [] : await Task.Run(() => Store.List(requested), token); }
             finally { stage.Children.Remove(waiting); }
             if (turn != revision || token.IsCancellationRequested) return;
             entries = result;
-            if (!entries.Any(e => e.Id == Selected)) selected[kind] = entries.FirstOrDefault()?.Id;
+            if (!entries.Any(e => e.Id == Selected)) selected[kind] = IsSkin ? entries.FirstOrDefault()?.Id : null;
             tiles.Children.Clear();
             labels.Clear();
             borders.Clear();
-            if (entries.Count == 0)
+            noCapeBorder = null;
+            noCapeLabel = null;
+            if (entries.Count == 0 && (IsSkin || Official == null))
             {
                 var hint = Text(IsSkin ? "导入 64×64 或 64×32 的 PNG 皮肤，也可以直接拖到这里" :
                     "导入 64×32（或其整数倍）的 PNG 披风", 12.5);
@@ -252,6 +276,7 @@ public sealed partial class WorkspaceHost
                 intro.VerticalAlignment = VerticalAlignment.Center;
                 intro.HorizontalAlignment = HorizontalAlignment.Center;
                 stage.Children.Add(intro);
+                Reveal([intro]);
             }
             else
             {
@@ -261,31 +286,95 @@ public sealed partial class WorkspaceHost
                     host.SmoothScroll(list);
                 }
                 stage.Children.Add(list);
-                int index = 0;
-                foreach (var entry in entries)
+                if (!IsSkin && Official is { } session)
                 {
-                    var card = Tile(entry, turn);
-                    // Animate only the first visible rows. Loading a large gallery
-                    // must not create one perpetual animation per skin.
-                    if (Animated && index < 12)
-                    {
-                        var delay = index * .025;
-                        card.Opacity = 0;
-                        card.Loaded += (_, _) => new Motion(card, 0, .38, .88,
-                            t => card.Opacity = Motion.Unit((t - delay) / (1 - delay))).To(1);
-                    }
-                    tiles.Children.Add(card);
-                    index++;
+                    tiles.Children.Add(CapeChoice(null, !session.Capes.Any(c => c.Active), session));
+                    foreach (var cape in session.Capes) tiles.Children.Add(CapeChoice(cape, cape.Active, session));
                 }
+                else if (!IsSkin && Offline)
+                    tiles.Children.Add(CapeChoice(null, wardrobe.Assigned(Player, kind) == null, null));
+                foreach (var entry in entries)
+                    tiles.Children.Add(new Border { Child = Tile(entry, turn) });
+                Reveal(tiles.Children.Take(18));
             }
             await UpdatePreview();
+        }
+
+        private void Reveal(IEnumerable<Control> controls)
+        {
+            if (!Animated || TopLevel.GetTopLevel(host) is not { } root) return;
+            var turn = revision;
+            var poses = controls.Select(card => new Pose(card)).ToArray();
+            foreach (var pose in poses) pose.Apply(0, 14, .96);
+            TimeSpan? last = null;
+            double elapsed = 0;
+            void Frame(TimeSpan timestamp)
+            {
+                if (token.IsCancellationRequested || turn != revision) return;
+                if (last.HasValue) elapsed += Math.Clamp((timestamp - last.Value).TotalMilliseconds, 1, 25);
+                last = timestamp;
+                bool pending = false;
+                for (int i = 0; i < poses.Length; i++)
+                {
+                    double t = Animated ? Motion.Unit((elapsed - 30 * Math.Min(i, 12)) / 330) : 1;
+                    double rest = (1 - t) * (1 - t) * (1 - t);
+                    poses[i].Apply(1 - rest, rest * 14, 1 - .04 * rest);
+                    pending |= t < 1;
+                }
+                if (pending) root.RequestAnimationFrame(Frame);
+            }
+            root.RequestAnimationFrame(Frame);
+        }
+
+        private Control CapeChoice(MicrosoftCape? cape, bool active, MicrosoftSession? session)
+        {
+            var title = cape?.Name ?? "不显示披风";
+            var caption = IdentityText(active ? "使用中" : cape == null ? "隐藏披风" : "正版披风", 11.5, 2);
+            var glyph = AgentIcon(cape == null ? "M7,7 L17,17 M17,7 L7,17" : "M6,3 H18 L21,21 L12,18 L3,21 Z", 18);
+            glyph.HorizontalAlignment = HorizontalAlignment.Center;
+            var slot = Surface(glyph, "Field", 8);
+            slot.Width = 60;
+            slot.Height = 96;
+            slot.HorizontalAlignment = HorizontalAlignment.Center;
+            var stack = Stack(slot, IdentityText(title, 13.5, 10, true), caption);
+            stack.Spacing = 0;
+            int turn = revision;
+            var button = host.AsyncBtn(title, async () =>
+            {
+                if (token.IsCancellationRequested || revision != turn || IsSkin) return;
+                if (session == null) await Apply(Player.Name, null);
+                else if (!active)
+                    await ChangeMicrosoft(session, cape == null ? "隐藏此账号的正版披风？" : $"显示披风「{cape.Name}」？",
+                        ct => session.SetCapeAsync(cape?.Id, ct));
+            });
+            button.Classes.Remove("slim");
+            button.HorizontalAlignment = button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            button.Background = Brushes.Transparent;
+            button.Padding = new Thickness(12, 14, 12, 12);
+            button.Content = stack;
+            var border = new Border { CornerRadius = new(12), BorderThickness = new Thickness(active ? 2 : 0), IsHitTestVisible = false };
+            border.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Action"));
+            if (session == null) { noCapeBorder = border; noCapeLabel = caption; }
+            var card = new GlassPanel { Width = 132, Margin = new Thickness(0, 0, 12, 12),
+                Child = new Grid { Children = { button, border } } };
+            var move = new TranslateTransform();
+            card.RenderTransform = move;
+            var lift = new Motion(card, 0, .3, .8, t => move.Y = -3 * t);
+            card.PointerEntered += (_, _) => lift.To(1, !Animated);
+            card.PointerExited += (_, _) => lift.To(0, !Animated);
+            return new Border { Child = card };
         }
 
         private async Task UpdatePreview()
         {
             int id = ++selection, turn = revision;
             var target = Player;
-            var active = wardrobe.Assigned(target, kind);
+            var active = Offline ? wardrobe.Assigned(target, kind) : null;
+            if (noCapeBorder != null && noCapeLabel != null)
+            {
+                noCapeBorder.BorderThickness = new Thickness(active == null && Selected == null ? 2 : 0);
+                noCapeLabel.Text = LauncherText.Get(active == null ? "使用中" : "隐藏披风");
+            }
             var entry = entries.FirstOrDefault(e => e.Id == Selected);
             foreach (var tile in entries)
             {
@@ -294,7 +383,7 @@ public sealed partial class WorkspaceHost
                 var model = IsSkin ? (tile.Model == SkinModel.Slim ? "纤细" : "经典") + " · " : "";
                 labels[tile.Id].Text = (tile.Id == active ? "使用中 · " : "") + model + $"{tile.Width}×{tile.Height}";
             }
-            name.Text = entry?.Name ?? (IsSkin ? "还没有皮肤" : "还没有披风");
+            name.Text = entry?.Name ?? LauncherText.Get(IsSkin ? "还没有皮肤" : entries.Count == 0 ? "还没有披风" : "选择一个披风");
             meta.Text = entry == null ? "" : (IsSkin ? "" : "披风 · ") + $"{entry.Width}×{entry.Height}" +
                 (entry.Id == active ? " · 使用中" : "");
             meta.IsVisible = entry != null;
@@ -310,6 +399,7 @@ public sealed partial class WorkspaceHost
                         await Reload();
                     }), entry.Model == model);
                     toggle.Padding = new Thickness(12, 0);
+                    toggle.Height = 30;
                     models.Children.Add(toggle);
                 }
             }
@@ -331,42 +421,51 @@ public sealed partial class WorkspaceHost
             apply.Height = 38;
             apply.IsEnabled = entry != null && entry.Id != active;
             ToolTip.SetTip(apply, "只影响启动器内的离线角色预览");
-            controls.Children.AddRange([role, apply]);
-            if (active != null)
-                controls.Children.Add(ShapePill(host.AsyncBtn(IsSkin ? "恢复默认皮肤" : "隐藏披风",
+            if (Offline) controls.Children.AddRange([role, apply]);
+            if (IsSkin && active != null)
+                controls.Children.Add(ShapePill(host.AsyncBtn("恢复默认皮肤",
                     () => Apply(target.Name, null)), false));
             if (host.accountKind == AccountKind.Microsoft && host.vm.Account is { } session)
             {
-                if (IsSkin && entry != null)
+                if (IsSkin)
                 {
                     var upload = ShapePill(host.AsyncBtn("上传到正版账号", () =>
-                        ChangeMicrosoft(session, "将「" + entry.Name + "」设为此账号的公开皮肤？",
-                            session.PrepareSkinUpload(Store, entry.Id))), false);
-                    controls.Children.Insert(0, upload);
+                        ChangeMicrosoft(session, "将「" + entry!.Name + "」设为此账号的公开皮肤？",
+                            session.PrepareSkinUpload(Store, entry.Id))), true);
+                    upload.IsEnabled = entry != null;
+                    upload.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    upload.Height = 38;
+                    controls.Children.Add(upload);
                 }
-                if (!IsSkin)
+                else
                 {
-                    var owned = ShapePill(host.Btn("正版披风 ▾", () => { }), false);
-                    var items = session.Capes.Select(cape => host.Menu((cape.Active ? "✓ " : "") + cape.Name,
-                        Icon(Route.Skins), () => ChangeMicrosoft(session, $"显示披风「{cape.Name}」？",
-                            ct => session.SetCapeAsync(cape.Id, ct)))).ToList();
-                    items.Add(host.Menu("不显示披风", Icon(Route.Skins),
-                        () => ChangeMicrosoft(session, "隐藏此账号的正版披风？", ct => session.SetCapeAsync(null, ct))));
-                    var options = new ContextMenu { Classes = { "folderMenu" }, Placement = PlacementMode.Bottom, ItemsSource = items };
-                    owned.ContextMenu = options;
-                    owned.Click += (_, _) => options.Open(owned);
-                    controls.Children.Insert(0, owned);
+                    name.Text = LauncherText.Get("正版披风");
+                    meta.Text = LauncherText.Get("在右侧选择要显示的披风");
+                    meta.IsVisible = true;
                 }
+                controls.Children.Add(IdentityText($"应用到：{session.Name} · 正版", 12, 0));
             }
-            if (host.accountKind == AccountKind.Site && host.vm.External is { } external &&
-                SkinLibraryService.WardrobeFor(new(AccountProvider.Auth, external.Name, external.Id, external.Server)) is { } closet)
-                controls.Children.Insert(0, ShapePill(host.Btn("前往皮肤站衣柜", () => Visit(closet.AbsoluteUri)), false));
+            if (Site is { } external)
+            {
+                var closet = SkinLibraryService.WardrobeFor(new(AccountProvider.Auth, external.Name, external.Id, external.Server));
+                if (closet != null) controls.Children.Add(ShapePill(host.Btn("在网站衣柜中上传", () => Visit(closet.AbsoluteUri)), true));
+                else controls.Children.Add(Hint("该外置登录站点未配置皮肤衣柜。"));
+                controls.Children.Add(IdentityText($"应用到：{external.Name} · 外置登录", 12, 0));
+            }
 
             var skin = selected[SkinTextureKind.Skin];
-            var cape = selected[SkinTextureKind.Cape];
+            var cape = IsSkin && Offline ? wardrobe.Assigned(target, SkinTextureKind.Cape) : selected[SkinTextureKind.Cape];
+            host.skinPreview = (Owner, skin, selected[SkinTextureKind.Cape]);
             var textures = await Task.Run(() => wardrobe.Preview(skin, cape), token);
             if (turn != revision || selection != id || token.IsCancellationRequested) return;
-            preview.Show(textures.Skin, textures.Cape, !IsSkin);
+            var character = textures.Skin;
+            if (!IsSkin && character == null && Official is { } current)
+            {
+                using var stream = current.OpenSkin();
+                if (stream is MemoryStream bytes)
+                    character = new SkinLibraryTexture(bytes.ToArray(), current.Slim ? SkinModel.Slim : SkinModel.Classic);
+            }
+            preview.Show(character, textures.Cape, !IsSkin);
             if (entry != null && (IsSkin ? textures.Skin == null : textures.Cape == null))
             {
                 meta.Text = LauncherText.Get("预览加载失败，请检查 PNG 文件后刷新。");
@@ -387,7 +486,8 @@ public sealed partial class WorkspaceHost
             await job.Completion;
             if (job.State != DesktopJobState.Succeeded || token.IsCancellationRequested || host.vm.Account != session) return;
             host.vm.LoadAvatar(null);
-            await UpdatePreview();
+            if (IsSkin) await UpdatePreview();
+            else await Reload();
         }
 
         private async Task Apply(string player, string? id)
@@ -451,12 +551,13 @@ public sealed partial class WorkspaceHost
             var stack = Stack(slot, label, info);
             stack.Spacing = 0;
             var select = host.AsyncBtn(entry.Name, async () => {
+                if (turn != revision || token.IsCancellationRequested || kind != entry.Kind) return;
                 cancelRename?.Invoke();
                 selected[kind] = entry.Id;
                 await UpdatePreview();
             });
             select.Classes.Clear();
-            select.Padding = new Thickness(10, 14, 10, 12);
+            select.Padding = new Thickness(12, 14, 12, 12);
             select.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             select.HorizontalAlignment = HorizontalAlignment.Stretch;
             select.Content = stack;
@@ -470,7 +571,7 @@ public sealed partial class WorkspaceHost
             var move = new TranslateTransform();
             card.RenderTransform = move;
             var edit = host.RoundAction(AccountEdit, "重命名", () => Rename(entry, inner), 30, 14);
-            var remove = host.RoundAction(Filled(LegacyBaseIcons.IconButtonDelete), "删除", null, 30, 14);
+            var remove = host.RoundAction("M5,7 H19 M10,7 V5 H14 V7 M7,7 L8,20 H16 L17,7", "删除", null, 30, 14);
             edit.HorizontalAlignment = HorizontalAlignment.Left;
             remove.HorizontalAlignment = HorizontalAlignment.Right;
             foreach (var tool in new[] { edit, remove })
@@ -499,14 +600,22 @@ public sealed partial class WorkspaceHost
                 info.ClearValue(TextBlock.ForegroundProperty);
             }
             reset.Tick += (_, _) => Disarm();
-            card.PointerEntered += (_, _) => { lift.To(1, !Animated); reveal.To(1, !Animated); };
-            card.PointerExited += (_, _) => { lift.To(0, !Animated); reveal.To(0, !Animated); Disarm(); };
+            void Hover(bool over)
+            {
+                lift.To(over && Animated ? 1 : 0, !Animated);
+                reveal.To(over ? 1 : 0, !Animated);
+                if (!over) Disarm();
+            }
+            card.PointerEntered += (_, _) => Hover(true);
+            card.PointerExited += (_, _) => { Disarm(); Hover(card.IsKeyboardFocusWithin); };
+            card.GotFocus += (_, _) => Hover(true);
+            card.LostFocus += (_, _) => Hover(card.IsPointerOver || card.IsKeyboardFocusWithin);
             card.DetachedFromVisualTree += (_, _) => Disarm();
             remove.Click += (_, _) => {
                 if (savedText == null)
                 {
                     savedText = info.Text;
-                    info.Text = "确认删除？";
+                    info.Text = LauncherText.Get("再点一次删除");
                     info.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("DangerInk"));
                     reset.Start();
                     return;

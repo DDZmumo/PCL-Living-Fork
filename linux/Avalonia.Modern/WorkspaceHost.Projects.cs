@@ -107,35 +107,79 @@ public sealed partial class WorkspaceHost
             age.TotalHours >= 1 ? $"{(int)age.TotalHours} 小时前" : "刚刚");
     }
 
-    // Let a long project title keep priority over tags. Never let a tag push the heart out of the row.
     private static Control ProjectTitle(Favorite item)
     {
         var title = SingleLine(item.Title, 15, true);
         if (item.Tags is not { Length: > 0 }) return title;
-        var tags = Row();
-        tags.Spacing = 5;
-        foreach (var tag in item.Tags.Where(t => !string.IsNullOrWhiteSpace(t)).Distinct().Take(6))
-            tags.Children.Add(Chip(tag, 10));
-        var row = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 7 };
-        row.Children.Add(title);
-        Grid.SetColumn(tags, 1);
-        row.Children.Add(tags);
-        row.SizeChanged += (_, e) =>
+        return new ProjectTitlePanel(title, item.Tags.Where(t => !string.IsNullOrWhiteSpace(t)).Distinct().ToArray());
+    }
+
+    // Match GlassResourceProjectRow's whole-tag prefix. Measure intrinsic sizes once
+    // per layout, then reserve the overflow chip before clipping a long name.
+    private sealed class ProjectTitlePanel : Panel
+    {
+        private readonly TextBlock title;
+        private readonly Border more;
+        private double naturalWidth;
+
+        public ProjectTitlePanel(TextBlock title, string[] tags)
         {
-            var width = Math.Max(0, e.NewSize.Width);
-            title.MaxWidth = width;
-            title.Measure(new Size(width, double.PositiveInfinity));
-            width -= title.DesiredSize.Width + row.ColumnSpacing;
-            foreach (var tag in tags.Children)
+            this.title = title;
+            ClipToBounds = true;
+            Children.Add(title);
+            foreach (var tag in tags) Children.Add(TagChip(tag));
+            more = TagChip("…");
+            ToolTip.SetTip(more, string.Join(" · ", tags));
+            Avalonia.Automation.AutomationProperties.SetName(more, "全部标签");
+            Children.Add(more);
+        }
+
+        private static Border TagChip(string tag)
+        {
+            var chip = Chip(tag, 10);
+            chip.Padding = new Thickness(4, 1);
+            chip.Margin = new Thickness(7, 0, 0, 0);
+            return chip;
+        }
+
+        private double Overflow(double width) => naturalWidth > width && width >= more.DesiredSize.Width + 40
+            ? more.DesiredSize.Width : 0;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            naturalWidth = 0;
+            double height = 0;
+            foreach (var child in Children)
             {
-                tag.IsVisible = true;
-                tag.Measure(Size.Infinity);
-                width -= tag.DesiredSize.Width;
-                tag.IsVisible = width >= 0;
-                width -= tags.Spacing;
+                child.Measure(new Size(double.PositiveInfinity, availableSize.Height));
+                if (child != more) naturalWidth += child.DesiredSize.Width;
+                height = Math.Max(height, child.DesiredSize.Height);
             }
-        };
-        return row;
+            double limit = availableSize.Width - Overflow(availableSize.Width);
+            if (title.DesiredSize.Width > limit) title.Measure(new Size(limit, availableSize.Height));
+            return new Size(Math.Min(availableSize.Width, naturalWidth), height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var reserved = Overflow(finalSize.Width);
+            var limit = finalSize.Width - reserved;
+            var used = Math.Min(title.DesiredSize.Width, limit);
+            title.Arrange(new Rect(0, 0, used, finalSize.Height));
+            bool fits = true;
+            for (int i = 1; i < Children.Count; i++)
+            {
+                var child = Children[i];
+                double width = child.DesiredSize.Width;
+                fits &= used + width <= limit;
+                bool visible = child == more ? reserved > 0 : fits;
+                child.Opacity = visible ? 1 : 0;
+                child.IsHitTestVisible = visible;
+                child.Arrange(new Rect(visible ? used : -width, 0, width, finalSize.Height));
+                if (visible) used += width;
+            }
+            return finalSize;
+        }
     }
 
     private (Route Page, Vector Offset)? projectPosition;
@@ -188,7 +232,7 @@ public sealed partial class WorkspaceHost
         line.IsHitTestVisible = false;
         Grid.SetColumnSpan(line, 2);
         row.Children.Add(line);
-        if (Data.Motion)
+        if (Data.Motion && Data.VisualMode != 2 && saved)
         {
             var pose = new Pose(row);
             row.Loaded += (_, _) => new Motion(row, 0, .32, .9, v => pose.Apply(v, 12 * (1 - v), .98 + .02 * v)).To(1);

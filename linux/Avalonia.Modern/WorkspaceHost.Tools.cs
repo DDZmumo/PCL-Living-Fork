@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
-using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using Avalonia.Media;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Platform.Storage;
 using PCLCS;
 using PCLLF.Desktop.Backend;
@@ -77,34 +76,44 @@ public sealed partial class WorkspaceHost
         var cleanup = AsyncBtn("清理游戏垃圾", CleanLogs);
         ToolTip.SetTip(cleanup, "检查超过 30 天的游戏压缩日志，确认后移入回收站");
         cleanup.Classes.Add("toolWarning");
+        // The WPF switch starts another Windows executable and shuts down this host.
+        // Keep the same destination, but require an explicit browser choice here.
+        var surprise = AsyncBtn("千万别点", async () =>
+        {
+            if (await vm.Confirm("千万别点", "这个彩蛋会带你认识 PCL 共生版。当前版本只会打开它的 GitHub 项目页，不会下载或运行程序，也不会退出启动器。\n\n要在浏览器中打开吗？") &&
+                !ct.IsCancellationRequested) OpenInformationSite(SymbioLauncherSwitch.Repository);
+        });
+        surprise.Classes.Add("toolDanger");
         var actions = new Grid { ColumnSpacing = 15, RowSpacing = 8 };
-        foreach (var b in new[] { luck, optimize, cleanup })
+        foreach (var b in new[] { luck, optimize, cleanup, surprise })
         {
             b.HorizontalAlignment = HorizontalAlignment.Stretch;
             b.Height = 36;
             b.Padding = new Thickness(4, 0);
             actions.Children.Add(b);
         }
-        void ArrangeActions(bool compact)
+        void ArrangeActions(int count)
         {
-            int count = compact ? 1 : 3;
-            actions.ColumnDefinitions = new(compact ? "*" : "*,*,*");
-            actions.RowDefinitions = new(compact ? "Auto,Auto,Auto" : "Auto");
+            if (actions.ColumnDefinitions.Count == count) return;
+            actions.ColumnDefinitions = new(count switch { 4 => "*,*,*,*", 2 => "*,*", _ => "*" });
+            actions.RowDefinitions = new(count switch { 4 => "Auto", 2 => "Auto,Auto", _ => "Auto,Auto,Auto,Auto" });
             for (int i = 0; i < actions.Children.Count; i++)
             {
                 Grid.SetColumn(actions.Children[i], i % count);
                 Grid.SetRow(actions.Children[i], i / count);
             }
         }
-        ArrangeActions(false);
+        ArrangeActions(4);
         actions.SizeChanged += (_, e) =>
         {
-            if (e.NewSize.Width != e.PreviousSize.Width) ArrangeActions(e.NewSize.Width < 425);
+            if (e.NewSize.Width != e.PreviousSize.Width)
+                ArrangeActions(e.NewSize.Width >= 475 ? 4 : e.NewSize.Width >= 240 ? 2 : 1);
         };
         var tools = Stack(Text("工具百宝箱", 15, true), actions);
         tools.Spacing = 12;
+        body.Margin = new Thickness(0, 10);
         body.Spacing = 16;
-        Add(new GlassPanel { Padding = new Thickness(21, 20), Child = tools });
+        Add(new GlassPanel { Padding = new Thickness(20), CornerRadius = new(14), Child = tools });
 
         var url = Edit("");
         var folder = Edit("", Path.IsPathFullyQualified(Data.DownloadFolder) ? Data.DownloadFolder : Path.Combine(DesktopPaths.Data, "MyDownload"));
@@ -115,11 +124,12 @@ public sealed partial class WorkspaceHost
             if (!ct.IsCancellationRequested && selected.FirstOrDefault()?.TryGetLocalPath() is { } path) folder.Text = path;
         });
         pick.Width = 60;
+        pick.MinHeight = pick.Height = 30;
         var start = new Button { Content = LauncherText.Get("开始下载"), Width = 140, Height = 35, Classes = { "slim" } };
         var open = Btn("打开文件夹", () => Open(folder.Text!.Trim()));
         open.Width = 140;
         open.Height = 35;
-        start.Margin = open.Margin = new Thickness(6, 3);
+        start.Margin = new Thickness(0, 0, 12, 0);
         var buttons = new WrapPanel { Children = { start, open } };
         buttons.HorizontalAlignment = HorizontalAlignment.Center;
         buttons.Margin = new Thickness(0, 4, 0, 0);
@@ -138,30 +148,39 @@ public sealed partial class WorkspaceHost
         Field("保存到", folder, pick);
         Field("文件名", filename);
         var validation = Hint("");
+        validation.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("WarningInk"));
+        validation.IsVisible = false;
         form.Children.Add(validation);
         form.Children.Add(buttons);
-        Add(new GlassPanel { Padding = new Thickness(21, 20), Child = form });
+        Add(new GlassPanel { Padding = new Thickness(20), CornerRadius = new(14), Child = form });
 
+        bool showingError = false;
         void Validate()
         {
+            if (ct.IsCancellationRequested) return;
             var location = folder.Text?.Trim() ?? "";
             open.IsEnabled = Path.IsPathFullyQualified(location) && !File.Exists(location) && !location.Any(char.IsControl);
             start.IsEnabled = false;
-            validation.IsVisible = false;
+            string? error = null;
             try
             {
-                if (string.IsNullOrWhiteSpace(url.Text)) return;
-                LegacyToolboxDownloadSession.ParseUrl(url.Text);
-                var path = ToolboxDownload.Target(location, filename.Text ?? "");
-                if (File.Exists(path) || Directory.Exists(path)) throw new IOException("已有同名文件，请更换文件名。");
-                start.IsEnabled = !vm.Working;
-                if (vm.Working) { validation.Text = LauncherText.Get("请先等待当前任务结束。"); validation.IsVisible = true; }
+                if (!string.IsNullOrWhiteSpace(url.Text))
+                {
+                    LegacyToolboxDownloadSession.ParseUrl(url.Text);
+                    var path = ToolboxDownload.Target(location, filename.Text ?? "");
+                    if (File.Exists(path) || Directory.Exists(path)) throw new IOException("已有同名文件，请更换文件名。");
+                    start.IsEnabled = !vm.Working;
+                    if (vm.Working) error = "请先等待当前任务结束。";
+                }
             }
             catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
             {
-                validation.Text = e.Message;
-                validation.IsVisible = true;
+                error = e.Message;
             }
+            if (error != null) validation.Text = LauncherText.Get(error);
+            if (showingError == (error != null)) return;
+            showingError = error != null;
+            Reveal(validation, showingError);
         }
 
         string suggested = "";
@@ -174,7 +193,7 @@ public sealed partial class WorkspaceHost
         folder.TextChanged += (_, _) => Validate();
         folder.LostFocus += (_, _) =>
         {
-            if (!open.IsEnabled) return;
+            if (ct.IsCancellationRequested || !open.IsEnabled) return;
             Data.DownloadFolder = folder.Text!.Trim();
             vm.Save();
         };
@@ -189,6 +208,7 @@ public sealed partial class WorkspaceHost
 
         async Task Start()
         {
+            ct.ThrowIfCancellationRequested();
             Validate();
             if (!start.IsEnabled) return;
             var address = url.Text!.Trim();

@@ -2,6 +2,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using PCLCS;
 using PCLCS.Applications;
@@ -45,33 +46,84 @@ public sealed partial class WorkspaceHost
         };
     }
 
-    private Control RoomGuide(bool host, bool connecting, bool busy)
+    private (Control View, Action<bool, bool, bool, string> Update) RoomGuide(bool host)
     {
         var choose = Nav("选择实例", Route.Instances);
-        choose.IsEnabled = !busy && !vm.Running;
         var play = AsyncBtn("启动游戏", () => vm.StartAsync());
-        play.IsEnabled = !busy && vm.Selected is { Problem: null };
-        play.IsVisible = !vm.Running;
-        static Control Step(string number, string advice, Control? action = null)
+        var steps = new List<Action<string, bool, bool>>();
+        Control Step(string title, Control? action = null)
         {
-            var text = Text(advice, 13);
-            var dot = Text(number, 12, true);
-            dot.HorizontalAlignment = HorizontalAlignment.Center;
-            var circle = Surface(dot, "Picked", 13, false);
-            circle.Width = circle.Height = 26;
-            circle.VerticalAlignment = VerticalAlignment.Center;
-            return Leading(circle, action == null ? text : Pair(text, action));
+            var caption = Text(title);
+            var note = Hint("");
+            var labels = Stack(caption, note);
+            labels.Spacing = 2;
+            labels.Margin = new(0, 10, 0, 10);
+            var number = Text((steps.Count + 1).ToString(), 13, true);
+            number.HorizontalAlignment = HorizontalAlignment.Center;
+            var tick = Glyph("M6.5,12.5 L10.5,16.5 L17.5,8");
+            tick.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, new DynamicResourceExtension("GlassOnAccent"));
+            tick.Width = 13;
+            tick.Height = 11;
+            tick.Margin = default;
+            tick.StrokeThickness = 2.4;
+            tick.HorizontalAlignment = HorizontalAlignment.Center;
+            var fill = new Border { CornerRadius = new(14), Child = tick };
+            fill.Bind(Border.BackgroundProperty, new DynamicResourceExtension("GlassAccent"));
+            var ring = new Border { CornerRadius = new(14), BorderThickness = new Thickness(1.5) };
+            ring.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("GlassAccent"));
+            var marker = new Grid { Width = 28, Height = 28, VerticalAlignment = VerticalAlignment.Center,
+                Children = { ring, number, fill } };
+            var scale = new ScaleTransform();
+            tick.RenderTransform = scale;
+            var motion = new Motion(marker, 0, .42, .6, t =>
+            {
+                fill.Opacity = Motion.Unit(t);
+                number.Opacity = 1 - fill.Opacity;
+                scale.ScaleX = scale.ScaleY = .5 + .5 * Math.Clamp(t, 0, 1.15);
+            });
+            bool? previous = null;
+            steps.Add((advice, current, done) =>
+            {
+                note.Text = LauncherText.Get(advice);
+                caption.FontWeight = current ? FontWeight.SemiBold : FontWeight.Normal;
+                caption.Opacity = current || done ? 1 : .66;
+                ring.Opacity = current || done ? 1 : .25;
+                if (previous == done) return;
+                motion.To(done ? 1 : 0, previous == null || !Data.Motion);
+                previous = done;
+            });
+            var row = Leading(marker, action == null ? labels : Pair(labels, action), 14);
+            row.MinHeight = 62;
+            return row;
         }
-        return host ? Card(Caption("开房准备", "按顺序完成，陶瓦会自动找到你对局域网开放的世界。"),
-            Step("1", vm.Selected == null ? "尚未选择游戏实例" : LauncherText.Get("当前实例 · ") + vm.Selected.Id, choose),
-            Step("2", vm.Running ? "游戏运行中 · 进入存档后按 Esc，选择「对局域网开放」" :
-                "启动游戏，进入存档后按 Esc，选择「对局域网开放」", play),
-            Step("3", connecting ? "正在等待陶瓦联机返回状态…" : "点击上方“创建房间”，陶瓦会生成房间码")) :
-            Card(Caption("加入好友的房间", "支持独立陶瓦、HMCL 与 PCL CE 创建的标准 U/ 房间码。"),
-            Step("1", "向房主索要以 U/ 开头的房间码"),
-            Step("2", connecting ? "正在连接房主" : "粘贴到上方输入框，点击“加入房间”"),
-            Step("3", vm.Running ? "游戏运行中 · 加入后在多人游戏列表中进入房间" :
-                "加入后启动游戏，在多人游戏列表中进入房间", play));
+        var plate = host
+            ? Card(Caption("开房准备", "按顺序完成，陶瓦会自动找到你对局域网开放的世界。"),
+                Step("选择游戏实例", choose), Divider(), Step("进入存档并对局域网开放", play), Divider(), Step("创建房间并分享房间码"))
+            : Card(Caption("加入好友的房间", "支持独立陶瓦、HMCL 与 PCL CE 创建的标准 U/ 房间码。"),
+                Step("获取房间码"), Divider(), Step("粘贴并加入"), Divider(), Step("进入多人游戏", play));
+        if (plate.Child is StackPanel stack) stack.Spacing = 0;
+        void Update(bool connecting, bool busy, bool hasCode, string activity)
+        {
+            bool chosen = vm.Selected != null, running = vm.Running;
+            choose.IsEnabled = !busy && !running;
+            play.IsEnabled = !busy && vm.Selected is { Problem: null };
+            play.IsVisible = !running;
+            if (host)
+            {
+                steps[0](vm.Selected == null ? "尚未选择游戏实例" : LauncherText.Get("当前实例 · ") + vm.Selected.Id, !chosen, chosen);
+                steps[1](running ? "游戏运行中 · 进入存档后按 Esc，选择「对局域网开放」" :
+                    "启动游戏，进入存档后按 Esc，选择「对局域网开放」", chosen && !running && !connecting, running);
+                steps[2](connecting ? activity : "点击上方“创建房间”，陶瓦会生成房间码", connecting || chosen && running, false);
+            }
+            else
+            {
+                steps[0]("向房主索要以 U/ 开头的房间码", !hasCode && !connecting, hasCode || connecting);
+                steps[1](connecting ? activity : "粘贴到上方输入框，点击“加入房间”", hasCode || connecting, false);
+                steps[2](running ? "游戏运行中 · 加入后在多人游戏列表中进入房间" :
+                    "加入后启动游戏，在多人游戏列表中进入房间", false, running);
+            }
+        }
+        return (plate, Update);
     }
 
     private static Control RoomMembers(IReadOnlyList<TerracottaPlayer> players)
@@ -80,7 +132,7 @@ public sealed partial class WorkspaceHost
         foreach (var player in players)
         {
             string name = string.IsNullOrWhiteSpace(player.Name) ? LauncherText.Get("玩家") : player.Name.Trim();
-            var initial = Text(System.Globalization.StringInfo.GetNextTextElement(name), 14, true);
+            var initial = Text(System.Globalization.StringInfo.GetNextTextElement(name).ToUpperInvariant(), 14, true);
             initial.HorizontalAlignment = HorizontalAlignment.Center;
             var disc = Surface(initial, "Picked", 17, false);
             disc.Width = disc.Height = 34;
@@ -89,7 +141,9 @@ public sealed partial class WorkspaceHost
             identity.Spacing = 2;
             var role = player.Kind switch { "HOST" => "房主", "LOCAL" => "本机", _ => "成员" };
             list.Children.Add(Divider());
-            list.Children.Add(Leading(disc, Pair(identity, Chip(role, 12, player.Kind == "HOST"))));
+            var row = Leading(disc, Pair(identity, Chip(role, 12, player.Kind == "HOST")));
+            row.MinHeight = 54;
+            list.Children.Add(row);
         }
         return Card(list);
     }

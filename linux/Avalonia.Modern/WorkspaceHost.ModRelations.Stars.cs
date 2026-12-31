@@ -106,14 +106,36 @@ public sealed partial class WorkspaceHost
         double width = 0, height = 0, zoom = 1, left = 0, top = 0;
         Point? last = null;
         var revision = 0;
-        void Apply() => camera.Matrix = new Matrix(zoom, 0, 0, zoom, left, top);
-        void Fit()
+        // Only the camera moves. Retarget a wheel burst from the currently displayed matrix,
+        // keeping the cursor over the same point without relaying out any graph nodes.
+        double startZoom = 1, startLeft = 0, startTop = 0;
+        var travel = new Motion(viewport, 1, .24, 1, value =>
+        {
+            double scale = startZoom + value * (zoom - startZoom);
+            camera.Matrix = new Matrix(scale, 0, 0, scale,
+                startLeft + value * (left - startLeft), startTop + value * (top - startTop));
+        });
+        void Apply(bool animate = false)
+        {
+            if (!animate || !ResourceMotion || last.HasValue)
+            {
+                travel.To(1, true);
+                return;
+            }
+            var current = camera.Matrix;
+            startZoom = current.M11;
+            startLeft = current.M31;
+            startTop = current.M32;
+            travel.To(0, true);
+            travel.To(1);
+        }
+        void Fit(bool animate = false)
         {
             if (width <= 0 || height <= 0 || viewport.Bounds.Width < 1 || viewport.Bounds.Height < 1) return;
             zoom = Math.Clamp(Math.Min(viewport.Bounds.Width / width, viewport.Bounds.Height / height), .08, 1.15);
             left = (viewport.Bounds.Width - width * zoom) / 2;
             top = (viewport.Bounds.Height - height * zoom) / 2;
-            Apply();
+            Apply(animate);
         }
         void Zoom(double factor, Point? at = null)
         {
@@ -122,7 +144,7 @@ public sealed partial class WorkspaceHost
             left = anchor.X + (left - anchor.X) * (next / zoom);
             top = anchor.Y + (top - anchor.Y) * (next / zoom);
             zoom = next;
-            Apply();
+            Apply(true);
         }
         void Center(string key, string? search = null)
         {
@@ -150,6 +172,7 @@ public sealed partial class WorkspaceHost
                     if (token.IsCancellationRequested || request != revision) return;
                     if (selection == null) { hint.Text = LauncherText.Get("未找到匹配的模组。"); return; }
                     var active = selection.Nodes[0];
+                    bool changed = active.Key != focus;
                     focus = active.Key;
                     var layout = ModRelationsLayout.Create(selection, network.Origin, !data.Local);
                     width = scene.Width = layout.ExtentX * 2;
@@ -173,6 +196,15 @@ public sealed partial class WorkspaceHost
                         "箭头指向前置 · 点击换中心 · 拖动平移 · 滚轮缩放");
                     if (selection.Links.Any(e => e.Uncertain)) hint.Text += " · " + LauncherText.Get("虚线待核实");
                     Fit();
+                    if (changed && ResourceMotion && last == null)
+                    {
+                        // Center changes replace the canvas contents. Ease out from a small,
+                        // centered scale without interpolating one graph's coordinates into another.
+                        double start = zoom * .9;
+                        camera.Matrix = new Matrix(start, 0, 0, start,
+                            (viewport.Bounds.Width - width * start) / 2, (viewport.Bounds.Height - height * start) / 2);
+                        Apply(true);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -180,6 +212,7 @@ public sealed partial class WorkspaceHost
                 }
             }
         }
+        viewport.DetachedFromVisualTree += (_, _) => { last = null; Apply(); };
         viewport.SizeChanged += (_, _) => Fit();
         viewport.PointerWheelChanged += (_, e) =>
         {
@@ -191,6 +224,10 @@ public sealed partial class WorkspaceHost
         {
             if (e.Handled || !e.GetCurrentPoint(viewport).Properties.IsLeftButtonPressed) return;
             viewport.Focus();
+            zoom = camera.Matrix.M11;
+            left = camera.Matrix.M31;
+            top = camera.Matrix.M32;
+            Apply();
             last = e.GetPosition(viewport);
             e.Pointer.Capture(viewport);
             e.Handled = true;
@@ -214,6 +251,13 @@ public sealed partial class WorkspaceHost
             if (e.Key == Key.Home) Center(network.Origin);
             else if (e.Key is Key.Add or Key.OemPlus) Zoom(1.18);
             else if (e.Key is Key.Subtract or Key.OemMinus) Zoom(1 / 1.18);
+            else if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
+            {
+                left += e.Key == Key.Left ? 42 : e.Key == Key.Right ? -42 : 0;
+                top += e.Key == Key.Up ? 42 : e.Key == Key.Down ? -42 : 0;
+                Apply(true);
+            }
+            else if (e.Key is Key.D0 or Key.NumPad0) Fit(true);
             else return;
             e.Handled = true;
         };
@@ -223,8 +267,13 @@ public sealed partial class WorkspaceHost
         var home = Btn("回到当前模组", () => Center(network.Origin));
         AutomationProperties.SetAutomationId(home, "ModStars.Reset");
         var tools = new WrapPanel();
-        foreach (Control item in new Control[] { home, Hint("节点上限"), limit, Btn("−", () => Zoom(1 / 1.18)),
-            Btn("+", () => Zoom(1.18)), Btn("适应窗口", Fit), find, Btn("定位", Search), summary })
+        var zoomOut = Symbol(Filled(WorkbenchIcons.DisableIcon), "缩小", () => Zoom(1 / 1.18));
+        var zoomIn = Symbol("M4,12H20 M12,4V20", "放大", () => Zoom(1.18));
+        zoomIn.Width = zoomIn.Height = zoomOut.Width = zoomOut.Height = 32;
+        var fit = Btn("适应窗口", () => Fit(true));
+        ToolTip.SetTip(fit, "按 0 适应窗口，方向键平移，+ / − 缩放，Home 回到当前模组。");
+        foreach (Control item in new Control[] { home, Hint("节点上限"), limit, summary, zoomOut,
+            zoomIn, fit, find, Btn("定位", Search) })
         {
             item.Margin = new Thickness(0, 0, 6, 4);
             tools.Children.Add(item);

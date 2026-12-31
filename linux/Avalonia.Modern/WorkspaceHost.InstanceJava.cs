@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using Avalonia.Threading;
 using PCLCS;
 using PCLLF.Desktop.Backend;
@@ -15,6 +16,59 @@ namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
+    // Animate the content inside its final layout slot. Rapid switches retire the old
+    // spring immediately, so a previous field cannot resize the next one or take focus.
+    private Action JavaReveal(Control content, double offset = 7)
+    {
+        var pose = new Pose(content);
+        var motion = new Motion(content, 1, .26, .96, t =>
+        {
+            var value = Motion.Unit(t);
+            pose.Apply(Motion.Unit(1.5 * value), offset * (1 - value), .99 + .01 * value);
+        });
+        return () =>
+        {
+            bool animate = Data.Motion && Data.VisualMode != 2 && TopLevel.GetTopLevel(content) is { IsVisible: true };
+            if (animate) motion.To(0, true);
+            motion.To(1, !animate);
+        };
+    }
+
+    private Action<bool> JavaTileSelection(Button tile, bool selected, Border? ring = null, Border? dot = null)
+    {
+        bool? last = null;
+        var pulse = new ScaleTransform(1, 1);
+        var face = (Control)tile.Content!;
+        face.RenderTransform = pulse;
+        face.RenderTransformOrigin = RelativePoint.Center;
+        var press = new Motion(face, 1, .19, .83, value => pulse.ScaleX = pulse.ScaleY = value);
+        var mark = dot == null ? null : new Pose(dot);
+        var select = new Motion(tile, selected ? 1 : 0, .26, .81, t =>
+        {
+            if (dot == null || mark == null) return;
+            dot.IsVisible = t > .001;
+            mark.Apply(t, 0, .45 + .55 * t);
+        });
+        void Set(bool active)
+        {
+            if (active == last) return;
+            bool immediate = !Data.Motion || Data.VisualMode == 2 || last == null;
+            last = active;
+            tile.Bind(Button.BackgroundProperty, new DynamicResourceExtension(active ? "Picked" : "Field"));
+            tile.Bind(Button.BorderBrushProperty, new DynamicResourceExtension(active ? "Action" : "LineBrush"));
+            ring?.Bind(Border.BorderBrushProperty, new DynamicResourceExtension(active ? "Action" : "LineBrush"));
+            AutomationProperties.SetItemStatus(tile, active ? LauncherText.Get("已选中") : "");
+            if (dot != null) select.To(active ? 1 : 0, immediate);
+            if (active && !immediate)
+            {
+                press.To(.965, true);
+                press.To(1);
+            }
+        }
+        Set(selected);
+        return Set;
+    }
+
     private void InstanceJavaPage(Instance game, GameSettings settings)
     {
         var token = Token;
@@ -43,7 +97,7 @@ public sealed partial class WorkspaceHost
         }
         static string Label(JavaRuntime java) => $"Java {java.Major} ({java.Version})：{Path.GetDirectoryName(java.Path)}";
         var tiles = new UniformGrid { Columns = 2 };
-        var buttons = new List<(Button Button, Border Ring, Border Dot)>();
+        var marks = new List<Action<bool>>();
         var range = Edit("例如 [17, 22)", settings.JavaRange);
         range.MaxLength = 128;
         AutomationProperties.SetName(range, LauncherText.Get("Java 版本区间"));
@@ -52,13 +106,17 @@ public sealed partial class WorkspaceHost
         AutomationProperties.SetName(picker, LauncherText.Get("指定 Java"));
         var available = new List<JavaRuntime>();
         var preview = Text("", 13);
-        var badge = Surface(Text("i", 12, true), "Picked", 9);
+        var badge = Surface(Text("i", 12, true), "Field", 9);
         badge.Width = badge.Height = 18;
+        badge.BorderThickness = new Thickness(1.4);
         badge.VerticalAlignment = VerticalAlignment.Top;
         badge.Child!.HorizontalAlignment = HorizontalAlignment.Center;
         var notice = Surface(Leading(badge, preview, 10), "Field", 10);
         notice.Margin = new Thickness(0, 10, 0, 0);
         notice.Padding = new Thickness(14, 10, 12, 10);
+        notice.BorderThickness = new Thickness(.7);
+        AutomationProperties.SetLiveSetting(preview, AutomationLiveSetting.Polite);
+        var revealNotice = JavaReveal(notice, 4);
         Button search = null!, open = null!, forget = null!;
         search = Symbol(ReloadIcon, "搜索本机 Java", () => _ = Guard(Search));
         search.Width = search.Height = 36;
@@ -86,6 +144,9 @@ public sealed partial class WorkspaceHost
             button.Margin = new Thickness(0, 0, 7, 5);
             folderTools.Children.Add(button);
         }
+        var revealRange = JavaReveal(rangeBox);
+        var revealPicker = JavaReveal(chooser);
+        var revealFolder = JavaReveal(folderTools);
         for (int i = 0; i < modes.Length; i++)
         {
             int index = i;
@@ -107,7 +168,7 @@ public sealed partial class WorkspaceHost
             tile.Content = Leading(ring, Lines(3, Text(title, 14, true), Hint(description)));
             AutomationProperties.SetName(tile, LauncherText.Get(title));
             AutomationProperties.SetAutomationId(tile, "Instance.Java.Mode." + i);
-            buttons.Add((tile, ring, dot));
+            marks.Add(JavaTileSelection(tile, i == mode, ring, dot));
             tiles.Children.Add(tile);
         }
         var titleBlock = Heading("这个实例使用哪个 Java", "选择方式只影响当前实例；全局的启动优先级在“设置 → Java”中调整。");
@@ -116,14 +177,21 @@ public sealed partial class WorkspaceHost
         var manage = Btn("管理本机 Java", () => { if (CommitRange()) Go(Route.Java); });
         manage.IsEnabled = !vm.IsPageHidden(Route.Java);
         if (!manage.IsEnabled) ToolTip.SetTip(manage, "全局 Java 设置已隐藏，可按 F12 临时显示。");
-        Add(Plate(Lines(0, titleBlock, tiles, rangeBox, chooser, notice, folderTools)), Plate(Pair(management, manage)));
+        var configuration = Plate(Lines(0, titleBlock, tiles, rangeBox, chooser, notice, folderTools));
+        configuration.IsEnabled = !PackGuard.Locked(PackFeature.Java);
+        if (!configuration.IsEnabled) ToolTip.SetTip(configuration, PackGuard.Reason(PackFeature.Java));
+        Add(configuration, Plate(Pair(management, manage)));
 
         void Message(string text, bool warning = false)
         {
-            preview.Text = LauncherText.Get(text);
+            string next = LauncherText.Get(text);
+            bool changed = preview.Text != next;
+            preview.Text = next;
             notice.IsVisible = text.Length > 0;
             ((TextBlock)badge.Child!).Text = warning ? "!" : "i";
             preview.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(warning ? "WarningInk" : "Muted"));
+            badge.Bind(Border.BorderBrushProperty, new DynamicResourceExtension(warning ? "WarningInk" : "Muted"));
+            if (changed && notice.IsVisible) revealNotice();
         }
         void Preview()
         {
@@ -175,22 +243,17 @@ public sealed partial class WorkspaceHost
             }
             finally { syncing = false; }
         }
-        void Render()
+        void Render(bool changed = false)
         {
-            for (int i = 0; i < buttons.Count; i++)
-            {
-                var (tile, ring, dot) = buttons[i];
-                bool active = i == mode;
-                tile.Bind(Button.BackgroundProperty, new DynamicResourceExtension(active ? "Picked" : "Field"));
-                tile.Bind(Button.BorderBrushProperty, new DynamicResourceExtension(active ? "Action" : "LineBrush"));
-                ring.Bind(Border.BorderBrushProperty, new DynamicResourceExtension(active ? "Action" : "LineBrush"));
-                dot.IsVisible = active;
-                AutomationProperties.SetItemStatus(tile, active ? "已选中" : "");
-            }
+            for (int i = 0; i < marks.Count; i++) marks[i](i == mode);
             chooser.IsVisible = mode == 3;
             rangeBox.IsVisible = mode == 1;
             folderTools.IsVisible = mode == 2;
             RefreshList();
+            if (!changed) return;
+            if (mode == 1) revealRange();
+            if (mode == 2) revealFolder();
+            if (mode == 3) revealPicker();
         }
         bool CommitRange()
         {
@@ -217,7 +280,7 @@ public sealed partial class WorkspaceHost
             probing = searching = false;
             mode = next;
             range.Text = settings.JavaRange;
-            Render();
+            Render(changed: true);
         }
         async Task Search()
         {

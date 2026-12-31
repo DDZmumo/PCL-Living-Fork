@@ -118,7 +118,10 @@ public sealed class LocalModUpdateChecks : IDisposable
         var update = Assert.Single(updates);
         Assert.Equal("valid-new.jar.disabled", update.Name);
         Assert.Equal("2.0", update.Version);
-        await LocalModUpdates.Apply(game, updates, progress, default, Download);
+        var desktop = new TestResourceTrash(game.Root);
+        await LocalModUpdates.Apply(game, updates, progress, default, Download, desktop.Move);
+        var sent = Assert.Single(desktop.Moves);
+        Assert.Equal(update.OriginalHash, Hash(File.ReadAllBytes(Path.Combine(sent.Stored, Path.GetFileName(update.Path)))));
         Assert.False(File.Exists(update.Path));
         Assert.Equal(incoming, File.ReadAllBytes(Path.Combine(Mods, update.Name)));
         Assert.Empty(Directory.EnumerateDirectories(Mods));
@@ -133,7 +136,8 @@ public sealed class LocalModUpdateChecks : IDisposable
         var replacement = Jar("replacement");
         File.WriteAllBytes(item.Path, replacement);
         await Assert.ThrowsAnyAsync<IOException>(() =>
-            LocalModUpdates.Apply(game, [item], progress, default, (_, _) => throw new InvalidOperationException()));
+            LocalModUpdates.Apply(game, [item], progress, default, (_, _) => throw new InvalidOperationException(),
+                new TestResourceTrash(game.Root).Move));
         Assert.Equal(replacement, File.ReadAllBytes(item.Path));
         Assert.Empty(Directory.EnumerateDirectories(Mods));
     }
@@ -145,8 +149,10 @@ public sealed class LocalModUpdateChecks : IDisposable
         var second = Create("two.jar.old", "two-new.jar");
         using var source = new CancellationTokenSource();
         var cancel = new Reports(p => { if (p.Done == 3) source.Cancel(); });
+        var desktop = new TestResourceTrash(game.Root);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            LocalModUpdates.Apply(game, [first, second], cancel, source.Token, Download));
+            LocalModUpdates.Apply(game, [first, second], cancel, source.Token, Download, desktop.Move));
+        Assert.Empty(desktop.Moves);
         Assert.Equal(first.OriginalHash, Hash(File.ReadAllBytes(first.Path)));
         Assert.Equal(second.OriginalHash, Hash(File.ReadAllBytes(second.Path)));
         Assert.False(File.Exists(Path.Combine(Mods, second.Name)));
@@ -166,11 +172,55 @@ public sealed class LocalModUpdateChecks : IDisposable
             source.Cancel();
         });
         var failure = await Assert.ThrowsAsync<AggregateException>(() =>
-            LocalModUpdates.Apply(game, [item], cancel, source.Token, Download));
+            LocalModUpdates.Apply(game, [item], cancel, source.Token, Download, new TestResourceTrash(game.Root).Move));
         string stage = Assert.Single(Directory.EnumerateDirectories(Mods));
         Assert.Contains(stage, failure.Message);
         Assert.Equal(edited, File.ReadAllBytes(item.Path));
-        Assert.Equal(item.OriginalHash, Hash(File.ReadAllBytes(Assert.Single(Directory.EnumerateFiles(stage)))));
+        Assert.Equal(item.OriginalHash, Hash(File.ReadAllBytes(Assert.Single(Directory.EnumerateFiles(stage, "*", SearchOption.AllDirectories)))));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SystemReceivesOneCompleteSetAndFailureRestoresEveryOriginal(bool fail)
+    {
+        var first = Create("one.jar", "one.jar");
+        var second = Create("two.jar.old", "two-new.jar");
+        string oldFolder = Directory.CreateDirectory(Path.Combine(Mods, ".pcllf-trash")).FullName;
+        string legacy = Path.Combine(oldFolder, "one.jar");
+        File.WriteAllText(legacy, "previously removed");
+        var desktop = new TestResourceTrash(game.Root);
+        int calls = 0;
+        Task Move(string folder, CancellationToken ct)
+        {
+            calls++;
+            Assert.Equal(new[] { "one.jar", "two.jar.old" },
+                Directory.EnumerateFiles(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+            Assert.Equal(incoming, File.ReadAllBytes(first.Path));
+            Assert.Equal(incoming, File.ReadAllBytes(Path.Combine(Mods, second.Name)));
+            if (fail) throw new IOException("rejected");
+            return desktop.Move(folder, ct);
+        }
+        var task = LocalModUpdates.Apply(game, [first, second], progress, default, Download, Move);
+        if (fail)
+        {
+            var error = await Assert.ThrowsAnyAsync<IOException>(() => task);
+            Assert.Contains("rejected", error.Message);
+            Assert.Equal(first.OriginalHash, Hash(File.ReadAllBytes(first.Path)));
+            Assert.Equal(second.OriginalHash, Hash(File.ReadAllBytes(second.Path)));
+            Assert.False(File.Exists(Path.Combine(Mods, second.Name)));
+            Assert.Empty(desktop.Moves);
+        }
+        else
+        {
+            await task;
+            var stored = Assert.Single(desktop.Moves).Stored;
+            Assert.Equal(first.OriginalHash, Hash(File.ReadAllBytes(Path.Combine(stored, "one.jar"))));
+            Assert.Equal(second.OriginalHash, Hash(File.ReadAllBytes(Path.Combine(stored, "two.jar.old"))));
+        }
+        Assert.Equal(1, calls);
+        Assert.Equal(oldFolder, Assert.Single(Directory.EnumerateDirectories(Mods)));
+        Assert.Equal("previously removed", File.ReadAllText(legacy));
     }
 
     [Theory]
@@ -200,7 +250,7 @@ public sealed class LocalModUpdateChecks : IDisposable
                 case "external-edit": File.WriteAllBytes(item.Path, external); break;
                 case "bad-download": File.WriteAllBytes(fetch.Target, external); break;
             }
-        }));
+        }, new TestResourceTrash(game.Root).Move));
         Assert.Equal(scenario == "external-edit" ? external : original, File.ReadAllBytes(item.Path));
         if (scenario == "collision") Assert.Equal(external, File.ReadAllBytes(target));
         else Assert.False(File.Exists(target));

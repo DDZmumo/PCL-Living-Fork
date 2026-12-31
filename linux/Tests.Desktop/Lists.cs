@@ -28,6 +28,11 @@ internal static partial class Program
         await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
         var list = window.GetVisualDescendants().OfType<ViewportList<string>>().Single();
         await Until(() => list.GetRealizedContainers().Any(), "materialize initial rows");
+        var pageSize = window.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Classes.Contains("resourcePageSize"));
+        Check(list.ItemCount == 30 && pageSize.SelectedIndex == 1, "WPF default local page size");
+        pageSize.SelectedIndex = pageSize.ItemCount - 1;
+        await Until(() => list.ItemCount == 1000, "unpaged resource view");
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
         var elapsed = timer.ElapsedMilliseconds;
         var scroller = list.GetVisualAncestors().OfType<ScrollViewer>().First();
         Console.WriteLine($"Mods {window.Bounds.Size}, initial layout {elapsed} ms, {list.BoundRows}/{list.ItemCount} rows");
@@ -67,7 +72,9 @@ internal static partial class Program
                 File.WriteAllText(Path.Combine(dir, name + ".json"), metadata);
             }
         });
+        Console.WriteLine("Refreshing 1000 instances");
         await vm.RefreshAsync();
+        Console.WriteLine($"Refreshed {vm.Versions.Count} instances, selected reference retained: {ReferenceEquals(game, vm.Selected)}");
         Check(vm.Versions.Count == 1000 && vm.Selected?.Id == game.Id,
             $"catalog retained selection ({vm.Versions.Count}, {vm.Selected?.Id}, {vm.Status})");
         vm.Go(Route.Instances);

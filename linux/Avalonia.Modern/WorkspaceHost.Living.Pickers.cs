@@ -28,7 +28,7 @@ public sealed partial class WorkspaceHost
         private readonly TextBlock approvalText = SingleLine("", 12.5), modelText = SingleLine("", 12.5),
             effortText = SingleLine("", 12.5), usageText = SingleLine("", 11.5);
         private readonly Border approvalIcon = new(), brand = new();
-        private readonly StackPanel fileStrip = Stack();
+        private readonly WrapPanel fileStrip = new();
         private readonly TextBlock archiveNotice = Hint("旧模型服务的对话仅供查看。新建对话后可继续提问。");
         private readonly Grid overlay = new() { Background = Brushes.Transparent, IsVisible = false, ClipToBounds = true };
         private readonly Avalonia.Controls.Shapes.Path usageArc = new() { StrokeThickness = 2.4, StrokeLineCap = PenLineCap.Round };
@@ -119,7 +119,6 @@ public sealed partial class WorkspaceHost
             var stack = Stack(archiveNotice, fileStrip, draft, toolbar);
             stack.Spacing = 0;
             composer.Child = stack;
-            fileStrip.Spacing = 3;
             fileStrip.IsVisible = false;
             Sync();
         }
@@ -163,10 +162,10 @@ public sealed partial class WorkspaceHost
             }
             long total = Usage;
             int percent = Math.Clamp((int)(total * 100d / Limit), 0, 100);
+            usageText.Text = (total > 0 ? "≈" : "") + percent + "%";
             if (percent != lastPercent)
             {
                 lastPercent = percent;
-                usageText.Text = percent + "%";
                 double a = Math.Min(.999, percent / 100d) * Math.PI * 2;
                 usageArc.Data = percent == 0 ? null : Geometry.Parse(FormattableString.Invariant(
                     $"M9,1.2 A7.8,7.8 0 {(percent > 50 ? 1 : 0)} 1 {9 + Math.Sin(a) * 7.8},{9 - Math.Cos(a) * 7.8}"));
@@ -185,14 +184,15 @@ public sealed partial class WorkspaceHost
             overlay.SizeChanged += (_, _) => PlaceMenu();
         }
 
-        internal bool Dismiss()
+        internal bool Dismiss(bool restoreFocus = true)
         {
             if (!overlay.IsVisible) return false;
             approvalRequest?.TrySetResult(false);
             overlay.IsVisible = false;
             overlay.Children.Clear();
             popup = null; anchor = null;
-            if (Vm.IsHome && Vm.Living) draft.Focus();
+            if (restoreFocus && Vm.IsHome && Vm.Living && TopLevel.GetTopLevel(Root) is Window { IsActive: true })
+                draft.Focus();
             return true;
         }
 
@@ -200,7 +200,8 @@ public sealed partial class WorkspaceHost
         {
             if (popup == null || anchor == null || overlay.Bounds.Width <= 0) return;
             double w = overlay.Bounds.Width, h = overlay.Bounds.Height;
-            var pos = anchor.TranslatePoint(default, overlay) ?? default;
+            var pos = anchor.Parent is Visual parent ? parent.TranslatePoint(anchor.Bounds.Position, overlay) ?? default :
+                anchor.TranslatePoint(default, overlay) ?? default;
             bool drawer = anchor == history;
             double above = pos.Y - 12, below = h - pos.Y - anchor.Bounds.Height - 12;
             popup.MaxWidth = Math.Max(0, w - 12);
@@ -211,8 +212,10 @@ public sealed partial class WorkspaceHost
                 pos.X + anchor.Bounds.Width - size.Width;
             double y = centered ? (h - size.Height) / 2 : drawer ? 0 : above >= size.Height - .5 || above >= below ?
                 pos.Y - size.Height - 6 : pos.Y + anchor.Bounds.Height + 6;
-            popup.RenderTransform = new TranslateTransform(Math.Clamp(x, 6, Math.Max(6, w - size.Width - 6)),
-                Math.Clamp(y, 0, Math.Max(0, h - size.Height - 6)));
+            if (popup.RenderTransform is not TranslateTransform shift)
+                popup.RenderTransform = shift = new TranslateTransform();
+            shift.X = Math.Clamp(x, 6, Math.Max(6, w - size.Width - 6));
+            shift.Y = Math.Clamp(y, 0, Math.Max(0, h - size.Height - 6));
         }
 
         private void ShowMenu(Button target, int width, StackPanel contents, bool center = false)
@@ -234,10 +237,17 @@ public sealed partial class WorkspaceHost
             overlay.IsVisible = true;
             PlaceMenu();
             var panel = popup;
-            if (Settings.Motion)
+            if (Settings.Motion && Settings.VisualMode != 2)
             {
-                panel.Opacity = 0;
-                new Motion(panel, 0, .22, .9, t => panel.Opacity = Motion.Unit(t)).To(1);
+                var pose = new Pose(view);
+                view.RenderTransformOrigin = new RelativePoint(target == history ? 1 : .5, target == history ? 0 : .5, RelativeUnit.Relative);
+                var motion = new Motion(panel, 0, .22, .9, t =>
+                {
+                    panel.Opacity = Motion.Unit(t);
+                    pose.Apply(1, target == history ? 8 * (t - 1) : 0, .97 + .03 * t);
+                });
+                motion.To(0, true);
+                motion.To(1);
             }
             Dispatcher.UIThread.Post(() => { if (panel == popup) PlaceMenu(); }, DispatcherPriority.Loaded);
         }
@@ -253,21 +263,29 @@ public sealed partial class WorkspaceHost
         {
             var b = host.Btn(text, () => { Dismiss(); invoke(); });
             b.Classes.Clear(); b.Classes.Add("row");
-            b.Padding = new(9, 7);
-            var caption = Stack(Text(text, 13));
+            b.Padding = new(10, 7);
+            b.MinHeight = 32;
+            var caption = Stack(Text(text, 13.5, chosen));
             caption.Spacing = 2;
-            if (note != null) caption.Children.Add(Hint(note));
+            if (note != null)
+            {
+                var hint = Hint(note);
+                hint.FontSize = 11.5;
+                caption.Children.Add(hint);
+            }
             var grid = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 6 };
             if (glyph.Length > 0) grid.Children.Add(AgentIcon(glyph, 15));
             Grid.SetColumn(caption, 1);
             grid.Children.Add(caption);
             if (chosen)
             {
+                b.Bind(Button.BackgroundProperty, new DynamicResourceExtension("Picked"));
                 var check = AgentIcon("M3,8.5 L6.8,12.2 L14,4", 12);
                 Grid.SetColumn(check, 2);
                 grid.Children.Add(check);
             }
             b.Content = grid;
+            AutomationProperties.SetName(b, text + (chosen ? "，已选择" : ""));
             return b;
         }
 
@@ -335,7 +353,7 @@ public sealed partial class WorkspaceHost
         private void ModelMenu()
         {
             if (host.model is not { } config) { host.Go(Route.Agent); return; }
-            var filter = Edit("筛选模型");
+            var filter = Edit("搜索模型");
             var list = Stack();
             list.Spacing = 2;
             void Update()
@@ -360,8 +378,12 @@ public sealed partial class WorkspaceHost
             }
             filter.TextChanged += (_, _) => Update();
             Update();
-            ShowMenu(models, 294, Stack(MenuLabel("选择模型"), filter, list, Divider(),
-                Option("打开 LivingAgent 设置…", Icon(Route.GameOptions), () => host.Go(Route.Agent))));
+            ShowMenu(models, 302, Stack(MenuLabel("选择模型"), filter, list, Divider(),
+                Option("接口设置", Icon(Route.GameOptions), () => { host.agentTab = 0; host.Go(Route.Agent); })));
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (anchor == models && overlay.IsVisible) filter.Focus();
+            }, DispatcherPriority.Loaded);
         }
 
         private void ContextMenu()

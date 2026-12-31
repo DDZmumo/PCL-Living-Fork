@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Newtonsoft.Json.Linq;
 using PCLCS;
 using PCLCS.Applications;
@@ -106,13 +108,17 @@ public sealed partial class WorkspaceHost
         stage.Margin = new Thickness(24, 0, 24, 78);
         Add(stage);
         var message = Hint("正在读取已安装组件");
-        var meter = new ProgressBar { Height = 3, Minimum = 0, Maximum = 1, IsIndeterminate = true };
-        var loading = Card(InstanceIcon(game, 38, page), message, meter);
+        var meter = new ProgressBar { Height = 3, Minimum = 0, Maximum = 1, IsIndeterminate = Data.Motion && Data.VisualMode != 2 };
+        AutomationProperties.SetName(meter, LauncherText.Get("正在读取已安装组件"));
+        var loading = Card(Leading(InstanceIcon(game, 38, page),
+            Lines(3, SingleLine(game.Id, 15, true), message)), meter);
+        loading.MaxWidth = 375;
+        var progressMotion = new Motion(meter, 0, .22, 1, t => meter.Value = Motion.Unit(t));
         var progress = new Progress<(int Done, int Total)>(p =>
         {
             if (page.IsCancellationRequested || loading.Parent == null) return;
             meter.IsIndeterminate = false;
-            meter.Value = (double)p.Done / p.Total;
+            progressMotion.To((double)p.Done / p.Total, !Data.Motion || Data.VisualMode == 2);
             message.Text = $"正在读取已安装组件 · {p.Done}/{p.Total}";
         });
         loading.HorizontalAlignment = HorizontalAlignment.Center;
@@ -125,7 +131,9 @@ public sealed partial class WorkspaceHost
             var original = await Task.Run(() => ModifyBaseline.Read(game, progress, page), page);
             page.ThrowIfCancellationRequested();
             if (vm.Root != game.Root || !ReferenceEquals(vm.Selected, game)) throw new IOException("实例已切换，请刷新后重试。");
-            return [InstallSelection([], game.Version, game, game.Root, requestLoader, vm.Back, bottom, page, original)];
+            var form = InstallSelection([], game.Version, game, game.Root, requestLoader, vm.Back, bottom, page, original);
+            if (bottom.Child is Control command) InstallTransition(command, 0, 12);
+            return [form];
         }, page, loading);
     }
 
@@ -133,9 +141,20 @@ public sealed partial class WorkspaceHost
     {
         var locked = Glyph("M6,10 V7 A6,6 0 0 1 18,7 V10 M4,10 H20 V22 H4 Z");
         locked.Width = locked.Height = 12;
-        var status = Row(locked, Hint("当前版本暂不支持安装"));
-        var plate = Card(Pair(Text(component, 15, true), status));
-        plate.Opacity = .65;
+        locked.Margin = default;
+        var label = SingleLine("当前版本暂不支持安装", 12.5);
+        label.Classes.Add("muted");
+        var status = Surface(Leading(locked, label, 6), "Picked", 12, false);
+        status.Padding = new Thickness(10, 4);
+        status.VerticalAlignment = VerticalAlignment.Center;
+        var row = Pair(SingleLine(component, 15, true), status);
+        row.Margin = new Thickness(10, 0);
+        row.MinHeight = 48;
+        row.SizeChanged += (_, e) => status.MaxWidth = Math.Clamp(e.NewSize.Width - 108, 70, 240);
+        var plate = new GlassPanel { Child = row, Padding = new Thickness(8, 5), Opacity = .7 };
+        var description = component + " · " + LauncherText.Get("当前版本暂不支持安装");
+        AutomationProperties.SetName(plate, description);
+        ToolTip.SetTip(plate, description);
         return plate;
     }
 
@@ -146,7 +165,25 @@ public sealed partial class WorkspaceHost
         void Change(string action, string? oldValue, string? next)
         {
             if (oldValue == next) return;
-            rows.Children.Add(Pair(Text(action, 14, true), Text((oldValue ?? "无") + " → " + (next ?? "移除"))));
+            var oldLabel = SingleLine(oldValue ?? "无", 13);
+            oldLabel.Classes.Add("muted");
+            var newLabel = SingleLine(next ?? "移除", 13, true);
+            ToolTip.SetTip(oldLabel, oldLabel.Text);
+            ToolTip.SetTip(newLabel, newLabel.Text);
+            var arrow = Glyph("M3,12 H21 M15,6 L21,12 15,18");
+            arrow.Width = arrow.Height = 15;
+            arrow.Margin = default;
+            var row = new Grid { ColumnDefinitions = new("92,*,16,*"), ColumnSpacing = 8, MinHeight = 36 };
+            var change = Surface(newLabel, "Picked", 9, false);
+            change.Padding = new Thickness(8, 4);
+            change.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(oldLabel, 1);
+            Grid.SetColumn(arrow, 2);
+            Grid.SetColumn(change, 3);
+            row.Children.AddRange([Text(action, 14, true), oldLabel, arrow, change]);
+            AutomationProperties.SetName(row, action + " " + oldLabel.Text + " → " + newLabel.Text);
+            InstallTransition(row, 0, 6);
+            rows.Children.Add(row);
         }
         Change("名称", game.Id, target);
         Change("Minecraft", game.Version, version);

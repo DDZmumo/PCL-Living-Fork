@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.IO.Compression;
+using System.Text.Json;
 using fNbt;
 using PCLLF.Desktop.Backend;
 using Xunit;
@@ -53,6 +54,89 @@ public sealed class AutomaticBackupsTests : IDisposable
         data.WorldBackupRetention = 0;
         data.HistoryRetention = 101;
         Assert.Equal(new AutomaticBackupPolicy(true, 0, false, 0), data.BackupPolicy(local));
+    }
+
+    [Fact]
+    public void ExistingProfilesKeepGlobalRetentionEvenWhenWorldBackupsAreAlreadyOverridden()
+    {
+        var game = CreateGame();
+        var path = Path.Combine(sandbox.FullName, "workspace.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(new
+        {
+            KeepAllWorlds = true,
+            WorldBackupRetention = 13,
+            Games = new Dictionary<string, object> { [game.Folder] = new { BackupWorlds = true } }
+        }));
+        var data = WorkspaceData.Load(path);
+        var local = data.For(game);
+        Assert.Null(local.KeepAllWorlds);
+        Assert.Equal(5, local.WorldBackupRetention);
+        Assert.True(data.BackupPolicy(local).Worlds);
+        Assert.Equal(0, data.BackupPolicy(local).WorldLimit);
+
+        // Remembering the last custom count must not activate the override.
+        local.WorldBackupRetention = 1;
+        data.KeepAllWorlds = false;
+        Assert.Equal(13, data.BackupPolicy(local).WorldLimit);
+        local.KeepAllWorlds = false;
+        data.Save();
+        var loaded = WorkspaceData.Load(path);
+        Assert.Equal(1, loaded.BackupPolicy(loaded.For(game)).WorldLimit);
+        Assert.Equal(13, loaded.BackupPolicy(new GameSettings()).WorldLimit);
+        loaded.For(game).KeepAllWorlds = null;
+        loaded.Save();
+        var inherited = WorkspaceData.Load(path);
+        Assert.Equal(13, inherited.BackupPolicy(inherited.For(game)).WorldLimit);
+        Assert.True(inherited.BackupPolicy(inherited.For(game)).Worlds);
+    }
+
+    [Theory]
+    [InlineData(true, 1, 0)]
+    [InlineData(false, 1, 1)]
+    [InlineData(false, 50, 50)]
+    [InlineData(false, 51, 0)]
+    [InlineData(false, 0, 0)]
+    [InlineData(false, -1, 0)]
+    public void ExplicitWorldRetentionNeverFallsBackToMoreAggressiveGlobalPruning(bool keepAll, int count, int expected)
+    {
+        var data = new WorkspaceData { BackupWorlds = true, WorldBackupRetention = 2, CaptureHistory = true, PruneHistory = true };
+        var local = new GameSettings { KeepAllWorlds = keepAll, WorldBackupRetention = count };
+        Assert.Equal(new AutomaticBackupPolicy(true, expected, true, 10), data.BackupPolicy(local));
+        data.KeepAllWorlds = true;
+        local.BackupWorlds = false;
+        Assert.Equal(new AutomaticBackupPolicy(false, expected, true, 10), data.BackupPolicy(local));
+        Assert.Equal(0, data.BackupPolicy(new GameSettings()).WorldLimit);
+    }
+
+    [Fact]
+    public async Task InstanceLimitOnlyRetiresTrackedWorldArchivesAfterASuccessfulNewBackup()
+    {
+        var game = CreateGame();
+        var source = CreateWorld(game, "World");
+        var data = new WorkspaceData { BackupWorlds = true, WorldBackupRetention = 1 };
+        var local = data.For(game);
+        var log = new Log();
+        Task Capture() => AutomaticBackups.RunAsync(game, data.BackupPolicy(local), log, default, () => { }, Storage);
+        var manual = await LibraryFiles.Backup(source, Storage, default);
+        byte[] original = await File.ReadAllBytesAsync(manual);
+        local.KeepAllWorlds = true;
+        await Capture();
+        await Capture();
+        Assert.Equal(3, WorldLibrary.ArchivesIn(Storage, default).Length);
+        local.KeepAllWorlds = false;
+        local.WorldBackupRetention = 1;
+        local.BackupWorlds = false;
+        await Capture();
+        Assert.Equal(3, WorldLibrary.ArchivesIn(Storage, default).Length);
+
+        local.BackupWorlds = null;
+        File.WriteAllBytes(Path.Combine(source, "level.dat"), Array.Empty<byte>());
+        await Capture();
+        Assert.Equal(3, WorldLibrary.ArchivesIn(Storage, default).Length);
+        CreateWorld(game, "World");
+        await Capture();
+        Assert.Equal(2, WorldLibrary.ArchivesIn(Storage, default).Length);
+        Assert.Equal(original, await File.ReadAllBytesAsync(manual));
     }
 
     [Fact]

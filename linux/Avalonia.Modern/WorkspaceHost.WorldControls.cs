@@ -64,14 +64,14 @@ public sealed partial class WorkspaceHost
                 list.Children.Add(jump);
             }
             sidePanel.Child = Scroll(list);
-            sidePanel.IsVisible = true;
+            ShowSidePanel(true);
         }
 
         private void BuildCommands(WorldPreviewSession source, Func<CancellationToken, WorldPreviewSession> reopen)
         {
             commands.Children.Clear();
             sidePanel.Child = null;
-            sidePanel.IsVisible = false;
+            ShowSidePanel(false, snap: true);
             bool syncing = false;
             double? planScale = null;
             var mode = host.Btn("3D", () =>
@@ -108,7 +108,7 @@ public sealed partial class WorkspaceHost
             if (!source.IsSchematic && !source.IsSlime)
                 commands.Children.Add(host.Btn("附近", () =>
                 {
-                    if (sidePanel.IsVisible) sidePanel.IsVisible = false;
+                    if (sideOpen) ShowSidePanel(false);
                     else Schedule(survey: true);
                 }));
             if (source.IsSave) commands.Children.Add(host.Btn("刷新", () => Schedule(reopen)));
@@ -138,7 +138,7 @@ public sealed partial class WorkspaceHost
                     return Pair(name, Text(item.Count.ToString("N0"), 12, true));
                 }, 8) { ItemsSource = source.Palette };
                 sidePanel.Child = Scroll(materials);
-                commands.Children.Add(host.Btn($"材料 ({source.Palette.Count})", () => sidePanel.IsVisible = !sidePanel.IsVisible));
+                commands.Children.Add(host.Btn($"材料 ({source.Palette.Count})", () => ShowSidePanel(!sideOpen)));
             }
             TextBox x = Edit("X"), z = Edit("Z"), y = Edit("表层");
             x.Width = z.Width = 88;

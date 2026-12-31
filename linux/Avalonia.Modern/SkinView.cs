@@ -5,7 +5,6 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using Avalonia.Threading;
 using PCLCS.Applications;
 
 namespace PCLLF.Modern;
@@ -14,6 +13,10 @@ namespace PCLLF.Modern;
 // Drawing a few dozen quads also works with Avalonia's software renderer on X11 and Wayland.
 internal sealed class SkinView : Control
 {
+    private static readonly RadialGradientBrush Floor = new()
+    {
+        GradientStops = { new(Color.FromArgb(70, 0, 0, 0), 0), new(Colors.Transparent, 1) }
+    };
     private static readonly Lazy<Bitmap> standard = new(() =>
     {
         using var stream = AssetLoader.Open(new Uri("avares://PCLLF.Avalonia.Modern/Assets/Steve.png"));
@@ -24,7 +27,8 @@ internal sealed class SkinView : Control
     private bool initialized;
     private double phase;
     private Window? window;
-    private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    private readonly System.Diagnostics.Stopwatch clock = new();
+    private bool requested;
     private double yaw = -24;
     private double pitch = 9;
     private Point? pressed;
@@ -73,7 +77,6 @@ internal sealed class SkinView : Control
             else turn.To(yaw + (e.Key == Key.Left ? -45 : 45), (DataContext as Workbench)?.Data.Motion == false);
             e.Handled = true;
         };
-        clock.Tick += (_, _) => { phase = (phase + .033 * 3.2) % (2 * Math.PI); InvalidateVisual(); };
         Loaded += (_, _) => {
             if (thumbnail) return;
             window = TopLevel.GetTopLevel(this) as Window;
@@ -92,8 +95,28 @@ internal sealed class SkinView : Control
 
     private void Activity(object? sender, EventArgs e)
     {
-        if (window is { IsActive: true } && (DataContext as Workbench)?.Data.Motion != false) clock.Start();
-        else clock.Stop();
+        if (thumbnail || texture == null && !backView || window is not { IsActive: true, IsVisible: true } || !IsEffectivelyVisible ||
+            (DataContext as Workbench)?.Data.Motion == false) { clock.Stop(); return; }
+        clock.Start();
+        if (requested) return;
+        requested = true;
+        window.RequestAnimationFrame(Frame);
+    }
+
+    private void Frame(TimeSpan frame)
+    {
+        requested = false;
+        Activity(null, EventArgs.Empty);
+        if (!clock.IsRunning) return;
+        phase = clock.Elapsed.TotalSeconds * 3.2 % (2 * Math.PI);
+        InvalidateVisual();
+    }
+
+    internal void TurnToBack(bool back)
+    {
+        backView = back;
+        initialized = true;
+        Reset();
     }
 
     internal void Show(SkinLibraryTexture? skin, byte[]? cape = null, bool back = false, bool tile = false)
@@ -114,6 +137,7 @@ internal sealed class SkinView : Control
             turn.To(0, true);
         }
         else if (rotate) Reset();
+        Activity(null, EventArgs.Empty);
         InvalidateVisual();
     }
 
@@ -126,6 +150,7 @@ internal sealed class SkinView : Control
 
     public override void Render(DrawingContext dc)
     {
+        if (texture == null && !backView) return;
         var image = texture ?? standard.Value;
         var faces = new List<Face>(44);
         var scale = Math.Min(Bounds.Width / (thumbnail ? 16.5 : 22), Bounds.Height / (thumbnail ? 33 : 36));
@@ -136,7 +161,7 @@ internal sealed class SkinView : Control
         bool modern = image.PixelSize.Height == image.PixelSize.Width;
         dc.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
         if (!thumbnail)
-            dc.DrawEllipse(Brush.Parse("#39061323"), null, new Point(center.X, center.Y + 16 * scale), 8 * scale, 1.2 * scale);
+            dc.DrawEllipse(Floor, null, new Point(center.X, center.Y + 16 * scale), 8 * scale, 1.2 * scale);
 
         // Work in skin pixels, pivot each limb around its joint, then rotate
         // the whole model. Back-face culling uses the projected winding order.

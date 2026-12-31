@@ -12,6 +12,10 @@ namespace PCLLF.Desktop.Backend;
 public sealed partial class GameSettings
 {
     public bool? BackupWorlds { get; set; }
+    // Null inherits both retention fields. The launch toggle is independent: old
+    // profiles can already override it without having chosen a pruning policy.
+    public bool? KeepAllWorlds { get; set; }
+    public int WorldBackupRetention { get; set; } = 5;
     public bool? CaptureHistory { get; set; }
     public bool? PruneHistory { get; set; }
     public int HistoryRetention { get; set; } = 10;
@@ -28,9 +32,14 @@ public sealed partial class WorkspaceData
     public int DownloadLimitKiB { get; set; }
 
     // A zero limit means keep all. Treat invalid imported limits as keep-all too.
+    private static int WorldLimit(bool keepAll, int count) =>
+        !keepAll && count is >= 1 and <= 50 ? count : 0;
+
     public AutomaticBackupPolicy BackupPolicy(GameSettings game) => new(
         game.BackupWorlds ?? BackupWorlds,
-        !KeepAllWorlds && WorldBackupRetention is >= 1 and <= 50 ? WorldBackupRetention : 0,
+        game.KeepAllWorlds is bool keepAll
+            ? WorldLimit(keepAll, game.WorldBackupRetention)
+            : WorldLimit(KeepAllWorlds, WorldBackupRetention),
         game.CaptureHistory ?? CaptureHistory,
         game.PruneHistory.HasValue
             ? game.PruneHistory.Value && game.HistoryRetention is >= 1 and <= 100 ? game.HistoryRetention : 0

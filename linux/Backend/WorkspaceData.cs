@@ -40,6 +40,7 @@ public sealed partial class GameSettings
 }
 public sealed partial class WorkspaceData
 {
+    public int LocalResourcePageSize { get; set; } = 30;
     public bool CompactBeforeLaunch { get; set; }
     public List<Favorite> Favorites { get; set; } = [];
     // A project can have a note without being in a collection. Keep the original

@@ -3,6 +3,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Threading;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
@@ -19,6 +21,7 @@ public sealed partial class WorkspaceHost
         rows.Spacing = 3;
         var list = Scroll(rows);
         list.MaxHeight = 300;
+        var reveal = JavaReveal(list, -8);
         var flyout = new Flyout { Content = list, FlyoutPresenterClasses = { "priority" } };
         var trigger = new Button { Classes = { "slim" }, Flyout = flyout, VerticalAlignment = VerticalAlignment.Center };
         Avalonia.Automation.AutomationProperties.SetName(trigger, "启动优先级");
@@ -28,8 +31,12 @@ public sealed partial class WorkspaceHost
             flyout.ShowAt(trigger);
             e.Handled = true;
         };
-        void Populate()
+        int render = 0;
+        void Populate(int moved = -1, int delta = 0)
         {
+            int turn = ++render;
+            var previous = list.Offset;
+            Button? focus = null;
             rows.Children.Clear();
             if (local != null)
                 rows.Children.Add(Btn("跟随全局设置", () =>
@@ -48,7 +55,8 @@ public sealed partial class WorkspaceHost
                 var runtime = runtimes[i];
                 var vendor = JavaGraphics.VendorOf(runtime.Vendor);
                 var logo = new Image { Source = vendor.Logo, Width = 22, Height = 22 };
-                var name = SingleLine($"{runtime.Version}  ·  {vendor.Name}", 13);
+                Avalonia.Automation.AutomationProperties.SetName(logo, vendor.Name);
+                var name = SingleLine($"Java {runtime.Major}  ·  {vendor.Name} {runtime.Version}", 13);
                 var choice = AsyncBtn(runtime.Path, async () =>
                 {
                     flyout.Hide();
@@ -60,6 +68,11 @@ public sealed partial class WorkspaceHost
                 choice.Classes.Clear();
                 choice.Classes.Add("row");
                 choice.Padding = new Thickness(6, 4);
+                if (JavaPaths.Equals(runtime.Path, vm.JavaPath))
+                {
+                    choice.Bind(Button.BackgroundProperty, new DynamicResourceExtension("Picked"));
+                    Avalonia.Automation.AutomationProperties.SetItemStatus(choice, LauncherText.Get("使用中"));
+                }
                 var labels = Stack(name, SingleLine(runtime.Path, 11));
                 labels.Spacing = 1;
                 labels.Children[1].Classes.Add("muted");
@@ -70,12 +83,12 @@ public sealed partial class WorkspaceHost
                 Avalonia.Automation.AutomationProperties.SetName(choice, description);
                 void Move(int by)
                 {
-                    if (token.IsCancellationRequested || local != null) return;
+                    if (token.IsCancellationRequested || local != null || turn != render) return;
                     runtimes.RemoveAt(rowIndex);
                     runtimes.Insert(rowIndex + by, runtime);
                     vm.PrioritizeJava(runtimes);
                     reordered();
-                    Populate();
+                    Populate(rowIndex + by, by);
                 }
                 var up = Symbol(Filled(LegacyBaseIcons.IconButtonArrowUp), "提高优先级", () => Move(-1));
                 var down = Symbol(Filled(LegacyBaseIcons.IconButtonArrowDown), "降低优先级", () => Move(1));
@@ -90,7 +103,7 @@ public sealed partial class WorkspaceHost
                     vm.Redraw();
                     if (saved) vm.Notify("已从列表中移除，刷新可重新检测。");
                 });
-                var open = Symbol(Icon(Route.Instances), "打开文件夹", () => DesktopPaths.OpenFolder(Path.GetDirectoryName(runtime.Path)!));
+                var open = Symbol(Filled(LegacyBaseIcons.IconButtonOpen), "打开文件夹", () => DesktopPaths.OpenFolder(Path.GetDirectoryName(runtime.Path)!));
                 var actions = local == null ? Row(up, down, remove, open) : Row(open);
                 actions.Spacing = 0;
                 foreach (var action in actions.Children)
@@ -102,20 +115,36 @@ public sealed partial class WorkspaceHost
                 var line = Pair(choice, actions);
                 line.ColumnSpacing = 6;
                 rows.Children.Add(line);
+                if (moved == i) focus = delta > 0 && down.IsEnabled ? down : delta < 0 && up.IsEnabled ? up : choice;
+                if (moved >= 0 && (moved == i || moved - delta == i))
+                {
+                    var slide = JavaReveal(line, (moved == i ? -delta : delta) * 20);
+                    line.Loaded += (_, _) => slide();
+                }
             }
             var add = AsyncBtn("＋   导入电脑中已有的 Java…", async () => { flyout.Hide(); await import(); });
             add.Classes.Clear();
             add.Classes.Add("row");
             add.HorizontalContentAlignment = HorizontalAlignment.Left;
+            Avalonia.Automation.AutomationProperties.SetName(add, LauncherText.Get("导入电脑中已有的 Java"));
             rows.Children.Add(add);
+            if (focus != null)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (token.IsCancellationRequested || turn != render || !flyout.IsOpen) return;
+                    list.Offset = previous;
+                    focus.Focus();
+                    focus.BringIntoView();
+                }, DispatcherPriority.Loaded);
         }
         flyout.Opening += (_, _) =>
         {
             // The Fluent flyout has its own scroll viewer. Fit all actions inside the field,
             // allowing only the runtime name and path to ellipsize.
-            list.Width = Math.Clamp(trigger.Bounds.Width - 12, 284, 430);
+            list.Width = Math.Clamp(trigger.Bounds.Width - 12, 284, Math.Max(284, Bounds.Width - 18));
             Populate();
         };
+        flyout.Opened += (_, _) => reveal();
         return trigger;
     }
 }

@@ -2,6 +2,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 
@@ -16,7 +17,53 @@ public sealed partial class WorkspaceHost
             SelectedItem = list.Contains(selected) ? selected : list.FirstOrDefault() };
     }
 
-    private static async Task LoadInto(StackPanel destination, Func<Task<Control[]>> loader, CancellationToken ct, Control? loading = null)
+    private Control ResourceLoader(double size)
+    {
+        var loader = new KeybindingLoader();
+        loader.Loaded += (_, _) => loader.Start(Data.Motion && Data.VisualMode != 2);
+        return new Viewbox { Child = loader, Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center };
+    }
+
+    private Control ResourceStatus(string message, int size, bool center, Button? retry = null, bool empty = false)
+    {
+        var lines = Stack();
+        lines.Spacing = 10;
+        if (!empty && retry == null) lines.Children.Add(ResourceLoader(size));
+        else
+        {
+            var mark = Glyph(empty ? "M3,7 L12,2 21,7 21,17 12,22 3,17 Z M3,7 L12,12 21,7 M12,12 V22" :
+                "M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 M12,7 V13 M12,16 V17");
+            mark.HorizontalAlignment = HorizontalAlignment.Center;
+            mark.Width = mark.Height = 46;
+            mark.Margin = default;
+            lines.Children.Add(mark);
+        }
+        var label = Hint(message);
+        label.FontSize = 14;
+        label.TextAlignment = TextAlignment.Center;
+        label.MaxWidth = 475;
+        label.TextWrapping = TextWrapping.Wrap;
+        Avalonia.Automation.AutomationProperties.SetLiveSetting(label, Avalonia.Automation.AutomationLiveSetting.Polite);
+        lines.Children.Add(label);
+        if (retry != null)
+        {
+            retry.HorizontalAlignment = HorizontalAlignment.Center;
+            lines.Children.Add(retry);
+        }
+        lines.Margin = new Thickness(18, 16, 18, 12);
+        lines.HorizontalAlignment = HorizontalAlignment.Center;
+        if (!center) return new GlassPanel { Child = lines, HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 24, 0, 14) };
+        var view = viewer;
+        var frame = new Grid { Children = { lines } };
+        void SizeToViewport(object? sender, EventArgs args) => frame.MinHeight = Math.Max(0, view.Bounds.Height - 24);
+        frame.Loaded += (_, e) => { SizeToViewport(frame, e); view.SizeChanged += SizeToViewport; };
+        frame.Unloaded += (_, _) => view.SizeChanged -= SizeToViewport;
+        return frame;
+    }
+
+    private static async Task LoadInto(StackPanel destination, Func<Task<Control[]>> loader, CancellationToken ct,
+        Control? loading = null, Func<string, Button, Control>? failure = null)
     {
         destination.Children.Clear();
         destination.Children.Add(loading ?? new ProgressBar { IsIndeterminate = true, Height = 3 });
@@ -34,9 +81,10 @@ public sealed partial class WorkspaceHost
             var retry = new Button { Content = PCLCS.LauncherText.Get("重试"), Classes = { "slim" } };
             retry.Click += async (_, _) =>
             {
-                if (!ct.IsCancellationRequested) await LoadInto(destination, loader, ct, loading);
+                if (!ct.IsCancellationRequested) await LoadInto(destination, loader, ct, loading, failure);
             };
-            destination.Children.Add(Card(Pair(Hint(ex.GetBaseException().Message), retry)));
+            var message = ex.GetBaseException().Message;
+            destination.Children.Add(failure?.Invoke(message, retry) ?? Card(Pair(Hint(message), retry)));
         }
     }
 
@@ -74,10 +122,7 @@ public sealed partial class WorkspaceHost
         var stage = Stack();
         stage.VerticalAlignment = VerticalAlignment.Top;
         Add(stage);
-        var loaderIcon = Glyph(Icon(Route.Install));
-        loaderIcon.Width = loaderIcon.Height = 36;
-        loaderIcon.HorizontalAlignment = HorizontalAlignment.Center;
-        var loading = Card(loaderIcon, Text("正在读取 Minecraft 版本列表", 13));
+        var loading = Card(ResourceLoader(38), Text("正在读取 Minecraft 版本列表", 13));
         loading.HorizontalAlignment = HorizontalAlignment.Center;
         loading.Margin = new Thickness(0, Math.Max(0, (Bounds.Height - 170) * .5), 0, 0);
         _ = LoadInto(stage, async () =>
@@ -132,7 +177,7 @@ public sealed partial class WorkspaceHost
                 targetPanel.Children.Add(panel);
             }
             return [home];
-        }, ct, loading);
+        }, ct, loading, (message, retry) => ResourceStatus(message, 38, false, retry));
     }
 
     private static readonly Dictionary<Route, string> Kinds = new()

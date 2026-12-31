@@ -196,7 +196,8 @@ public sealed partial class WorkspaceHost
                     row.Children.AddRange([label, current, global]);
                     return row;
                 }
-                rows.Children.Add(RowFor(instance ? Hint(group.All(Selected) ? "全局已启用" : "按全局选择同步") : Selection("同步此分类", group),
+                Control selection = instance ? Hint(group.All(Selected) ? "全局已启用" : "按全局选择同步") : Selection("同步此分类", group);
+                rows.Children.Add(RowFor(new Border(),
                     Hint(instance ? "此版本" : "当前版本：" + (game?.Id ?? "未选择")), Hint(instance ? "全局设置（只读）" : "全局方案：" + sourceName)));
                 foreach (var item in visible)
                 {
@@ -214,10 +215,7 @@ public sealed partial class WorkspaceHost
                     rows.Children.Add(RowFor(instance ? Text(item.Title, 13) : Selection(item.Title, [item]), current, global));
                 }
                 bool open = text.Length > 0 || expanded.GetValueOrDefault(group.Key, !instance && !group.Key.Contains("按键绑定"));
-                var panel = FoldSection(group.Key, visible.Length, rows, open);
-                if (panel is GlassPanel { Child: StackPanel frame } && frame.Children[0] is Button header)
-                    header.Click += (_, _) => expanded[group.Key] = open = !open;
-                groups.Children.Add(panel);
+                groups.Children.Add(SettingsFold(group.Key, rows, open, selection, value => expanded[group.Key] = value));
             }
             if (groups.Children.Count == 0) groups.Children.Add(Hint("没有符合筛选条件的设置。"));
         }
@@ -267,6 +265,7 @@ public sealed partial class WorkspaceHost
             SmallChange = 1, LargeChange = 10, TickFrequency = 1, IsSnapToTickEnabled = true, IsEnabled = editable };
         AutomationProperties.SetName(slider, option.Title);
         var label = Hint(value == null ? missing : PersonalOptionsCatalog.SliderText(key, initial));
+        if (editable) SettingDragHint(slider, () => PersonalOptionsCatalog.SliderText(key, (int)slider.Value));
         slider.ValueChanged += (_, _) =>
         {
             if (!editable) return;

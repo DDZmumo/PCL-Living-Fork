@@ -19,7 +19,9 @@ public sealed partial class WorkspaceHost
     {
         var project = vm.Detail!;
         var ct = Token;
-        ProjectSummary(project, ct);
+        body.Margin = new Thickness(24, 24, 24, 10);
+        body.Spacing = 16;
+        var stars = ProjectSummary(project, ct);
         if (project.Type == "map") return;
         bool pack = project.Type == "modpack", mod = project.Type == "mod";
         var game = vm.Selected;
@@ -64,16 +66,14 @@ public sealed partial class WorkspaceHost
         var destination = Card(target);
         destination.IsVisible = !pack;
         Add(destination, rows);
-        var loading = Stack(new ProgressBar { IsIndeterminate = true, Width = 138, Height = 3 }, Text("正在获取版本列表", 13));
-        loading.HorizontalAlignment = HorizontalAlignment.Center;
-        loading.Margin = new Thickness(0, 24, 0, 14);
+        var loading = ResourceStatus("正在获取版本列表", 46, false);
         _ = LoadInto(rows, async () =>
         {
             var files = await Catalog.Files(project.Id, "", "", ct);
             ct.ThrowIfCancellationRequested();
             if (projectVersions.Count >= 100) projectVersions.Remove(projectVersions.Keys.First());
             projectVersions[project.Id] = files.Select(f => (f.GameVersions, f.Loaders)).ToArray();
-            if (files.Length == 0) return [Card(Hint("此项目暂无可用文件。"))];
+            if (files.Length == 0) return [ResourceStatus("此项目暂无可用文件。", 48, false, empty: true)];
             var versions = files.SelectMany(f => f.GameVersions).Distinct()
                 .OrderByDescending(v => Version.TryParse(v, out var number) ? number : null).ToList();
             var loaders = files.SelectMany(f => f.Loaders).Distinct().ToList();
@@ -84,6 +84,8 @@ public sealed partial class WorkspaceHost
             if (version != "" && !versions.Contains(version)) versions.Insert(0, version);
             if (loader != "" && !loaders.Contains(loader)) loaders.Insert(0, loader);
             var mc = Combo(versions.Prepend("全部版本"), version);
+            Avalonia.Automation.AutomationProperties.SetName(mc, "Minecraft 版本");
+            mc.MaxDropDownHeight = 270;
             var list = Stack();
             var buttons = new WrapPanel();
             var filter = Stack(Leading(Text("Minecraft"), mc), buttons);
@@ -96,6 +98,7 @@ public sealed partial class WorkspaceHost
                 button.Classes.Clear();
                 button.Classes.Add("segment");
                 button.Padding = new Thickness(10, 0);
+                button.Margin = new Thickness(0, 2, 5, 2);
                 button.Tag = value;
                 if (LoaderImage(value, 17) is { } mark) button.Content = Row(mark, Text(label, 13));
                 buttons.Children.Add(button);
@@ -105,12 +108,38 @@ public sealed partial class WorkspaceHost
                 version = mc.SelectedIndex > 0 ? (string)mc.SelectedItem! : "";
                 Render();
             };
+            CatalogFile[] displayed = [];
+            stars.Click += (_, _) =>
+            {
+                if (ct.IsCancellationRequested || displayed.Length == 0) return;
+                if (displayed.Length == 1) { ShowProjectModRelations(project, displayed[0]); return; }
+                var flyout = new Flyout { FlyoutPresenterClasses = { "priority" } };
+                var choices = new ViewportList<CatalogFile>(file =>
+                {
+                    var choice = Btn(file.Title, () =>
+                    {
+                        flyout.Hide();
+                        if (!ct.IsCancellationRequested) ShowProjectModRelations(project, file);
+                    });
+                    choice.Classes.Clear();
+                    choice.Classes.Add("row");
+                    choice.Content = Stack(SingleLine(file.Title, 14, true), SingleLine(file.Name, 12));
+                    ToolTip.SetTip(choice, file.Name);
+                    return choice;
+                }) { ItemsSource = displayed };
+                var scroll = Scroll(choices);
+                scroll.MaxHeight = 290;
+                scroll.Width = Math.Clamp(Bounds.Width - 120, 220, 390);
+                flyout.Content = Stack(Text("选择要查看的文件", 14, true), scroll);
+                flyout.ShowAt(stars);
+            };
             void Render()
             {
                 foreach (var button in buttons.Children.OfType<Button>())
                     button.Classes.Set("activeSegment", Equals(button.Tag, loader));
                 list.Children.Clear();
-                var matches = files.Where(f => ProjectCompatibility.Matches(f, version, loader)).ToArray();
+                var matches = displayed = files.Where(f => ProjectCompatibility.Matches(f, version, loader)).ToArray();
+                stars.IsVisible = mod && matches.Length > 0;
                 bool canInstall = matches.Any(f => ProjectCompatibility.CanInstall(project, f, game, worlds?.SelectedItem as string));
                 destination.IsVisible = !pack || canInstall;
                 if (matches.Length == 0)
@@ -134,6 +163,7 @@ public sealed partial class WorkspaceHost
                 void Append()
                 {
                     group.Children.Remove(more);
+                    int first = group.Children.Count;
                     foreach (var file in matches.Skip(shown).Take(30))
                     {
                         var title = duplicates.Contains(file.Title) ? Path.GetFileNameWithoutExtension(file.Name) : file.Title;
@@ -147,7 +177,12 @@ public sealed partial class WorkspaceHost
                         }, !installable));
                         shown++;
                     }
-                    if (shown < matches.Length) group.Children.Add(more);
+                    Cascade(group.Children.Skip(first));
+                    if (shown < matches.Length)
+                    {
+                        more.Content = $"显示更多（{shown}/{matches.Length}）";
+                        group.Children.Add(more);
+                    }
                 }
                 Append();
                 if (!canInstall)
@@ -158,7 +193,7 @@ public sealed partial class WorkspaceHost
             }
             Render();
             return [Card(filter), list];
-        }, ct, loading);
+        }, ct, loading, (message, retry) => ResourceStatus(message, 46, false, retry));
     }
 
     private static Image? LoaderImage(string name, int size)
@@ -167,7 +202,7 @@ public sealed partial class WorkspaceHost
         return asset == null ? null : new Image { Source = Asset(asset), Width = size, Height = size };
     }
 
-    private void ProjectSummary(Favorite project, CancellationToken ct)
+    private Button ProjectSummary(Favorite project, CancellationToken ct)
     {
         var content = Stack();
         var note = Card(content);
@@ -176,15 +211,19 @@ public sealed partial class WorkspaceHost
         var actions = new WrapPanel();
         void Command(Button button)
         {
-            button.Margin = new Thickness(0, 0, 10, 5);
+            button.Margin = new Thickness(0, 0, 10, 8);
             actions.Children.Add(button);
         }
         Command(project.Type == "map" ? Nav("浏览地图", Route.Map) : Btn("转到 Modrinth",
             () => Visit("https://modrinth.com/" + project.Type + "/" + Uri.EscapeDataString(project.Id))));
+        var stars = new Button { Content = LauncherText.Get("模组星图"), IsVisible = false, Classes = { "slim" } };
+        Avalonia.Automation.AutomationProperties.SetAutomationId(stars, "Resource.ProjectStars");
+        Command(stars);
         Command(AsyncBtn("复制名称", () => Copy(project.Title)));
+        ToolTip.SetTip(edit, "给这个资源写一段只有自己看得到的备注，比如兼容情况或使用心得");
         Command(edit);
-        var header = ProjectRow(project, ct, true, true, header: true);
-        Add(Card(header, actions, Hint(project.Description)), note);
+        var header = ProjectRow(project, ct, false, false, header: true);
+        Add(Card(header, actions, ProjectFacts(project)), note);
 
         void SaveNote(string? text)
         {
@@ -227,6 +266,45 @@ public sealed partial class WorkspaceHost
             return true;
         };
         RenderNote(false);
+        return stars;
+    }
+
+    private static Control ProjectFacts(Favorite project)
+    {
+        var facts = Stack();
+        facts.Spacing = 6;
+        facts.Margin = new Thickness(0, 4, 0, 14);
+        if (!string.IsNullOrWhiteSpace(project.Description))
+        {
+            var summary = Text(project.Description.Trim(), 13);
+            summary.LineHeight = 20;
+            summary.Margin = new Thickness(0, 0, 0, 10);
+            facts.Children.Add(summary);
+        }
+        void Fact(string name, Control value)
+        {
+            var key = Hint(name);
+            key.Width = 84;
+            key.VerticalAlignment = VerticalAlignment.Top;
+            facts.Children.Add(Leading(key, value, 0));
+        }
+        if (!string.IsNullOrWhiteSpace(project.GameVersions)) Fact("支持版本", Text(project.GameVersions, 13));
+        if (!string.IsNullOrWhiteSpace(project.Loaders)) Fact("加载器", Text(project.Loaders, 13));
+        Fact("来源", Text(project.Type == "map" ? "CurseForge" : "Modrinth", 13));
+        if (project.Downloads > 0) Fact("下载次数", Text(project.Downloads.ToString("N0"), 13));
+        if (project.Updated is { } time) Fact("更新时间", Text(time.ToLocalTime().ToString("yyyy-MM-dd"), 13));
+        if (project.Tags is { Length: > 0 })
+        {
+            var chips = new WrapPanel();
+            foreach (var tag in project.Tags.Distinct())
+            {
+                var chip = Chip(tag);
+                chip.Margin = new Thickness(0, 0, 6, 3);
+                chips.Children.Add(chip);
+            }
+            Fact("标签", chips);
+        }
+        return facts;
     }
 
     private Grid ProjectFile(Favorite project, CatalogFile file, string title, Func<Task> install, bool saveOnly)

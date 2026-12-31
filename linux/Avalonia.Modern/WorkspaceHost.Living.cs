@@ -111,9 +111,10 @@ public sealed partial class WorkspaceHost
             FadeScrollEdges(scroll);
             host.SmoothScroll(scroll, Vm.Lifetime.Token);
             stream.Children.Add(scroll);
-            queueRows.Spacing = 2;
+            queueRows.Spacing = 0;
             var queueView = Scroll(queueRows);
-            queueView.MaxHeight = 124;
+            queueView.MaxHeight = 126;
+            queueView.Margin = new(0, 0, 4, 0);
             SetRow(queueView, 1); SetRow(spacer, 2);
             stream.Children.Add(queueView); stream.Children.Add(spacer);
             stage.Children.Add(stream);
@@ -155,8 +156,9 @@ public sealed partial class WorkspaceHost
             {
                 var button = host.Btn(item.Title, () => Insert(item.Prompt));
                 button.Content = Row(AgentIcon(item.Icon, 15), Text(item.Title, 13));
-                button.Height = 32;
-                button.Padding = new(11, 5);
+                button.Height = 34;
+                button.MinHeight = 0;
+                button.Padding = new(10, 5);
                 button.Bind(Button.BackgroundProperty, new DynamicResourceExtension("Sheet"));
                 ToolTip.SetTip(button, item.Prompt);
                 suggestions.Children.Add(button);
@@ -172,7 +174,20 @@ public sealed partial class WorkspaceHost
             stage.SizeChanged += (_, _) => Position();
             composer.SizeChanged += (_, _) => Position();
             bubble.SizeChanged += (_, _) => Position();
-            Root.DetachedFromVisualTree += (_, _) => calm.Stop();
+            Window? window = null;
+            void Deactivate(object? sender, EventArgs e) => Dismiss(restoreFocus: false);
+            Root.AttachedToVisualTree += (_, _) =>
+            {
+                window = TopLevel.GetTopLevel(Root) as Window;
+                if (window != null) window.Deactivated += Deactivate;
+            };
+            Root.DetachedFromVisualTree += (_, _) =>
+            {
+                if (window != null) window.Deactivated -= Deactivate;
+                window = null;
+                Dismiss(restoreFocus: false);
+                calm.Stop();
+            };
             Root.Loaded += (_, _) => { Position(); Present(); };
         }
 
@@ -201,7 +216,11 @@ public sealed partial class WorkspaceHost
                 entrance.To(0, true);
                 entrance.To(1, !Settings.Motion);
             }
-            Dispatcher.UIThread.Post(() => { if (Vm.IsHome && Vm.Living) draft.Focus(); }, DispatcherPriority.Loaded);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (Vm.IsHome && Vm.Living && !overlay.IsVisible && TopLevel.GetTopLevel(Root) is Window { IsActive: true })
+                    draft.Focus();
+            }, DispatcherPriority.Loaded);
         }
 
         private void Position()

@@ -67,9 +67,14 @@ public sealed partial class WorkspaceHost
         var manage = Symbol("M3,11 V13 M12,11 V13 M21,11 V13", "管理收藏夹", () => { });
         create.Width = create.Height = manage.Width = manage.Height = 26;
         var choices = Stack();
-        choices.Spacing = 3;
+        choices.Spacing = 1;
+        choices.MinWidth = 156;
         var menu = new Flyout { Content = choices, FlyoutPresenterClasses = { "priority" } };
         manage.Flyout = menu;
+        menu.Opened += (_, _) =>
+        {
+            if (!ct.IsCancellationRequested) Cascade(choices.Children);
+        };
         void Command(string label, Func<Task> action)
         {
             var button = AsyncBtn(label, () =>
@@ -78,7 +83,12 @@ public sealed partial class WorkspaceHost
                 ct.ThrowIfCancellationRequested();
                 return action();
             });
-            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.Classes.Clear();
+            button.Classes.Add("row");
+            button.HorizontalContentAlignment = HorizontalAlignment.Left;
+            button.Height = 34;
+            button.CornerRadius = new CornerRadius(6);
+            button.Padding = new Thickness(10, 0);
             choices.Children.Add(button);
         }
         Command("导入分享码", () => ImportFavoriteCode(ct));

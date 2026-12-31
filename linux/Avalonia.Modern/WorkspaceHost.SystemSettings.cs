@@ -60,6 +60,6 @@ public sealed partial class WorkspaceHost
                 ? Btn("打开文件夹", () => Open(DesktopPaths.Logs)) : Nav("查看日志", Route.Logs)));
         diagnostics.Margin = new Thickness(18, 0, 18, 10);
         diagnostics.Spacing = 0;
-        Add(FoldSection("调试选项", 3, diagnostics, false));
+        Add(SettingsFold("调试选项", diagnostics));
     }
 }

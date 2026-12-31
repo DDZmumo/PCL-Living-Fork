@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -53,7 +54,7 @@ public sealed partial class WorkspaceHost
         }
         if (vm.Page == Route.Login) accountKind = AccountKind.Microsoft;
         if (vm.Account is { } ms && !signedAccounts.Contains(ms)) signedAccounts.Add(ms);
-        var grid = new Grid { ColumnDefinitions = new("280,24,*"), RowDefinitions = new("54,*") };
+        var grid = new Grid { ColumnDefinitions = new("280,24,*"), RowDefinitions = new(vm.Page == Route.Skins ? "62,*" : "54,*") };
         columns = grid;
         sidebarWidth = 0;
         UpdateWidth();
@@ -72,10 +73,8 @@ public sealed partial class WorkspaceHost
                 vm.PickingAccount != null || vm.External == null ? "选择角色" : "切换角色",
             _ => vm.PickingAccount != null ? "选择账号" : "切换账号"
         };
-        var title = SingleLine(label, 22, true);
-        title.Effect = new DropShadowEffect { BlurRadius = 7, OffsetY = 1, OffsetX = 0,
-            Color = vm.Dark ? Colors.Black : Colors.White, Opacity = .65 };
-        title.Margin = new Thickness(4, 6, 0, 18);
+        var title = AccountHeading(label);
+        title.Margin = new Thickness(-6, 0, 0, 12);
         heading.Children.Add(title);
         Control stage = vm.Page switch
         {
@@ -93,6 +92,13 @@ public sealed partial class WorkspaceHost
         grid.Children.AddRange([side, heading, stage]);
         Switch(new Scene(grid, side, heading, stage, group, vm.Page));
     }
+
+    private static GlassPanel AccountHeading(string text) => new()
+    {
+        Child = SingleLine(text, 22, true), HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(10, 4),
+        CornerRadius = new(10), Edge = false
+    };
 
     private static Button ShapePill(Button b, bool chosen)
     {
@@ -163,6 +169,8 @@ public sealed partial class WorkspaceHost
 
     private void ChooseKind(AccountKind kind)
     {
+        if (vm.Page == Route.Accounts && accountKind == kind &&
+            (kind != AccountKind.Site || displayedSite == null && siteForm == null)) return;
         if (kind == AccountKind.Site) { siteForm = null; displayedSite = null; }
         accountKind = kind;
         focusedAccount = null;
@@ -187,12 +195,31 @@ public sealed partial class WorkspaceHost
             ToolTip.SetTip(locked, "登录方式已固定，可切换同一方式下的账号或角色。");
             types.Children.Add(locked);
         }
-        types.SizeChanged += (_, _) => {
-            double pad = Math.Clamp((types.Bounds.Width - 120) / 6, 4, 16);
+        var kindStrip = new ScrollViewer { Content = types, Focusable = false, Margin = new Thickness(4, 0, 10, 0),
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        double destination = 0;
+        var pan = new Motion(kindStrip, 0, .42, 1, t => kindStrip.Offset = new Vector(t, 0));
+        kindStrip.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            var delta = e.Delta.Y == 0 ? e.Delta.X : e.Delta.Y;
+            double limit = Math.Max(0, kindStrip.Extent.Width - kindStrip.Viewport.Width);
+            if (limit == 0 || delta == 0) return;
+            destination = Math.Clamp(destination - Math.Sign(delta) * Math.Max(80, kindStrip.Viewport.Width * .6), 0, limit);
+            pan.To(destination, !Data.Motion);
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        kindStrip.SizeChanged += (_, e) =>
+        {
+            double pad = Math.Clamp((e.NewSize.Width - 120) / 6, 4, 16);
             foreach (var b in types.Children.OfType<Button>()) b.Padding = new Thickness(pad, 0);
         };
-        types.Margin = new Thickness(4, 0, 0, 0);
-        var top = Stack(Text("游戏账号", 20, true), types);
+        kindStrip.Loaded += (_, _) =>
+        {
+            types.Children.OfType<Button>().FirstOrDefault(b => b.Classes.Contains("primary"))?.BringIntoView();
+            destination = kindStrip.Offset.X;
+            pan.To(destination, true);
+        };
+        var top = Stack(Text("游戏账号", 20, true), kindStrip);
         top.Spacing = 14;
         layout.Children.Add(top);
         bool official = accountKind == AccountKind.Microsoft;
@@ -225,7 +252,7 @@ public sealed partial class WorkspaceHost
         Grid.SetRow(middle, 1);
         layout.Children.Add(middle);
         var actions = new Grid { ColumnDefinitions = new("38,*,38") };
-        var center = Row(RoundAction(Icon(Route.Skins), "皮肤库", () => {
+        var center = Row(RoundAction("M9,4 L12,6 L15,4 L20,7 L18,11 L16,10 V20 H8 V10 L6,11 L4,7 Z", "皮肤库", () => {
             skinName = local.Name;
             Go(Route.Skins);
         }));

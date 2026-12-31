@@ -51,7 +51,7 @@
 | 实例与 Java | Core、InstanceService、JavaDiscovery | 通过，原版 1.20.1、Java 17 | 未测 | 受限，JDK 21 和临时实例 | 支持手选 Java，保留异常实例 | BackendTests、DesktopTests，目录写入与取消检查 |
 | 真实进程 | GameProcessRunner、LaunchPlan、GameLaunchService | 通过，试玩菜单和正常退出 | 未测 | 受限，JVM 夹具验证离线、试玩、退出、崩溃和取消 | 按桌面策略选择离线登录或提示试玩 | Tests/demo_x11.py 检查 Java 子进程、参数、菜单截图与退出日志 |
 | 账号与外观 | 离线 UUID、SkinLibraryStore、MicrosoftLoginNetwork | 受限，切换、二次确认、皮肤及连通性已测，真实正版登录未测 | 未测 | 未测 | 无凭据时提供诊断，账号令牌只在内存 | 外观与网络诊断测试，未使用账号凭据 |
-| 资源与文件操作 | 共享目录和文件服务 | 受限，已测筛选、改名安装原版 1.20.1、首页选中和部分本地操作 | 未测 | 受限，千行模组及筛选 | 校验失败保留已有文件，macOS 废纸篓未接入时停止 | PCLLF_RESOURCE_UI、PCLLF_INSTALL_CACHE、BackendTests 及 WorkspaceTests |
+| 资源与文件操作 | 共享目录和文件服务 | 受限，已测筛选、改名安装原版 1.20.1、首页选中和部分本地操作 | 未测 | 受限，千行模组及筛选 | 校验失败保留已有文件，macOS 已接入 NSFileManager 废纸篓接口，待真机验证。系统拒绝回收时停止 | PCLLF_RESOURCE_UI、PCLLF_INSTALL_CACHE、BackendTests 及 WorkspaceTests |
 | Living 与联机 | Agent.Core、共享工作台及动效 | 受限，模拟流式回复和联机光环已测 | 未测 | 未测 | 手动检查本地文件，缺少联机组件时仅提供诊断 | Tests/living_fixture.py 回环服务和 9 帧采样 |
 | 安装、升级、崩溃恢复 | 独立预览目录 | 受限，手动解压 | 未测 | 未测 | 关闭预览后使用原入口 | 未做签名、自动替换或覆盖迁移 |
 

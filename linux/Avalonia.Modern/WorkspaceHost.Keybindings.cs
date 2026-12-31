@@ -61,6 +61,8 @@ public sealed partial class WorkspaceHost
         GlassPanel notice = null!, card = null!;
         ViewportList<BindingLine> rows = null!;
         rows = new(CreateRow);
+        var rowsPose = new Pose(rows);
+        var filterMotion = new Motion(rows, 1, .23, .95, value => rowsPose.Apply(value, (1 - value) * 7));
         var table = Stack(filters, empty, header, rows);
         table.Spacing = 0;
         card = new GlassPanel { Child = table, Padding = new(16, 14), CornerRadius = new(10),
@@ -72,6 +74,11 @@ public sealed partial class WorkspaceHost
                 if (conflictsOnly == onlyOccupied) return;
                 conflictsOnly = onlyOccupied;
                 Fill(true);
+                if (Data.Motion && Data.VisualMode != 2 && rows.IsVisible)
+                {
+                    filterMotion.To(0, true);
+                    filterMotion.To(1);
+                }
             });
             b.Classes.Clear();
             b.Classes.Add("segment");
@@ -90,7 +97,7 @@ public sealed partial class WorkspaceHost
         var bar = SearchBar(search, () => { Fill(true); return Task.CompletedTask; }, live: true);
         bar.Margin = new(0, 15);
         body.Spacing = 0;
-        body.Margin = new(25, 10);
+        body.Margin = new(0, 10);
         body.Children.AddRange([bar, card]);
         retry = AsyncBtn("重试", Load);
         retry.HorizontalAlignment = HorizontalAlignment.Center;
@@ -101,7 +108,7 @@ public sealed partial class WorkspaceHost
             Child = Stack(loader, loadingText, retry)
         };
         documentHost.Children.Add(notice);
-        findVersion = () => { search.Focus(); search.SelectAll(); };
+        findVersion = () => { search.BringIntoView(); search.Focus(); search.SelectAll(); };
         escapeAction = () =>
         {
             if (cancelBinding is { } cancel) { cancel(); return true; }
@@ -168,6 +175,8 @@ public sealed partial class WorkspaceHost
             shared.Content = $"{LauncherText.Get("同键占用")} ({view.ConflictCount})";
             all.Classes.Set("activeSegment", !conflictsOnly);
             shared.Classes.Set("activeSegment", conflictsOnly);
+            AutomationProperties.SetName(all, all.Content + (conflictsOnly ? "" : "，已选择"));
+            AutomationProperties.SetName(shared, shared.Content + (conflictsOnly ? "，已选择" : ""));
             header.IsVisible = rows.IsVisible = view.VisibleCount != 0;
             empty.IsVisible = !rows.IsVisible;
             empty.Text = LauncherText.Get(snapshot.Entries.Count == 0 ?
@@ -232,7 +241,7 @@ public sealed partial class WorkspaceHost
             var keyLabel = SingleLine(value, 13);
             if (entry.SharedCount > 1) keyLabel.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("WarningInk"));
             var button = new Button { Classes = { "slim" }, Content = keyLabel, Tag = entry,
-                HorizontalAlignment = HorizontalAlignment.Stretch, Height = 30, Padding = new(4, 0), FontSize = 13 };
+                HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 30, Height = 30, Padding = new(4, 0), FontSize = 13 };
             var tip = entry.Key + "\n" + entry.Owners + (!entry.Saved ? "\n原版默认键位" : "");
             ToolTip.SetTip(button, tip);
             ToolTip.SetTip(names, action + "\n" + tip);
@@ -248,7 +257,7 @@ public sealed partial class WorkspaceHost
             Grid.SetColumn(button, 3);
             grid.Children.Add(button);
             var frame = new Border { Child = grid, MinHeight = 40, Padding = new(0, 3), BorderThickness = new(0, 0, 0, 1) };
-            frame.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("LineBrush"));
+            frame.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("GlassSeparator"));
             return frame;
         }
 

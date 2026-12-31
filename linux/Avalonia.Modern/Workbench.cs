@@ -105,6 +105,8 @@ public partial class Workbench : ObservableObject
         JavaPath = value.Path;
     }
 
+    internal void RefreshInstanceIcon() => OnPropertyChanged(nameof(Selected));
+
     private void CatalogChanged()
     {
         OnPropertyChanged(nameof(Root));

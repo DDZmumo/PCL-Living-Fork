@@ -63,7 +63,8 @@ public sealed partial class WorkspaceHost
                 control.Width = Math.Clamp(e.NewSize.Width - 166, 116, controlWidth);
             };
         }
-        if (control is TextBox { AcceptsReturn: false } entry) entry.MinHeight = 38;
+        if (control is TextBox { AcceptsReturn: false } entry)
+            entry.MinHeight = text == "游戏窗口标题" || entry.PlaceholderText == PCLCS.LauncherText.Get("跟随全局设置") ? 38 : 34;
         Avalonia.Automation.AutomationProperties.SetName(control, PCLCS.LauncherText.Get(text));
         control.VerticalAlignment = VerticalAlignment.Center;
         control.HorizontalAlignment = HorizontalAlignment.Right;
@@ -184,21 +185,13 @@ public sealed partial class WorkspaceHost
         var circle = Surface(arrow, "Picked", 13, false);
         circle.Width = circle.Height = 26;
         var clip = new Border { Child = content, ClipToBounds = true };
-        double height = 0;
-        var slide = new Motion(clip, expanded ? 1 : 0, .31, .96, v =>
-        {
-            var t = Motion.Unit(v);
-            rotation.Angle = 90 * t;
-            clip.MaxHeight = t == 1 ? double.PositiveInfinity : t * height;
-            clip.Opacity = t;
-            clip.IsVisible = t > 0;
-        });
+        var slide = new Motion(clip, expanded ? 1 : 0, .22, 1, v => rotation.Angle = 90 * v);
         var header = Btn(name, () =>
         {
             expanded = !expanded;
-            content.Measure(new Size(clip.Parent is Control parent ? parent.Bounds.Width : Bounds.Width, double.PositiveInfinity));
-            height = content.DesiredSize.Height;
-            slide.To(expanded ? 1 : 0, !Data.Motion);
+            Reveal(clip, expanded);
+            slide.To(expanded ? 1 : 0, !Data.Motion || Data.VisualMode == 2);
+            if (expanded && content is Panel rows) Cascade(rows.Children);
         });
         header.Classes.Clear();
         header.Classes.Add("row");
@@ -208,6 +201,7 @@ public sealed partial class WorkspaceHost
         Avalonia.Automation.AutomationProperties.SetName(header, count < 0 ? name : $"{name} ({count})");
         var group = Stack(header, clip);
         group.Spacing = 0;
+        Reveal(clip, expanded, true);
         slide.To(expanded ? 1 : 0, true);
         return new GlassPanel { Child = group, Padding = default };
     }

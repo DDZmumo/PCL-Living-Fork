@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -30,7 +31,7 @@ public sealed partial class WorkspaceHost
 
     private void InformationRise(Control control, int delay)
     {
-        if (!Data.Motion) return;
+        if (!Data.Motion || Data.VisualMode == 2) return;
         var pose = new Pose(control);
         var token = Token;
         pose.Apply(0, 14);
@@ -38,7 +39,11 @@ public sealed partial class WorkspaceHost
         DispatcherTimer.Run(() =>
         {
             double ms = clock.Elapsed.TotalMilliseconds - delay;
-            if (token.IsCancellationRequested) { pose.Apply(1, 0); return false; }
+            if (token.IsCancellationRequested || !Data.Motion || Data.VisualMode == 2 || TopLevel.GetTopLevel(control) is not { IsVisible: true })
+            {
+                pose.Apply(1, 0);
+                return false;
+            }
             if (ms < 0) return true;
             double Ease(double span) => 1 - Math.Pow(1 - Math.Min(ms / span, 1), 3);
             pose.Apply(Ease(260), 14 * (1 - Ease(340)));
@@ -62,7 +67,16 @@ public sealed partial class WorkspaceHost
                 stack.Children.Add(Card(Note("无法读取日志信息。")));
                 return;
             }
-            var (game, launcher) = await Task.Run(() => (service.ReadLastGameRun(), service.ReadLauncherLogs()), token);
+            GameRunInfo game;
+            LauncherLogInfo launcher;
+            try { (game, launcher) = await Task.Run(() => (service.ReadLastGameRun(), service.ReadLauncherLogs()), token); }
+            catch (Exception)
+            {
+                if (token.IsCancellationRequested) return;
+                stack.Children.Clear();
+                stack.Children.Add(Card(Pair(Note("无法读取日志信息。"), Btn("重试", Refresh))));
+                return;
+            }
             if (token.IsCancellationRequested) return;
             stack.Children.Clear();
             void AddLogCard(StackPanel content, bool isGame, bool enabled, bool canOpen)
@@ -81,8 +95,13 @@ public sealed partial class WorkspaceHost
                         export.Content = LauncherText.Get("正在导出…");
                         status.Content = LogBusy("正在收集并打包日志…");
                         status.Margin = new Thickness(0, 12, 0, 0);
-                        var result = await (isGame ? service.ExportLastGameLogsAsync(path, default)
-                            : service.ExportLauncherLogsAsync(path, default));
+                        LogExportResult result;
+                        try
+                        {
+                            result = await (isGame ? service.ExportLastGameLogsAsync(path, default)
+                                : service.ExportLauncherLogsAsync(path, default));
+                        }
+                        catch (Exception) { result = new(false, "导出失败，请检查保存目录和文件权限。", null); }
                         if (token.IsCancellationRequested) { vm.Notify(result.Message); return; }
                         var bar = ExportStatus(result);
                         status.Content = bar;
@@ -102,7 +121,7 @@ public sealed partial class WorkspaceHost
                 export.Margin = new Thickness(0, 0, 8, 0);
                 content.Children.Add(new WrapPanel { Margin = new Thickness(0, 18, 0, 0), Children = { export, folder } });
                 content.Children.Add(status);
-                var card = new GlassPanel { Padding = new Thickness(20), Child = content };
+                var card = new GlassPanel { Padding = new Thickness(20), CornerRadius = new(14), Child = content };
                 stack.Children.Add(card);
                 InformationRise(card, isGame ? 0 : 70);
             }
@@ -198,28 +217,63 @@ public sealed partial class WorkspaceHost
 
     private Control LogBusy(string text)
     {
-        var dot = new Ellipse { Width = 8, Height = 8, Fill = Tint(LogBlue, 225) };
-        Breathe(dot, .6);
-        return Row(dot, Note(text));
+        var dot = new Ellipse { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
+        dot.Bind(Shape.FillProperty, new DynamicResourceExtension("Ink"));
+        Breathe(dot, .6, scaleHalo: false);
+        var busy = Row(dot, Note(text));
+        busy.Spacing = 10;
+        return busy;
     }
 
-    private void Breathe(Control halo, double seconds)
+    private void Breathe(Control halo, double seconds, bool scaleHalo = true)
     {
-        if (!Data.Motion) return;
+        if (!Data.Motion || Data.VisualMode == 2) return;
         var token = Token;
         var scale = new ScaleTransform();
-        halo.RenderTransform = scale;
+        if (scaleHalo) halo.RenderTransform = scale;
+        var clock = new System.Diagnostics.Stopwatch();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        Window? window = null;
+        void Activity(object? sender, EventArgs e)
+        {
+            if (!token.IsCancellationRequested && Data.Motion && Data.VisualMode != 2 && window is { IsActive: true })
+            {
+                clock.Start();
+                timer.Start();
+                return;
+            }
+            timer.Stop();
+            clock.Reset();
+            halo.Opacity = 1;
+            scale.ScaleX = scale.ScaleY = 1;
+        }
+        timer.Tick += (_, _) =>
+        {
+            if (token.IsCancellationRequested || !Data.Motion || Data.VisualMode == 2 || window is not { IsActive: true })
+            {
+                Activity(null, EventArgs.Empty);
+                return;
+            }
+            if (!halo.IsEffectivelyVisible) return;
+            double phase = 1 - Math.Abs(clock.Elapsed.TotalSeconds / seconds % 2 - 1);
+            halo.Opacity = 1 - (scaleHalo ? .65 : .8) * phase;
+            if (scaleHalo) scale.ScaleX = scale.ScaleY = 1 + .11 * (1 - Math.Cos(Math.PI * phase));
+        };
         halo.AttachedToVisualTree += (_, _) =>
         {
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            DispatcherTimer.Run(() =>
-            {
-                if (token.IsCancellationRequested || TopLevel.GetTopLevel(halo) == null) return false;
-                double phase = (1 - Math.Cos(Math.PI * clock.Elapsed.TotalSeconds / seconds)) / 2;
-                halo.Opacity = 1 - .65 * phase;
-                scale.ScaleX = scale.ScaleY = 1 + .22 * phase;
-                return true;
-            }, TimeSpan.FromMilliseconds(50));
+            window = TopLevel.GetTopLevel(halo) as Window;
+            if (window == null) return;
+            window.Activated += Activity;
+            window.Deactivated += Activity;
+            Activity(null, EventArgs.Empty);
+        };
+        halo.DetachedFromVisualTree += (_, _) =>
+        {
+            if (window == null) return;
+            window.Activated -= Activity;
+            window.Deactivated -= Activity;
+            window = null;
+            Activity(null, EventArgs.Empty);
         };
     }
 
@@ -299,16 +353,18 @@ public sealed partial class WorkspaceHost
         foreach (var file in files.Take(5)) rows.Children.Add(Item(file));
         if (files.Count > 5)
         {
-            var more = Btn($"展开其余 {files.Count - 5} 个文件", () =>
+            Button more = null!;
+            more = Btn($"展开其余 {files.Count - 5} 个文件", () =>
             {
-                rows.Children.RemoveAt(5);
-                foreach (var file in files.Skip(5))
+                rows.Children.Remove(more);
+                for (int i = 5; i < files.Count; i++)
                 {
-                    var item = Item(file);
+                    var item = Item(files[i]);
                     rows.Children.Add(item);
-                    InformationRise(item, (rows.Children.Count - 6) * 25);
+                    if (i - 5 < 16) InformationRise(item, (i - 5) * 25);
                 }
             });
+            more.HorizontalAlignment = HorizontalAlignment.Left;
             more.Margin = new Thickness(8, 4, 0, 4);
             rows.Children.Add(more);
         }

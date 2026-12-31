@@ -34,8 +34,9 @@ public sealed class AssetLibraryTests : IDisposable
     }
 
     [Fact]
-    public void PacksUseSharedMetadataAndPreserveLocksAcrossRecycle()
+    public async Task PacksUseSharedMetadataAndPreserveLocksAcrossSystemRestore()
     {
+        var desktop = new TestResourceTrash(root);
         var library = new AssetLibrary(Game, AssetKind.ResourcePack);
         var source = Pack("First.zip", "pack.mcmeta");
         var other = Pack("Second.zip", "pack.mcmeta");
@@ -48,11 +49,11 @@ public sealed class AssetLibraryTests : IDisposable
         Assert.Equal(new byte[] { 1, 2, 3 }, view.Image);
         library.Lock(files, true, default);
         Assert.All(library.List(default), file => Assert.True(file.Locked));
-        library.Recycle(files, default);
+        await library.DeleteAsync(files, default, desktop.Move);
         Assert.Empty(library.List(default));
-        var bin = new AssetLibrary(Game, AssetKind.ResourcePack, trash: true);
-        Assert.Equal(2, bin.List(default).Length);
-        bin.Recycle(bin.List(default), default);
+        Assert.Equal(2, desktop.Moves.Count);
+        Assert.False(Directory.Exists(Path.Combine(library.DirectoryPath, ".pcllf-trash")));
+        desktop.Restore();
         Assert.All(library.List(default), file => Assert.True(file.Locked));
         library.Lock(library.List(default), false, default);
         Assert.All(library.List(default), file => Assert.False(file.Locked));
@@ -75,7 +76,7 @@ public sealed class AssetLibraryTests : IDisposable
     }
 
     [Fact]
-    public void FolderExportSkipsRecycledItemsAndKeepsTheOriginal()
+    public async Task FolderExportSkipsLegacyCopiesAndKeepsTheOriginal()
     {
         var game = Game with { Isolated = false };
         var files = new AssetLibrary(game, AssetKind.Schematic);
@@ -85,7 +86,12 @@ public sealed class AssetLibraryTests : IDisposable
         files.Import([Path.GetDirectoryName(a)!], Progress, default);
         var child = new AssetLibrary(game, AssetKind.Schematic, "Builds");
         Assert.Equal(2, child.List(default).Length);
-        child.Recycle([child.List(default).Single(e => e.Name == "part2.nbt")], default);
+        var desktop = new TestResourceTrash(root);
+        await child.DeleteAsync([child.List(default).Single(e => e.Name == "part2.nbt")], default, desktop.Move);
+        var legacy = Write(Path.Combine(child.DirectoryPath, ".pcllf-trash", "history.nbt"), "private");
+        Assert.Single(child.List(default));
+        await Assert.ThrowsAnyAsync<IOException>(() => files.DeleteAsync(files.List(default), default, desktop.Move));
+        Assert.Single(desktop.Moves);
         var target = Directory.CreateDirectory(Path.Combine(root, "exports")).FullName;
         files.Export(files.List(default), target, Progress, default);
         using var archive = ZipFile.OpenRead(Path.Combine(target, "Builds.zip"));
@@ -93,28 +99,65 @@ public sealed class AssetLibraryTests : IDisposable
         using var reader = new StreamReader(archive.GetEntry("part.schem")!.Open());
         Assert.Equal("source", reader.ReadToEnd());
         Assert.True(File.Exists(a));
+        Assert.Equal("private", File.ReadAllText(legacy));
         Assert.ThrowsAny<IOException>(() => files.Export(files.List(default), child.DirectoryPath, Progress, default));
         Assert.ThrowsAny<IOException>(() => new AssetLibrary(game, AssetKind.Schematic, "../other").List(default));
     }
 
     [Fact]
-    public void StaleOrConflictingScreenshotIsNeverOverwritten()
+    public async Task StaleOrConflictingScreenshotIsNeverOverwritten()
     {
+        var desktop = new TestResourceTrash(root);
         var library = new AssetLibrary(Game, AssetKind.Screenshot);
         library.Import([Write("a.PNG"), Write("b.bmp")], Progress, default);
         var selection = library.List(default);
         var original = library.Resolve(selection[1]);
         File.AppendAllText(original, " changed");
-        Assert.ThrowsAny<IOException>(() => library.Recycle(selection, default));
+        await Assert.ThrowsAnyAsync<IOException>(() => library.DeleteAsync(selection, default, desktop.Move));
+        Assert.Empty(desktop.Moves);
         Assert.Equal(2, library.List(default).Length);
         var updated = library.List(default);
-        library.Recycle(updated, default);
-        var trash = new AssetLibrary(Game, AssetKind.Screenshot, trash: true);
+        await library.DeleteAsync(updated, default, desktop.Move);
+        Assert.Equal(2, desktop.Moves.Count);
         File.WriteAllText(original, "new");
-        Assert.ThrowsAny<IOException>(() => trash.Recycle(trash.List(default), default));
+        var archived = desktop.Moves.Single(item => item.Original == original).Stored;
+        Assert.ThrowsAny<IOException>(() => File.Move(archived, original));
         Assert.Equal("new", File.ReadAllText(original));
-        Assert.Equal(2, trash.List(default).Length);
-        Assert.Equal("source changed", File.ReadAllText(Path.Combine(trash.DirectoryPath, Path.GetFileName(original))));
+        Assert.Equal("source changed", File.ReadAllText(archived));
+    }
+
+    [Fact]
+    public async Task DesktopRejectionOrNoOpLeavesFilesAndLegacyDataAlone()
+    {
+        var library = new AssetLibrary(Game, AssetKind.Screenshot);
+        library.Import([Write("a.png"), Write("b.png")], Progress, default);
+        var legacy = Write(Path.Combine(library.DirectoryPath, ".pcllf-trash", "a.png"), "legacy");
+        var selected = library.List(default);
+        Assert.Equal(2, selected.Length);
+        var denied = await Assert.ThrowsAsync<IOException>(() => library.DeleteAsync(selected, default,
+            (_, _) => throw new PlatformNotSupportedException("unsupported")));
+        Assert.Contains("系统回收站", denied.Message);
+        await Assert.ThrowsAsync<IOException>(() => library.DeleteAsync(selected, default, (_, _) => Task.CompletedTask));
+        Assert.All(selected, item => Assert.Equal("source", File.ReadAllText(library.Resolve(item))));
+        Assert.Equal("legacy", File.ReadAllText(legacy));
+    }
+
+    [Fact]
+    public async Task DirectoryRemovalUsesItsOriginalPathAndPreservesContents()
+    {
+        var library = new AssetLibrary(Game, AssetKind.Schematic);
+        var file = Write("input/build/part.nbt");
+        library.Import([Path.GetDirectoryName(file)!], Progress, default);
+        var directory = Assert.Single(library.List(default));
+        string original = library.Resolve(directory);
+        var desktop = new TestResourceTrash(root);
+        await library.DeleteAsync([directory], default, desktop.Move);
+        var sent = Assert.Single(desktop.Moves);
+        Assert.Equal(original, sent.Original);
+        Assert.Equal("source", File.ReadAllText(Path.Combine(sent.Stored, "part.nbt")));
+        Assert.Empty(library.List(default));
+        desktop.Restore();
+        Assert.Equal("source", File.ReadAllText(Path.Combine(original, "part.nbt")));
     }
 
     [Fact]
@@ -166,6 +209,7 @@ public sealed class AssetLibraryTests : IDisposable
     [InlineData(AssetKind.ResourcePack)]
     public async Task MatchingUpdateRechecksLocksAndRollsBackCancellation(AssetKind kind)
     {
+        var desktop = new TestResourceTrash(root);
         var library = new AssetLibrary(Game, kind);
         var shader = kind == AssetKind.ShaderPack;
         var part = shader ? "shaders/main.fsh" : "pack.mcmeta";
@@ -211,24 +255,33 @@ public sealed class AssetLibraryTests : IDisposable
         Assert.Equal("New.zip", Assert.Single(plan).Name);
         var target = Path.Combine(library.DirectoryPath, "New.zip");
         File.WriteAllText(target, "keep");
-        await Assert.ThrowsAnyAsync<IOException>(() => library.ApplyUpdates(plan, Progress, default, FetchFile));
+        await Assert.ThrowsAnyAsync<IOException>(() => library.ApplyUpdates(plan, Progress, default, FetchFile, desktop.Move));
         Assert.Equal("keep", File.ReadAllText(target));
         File.Delete(target);
         await Assert.ThrowsAnyAsync<IOException>(() => library.ApplyUpdates(plan, Progress, default, async (file, ct) =>
         {
             await FetchFile(file, ct);
             library.Lock([item], true, ct);
-        }));
+        }, desktop.Move));
         Assert.False(File.Exists(target));
         library.Lock([item], false, default);
         using var cancel = new CancellationTokenSource();
         var stop = new InlineProgress(p => { if (p.Done == p.Total) cancel.Cancel(); });
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => library.ApplyUpdates(plan, stop, cancel.Token, FetchFile));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => library.ApplyUpdates(plan, stop, cancel.Token, FetchFile, desktop.Move));
         Assert.Equal(original, File.ReadAllBytes(library.Resolve(item)));
         Assert.False(File.Exists(target));
-        await library.ApplyUpdates(plan, Progress, default, FetchFile);
+        Assert.Empty(desktop.Moves);
+        var unavailable = await Assert.ThrowsAnyAsync<IOException>(() => library.ApplyUpdates(plan, Progress, default,
+            FetchFile, (_, _) => throw new PlatformNotSupportedException("Unavailable")));
+        Assert.Contains("系统回收站", unavailable.Message);
+        Assert.Equal(original, File.ReadAllBytes(library.Resolve(item)));
+        Assert.False(File.Exists(target));
+        Assert.Empty(Directory.EnumerateDirectories(library.DirectoryPath, ".pcl-update-*"));
+        await library.ApplyUpdates(plan, Progress, default, FetchFile, desktop.Move);
         Assert.Equal(payload, File.ReadAllBytes(target));
-        Assert.Equal(original, File.ReadAllBytes(Path.Combine(library.DirectoryPath, ".pcllf-trash", "Old.zip")));
+        var sent = Assert.Single(desktop.Moves);
+        Assert.Equal(original, File.ReadAllBytes(Path.Combine(sent.Stored, "Old.zip")));
+        Assert.False(Directory.Exists(Path.Combine(library.DirectoryPath, ".pcllf-trash")));
         Assert.Empty(Directory.EnumerateDirectories(library.DirectoryPath, ".pcl-update-*"));
     }
 }

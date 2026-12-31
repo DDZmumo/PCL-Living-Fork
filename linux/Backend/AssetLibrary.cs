@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using PCLCS;
 using PCLCS.Applications;
+using PCLLF.Desktop.Platform;
 using static PCLLF.Desktop.Backend.LibraryFiles;
 
 namespace PCLLF.Desktop.Backend;
@@ -20,19 +21,18 @@ public sealed record AssetEntry(string Name, bool Directory, long Length, DateTi
 public sealed record AssetPreview(string Detail, byte[]? Image);
 
 /// <summary>A directory snapshot is bound to one instance, resource kind and breadcrumb.</summary>
-public sealed partial class AssetLibrary(Instance game, AssetKind kind, string relative = "", bool trash = false)
+public sealed partial class AssetLibrary(Instance game, AssetKind kind, string relative = "")
 {
     public string Title => InstanceResourceKindRules.Title((int)kind);
     public bool Packs => kind is AssetKind.ResourcePack or AssetKind.ShaderPack;
-    public bool CanLock => Packs && relative == "" && !trash;
-    private const string Bin = ".pcllf-trash";
+    public bool CanLock => Packs && relative == "";
 
     private void RequireEditable()
     {
         if (ModpackPolicy.Resource((int)kind) is { } feature) PackGuard.ThrowIfLocked(feature);
     }
 
-    private string Folder(bool recycled)
+    private string Folder()
     {
         if (!Enum.IsDefined(kind) || !game.HasDataDirectory || new DirectoryInfo(game.Root).LinkTarget != null)
             throw new IOException("请检查游戏目录及实例配置。");
@@ -43,10 +43,10 @@ public sealed partial class AssetLibrary(Instance game, AssetKind kind, string r
             if (relative.Split('/').Any(s => s.StartsWith('.'))) throw new IOException("请使用资源列表中的目录。");
             folder = Child(folder, relative);
         }
-        return recycled ? Child(folder, Bin) : folder;
+        return folder;
     }
 
-    public string DirectoryPath => Folder(trash);
+    public string DirectoryPath => Folder();
 
     private void CheckLockPaths()
     {
@@ -165,11 +165,11 @@ public sealed partial class AssetLibrary(Instance game, AssetKind kind, string r
     public void Rename(AssetEntry item, string name, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (trash) throw new IOException("请先还原资源。");
         RequireEditable();
         string source = Resolve(item);
         name = InstanceResourceNameRules.SafeName(Leaf(name));
         if (name == item.Name) return;
+        if (item.Directory) ResourceTrash.CheckFolder(source, ct);
         if (!item.Directory && !Path.GetExtension(name).Equals(Path.GetExtension(item.Name), StringComparison.OrdinalIgnoreCase))
             throw new IOException("重命名时请保留原扩展名。");
         string destination = Free(DirectoryPath, name);
@@ -179,32 +179,26 @@ public sealed partial class AssetLibrary(Instance game, AssetKind kind, string r
         else Move(source, destination, item.Directory);
     }
 
-    public void Recycle(AssetEntry[] selection, CancellationToken ct)
+    public Task DeleteAsync(AssetEntry[] selection, CancellationToken ct) =>
+        DeleteAsync(selection, ct, DesktopPaths.MoveToTrash);
+
+    internal async Task DeleteAsync(AssetEntry[] selection, CancellationToken ct, Func<string, CancellationToken, Task> move)
     {
         ct.ThrowIfCancellationRequested();
+        if (selection.Length == 0) return;
         RequireEditable();
-        var destination = Folder(!trash);
-        var plan = selection.Select(item => (Source: Resolve(item), Target: Free(destination, item.Name), item.Directory)).ToArray();
-        Directory.CreateDirectory(destination);
-        // No overwrite and no deletion. Reversing a batch can never replace a newly appeared file.
-        int moved = 0;
-        try
+        var folder = DirectoryBinding.Capture(DirectoryPath);
+        var paths = selection.Select(Resolve).ToArray();
+        if (CanLock) CheckLockPaths();
+        // These locks govern updates. Explicit removal preserves the preference if the
+        // user restores the file through their desktop's recycle bin.
+        using var lease = CanLock ? ResourceUpdateLocks.BeginStatusChange(paths) : null;
+        await ResourceTrash.Delete(paths, i =>
         {
-            for (; moved < plan.Length; moved++)
-            {
-                ct.ThrowIfCancellationRequested();
-                Move(Resolve(selection[moved]), plan[moved].Target, plan[moved].Directory);
-            }
-        }
-        catch
-        {
-            while (moved > 0)
-            {
-                var item = plan[--moved];
-                Move(item.Target, item.Source, item.Directory);
-            }
-            throw;
-        }
+            RequireEditable();
+            folder.Validate(DirectoryPath);
+            if (Resolve(selection[i]) != paths[i]) throw new IOException("所选资源已改变，请刷新后重试。");
+        }, ct, move).ConfigureAwait(false);
     }
 
     private static void Move(string from, string to, bool directory)
@@ -223,7 +217,6 @@ public sealed partial class AssetLibrary(Instance game, AssetKind kind, string r
     public void Import(string[] paths, IProgress<Transfer> progress, CancellationToken ct)
     {
         RequireEditable();
-        if (trash) throw new IOException("请先退出回收站。");
         Copy(paths, DirectoryPath, true, progress, ct);
     }
 
@@ -384,7 +377,8 @@ public sealed partial class AssetLibrary(Instance game, AssetKind kind, string r
             foreach (var entry in new DirectoryInfo(source).EnumerateFileSystemInfos())
             {
                 ct.ThrowIfCancellationRequested();
-                if (entry.Name.Equals(Bin, StringComparison.OrdinalIgnoreCase) ||
+                if (entry.Name.Equals(ResourceTrash.LegacyFolder, StringComparison.OrdinalIgnoreCase) ||
+                    entry.Name.StartsWith(".pcl-update-", StringComparison.OrdinalIgnoreCase) ||
                     entry.Name.StartsWith(".pcl-import-", StringComparison.OrdinalIgnoreCase)) continue;
                 string next = archive == null ? Child(target, entry.Name) :
                     target == "" ? entry.Name : target + "/" + entry.Name;

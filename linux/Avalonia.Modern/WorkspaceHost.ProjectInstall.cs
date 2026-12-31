@@ -67,8 +67,9 @@ public sealed partial class WorkspaceHost
         var token = request.Token;
         var host = documentHost;
         var status = Text("正在检查文件和前置…");
-        var busy = Card(Pair(status, Btn("取消", () => request.Cancel())),
-            new ProgressBar { IsIndeterminate = true, Height = 3 });
+        var busy = Card(Pair(Leading(ResourceLoader(34), status), Btn("取消", () => request.Cancel())));
+        busy.MaxWidth = 460;
+        busy.Margin = new Thickness(14);
         if (projects[0].Type == "mod" && busy.Child is StackPanel panel)
             panel.Children.Add(Hint("向 Modrinth 查询已启用 Mod 的 SHA-512 校验值。"));
         busy.HorizontalAlignment = HorizontalAlignment.Center;
@@ -79,6 +80,7 @@ public sealed partial class WorkspaceHost
         escapeAction = () => { request.Cancel(); return true; };
         preparingProjects = request;
         host.Children.Add(shade);
+        Cascade([busy]);
         CatalogInstallPlan plan;
         List<(Favorite Project, CatalogFile File)> selected = [];
         try

@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
+using System.Buffers.Binary;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using PCLCS;
 using PCLCS.Applications;
 
@@ -18,6 +22,34 @@ public sealed partial class WorkspaceHost
     }
 
     private int selectedLinks;
+
+    // Match LinksView.CreateIcon for the bundled ICOs. The first frame can be
+    // only 16 px. Pass the largest frame to the decoder without changing its pixels.
+    private static Bitmap LinkIconFrame(Stream input)
+    {
+        using var buffer = new MemoryStream();
+        input.CopyTo(buffer);
+        if (buffer.Length < 22) throw new InvalidDataException("图标文件不完整。");
+        var bytes = buffer.ToArray();
+        var count = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(4));
+        if (count == 1) { buffer.Position = 0; return new Bitmap(buffer); }
+        if (count == 0 || bytes.Length < 6 + count * 16) throw new InvalidDataException("图标目录无效。");
+        int index = Enumerable.Range(0, count).Select(i => 6 + i * 16)
+            .OrderByDescending(i => bytes[i] == 0 ? 256 : bytes[i])
+            .ThenByDescending(i => BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(i + 6))).First();
+        int offset = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(index + 12));
+        int length = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(index + 8));
+        if (offset < 6 + count * 16 || length <= 0 || offset > bytes.Length - length)
+            throw new InvalidDataException("图标尺寸无效。");
+        var selected = new byte[22 + length];
+        bytes.AsSpan(0, 4).CopyTo(selected);
+        selected[4] = 1;
+        bytes.AsSpan(index, 12).CopyTo(selected.AsSpan(6));
+        BinaryPrimitives.WriteInt32LittleEndian(selected.AsSpan(18), 22);
+        bytes.AsSpan(offset, length).CopyTo(selected.AsSpan(22));
+        using var frame = new MemoryStream(selected);
+        return new Bitmap(frame);
+    }
 
     private void LinksPage()
     {
@@ -34,17 +66,19 @@ public sealed partial class WorkspaceHost
         thumb.BorderThickness = new Thickness(.8);
         var shift = new TranslateTransform();
         thumb.RenderTransform = shift;
-        var motion = new Motion(thumb, 0, .32, .86, value => shift.X = value);
+        var token = Token;
+        var motion = new Motion(thumb, 0, .22, 1, value => shift.X = value);
         void Select(int index, bool animate = true)
         {
-            if (animate && selectedLinks == index) return;
+            if (token.IsCancellationRequested || animate && selectedLinks == index) return;
             selectedLinks = index;
             for (int i = 0; i < buttons.Count; i++)
             {
-                buttons[i].FontWeight = index == i ? FontWeight.SemiBold : FontWeight.Normal;
-                buttons[i].Opacity = index == i ? 1 : .81;
+                if (buttons[i].Content is not TextBlock label) continue;
+                label.FontWeight = index == i ? FontWeight.SemiBold : FontWeight.Normal;
+                label.Classes.Set("muted", index != i);
             }
-            motion.To(82 * index, !animate || !Data.Motion);
+            motion.To(82 * index, !animate || !Data.Motion || Data.VisualMode == 2);
             for (int i = 0; i < groups.Length; i++) groups[i].IsVisible = index == 0 || index == i + 1;
             list.Offset = default;
         }
@@ -54,7 +88,21 @@ public sealed partial class WorkspaceHost
             var button = Btn(tab, () => Select(index));
             button.Classes.Clear();
             button.Classes.Add("segment");
+            button.Content = SingleLine(tab, 13);
             button.Width = 82;
+            button.KeyDown += (_, e) =>
+            {
+                int next = e.Key switch
+                {
+                    Key.Home => 0, Key.End => buttons.Count - 1,
+                    Key.Left => Math.Max(0, index - 1), Key.Right => Math.Min(buttons.Count - 1, index + 1),
+                    _ => -1
+                };
+                if (next < 0 || token.IsCancellationRequested) return;
+                e.Handled = true;
+                Select(next);
+                buttons[next].Focus();
+            };
             AutomationProperties.SetName(button, LauncherText.Get(tab));
             buttons.Add(button);
             tabs.Children.Add(button);
@@ -108,6 +156,7 @@ public sealed partial class WorkspaceHost
         arrow.Width = arrow.Height = 14;
         arrow.Stretch = Stretch.None;
         arrow.StrokeThickness = 1.5;
+        arrow.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, new DynamicResourceExtension("Muted"));
         arrow.Opacity = .85;
         arrow.Margin = default;
         var text = Stack(Text(site.Name, 14.5, true), Hint(site.Description));

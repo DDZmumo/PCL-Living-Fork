@@ -21,10 +21,16 @@ public sealed partial class WorkspaceHost
         var model = vm;
         var session = model.Multiplayer;
         var lifetime = Token;
-        void Changed() => Dispatcher.UIThread.Post(() =>
+        int pending = 0;
+        void Changed()
         {
-            if (!lifetime.IsCancellationRequested) refresh(session.ReadSnapshot());
-        });
+            if (lifetime.IsCancellationRequested || Interlocked.Exchange(ref pending, 1) != 0) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                Interlocked.Exchange(ref pending, 0);
+                if (!lifetime.IsCancellationRequested) refresh(session.ReadSnapshot());
+            });
+        }
         void BusyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
         {
             if (args.PropertyName is nameof(Workbench.Working) or nameof(Workbench.Running) or
@@ -67,6 +73,11 @@ public sealed partial class WorkspaceHost
     {
         var ct = Token;
         var status = Hint("");
+        var healthDot = new Border { Width = 8, Height = 8, CornerRadius = new(4), Background = Brushes.SlateGray };
+        var healthLine = Leading(healthDot, status, 8);
+        var reveal = new StatusEntrance(healthLine);
+        var progress = new ProgressBar { Height = 3, IsVisible = false };
+        progress.DetachedFromVisualTree += (_, _) => progress.IsIndeterminate = false;
         bool checking = false;
         var notice = Hint("");
         Button verify = null!, install = null!;
@@ -80,13 +91,16 @@ public sealed partial class WorkspaceHost
         }, true);
         var actions = new WrapPanel { Children = { install, verify, Btn("项目主页", () => Visit(DesktopTerracotta.ProjectUrl)) } };
         foreach (var child in actions.Children) child.Margin = new Thickness(0, 0, 7, 5);
-        Add(Card(Caption("陶瓦联机  " + DesktopTerracotta.Version, "Linux x86_64"), status, actions, notice,
+        Add(Card(Pair(Caption("陶瓦联机", "启动器适配版本 · Linux x86_64"), Chip(DesktopTerracotta.Version, 13, true)),
+            healthLine, progress, actions, notice,
             Hint("安装时从 Terracotta 项目发布页下载固定版本，并核验安装包和可执行文件的 SHA-256。")));
         void RefreshComponent(TerracottaSnapshot snapshot)
         {
             install.IsVisible = verify.IsVisible = DesktopTerracotta.Supported;
             install.IsEnabled = !checking && snapshot.CanChangeComponent && !vm.Working;
             verify.IsEnabled = !checking && snapshot.IsIdle;
+            progress.IsVisible = progress.IsIndeterminate = Data.Motion && (checking || !snapshot.IsIdle);
+            if (!DesktopTerracotta.Supported) status.Text = LauncherText.Get("当前平台暂不支持此版本。");
             notice.Text = !DesktopTerracotta.Supported ? $"当前平台为 {DesktopTarget.Current.Session}，暂未提供适配的联机组件。仍可在联机大厅检测网络。" :
                 snapshot.HasActiveRoom ? "请先退出房间或取消连接，再更换组件。" :
                 !snapshot.IsIdle ? "正在处理联机组件…" : snapshot.Failure?.Message;
@@ -98,10 +112,17 @@ public sealed partial class WorkspaceHost
             checking = true;
             RefreshComponent(vm.Multiplayer.ReadSnapshot());
             status.Text = LauncherText.Get("正在校验组件…");
+            healthDot.Background = Brushes.SlateGray;
             try
             {
                 var health = await Task.Run(() => DesktopTerracotta.VerifyAsync(ct), ct);
                 ct.ThrowIfCancellationRequested();
+                healthDot.Background = health switch
+                {
+                    ComponentHealth.Verified => Brushes.SeaGreen,
+                    ComponentHealth.Missing => Brushes.DarkGoldenrod,
+                    _ => Brushes.IndianRed
+                };
                 status.Text = LauncherText.Get(health switch
                 {
                     ComponentHealth.Verified => "组件完整，可以启用。",
@@ -111,12 +132,20 @@ public sealed partial class WorkspaceHost
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                if (!ct.IsCancellationRequested) status.Text = "无法读取组件，请检查目录权限。";
+                if (!ct.IsCancellationRequested)
+                {
+                    healthDot.Background = Brushes.IndianRed;
+                    status.Text = "无法读取组件，请检查目录权限。";
+                }
             }
             finally
             {
                 checking = false;
-                if (!ct.IsCancellationRequested) RefreshComponent(vm.Multiplayer.ReadSnapshot());
+                if (!ct.IsCancellationRequested)
+                {
+                    RefreshComponent(vm.Multiplayer.ReadSnapshot());
+                    reveal.Play(Data.Motion, healthLine);
+                }
             }
         }
         ObserveRoom(RefreshComponent);
@@ -136,8 +165,10 @@ public sealed partial class WorkspaceHost
         var detail = Text("", 13);
         var error = Text("", 12);
         error.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("DangerInk"));
-        var chip = Chip("");
-        var status = (TextBlock)chip.Child!;
+        var status = SingleLine("", 12, true);
+        var lamp = new Border { Width = 7, Height = 7, CornerRadius = new(4) };
+        var chip = Surface(Row(lamp, status), "GlassSelected", 14, false);
+        chip.Padding = new(12, 5);
         foreach (var label in new[] { heading, detail, error }) label.TextAlignment = TextAlignment.Center;
         foreach (var item in new Control[] { halo, heading, detail, chip, error })
             item.HorizontalAlignment = HorizontalAlignment.Center;
@@ -155,6 +186,9 @@ public sealed partial class WorkspaceHost
         }, true);
         var create = AsyncBtn("创建房间", () => session.CreateAsync(vm.Player, vm.Lifetime.Token), true);
         var code = Edit("粘贴房主分享的 U/ 房间码");
+        code.MaxLength = 512;
+        code.Height = 44;
+        code.FontSize = 15;
         AutomationProperties.SetName(code, "房间码");
         var paste = AsyncBtn("粘贴", async () =>
         {
@@ -166,14 +200,17 @@ public sealed partial class WorkspaceHost
             code.CaretIndex = code.Text.Length;
         });
         var field = Pair(code, paste);
+        paste.MinWidth = 80;
+        paste.Height = 44;
+        field.MaxWidth = 500;
         async Task Join()
         {
+            if (!session.ReadSnapshot().IsIdle || ct.IsCancellationRequested) return;
             if (!DesktopTerracotta.ValidCode(code.Text)) throw new IOException("请输入有效的联机房间码。");
             await session.JoinAsync(code.Text!.Trim(), vm.Player, vm.Lifetime.Token);
         }
         Enter(code, Join);
         var join = AsyncBtn("加入房间", Join, true);
-        code.TextChanged += (_, _) => join.IsEnabled = session.ReadSnapshot().IsIdle && DesktopTerracotta.ValidCode(code.Text);
         var leave = AsyncBtn("离开房间", () => session.LeaveAsync(vm.Lifetime.Token));
         var stop = AsyncBtn("停止服务", async () =>
         {
@@ -182,14 +219,25 @@ public sealed partial class WorkspaceHost
         });
         var shareCaption = Hint("");
         var shareValue = Text("", 15, true);
-        var copy = AsyncBtn("复制", () =>
+        int copyRevision = 0;
+        Button copy = null!;
+        var copyMotion = new StatusEntrance(shareValue);
+        copy = AsyncBtn("复制", async () =>
         {
             if (Share(session.ReadSnapshot()) is not { } value || value != shareValue.Text)
                 throw new IOException("当前房间信息已变化。");
-            return Copy(value);
+            await Copy(value);
+            if (ct.IsCancellationRequested || value != shareValue.Text) return;
+            int revision = ++copyRevision;
+            copy.Content = LauncherText.Get("已复制");
+            copyMotion.Play(Data.Motion, shareValue);
+            await Task.Delay(1600, ct);
+            if (revision == copyRevision) copy.Content = LauncherText.Get("复制");
         });
-        var ticket = Surface(Pair(Stack(shareCaption, shareValue), copy), "Picked", 12, false);
-        ticket.Padding = new Thickness(12, 10);
+        copy.MinWidth = 80;
+        var ticket = Surface(Pair(Stack(shareCaption, shareValue), copy), "GlassSelected", 14);
+        ticket.MaxWidth = 500;
+        ticket.Padding = new Thickness(20, 12, 12, 12);
         var quick = AsyncBtn("启动并加入", () =>
         {
             var snapshot = session.ReadSnapshot();
@@ -203,26 +251,33 @@ public sealed partial class WorkspaceHost
             action.Margin = new Thickness(3, 4);
             actions.Children.Add(action);
         }
-        enable.Width = 170;
-        enable.Height = 42;
-        enable.FontSize = 15;
-        enable.CornerRadius = new(21);
+        foreach (var primary in new[] { enable, create, join, quick })
+        {
+            primary.MinWidth = 172;
+            primary.Height = 42;
+            primary.FontSize = 15;
+            primary.CornerRadius = new(21);
+        }
         var hero = Stack(halo, chip, heading, detail, error, ticket, field, actions);
         bool diagnosing = false;
+        bool? diagnosis = null;
         void UpdateHalo(TerracottaSnapshot snapshot)
         {
             var state = snapshot.Room?.State;
             bool online = state is "host-ok" or "guest-ok";
             bool busy = !snapshot.IsIdle || diagnosing || state is not (null or "waiting" or "exception" or "host-ok" or "guest-ok");
-            halo.SetState(busy, state == "exception" || snapshot.Failure != null ? false : online ? true : null);
+            halo.SetState(busy, state == "exception" || snapshot.Failure != null ? false : online ? true : diagnosis);
         }
-        var diagnostics = RoomDiagnostics(active =>
+        var diagnostics = RoomDiagnostics((active, outcome) =>
         {
             diagnosing = active;
+            diagnosis = outcome;
             UpdateHalo(session.ReadSnapshot());
         });
         var guide = Stack();
         var members = Stack();
+        var entrance = new StatusEntrance(hero);
+        var memberEntrance = new StatusEntrance(members);
         var footer = Row(Btn("联机帮助", () => Visit("https://docs.hmcl.net/multiplayer/help.html")),
             Btn("项目与许可", () => Visit(DesktopTerracotta.ProjectUrl + "#许可")), Nav("组件更新", Route.Component));
         foreach (var button in footer.Children.OfType<Button>())
@@ -243,7 +298,18 @@ public sealed partial class WorkspaceHost
         };
 
         IReadOnlyList<TerracottaPlayer> players = [];
-        (bool Host, bool Connecting, bool Running, bool Busy, string? Instance)? steps = null;
+        bool? guideHost = null;
+        Action<bool, bool, bool, string>? updateGuide = null;
+        string? lastScene = null;
+        bool? lastCode = null;
+        code.TextChanged += (_, _) =>
+        {
+            bool valid = DesktopTerracotta.ValidCode(code.Text);
+            join.IsEnabled = session.ReadSnapshot().IsIdle && valid;
+            if (valid == lastCode || ct.IsCancellationRequested) return;
+            lastCode = valid;
+            Refresh(session.ReadSnapshot());
+        };
         void Refresh(TerracottaSnapshot snapshot)
         {
             var room = snapshot.Room;
@@ -257,6 +323,7 @@ public sealed partial class WorkspaceHost
             diagnostics.SetRoom(room);
             UpdateHalo(snapshot);
             chip.IsVisible = !setup;
+            lamp.Background = failed ? Brushes.IndianRed : connecting ? Brushes.SlateGray : Brushes.SeaGreen;
             status.Text = online && room?.Players is { Count: > 0 } list ? LauncherText.Format("在线 · {0} 人", list.Count) :
                 LauncherText.Get(online ? "在线" : failed ? "已中断" : waiting ? "陶瓦联机已就绪" : "连接中");
             string title = LauncherText.Get(setup ? idle ? "和好友一起联机" : "正在准备陶瓦联机" :
@@ -265,6 +332,7 @@ public sealed partial class WorkspaceHost
             if (heading.Text != title)
             {
                 heading.Text = title;
+                heading.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(failed ? "DangerInk" : "Ink"));
                 motion.To(0, true);
                 motion.To(1, !Data.Motion);
             }
@@ -284,19 +352,27 @@ public sealed partial class WorkspaceHost
             leave.Content = LauncherText.Get(failed ? "返回大厅" : connecting ? "取消连接" : "离开房间");
             create.IsEnabled = field.IsEnabled = stop.IsEnabled = leave.IsEnabled = copy.IsEnabled = idle;
             ticket.IsVisible = online && share != null;
+            if (shareValue.Text != share)
+            {
+                ++copyRevision;
+                copy.Content = LauncherText.Get("复制");
+            }
             shareValue.Text = share;
             shareCaption.Text = LauncherText.Get(host ? "房间码" : "直连地址");
             quick.IsVisible = state == "guest-ok" && share != null && !vm.Running && vm.Account != null &&
                 vm.Selected is { Problem: null } game && !game.Version.StartsWith("1.19");
             quick.IsEnabled = idle && !vm.Working && !vm.Scanning;
             guide.IsVisible = waiting || connecting;
-            var next = (host, connecting, vm.Running, !idle || vm.Working || vm.Scanning, vm.Selected?.Id);
-            if (guide.IsVisible && steps != next)
+            if (guide.IsVisible && guideHost != host)
             {
-                steps = next;
+                guideHost = host;
                 guide.Children.Clear();
-                guide.Children.Add(RoomGuide(host, connecting, next.Item4));
+                var next = RoomGuide(host);
+                updateGuide = next.Update;
+                guide.Children.Add(next.View);
             }
+            if (guide.IsVisible) updateGuide?.Invoke(connecting, !idle || vm.Working || vm.Scanning,
+                DesktopTerracotta.ValidCode(code.Text), detail.Text ?? "");
             var current = online && room?.Players != null ? room.Players : Array.Empty<TerracottaPlayer>();
             members.IsVisible = current.Count != 0;
             if (!players.SequenceEqual(current))
@@ -304,7 +380,12 @@ public sealed partial class WorkspaceHost
                 players = current;
                 members.Children.Clear();
                 if (current.Count != 0) members.Children.Add(RoomMembers(current));
+                if (current.Count != 0) memberEntrance.Play(Data.Motion, members.Children[0]);
             }
+            string scene = $"{state}:{host}:{snapshot.Operation}";
+            if (lastScene != null && scene != lastScene)
+                entrance.Play(Data.Motion, chip, detail, error, ticket, field, actions, guide);
+            lastScene = scene;
         }
         ObserveRoom(Refresh);
     }
