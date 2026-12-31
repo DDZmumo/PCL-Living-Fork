@@ -294,12 +294,26 @@ def run(app, output, root, catalog=False, foreground_vt=None):
             time.sleep(.5)
             detail = capture("detail125")
             assert difference(detail, liked, (459, 178, 1100, 322)) > 8
-            click(791, 246)
+            # The Mod action strip now includes the dependency graph before Copy name.
+            click(936, 278)
             x("type", "--delay", 60, "test-note")
             editing = capture("note-edit125")
-            assert difference(detail, editing, (453, 368, 1200, 579)) > 6
+            assert difference(detail, editing, (490, 626, 1190, 755)) > 6
             key("Escape")
-            assert difference(detail, capture("note-cancel125"), (458, 176, 1110, 370)) < 4
+            cancelled = capture("note-cancel125")
+            assert difference(detail, cancelled, (458, 176, 1110, 370)) < 4
+            assert "test-note" not in (config / "workspace.json").read_text()
+            click(936, 278)
+            x("type", "--delay", 60, "local-note")
+            # The editor scrolls into view. Reopening it must keep the draft.
+            click(936, 155)
+            click(1075, 700)
+            saved = capture("note-saved125")
+            assert json.loads((config / "workspace.json").read_text())["Favorites"][0]["Note"] == "local-note"
+            assert difference(detail, saved, (458, 176, 1110, 370)) < 4
+            click(1152, 673)
+            capture("note-removed125")
+            assert not json.loads((config / "workspace.json").read_text())["Favorites"][0]["Note"]
             key("Escape")
             restored = capture("results-back125")
             assert difference(restored, liked, (457, 209, 1230, 365)) < 5

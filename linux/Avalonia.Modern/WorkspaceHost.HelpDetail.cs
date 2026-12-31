@@ -156,7 +156,7 @@ public sealed partial class WorkspaceHost
         {
             // The JSON help reference is an 11 by 4 table. Retain its row/column
             // relationships even when a scrollbar is needed on narrow windows.
-            var grid = new Grid();
+            var grid = new Grid { Classes = { "helpReferenceTable" } };
             foreach (var column in columns)
             {
                 var width = GridLength.Parse((string?)column.Attribute("Width") ?? "*");

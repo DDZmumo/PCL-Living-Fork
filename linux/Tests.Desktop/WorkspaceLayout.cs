@@ -26,11 +26,23 @@ internal static partial class Program
             (Width: 1110, Height: 740, Left: 355.2, Full: 677.6, Column: 665.6),
             (Width: 1360, Height: 840, Left: 359.2, Full: 920.0, Column: 800.0)
         };
-        foreach (var size in sizes)
+        foreach (var reference in sizes)
         {
-            window.Width = size.Width;
-            window.Height = size.Height;
+            var viewport = SetTestViewport(window, reference.Width, reference.Height);
+            var size = reference;
+            if (viewport.Width < reference.Width)
+            {
+                // Interpolate the fixed margins and centered cap from the WPF
+                // samples when the monitor cannot fit the full reference window.
+                var margin = sizes[1].Width - sizes[1].Full;
+                var full = Math.Min(sizes[2].Full, viewport.Width - margin);
+                size.Left = sizes[1].Left + (viewport.Width - margin - full) / 2;
+                size.Full = full;
+                size.Column = Math.Min(sizes[2].Column, full - (sizes[1].Full - sizes[1].Column));
+            }
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Near(window.Bounds.Width, viewport.Width, "window width");
+            Near(window.Bounds.Height, viewport.Height, "window height");
             foreach (var page in new[] { Route.GameOptions, Route.GameAccount, Route.GameJava, Route.Overview,
                          Route.Clone, Route.Export, Route.Saves, Route.Packs, Route.Shaders, Route.InstanceSchematics,
                          Route.Screenshots, Route.Launch, Route.Language, Route.About })
@@ -89,12 +101,12 @@ internal static partial class Program
                     await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
                     Near(Box(title).Y, origin, "scrolling moved sidebar heading", .1);
                     Check(Box(title).Bottom <= Box(sidebar).Top, "sidebar heading overlaps navigation");
-                    Snapshot(window, $"alignment-packs-{size.Width}");
+                    Snapshot(window, $"alignment-packs-{viewport.Width}");
                 }
                 if (page is Route.GameOptions or Route.GameAccount or Route.GameJava or Route.Export)
-                    Snapshot(window, $"alignment-{page}-{size.Width}");
+                    Snapshot(window, $"alignment-{page}-{viewport.Width}");
             }
-            Console.WriteLine($"PASS modern WPF layout reference {size.Width}x{size.Height}, heading, sidebar and 14 page columns");
+            Console.WriteLine($"PASS modern WPF layout reference {viewport.Width}x{viewport.Height}, heading, sidebar and 14 page columns");
         }
     }
 }

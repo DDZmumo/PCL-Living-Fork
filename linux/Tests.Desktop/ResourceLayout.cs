@@ -16,7 +16,7 @@ internal static partial class Program
     private sealed record ResourceGeometry(Route Page, Rect Search, Rect Commands, Rect FirstButton,
         Rect Filter, Rect Sort, Rect Check, Rect Row);
 
-    private static async Task CheckResourceLayout(Window window, Workbench vm, WorkspaceHost host)
+    private static async Task CheckResourceLayout(Window window, Workbench vm, WorkspaceHost host, Size wide)
     {
         const double tolerance = 1.1;
         var game = vm.Selected!;
@@ -92,8 +92,8 @@ internal static partial class Program
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
                 window.UpdateLayout();
                 Check(vm.Page == route && ReferenceEquals(vm.Selected, game), "selection changed during " + route);
-                Near(window.Bounds.Width, 1360, route + " window width");
-                Near(window.Bounds.Height, 840, route + " window height");
+                Near(window.Bounds.Width, wide.Width, route + " window width");
+                Near(window.Bounds.Height, wide.Height, route + " window height");
                 Snapshot(window, "windows-" + route.ToString().ToLowerInvariant() + "-layout");
                 var search = Find<Control>("resourceSearch").Single();
                 var commands = Find<WrapPanel>("resourceCommands").Single();
@@ -160,14 +160,15 @@ internal static partial class Program
                 Check(checks.All(c => c.IsChecked == false), route + " deselect all");
                 Check(!Find<Control>("resourceSelection").Any(), route + " dismiss selection dock");
 
-                window.Width = 980;
-                window.Height = 620;
+                var compact = SetTestViewport(window, 980, 620);
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Near(window.Bounds.Width, compact.Width, route + " compact width");
+                Near(window.Bounds.Height, compact.Height, route + " compact height");
                 Check(buttons.All(b => Box(b).Right <= Box(commands).Right + tolerance &&
                     Math.Abs(Box(b).Y - Box(buttons[0]).Y) <= tolerance), route + " compact toolbar");
                 Snapshot(window, "windows-" + route.ToString().ToLowerInvariant() + "-narrow");
-                window.Width = 1360;
-                window.Height = 840;
+                window.Width = wide.Width;
+                window.Height = wide.Height;
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
 
                 var query = search.GetVisualDescendants().OfType<TextBox>().Single();

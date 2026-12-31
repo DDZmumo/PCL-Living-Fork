@@ -25,6 +25,10 @@ def start_provider(config):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             self.server.calls.append(body)
             number = len(self.server.calls)
+            if number == 4:
+                self.server.fail.wait(18)
+                self.send_error(400, "Simulated failure while a second message is queued")
+                return
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
@@ -52,7 +56,7 @@ def start_provider(config):
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), SimulatedChat)
     server.calls = []
-    server.resume, server.stop = Event(), Event()
+    server.resume, server.stop, server.fail = Event(), Event(), Event()
     Thread(target=server.serve_forever, daemon=True).start()
     (config / "workspace.json").write_text(json.dumps({
         "Model": "local-test", "Endpoint": f"http://127.0.0.1:{server.server_port}/v1",
@@ -77,7 +81,7 @@ def check_living(server, config, click, x, key, shot, diff, window, output):
     click(605, 453)
     filled = shot("living-suggestion", 0)
     assert diff(hello, filled, (438, 340, 780, 362)) > 7
-    click(445, 395)
+    click(418, 395)
     quick = shot("living-quick", 0)
     assert diff(filled, quick, (445, 155, 669, 320)) > 12
     click(492, 214)
@@ -86,7 +90,7 @@ def check_living(server, config, click, x, key, shot, diff, window, output):
     report = shot("living-local-report", 0)
     assert diff(local, report, (512, 386, 865, 512)) > 8
     key("Escape")
-    click(445, 395)
+    click(418, 395)
     click(496, 249)
     guides = shot("living-skills", 0)
     click(512, 193)
@@ -127,6 +131,24 @@ def check_living(server, config, click, x, key, shot, diff, window, output):
     click(966, 586)
     shot("living-stopped", 0)
     server.stop.set()
+    click(551, 545)
+    x("type", "--delay", 20, "test-error")
+    key("Return")
+    wait_for(4)
+    click(552, 545)
+    x("type", "--delay", 20, "retain-this-draft")
+    key("Return")
+    server.fail.set()
+    time.sleep(1.4)
+    paused = shot("living-unsent", 0)
+    assert len(server.calls) == 4
+    click(941, 480)
+    restored = shot("living-restored", 0)
+    assert diff(paused, restored, (648, 466, 975, 498)) > 6
+    assert len(server.calls) == 4
+    key("Return")
+    wait_for(5)
+    assert server.calls[4]["messages"][-1]["content"] == "retain-this-draft"
     click(946, 95)
     fresh = shot("living-fresh", 0)
     assert diff(hello, fresh, (485, 200, 934, 442)) < 2

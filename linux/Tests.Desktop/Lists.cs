@@ -16,8 +16,7 @@ internal static partial class Program
     private static async Task CheckLists(Window window, Workbench vm)
     {
         vm.Data.Motion = false;
-        window.Width = 1360;
-        window.Height = 840;
+        SetTestViewport(window, 1360, 840);
         var game = vm.Selected!;
         var mods = Directory.CreateDirectory(Path.Combine(game.Data, "mods")).FullName;
         for (int i = 0; i < 1000; i++)

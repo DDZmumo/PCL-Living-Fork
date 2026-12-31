@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 
@@ -206,6 +207,8 @@ public sealed partial class WorkspaceHost
     {
         var content = Stack();
         var note = Card(content);
+        var scroll = viewer;
+        Vector? beforeEdit = null;
         var edit = new Button { Classes = { "slim" } };
         edit.Click += (_, _) => RenderNote(true);
         var actions = new WrapPanel();
@@ -231,8 +234,29 @@ public sealed partial class WorkspaceHost
             vm.Save();
             RenderNote(false);
         }
+        void RevealEditor(TextBox field)
+        {
+            field.Focus();
+            // Keep Save and Cancel above the bottom fade of the page scroller.
+            var inset = scroll.OpacityMask == null ? 0 : scroll.Viewport.Height * .06 + 2;
+            note.BringIntoView(new Rect(0, 0, note.Bounds.Width, note.Bounds.Height + inset));
+        }
         void RenderNote(bool editing)
         {
+            if (editing && content.Children.OfType<TextBox>().FirstOrDefault() is { } draft)
+            {
+                RevealEditor(draft);
+                return;
+            }
+            if (editing) beforeEdit = scroll.Offset;
+            else if (beforeEdit is { } offset)
+            {
+                beforeEdit = null;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!ct.IsCancellationRequested && beforeEdit == null) scroll.Offset = offset;
+                }, DispatcherPriority.Loaded);
+            }
             string text = Data.NoteFor(project.Id);
             edit.Content = LauncherText.Get(text == "" ? "添加备注" : "编辑备注");
             content.Children.Clear();
@@ -243,7 +267,10 @@ public sealed partial class WorkspaceHost
             {
                 var commands = Row(Btn("编辑", () => RenderNote(true)), Btn("删除", () => SaveNote(null)));
                 content.Children.Add(Pair(title, commands));
-                content.Children.Add(Text("“" + text + "”", 13));
+                var quote = Text("“" + text + "”", 14);
+                quote.LineHeight = 21;
+                quote.TextWrapping = TextWrapping.Wrap;
+                content.Children.Add(quote);
                 return;
             }
             var field = Edit("备注内容", text);
@@ -253,7 +280,15 @@ public sealed partial class WorkspaceHost
             field.VerticalContentAlignment = VerticalAlignment.Top;
             field.MinHeight = 84;
             field.MaxHeight = 240;
-            field.Loaded += (_, _) => { field.Focus(); field.CaretIndex = text.Length; };
+            field.Padding = new Thickness(8, 6);
+            ScrollViewer.SetVerticalScrollBarVisibility(field, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
+            Avalonia.Automation.AutomationProperties.SetName(field, LauncherText.Get("备注内容"));
+            field.Loaded += (_, _) =>
+            {
+                if (ct.IsCancellationRequested || !content.Children.Contains(field)) return;
+                field.CaretIndex = text.Length;
+                RevealEditor(field);
+            };
             content.Children.Add(title);
             content.Children.Add(field);
             content.Children.Add(Pair(Hint("备注只保存在本机，会显示在详情页和收藏列表里。"),
