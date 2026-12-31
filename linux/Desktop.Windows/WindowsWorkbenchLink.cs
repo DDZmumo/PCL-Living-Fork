@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
 using Avalonia.Threading;
 using PCLCS.Applications;
 using PCLLF.Modern;
@@ -14,6 +15,8 @@ namespace PCLLF.Host.Windows;
 internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, string companion)
 {
     private Process? child;
+    private InputElement? previousFocus;
+    private string? openingNotice;
     private bool pending, away, closed;
     private readonly DispatcherTimer timeout = new() { Interval = TimeSpan.FromSeconds(45) };
 
@@ -35,6 +38,7 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
     internal void Connect()
     {
         vm.OpenWindowsShell = Open;
+        window.Activated += (_, _) => RestoreFocus();
         timeout.Tick += (_, _) => Release("WPF 未在限定时间内就绪，已恢复预览窗口。");
         window.Closed += (_, _) =>
         {
@@ -49,7 +53,7 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
         if (pending || away || closed) return;
         if (!window.CanLeaveWorkbench)
         {
-            vm.Notify("请先结束游戏、任务、对话或联机，再切换工作台。");
+            vm.Notify("请先结束游戏、任务、登录、对话或联机，再切换工作台。");
             return;
         }
         if (!vm.TrySave()) return;
@@ -57,7 +61,9 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
         try
         {
             pending = true;
-            vm.Notify("正在打开" + (target == ShellKind.Classic ? " PCL 经典版…" : " WPF 现代版…"));
+            previousFocus = window.FocusManager?.GetFocusedElement() as InputElement;
+            openingNotice = "正在打开" + (target == ShellKind.Classic ? " PCL 经典版…" : " WPF 现代版…");
+            vm.Notify(openingNotice);
             window.IsEnabled = false;
             timeout.Start();
             if (child != null)
@@ -95,11 +101,19 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
                     Restore();
                     await vm.RefreshAsync();
                 }
-                else if (pending && line is "pcllf-preview:active" or "pcllf-preview:fallback")
+                else if (pending && line is "pcllf-preview:busy" or "pcllf-preview:rejected")
+                {
+                    Restore();
+                    vm.Notify(line == "pcllf-preview:busy"
+                        ? "原 WPF 窗口有待完成的操作，请先切回原界面处理。"
+                        : "切换失败，已保留原 WPF 窗口。可重试或选择原界面。");
+                }
+                else if (pending && line is "pcllf-preview:active" or "pcllf-preview:attention")
                 {
                     timeout.Stop();
                     pending = false;
                     away = true;
+                    ClearOpeningNotice();
                     window.ParkWorkbench();
                 }
             }
@@ -111,15 +125,35 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
         }
     }
 
+    private void ClearOpeningNotice()
+    {
+        // A different notification may have arrived while WPF was loading.
+        if (vm.Toast == openingNotice) vm.ToastVisible = false;
+        openingNotice = null;
+    }
+
     private void Restore()
     {
         timeout.Stop();
         pending = away = false;
         if (closed) return;
+        ClearOpeningNotice();
         window.IsEnabled = true;
         if (!window.IsVisible) window.Show();
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
         window.Activate();
+        RestoreFocus();
+    }
+
+    private void RestoreFocus()
+    {
+        // Win32 can activate after Show returns, or before Activate is called.
+        // Apply the saved focus once, only to the original, still-mounted page.
+        if (previousFocus == null || closed || pending || away || !window.IsActive || !window.IsVisible) return;
+        var focus = previousFocus;
+        if (!focus.IsEffectivelyEnabled || !focus.IsEffectivelyVisible || TopLevel.GetTopLevel(focus) != window ||
+            focus.Focus(NavigationMethod.Tab))
+            previousFocus = null;
     }
 
     private void Release(string? error)

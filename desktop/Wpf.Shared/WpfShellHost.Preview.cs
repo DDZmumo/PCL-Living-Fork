@@ -83,14 +83,18 @@ public sealed partial class WpfShellHost {
             }
             changing = true;
             try {
-                shell.SetActive(false);
-                shell.Window.Hide();
-                Parked = true;
+                Hide(shell);
                 Reply("parked");
             } catch (Exception error) {
                 Show(shell);
                 owner.modules[shell.Kind].Notify(error.Message, true);
             } finally { changing = false; }
+        }
+
+        private void Hide(IWpfShell shell) {
+            shell.SetActive(false);
+            shell.Window.Hide();
+            Parked = true;
         }
 
         private void Show(IWpfShell shell) {
@@ -105,12 +109,33 @@ public sealed partial class WpfShellHost {
             changing = true;
             try {
                 var shell = owner.active!;
+                if (shell.Kind != kind && Blocked(shell) != null) {
+                    // A background operation may have started while WPF was parked.
+                    // Keep the existing window available for a same-style resume.
+                    Reply("busy");
+                    return;
+                }
                 Show(shell);
-                if (shell.Kind != kind && !await owner.SwitchAsync(kind)) {
-                    // The native coordinator has already restored the old window.
-                    // Keep it accessible, including any outstanding dialog.
-                    Reply("fallback");
-                } else Reply("active");
+                if (shell.Kind == kind || await owner.SwitchAsync(kind)) {
+                    Reply("active");
+                    return;
+                }
+
+                // The native transaction has rolled back. Preserve this window for
+                // another attempt without claiming the requested style is visible.
+                // A dialog that appeared during the transaction must stay reachable.
+                if (Blocked(shell) != null) {
+                    Reply("attention");
+                    return;
+                }
+                try { Hide(shell); }
+                catch (Exception error) {
+                    Show(shell);
+                    owner.modules[shell.Kind].Notify(error.Message, true);
+                    Reply("attention");
+                    return;
+                }
+                Reply("rejected");
             } finally { changing = false; }
         }
 
