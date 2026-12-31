@@ -10,7 +10,18 @@ namespace PCLLF.Modern.Tests;
 public sealed class CatalogTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("catalog-").FullName;
-    private Instance Game => new(root, "Test", "1.20.1", null) { Fabric = "0.16.0" };
+    private Instance Game { get; }
+    public CatalogTests() => Game = CreateGame(root);
+
+    internal static Instance CreateGame(string root)
+    {
+        var game = new Instance(root, "Test", "1.20.1", null) { Fabric = "0.16.0" };
+        Directory.CreateDirectory(game.Folder);
+        File.WriteAllText(Path.Combine(game.Folder, "Test.json"), """{"id":"Test","libraries":[],"pcllfIsolated":false}""");
+        return game;
+    }
+
+    private IEnumerable<string> GameFiles => Directory.EnumerateFileSystemEntries(root).Except([Path.Combine(root, "versions")]);
     private string Mods => Path.Combine(root, "mods");
     public void Dispose() => Directory.Delete(root, true);
 
@@ -166,7 +177,7 @@ public sealed class CatalogTests : IDisposable
             [(project, file), (other, Mod("B", "B1", 2) with { Name = file.Name })], Game, true, default));
         var plan = await Catalog.Prepare([(project, file), (project, file)], Game, true, default);
         Assert.Single(plan.Files);
-        Assert.Empty(Directory.GetFileSystemEntries(root));
+        Assert.Empty(GameFiles);
     }
 
     private CatalogInstallPlan Pair() =>
@@ -189,7 +200,7 @@ public sealed class CatalogTests : IDisposable
     public async Task SuccessPublishesVerifiedFilesAndNeverOverwritesExistingOnes()
     {
         await Pair().Publish(new Progress<Transfer>(), default, null, Stage);
-        Assert.Equal(Mods, Assert.Single(Directory.GetFileSystemEntries(root)));
+        Assert.Equal(Mods, Assert.Single(GameFiles));
         var target = new CatalogTarget(Game, "mod", null);
         Assert.Empty(target.Plan([Mod("A", "A1")], default).Files);
         Assert.Throws<IOException>(() => target.Plan([Mod("A", "A1", 2)], default));
@@ -205,13 +216,13 @@ public sealed class CatalogTests : IDisposable
             File.WriteAllBytes(files.First().Target, [1]);
             throw new IOException("interrupted");
         }));
-        Assert.Empty(Directory.GetFileSystemEntries(root));
+        Assert.Empty(GameFiles);
         await Assert.ThrowsAsync<IOException>(() => Pair().Publish(new Progress<Transfer>(), default, null, (files, _, _, _) =>
         {
             foreach (var file in files) File.WriteAllBytes(file.Target, [1]);
             return Task.CompletedTask;
         }));
-        Assert.Empty(Directory.GetFileSystemEntries(root));
+        Assert.Empty(GameFiles);
     }
 
     [Theory]
@@ -232,13 +243,13 @@ public sealed class CatalogTests : IDisposable
         if (cancel)
         {
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
-            Assert.Empty(Directory.GetFileSystemEntries(root));
+            Assert.Empty(GameFiles);
         }
         else
         {
             await Assert.ThrowsAnyAsync<IOException>(() => task);
             Assert.Equal("original", File.ReadAllText(second));
-            Assert.Equal(Mods, Assert.Single(Directory.GetFileSystemEntries(root)));
+            Assert.Equal(Mods, Assert.Single(GameFiles));
         }
         Assert.False(File.Exists(first));
     }
@@ -255,7 +266,39 @@ public sealed class CatalogTests : IDisposable
         }
         await Assert.ThrowsAsync<IOException>(() => Pair().Publish(new Progress<Transfer>(), default, Validate, Stage));
         Assert.Equal("external replacement", File.ReadAllText(Assert.Single(Directory.GetFiles(Mods))));
-        Assert.Equal(Mods, Assert.Single(Directory.GetFileSystemEntries(root)));
+        Assert.Equal(Mods, Assert.Single(GameFiles));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangingIsolationDuringDownloadOrPublicationRollsBackTheBatch(bool afterFirstMove)
+    {
+        var setup = Path.Combine(Directory.CreateDirectory(Path.Combine(Game.Folder, "PCL")).FullName, "Setup.ini");
+        var plan = Pair();
+        void Switch() => File.WriteAllText(setup, "VersionArgumentIndieV2:True\r\n");
+        void Validate()
+        {
+            if (afterFirstMove && File.Exists(Path.Combine(Mods, "A.jar"))) Switch();
+        }
+        var error = await Assert.ThrowsAsync<IOException>(() => plan.Publish(new Progress<Transfer>(), default, Validate,
+            async (files, workers, progress, token) =>
+            {
+                await Stage(files, workers, progress, token);
+                if (!afterFirstMove) Switch();
+            }));
+        Assert.Contains("版本隔离", error.Message);
+        Assert.Empty(GameFiles);
+        Assert.False(Directory.Exists(Path.Combine(Game.Folder, "mods")));
+        Assert.Contains("True", File.ReadAllText(setup));
+    }
+
+    [Fact]
+    public void MissingProfileDoesNotPermitAnInstallIntoTheSharedDirectory()
+    {
+        File.Delete(Path.Combine(Game.Folder, "Test.json"));
+        Assert.ThrowsAny<IOException>(() => Pair());
+        Assert.Empty(GameFiles);
     }
 
     [Fact]

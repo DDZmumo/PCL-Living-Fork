@@ -41,7 +41,7 @@ public sealed class ResourceLockIsolationTests : IDisposable
     [InlineData(".DISABLED")]
     public async Task DisabledFilesCannotBecomeEnabledByInstallingTheSameName(string suffix)
     {
-        var game = new Instance(root, "test", "1.20.1", null) { Fabric = "0.16" };
+        var game = CatalogTests.CreateGame(root);
         var mods = Directory.CreateDirectory(Path.Combine(root, "mods")).FullName;
         var path = Path.Combine(mods, "example.jar");
         File.WriteAllText(path + suffix, "disabled");
@@ -62,7 +62,7 @@ public sealed class ResourceLockIsolationTests : IDisposable
     [InlineData(true)]
     public async Task LockOrDisableDuringTransferBlocksPublication(bool lockOnly)
     {
-        var game = new Instance(root, "test", "1.20.1", null) { Fabric = "0.16" };
+        var game = CatalogTests.CreateGame(root);
         var mods = Directory.CreateDirectory(Path.Combine(root, "mods")).FullName;
         var path = Path.Combine(mods, "example.jar");
         var target = new CatalogTarget(game, "mod", null);

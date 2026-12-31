@@ -8,6 +8,7 @@ namespace PCLLF.Desktop.Backend;
 // Capture the target before looking up hashes or asking the user to confirm.
 internal sealed class CatalogTarget
 {
+    private readonly Instance instance;
     private readonly DirectoryBinding parent;
     private readonly DirectoryBinding? original;
     private readonly ModDownloadTarget? modTarget;
@@ -21,7 +22,7 @@ internal sealed class CatalogTarget
 
     internal CatalogTarget(Instance game, string kind, string? world)
     {
-        if (game.Isolated) _ = Child(game.Root, "versions/" + Leaf(game.Id));
+        instance = game;
         string directory = game.Data;
         if (kind == "datapack")
         {
@@ -29,6 +30,7 @@ internal sealed class CatalogTarget
             level = Child(directory, "level.dat");
             if (!File.Exists(level)) throw new IOException("请选择有效存档。");
         }
+        ValidateInstance();
         parent = DirectoryBinding.Capture(directory);
         Folder = Child(directory, Catalog.Folder(kind));
         if (File.Exists(Folder)) throw new IOException("目标目录与已有文件同名。");
@@ -39,7 +41,7 @@ internal sealed class CatalogTarget
             "mod" => PackFeature.Mods, "resourcepack" => PackFeature.ResourcePacks,
             "shader" => PackFeature.Shaders, "datapack" => PackFeature.Maps, _ => PackFeature.Import
         };
-        if (scanMods && Directory.Exists(game.Folder))
+        if (scanMods)
             modTarget = new ModDownloadTarget(Folder, game.Folder, game.Data);
         snapshot = Scan();
     }
@@ -59,8 +61,17 @@ internal sealed class CatalogTarget
         return entries.OrderBy(entry => entry.Path, StringComparer.Ordinal).ToArray();
     }
 
+    // Both existing directories can remain valid after another launcher changes
+    // PCL/Setup.ini. Recheck the shared launch policy before each publication.
+    private void ValidateInstance()
+    {
+        _ = Child(instance.Root, $"versions/{Leaf(instance.Id)}/{instance.Id}.json");
+        LaunchPlan.ValidateIsolation(instance);
+    }
+
     internal void ValidateDirectory()
     {
+        ValidateInstance();
         parent.Validate();
         _ = Child(parent.LogicalPath, Path.GetFileName(Folder));
         if (level != null && (!File.Exists(level) || new FileInfo(level).LinkTarget != null))
