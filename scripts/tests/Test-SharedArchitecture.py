@@ -54,8 +54,13 @@ def main():
         reject("UI scheduler" if token == "::get_Schedule" else "UI type",
                CHECK["check_api"], "PCLCS", dict(empty, PublicApi=signatures))
     reject("synchronization context", CHECK["check_api"], "PCLCS", dict(empty, Members=row["Members"]))
-    reject("desktop binding", CHECK["check_api"], "PCLCS", dict(empty, ShellLiterals=row["ShellLiterals"]))
     source = "/_/src/Shared/Platform/Windows/WindowsShell.cs"
+    for marker in ("pack://application:,,,/PCLLF.Classic;component/Views/Page.xaml", source):
+        if marker not in row["ShellLiterals"]:
+            raise AssertionError(f"Inspector missed {marker}")
+        reject("desktop binding", CHECK["check_api"], "PCLCS", dict(empty, ShellLiterals=[marker]))
+    for marker in (source.replace("/", '\\'), "PCLLF.Platform.Windows"):
+        reject("desktop binding", CHECK["check_api"], "PCLCS", dict(empty, ShellLiterals=[marker]))
     windows = dict(empty, Sources={source: "checksum"}, ShellLiterals=[source, source.replace("/", '\\')])
     CHECK["check_api"](CHECK["WINDOWS"], windows)
     reject("desktop binding", CHECK["check_api"], "PCLCS", windows)

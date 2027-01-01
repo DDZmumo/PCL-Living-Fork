@@ -23,7 +23,7 @@ PROJECTS = {
     "SchematicKit.Core": "src/Components/SchematicKit/Core/SchematicKit.Core.csproj",
     "PCLLF.Agent.Core": "src/Core/PCLLF.Agent.Core/PCLLF.Agent.Core.csproj",
     WINDOWS: "src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj",
-    HEADLESS: "PCLLF.Headless/PCLLF.Headless.csproj",
+    HEADLESS: "src/Headless/PCLLF.Headless.csproj",
 }
 FRIENDS = {
     "PCLCS": {"PCLLF.Migration.Tests"},
@@ -230,6 +230,7 @@ def check_api(name, row):
         if name == WINDOWS and value.replace('\\', "/") in row.get("Sources", {}):
             continue
         require(not re.search(r"pack://|;component/|System\.Windows\.|Avalonia\.|PresentationFramework|"
+                              r"src[/\\]Shared[/\\]Platform[/\\]Windows[/\\]|"
                               r"PCLLF\.(?:Modern|Classic|Presentation|Wpf|Platform\.Windows)|,\s*LivingPCL\b", value, re.I),
                 f"{name} contains a desktop binding literal")
 

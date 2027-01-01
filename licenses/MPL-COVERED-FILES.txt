@@ -592,7 +592,7 @@ src/WPF/Modern/Main/Glass/GlassLoginDiagnostics.cs
 tests/PCLLF.Migration.Tests/MicrosoftLoginNetworkTests.cs
 tests/PCLLF.Native.Facade.Tests/LoginNetworkViewChecks.cs
 src/Core/PCLLF.Core/Source/Application/InstanceCatalogService.cs
-PCLLF.Headless/Program.cs
+src/Headless/Program.cs
 tests/PCLLF.Migration.Tests/InstanceCatalogTests.cs
 tests/PCLLF.Native.Facade.Tests/InstanceCatalogParityChecks.cs
 scripts/Inspect-Phase1Assemblies.ps1
@@ -610,7 +610,7 @@ src/Core/PCLLF.Core/Source/Application/LaunchRequest.cs
 src/Core/PCLLF.Core/Source/Platform/DirectoryIdentity.cs
 src/Core/PCLLF.Core/Source/Platform/Linux/LinuxDirectoryIdentity.cs
 src/Core/PCLLF.Core/Source/Platform/Windows/WindowsDirectoryIdentity.cs
-PCLLF.Headless/Commands.cs
+src/Headless/Commands.cs
 tests/PCLLF.Migration.Tests/LaunchRequestTests.cs
 src/Core/PCLLF.Core/Source/Application/AccountRequests.cs
 src/Core/PCLLF.Core/Source/Network/MicrosoftDeviceChallenge.cs
@@ -621,12 +621,12 @@ src/Core/PCLLF.Core/Source/Application/InstalledGameArguments.cs
 src/Core/PCLLF.Core/Source/Application/InstalledGameService.cs
 src/Core/PCLLF.Core/Source/Application/InstalledProfile.cs
 src/Core/PCLLF.Core/Source/Application/LauncherWorkspace.cs
-PCLLF.Headless/GameCommands.cs
+src/Headless/GameCommands.cs
 scripts/Test-HeadlessGame.py
 tests/PCLLF.Migration.Tests/LaunchBoundaryTests.cs
 src/Core/PCLLF.Core/Source/Application/InstanceInstaller.Download.cs
 src/Core/PCLLF.Core/Source/Application/InstanceInstaller.cs
-PCLLF.Headless/InstallCommands.cs
+src/Headless/InstallCommands.cs
 tests/PCLLF.Migration.Tests/InstallBoundaryTests.cs
 scripts/Test-HeadlessInstall.py
 src/Core/PCLLF.Core/Source/Platform/LauncherPlatform.cs
@@ -642,7 +642,7 @@ src/Core/PCLLF.Core/Source/Minecraft/LegacyCrashAnalyzer.Input.cs
 src/Core/PCLLF.Core/Source/Platform/Linux/LinuxHandleDeletion.cs
 src/Core/PCLLF.Core/Source/Platform/UnixHandleDeletion.cs
 src/Core/PCLLF.Agent.Core/Tools/DarwinWorkspace.cs
-PCLLF.Headless/DataCommands.cs
+src/Headless/DataCommands.cs
 src/Components/WorldPreview/Core/Anvil/SaveAreaSurvey.cs
 src/Components/WorldPreview/Core/Anvil/SavedPoint.cs
 src/Components/SchematicKit/Core/SchematicReader.cs

@@ -308,9 +308,9 @@ jobs:
         if: ${{ !cancelled() && steps.facade.outcome == 'success' }}
         run: |
           # Reuse the release Core assemblies and the isolated facade already built above.
-          & dotnet build PCLLF.Headless/PCLLF.Headless.csproj -c $env:NATIVE_CONFIGURATION -p:BuildProjectReferences=false -p:ContinuousIntegrationBuild=true -warnaserror --disable-build-servers -m:1 -v:q
+          & dotnet build src/Headless/PCLLF.Headless.csproj -c $env:NATIVE_CONFIGURATION -p:BuildProjectReferences=false -p:ContinuousIntegrationBuild=true -warnaserror --disable-build-servers -m:1 -v:q
           if ($LASTEXITCODE -ne 0) { throw 'Headless did not build against the release Core assemblies.' }
-          $env:PCLLF_HEADLESS_EXE = (Resolve-Path -LiteralPath "PCLLF.Headless/bin/$env:NATIVE_CONFIGURATION/net10.0/PCLLF.Headless.exe" -ErrorAction Stop).Path
+          $env:PCLLF_HEADLESS_EXE = (Resolve-Path -LiteralPath "src/Headless/bin/$env:NATIVE_CONFIGURATION/net10.0/PCLLF.Headless.exe" -ErrorAction Stop).Path
           & dotnet run --project tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj --configuration $env:NATIVE_CONFIGURATION --no-build -- --groups instance-list-scan
           if ($LASTEXITCODE -ne 0) { throw 'The release instance catalog comparison failed.' }
 

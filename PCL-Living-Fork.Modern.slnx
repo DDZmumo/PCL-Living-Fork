@@ -9,7 +9,7 @@
   </Folder>
   <Folder Name="/Product/">
     <Project Path="src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj" />
-    <Project Path="PCLLF.Headless/PCLLF.Headless.csproj" />
+    <Project Path="src/Headless/PCLLF.Headless.csproj" />
     <Project Path="src/Components/WorldPreview/Core/PCLLF.WorldPreview.Core.csproj" />
     <Project Path="src/Components/WorldPreview/Wpf/PCLLF.WorldPreview.Wpf.csproj" />
     <Project Path="src/Components/SchematicKit/Core/SchematicKit.Core.csproj" />
@@ -42,7 +42,7 @@
     <File Path="docs/BUILDING_MODERN.md" />
     <File Path="modern/BuildResources/ResourceGenerator.csproj" />
     <File Path="modern/BuildEvents/filter-task/Lf.Build.Tasks.csproj" />
-    <File Path="desktop/Shared/Main/MainResources.targets" />
+    <File Path="src/Shared/Desktop/Main/MainResources.targets" />
     <File Path="modern/BuildEvents/LfWithEvents.targets" />
   </Folder>
 </Solution>

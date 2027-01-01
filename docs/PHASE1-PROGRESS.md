@@ -70,7 +70,7 @@ flowchart LR
 - [现代](../src/WPF/Modern/Main/Modules/Minecraft/ModMinecraft.cs)与[经典](../src/WPF/Classic/Main/Modules/Minecraft/ModMinecraft.cs)保留原 `InitMcInstanceList*` 入口。原先置于[桌面适配入口](../src/Core/PCLLF.Core/Source/Minecraft/LegacyMinecraftInstances.cs)的目录批处理、冷扫描、排序与选择候选算法已提取到[产品读取器](../src/Core/PCLLF.Core/Source/Minecraft/InstanceCatalogReader.cs)。缓存路径复用批处理，仍按已保存顺序取数。冷扫描按 Star、API、OriginalLike、Rubbish、Fool、Error、Hidden 分组。
 - 读取器把按序排列的有效候选交给 [InstanceSelectionApplicationService.ResolveCatalog](../src/Core/PCLLF.Core/Source/Application/InstanceSelectionApplicationService.cs)。它优先使用已保存的有效名称，找不到时取第一条可自动选择的记录，返回[既有选择快照](../src/Core/PCLLF.Core/Source/Application/ApplicationSnapshots.cs)，不发布窗口事件。桌面继续通过 [SelectInstance](../src/Core/PCLLF.Core/Source/Minecraft/LegacyMinecraftFolders.cs) 更新选择、最近存档及原有登录状态。取消在枚举、批处理与发布前检查，目录缓存标记放在卡片写完之后。已经完成的单实例缓存写入不回滚。
 - [查询入口](../src/Core/PCLLF.Core/Source/Application/InstanceCatalogService.cs)每次扫描独立装配只读上下文，在同一 `PCLCS.dll` 内复用[真实解析器](../src/Core/PCLLF.Core/Source/Minecraft/LegacyMcInstance.cs)、[普通实例校验](../src/Core/PCLLF.Core/Source/Minecraft/LegacyMcInstance.Load.cs)和 [MMC 身份校验](../src/Core/PCLLF.Core/Source/Minecraft/LegacyMcInstance.Mmc.cs)。不注册活动配置、不写缓存、不修复投影、不替换桌面选中项。带 `.pclignore` 的普通目录由三个入口一致跳过，包括 WPF 首次加载。扫描不能证明安装已经结束，移除标记由安装或恢复流程负责。目录缓存键采用冷扫描中实际决定可见性的标记状态，避免安装在缓存查询与读取之间开始时把缺少实例的列表写到旧键下。原目录新增或移除标记后，下次普通扫描即可刷新。损坏或未决的受管实例保留诊断入口。
-- [开发入口](../PCLLF.Headless/Program.cs)仅引用 [Core 工程](../src/Core/PCLLF.Core/PCLLF.Core.csproj)。未引入额外 Application 程序集、IPC、后台服务或新的可变全局注册表。版本身份取不含扩展路径前缀和尾部分隔符的完整逻辑路径，MMC 的已验证身份另列 `managedId`。输出含路径，分享前请脱敏。
+- [开发入口](../src/Headless/Program.cs)仅引用 [Core 工程](../src/Core/PCLLF.Core/PCLLF.Core.csproj)。未引入额外 Application 程序集、IPC、后台服务或新的可变全局注册表。版本身份取不含扩展路径前缀和尾部分隔符的完整逻辑路径，MMC 的已验证身份另列 `managedId`。输出含路径，分享前请脱敏。
 - 对照范围是实例标识、分组、顺序、选择和应用服务实际收到的发布结果。WPF 还验证缓存命中和重建。窗口折叠、页面筛选和本地化属于显示层，未以截图代替业务断言。命令行始终读磁盘，不复用桌面缓存。父版本按扫描目录定位，拒绝路径片段、自引用、循环及超过 64 层的继承。Unix 上 Shared 会把冒号和反斜线解释成 Windows 路径，因此这类根目录或版本名会返回扫描失败，避免误报空目录。
 
 ### 执行
@@ -79,8 +79,8 @@ flowchart LR
 
 ```sh
 python scripts/Test-LocalCi.py --suite headless
-dotnet run --project PCLLF.Headless -c Release -- --help
-dotnet run --project PCLLF.Headless -c Release -- scan --root "<minecraft-folder>"
+dotnet run --project src/Headless -c Release -- --help
+dotnet run --project src/Headless -c Release -- scan --root "<minecraft-folder>"
 ```
 
 成功时标准输出只有一份 UTF-8 JSON，含 `root`、`selectedId`、`instances`。退出码 0 表示读取完成，单个损坏版本的 `state` 为 0。根目录不可用返回 1，参数错误返回 2，Ctrl+C 请求取消返回 130。错误写入标准错误流。空目录返回空数组。
@@ -182,7 +182,7 @@ pwsh -NoProfile -File scripts/Inspect-Phase1Assemblies.ps1
 ### M4 启动输入、目录和 Java
 
 - [LaunchRequest](../src/Core/PCLLF.Core/Source/Application/LaunchRequest.cs) 固定游戏根、版本、存档、账号引用、Java 偏好、内存、窗口像素、附加参数、QuickPlay、服务器及脚本路径。两个 Main 在启动前获取真实输入，保留独立的登录 Loader 私有输入。窗口尺寸只在前端获取一次，旧 Java DPI 修正仍在参数生成时应用。已迁移的强制 Java 偏好发生变化时拒绝改用另一运行时；历史配置继续走原迁移流程。MMC 继续使用已有的偏好指纹和启动前重验。
-- [DirectoryBinding](../src/Core/PCLLF.Core/Source/Application/DirectoryBinding.cs) 记录每次操作的逻辑路径、物理路径、卷与目录标识，识别目录重建和链接替换。启动、备份、恢复、历史在确认后和提交前复核；原 MMC 后代路径限制继续生效。[JavaCatalog](../src/Core/PCLLF.Core/Source/Application/JavaCatalog.cs) 复用产品 JVM 属性解析和有超时的探测进程，不把完整的 Java 系统属性写入日志。新增 `dotnet run --project PCLLF.Headless -c Release -- java [--executable <绝对路径>]`。本机显式探测 Temurin 25.0.5.1、ARM64、HotSpot 成功。未用用户游戏实例。
+- [DirectoryBinding](../src/Core/PCLLF.Core/Source/Application/DirectoryBinding.cs) 记录每次操作的逻辑路径、物理路径、卷与目录标识，识别目录重建和链接替换。启动、备份、恢复、历史在确认后和提交前复核；原 MMC 后代路径限制继续生效。[JavaCatalog](../src/Core/PCLLF.Core/Source/Application/JavaCatalog.cs) 复用产品 JVM 属性解析和有超时的探测进程，不把完整的 Java 系统属性写入日志。新增 `dotnet run --project src/Headless -c Release -- java [--executable <绝对路径>]`。本机显式探测 Temurin 25.0.5.1、ARM64、HotSpot 成功。未用用户游戏实例。
 - 运行 `python3 scripts/Test-LocalCi.py --suite quick --suite headless --group foundation --group legacy-java --group world-backups --group instance-clone --group environment-history --group validation-loaders`，Java 18/18，其他 125/125。主工程 Release 交叉编译 460 警告、0 错误。日志 m4c.log、m4-desktop1.log、java-check.json。回退时一起还原双端输入及对应的 Core 消费点。本次没有更改配置键和账号存储格式。下一步为 M5 设备授权与会话提交。
 
 ### M5 账号与设备授权
@@ -196,14 +196,14 @@ pwsh -NoProfile -File scripts/Inspect-Phase1Assemblies.ps1
 
 - [依赖审查](../src/Core/PCLLF.Core/Source/Application/DependencyReview.cs) 复用 ModDependencyInspection 的只读路径。双端保留数字弹窗，进入 Core 时已有明确的决定与选中修复 ID。1 且可修复才执行，2 取消，3 明确继续，其余返回管理；缺少决定、选择失效与重复修复都不能静默继续。确认后复核 mods 根和选择，再执行并重查。
 - LegacyLaunchLifecycle 的登录页、进度、显示调度和日志窗口装配迁入 ModLaunch 桌面适配器。LegacyWatcher 发布活动状态，[共享监视器适配](../src/Shared/Desktop/Modules/Minecraft/ModWatcher.cs) 决定音乐和主窗行为，各端只保留不同控件绑定。会话区分启动阶段、真正就绪、普通或接力 JVM 的进程组及管道退出、最后一次业务回调。保留保存批处理时不启动游戏和原有 MMC 事务；不将访问令牌、客户端令牌写入进程诊断。
-- [无窗口入口](../PCLLF.Headless/GameCommands.cs) 通过 `init --workspace <空目录>` 建立开发工作区。普通实例使用同一实例 JSON、继承、LF 支持库、离线身份、Java、QuickPlay 和游戏进程代码。plan 只校验，launch 实际创建子进程并等退出。没有确认依赖时返回 4。受管 MMC 不会降为普通游戏启动；现有 MMC/GTNH 启动仍经桌面受管入口，当前独立 CLI 缺少其 Windows 进程组及授权装配，返回 5。
-- `python3 scripts/Test-LocalCi.py --suite quick --suite headless --group foundation --group validation-loaders --group mod-dependencies --group quick-play --group mmc-transactions --group mmc-runtime-environment --group mmc-java` 258/258。另执行 `python3 scripts/Test-HeadlessGame.py PCLLF.Headless/bin/local-ci/Release/net10.0/PCLLF.Headless.dll "$(/usr/libexec/java_home)"`。在临时目录编译并启动自有测试类，验证无授权、计划不执行、中文 QuickPlay 和空格、用户取消、Fabric 依赖缺失与明确放行、就绪、异常退出 23、客户端哈希损坏。无真实游戏或账号。Main 与 Native.Facade 交叉构建分别 460/0 及 0/0 警告/错误。日志 m6b.log、m6-jvm-final.log、m6-d3.log、m6-f3.log。回退以本次生命周期与前端适配提交整体为界，下一项 M7。
+- [无窗口入口](../src/Headless/GameCommands.cs) 通过 `init --workspace <空目录>` 建立开发工作区。普通实例使用同一实例 JSON、继承、LF 支持库、离线身份、Java、QuickPlay 和游戏进程代码。plan 只校验，launch 实际创建子进程并等退出。没有确认依赖时返回 4。受管 MMC 不会降为普通游戏启动；现有 MMC/GTNH 启动仍经桌面受管入口，当前独立 CLI 缺少其 Windows 进程组及授权装配，返回 5。
+- `python3 scripts/Test-LocalCi.py --suite quick --suite headless --group foundation --group validation-loaders --group mod-dependencies --group quick-play --group mmc-transactions --group mmc-runtime-environment --group mmc-java` 258/258。另执行 `python3 scripts/Test-HeadlessGame.py src/Headless/bin/local-ci/Release/net10.0/PCLLF.Headless.dll "$(/usr/libexec/java_home)"`。在临时目录编译并启动自有测试类，验证无授权、计划不执行、中文 QuickPlay 和空格、用户取消、Fabric 依赖缺失与明确放行、就绪、异常退出 23、客户端哈希损坏。无真实游戏或账号。Main 与 Native.Facade 交叉构建分别 460/0 及 0/0 警告/错误。日志 m6b.log、m6-jvm-final.log、m6-d3.log、m6-f3.log。回退以本次生命周期与前端适配提交整体为界，下一项 M7。
 
 ### M7 安装、下载与文件事务
 
 - [InstanceInstaller](../src/Core/PCLLF.Core/Source/Application/InstanceInstaller.cs) 在隔离工作区计划、校验并发布完整的普通版本包。计划记录路径、源摘要、目标身份和替换范围。下载先校验后原子发布；HTTP 仅限本机回环，其他源要求 HTTPS，CLI 禁用重定向。拒绝越界、链接、重复条目和半成品。先在版本目录外解压，经产品目录读取器和客户端摘要校验，再原子移动；同名替换需明确选择并保留旧实例，失败回滚不覆盖外部写入。
 - 双端的普通安装、整合包、新手引导、组件修改走同一占用表。原版安装计划、平台包、资源搜索、覆盖规则及 MMC 所有权事务仍由相应引擎负责。LegacyLoaderBase.OnWorkCompletion 按工作线程与 I/O 生命周期结算，UI 队列无人处理时也能安排收尾。业务提交及失败清理先于通知，任务进度到顶不代表实际完成。
-- `python3 scripts/Test-LocalCi.py --suite quick --suite headless --group foundation --group pack-update --group world-backups --group environment-history --group instance-clone --group validation-loaders` 267/267 通过。执行 `python3 scripts/Test-HeadlessInstall.py PCLLF.Headless/bin/local-ci/Release/net10.0/PCLLF.Headless.dll`，真实回环截断重试、错误校验、SIGINT 清理、替换和备份通过。JVM 样例改为先调用 install-plan 和 install 再启动，测试通过。补充 [InstallBoundaryTests](../tests/PCLLF.Migration.Tests/InstallBoundaryTests.cs) 的文件占用、写故障、重入、取消、旧目录替换与回滚，未对真实磁盘制造空间不足。交叉构建 Main、Native.Facade 均为 0 错误。日志 m7c.log、m7http2.log、m7jvm.log、m7-d2.log、m7-f2.log。
+- `python3 scripts/Test-LocalCi.py --suite quick --suite headless --group foundation --group pack-update --group world-backups --group environment-history --group instance-clone --group validation-loaders` 267/267 通过。执行 `python3 scripts/Test-HeadlessInstall.py src/Headless/bin/local-ci/Release/net10.0/PCLLF.Headless.dll`，真实回环截断重试、错误校验、SIGINT 清理、替换和备份通过。JVM 样例改为先调用 install-plan 和 install 再启动，测试通过。补充 [InstallBoundaryTests](../tests/PCLLF.Migration.Tests/InstallBoundaryTests.cs) 的文件占用、写故障、重入、取消、旧目录替换与回滚，未对真实磁盘制造空间不足。交叉构建 Main、Native.Facade 均为 0 错误。日志 m7c.log、m7http2.log、m7jvm.log、m7-d2.log、m7-f2.log。
 - 需要回退时同时还原 LegacyLoaderBase、各安装工厂和会话跟踪，保留工作区 install-backups。无窗口包入口接受含同名 JSON 和 JAR 的本地版本 ZIP，不用于绕过 MMC 或 CurseForge 校验。下一步 M8 平台边界。
 
 ### M8 平台能力
@@ -218,7 +218,7 @@ pwsh -NoProfile -File scripts/Inspect-Phase1Assemblies.ps1
 
 - 对照 `58ee3737`，五个原 SchematicKit 格式文件与实验项目内容逐字节一致。同一个 Sponge v3 样本先在两份原始源码分别解码，两份结果同为 1×1×1、一块 minecraft:stone，位置 (1,0,0)，详见 readers。五个文件迁到 [SchematicKit.Core](../src/Components/SchematicKit/Core/SchematicKit.Core.csproj)，沿用原许可及 fNbt 1.0.0。实验 SchematicReader 入口改用独立类型名，WPF 的 SchematicKit.dll 保留查看器并转发原公开类型，方块统计共用。回退时恢复原工程与全部转发关系。
 - 源自实验 AnvilRegionReader、ChunkDecoder、SaveAreaSurvey 的真实存档范围查询，补充维度、高度、边界和取消检查。未引入 Metal、Swift、渲染器或 macOS 二进制。WorldPreview.Tests 覆盖 Sponge、损坏文件、取消、四种压缩和负坐标区块、缺失与损坏区块。真实 Windows 查看器只交叉编译。SchematicKit 的原始源码未改许可，新增摘要及实验入口为 MPL-2.0。
-- [WorkspaceBackups](../src/Core/PCLLF.Core/Source/Application/WorkspaceBackups.cs) 用产品 WorldBackupEngine、原有历史点、恢复日志与撤销机制；[崩溃分析](../src/Core/PCLLF.Core/Source/Application/CrashReportService.cs) 通过实验 LegacyCrashAnalyzer.AnalyzeText 复用主线检测器，大小和行数受限，先清洗再分析，仅输出原因类别。执行 `python3 scripts/Test-HeadlessData.py PCLLF.Headless/bin/local-ci/Release/net10.0/PCLLF.Headless.dll` 通过，含存档恢复及撤销、坐标错误和凭据脱敏。
+- [WorkspaceBackups](../src/Core/PCLLF.Core/Source/Application/WorkspaceBackups.cs) 用产品 WorldBackupEngine、原有历史点、恢复日志与撤销机制；[崩溃分析](../src/Core/PCLLF.Core/Source/Application/CrashReportService.cs) 通过实验 LegacyCrashAnalyzer.AnalyzeText 复用主线检测器，大小和行数受限，先清洗再分析，仅输出原因类别。执行 `python3 scripts/Test-HeadlessData.py src/Headless/bin/local-ci/Release/net10.0/PCLLF.Headless.dll` 通过，含存档恢复及撤销、坐标错误和凭据脱敏。
 - Agent 基线 11/13。已引入实验分支的 Darwin 文件句柄检查、工作区提交与回归样例（MPL-2.0）。保留 Windows 命令测试，Unix 使用相同语义的 printf。 `dotnet run --project tests/PCLLF.Agent.Tests -c Release` 13/13 通过，未使用真实模型或用户文件。世界数据测试 `dotnet run --project tests/PCLLF.WorldPreview.Tests -c Release` 通过。
 - Linux 扩大回归首次 252/324。恢复成功后仍留旧目录，原因是原版不支持 Unix 文件校验删除。macOS 与 Linux 共用隔离、二次核对、排他回移和删除逻辑，Linux x64/arm64 要求 statx、openat2 及 renameat2，无能力时保留数据。第二轮 321/324。Linux 同一粗粒度时钟刻度内不能据 ctime 判断等长文件没被改写，现对刚写入的文件等到下个刻度或使用无可信时间戳的核验流程。第三轮包含存档撤销前目录清理断言，324/324，世界数据测试通过。Mac 同组 324/324。证据 linux/build2.log 至 build4.log、m9-check.log、m9-data2.log、m9-world1.log、m9-agent-2.log。下一步复核联机、主页内容和共享账号资源。
 
@@ -248,7 +248,7 @@ pwsh -NoProfile -File scripts/Inspect-Phase1Assemblies.ps1
 
 ### M10 入口与持续检查
 
-[CLI](../PCLLF.Headless/Commands.cs) 使用产品 DLL。读操作可选择目录，写操作使用显式、空目录初始化的开发工作区。命令、退出码、JDK 和暂存规则见[本地构建](BUILDING_MODERN.md)。`account --provider microsoft` 明确返回缺授权，协议测试使用受控 HTTP。普通游戏用自编 Java 主类、真实 JAR 和进程核验目录、参数、就绪、非零退出及清理。受管检查使用真实导入后端。Linux 和 macOS 不把受管计划通过记为执行成功。
+[CLI](../src/Headless/Commands.cs) 使用产品 DLL。读操作可选择目录，写操作使用显式、空目录初始化的开发工作区。命令、退出码、JDK 和暂存规则见[本地构建](BUILDING_MODERN.md)。`account --provider microsoft` 明确返回缺授权，协议测试使用受控 HTTP。普通游戏用自编 Java 主类、真实 JAR 和进程核验目录、参数、就绪、非零退出及清理。受管检查使用真实导入后端。Linux 和 macOS 不把受管计划通过记为执行成功。
 
 [架构检查](../scripts/Check-SharedArchitecture.py) 对照求值项目、引用与别名、传递依赖、PE、公开签名和 PDB 内容摘要，检查生产程序集及 CLI 中的实际绑定。在真实无 UI 的 CLI 子进程里验证账号、安装、扫描、启动取消和清理。负例包括隐藏在泛型内的 UI 类型、调度器、反向引用、包地址和过期符号文件。编译期间变更受检源码会使 PDB 核验失败，应在同一固定快照重跑。
 

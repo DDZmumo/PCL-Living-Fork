@@ -4,7 +4,7 @@
 
 ## PR 与本地测量的区别
 
-本次 PR 在 `3ee790ff` 上增加 [Headless 工程](../../PCLLF.Headless/PCLLF.Headless.csproj)，保留原有七个主体工程的编译规则。按 Git 树核对，[Core](../../src/Core/PCLLF.Core/PCLLF.Core.csproj) 的 `src/Core/PCLLF.Core/Source/**/*.cs` 通配范围由 422 个文件增加到 424 个。具体编译归属可按下方命令复查。
+本次 PR 在 `3ee790ff` 上增加 [Headless 工程](../../src/Headless/PCLLF.Headless.csproj)，保留原有七个主体工程的编译规则。按 Git 树核对，[Core](../../src/Core/PCLLF.Core/PCLLF.Core.csproj) 的 `src/Core/PCLLF.Core/Source/**/*.cs` 通配范围由 422 个文件增加到 424 个。具体编译归属可按下方命令复查。
 
 本页的 MSBuild、PE 和 PDB 统计来自已有 224 项变更的本地工作区及其 M2 增量。该工作区包含额外的源码拆分和链接调整。本次 PR 的两套 Main 仍分别编译[现代 ModLaunch.cs](../../src/Shared/Desktop/Main/Modules/Minecraft/ModLaunch.cs) 与[经典 ModLaunch.cs](https://github.com/DDZmumo/PCL-Living-Fork/blob/3ee790ff3d450f2a259200593214abf8a4e140b0/src/WPF/Classic/Main/Modules/Minecraft/ModLaunch.cs)。经典端通过 [Main 工程](../../src/WPF/Classic/Main/PCLLF.Classic.csproj)链接现代的 `MmcLaunch*.cs`、`JavaRuntimeChoices.cs` 和 `LaunchDependencyCheck.cs`。[经典 WPF.Core](../../src/WPF/Shared/ClassicCore/PCLLF.Classic.WPF.Core.csproj) 仍编译自己的资源页与依赖检查控制器。
 
@@ -102,6 +102,6 @@ dotnet msbuild src/WPF/Shared/ModernCore/PCLLF.WPF.Core.csproj -p:EnableUiEffect
 
 ## M2 本地增量
 
-与上面的 M1 快照相比，Core 的 Compile 和 Link 均由 435 增到 437。新增的 [InstanceCatalogReader](../../src/Core/PCLLF.Core/Source/Minecraft/InstanceCatalogReader.cs) 和 [InstanceCatalogService](../../src/Core/PCLLF.Core/Source/Application/InstanceCatalogService.cs) 只在该工程编译。[Headless](../../PCLLF.Headless/PCLLF.Headless.csproj) 是独立的 net10.0 控制台入口，仅直接引用 Core。两个 Main 不引用它，它也不在现代 Main 的 13 项递归工程图内。命令行入口单独检查 runtimeconfig、deps 和无桌面运行时执行结果，详见[进度](../PHASE1-PROGRESS.md)。
+与上面的 M1 快照相比，Core 的 Compile 和 Link 均由 435 增到 437。新增的 [InstanceCatalogReader](../../src/Core/PCLLF.Core/Source/Minecraft/InstanceCatalogReader.cs) 和 [InstanceCatalogService](../../src/Core/PCLLF.Core/Source/Application/InstanceCatalogService.cs) 只在该工程编译。[Headless](../../src/Headless/PCLLF.Headless.csproj) 是独立的 net10.0 控制台入口，仅直接引用 Core。两个 Main 不引用它，它也不在现代 Main 的 13 项递归工程图内。命令行入口单独检查 runtimeconfig、deps 和无桌面运行时执行结果，详见[进度](../PHASE1-PROGRESS.md)。
 
 普通 Release 和 local-ci Release 两次检查分别比对了 1,845 份非生成 C# 输入，未发现缺失或多余的源码。用户工作区继续修改后如需复核，应先使用目标构建方式生成同一批 DLL 与 PDB，再执行对应的检查命令。

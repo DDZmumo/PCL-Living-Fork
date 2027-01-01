@@ -76,8 +76,8 @@ python scripts/Test-LocalCi.py --suite shells
 `scan` 可以只读查询指定游戏根。安装、备份、还原和启动必须在 `init` 创建的独立开发工作区里进行。请勿把真实游戏目录用作验证工作区。Mac 和 Linux 可在终端运行下面的命令。CLI 使用 .NET 10，完整 JVM 样例还需要包含 `javac` 的 JDK。安装多套 JDK 时可以显式设置 `JAVA_HOME`。
 
 ```sh
-dotnet build PCLLF.Headless -c Release -warnaserror
-cli=PCLLF.Headless/bin/Release/net10.0/PCLLF.Headless.dll
+dotnet build src/Headless -c Release -warnaserror
+cli=src/Headless/bin/Release/net10.0/PCLLF.Headless.dll
 work=$(mktemp -d)
 work=$(cd "$work" && pwd -P)
 dotnet "$cli" --help

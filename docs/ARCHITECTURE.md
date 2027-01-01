@@ -35,7 +35,7 @@ flowchart TD
 | [现代](../src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj) / [经典](../src/WPF/Classic/Main/PCLLF.Classic.csproj) | `net10.0-windows` / `PCLLF.Modern.dll`、`PCLLF.Classic.dll` | 各自的窗口、导航、样式、首帧、动画和展示订阅 |
 | [Core](../src/Core/PCLLF.Core/PCLLF.Core.csproj) | `net10.0` / `PCLCS.dll` | 业务规则、引擎、事务、会话、跨界面数据与平台契约 |
 | [Windows 服务](../src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj) | `net10.0` / `PCLLF.Platform.Windows.dll` | 凭据、注册表、作业对象、系统信息、Java 发现、更新替换。无 WPF 依赖 |
-| [Headless](../PCLLF.Headless/PCLLF.Headless.csproj) | `net10.0` / `PCLLF.Headless.dll` | 只引用 Core 和两个预览数据项目。开发用命令与临时工作区见[构建说明](BUILDING_MODERN.md) |
+| [Headless](../src/Headless/PCLLF.Headless.csproj) | `net10.0` / `PCLLF.Headless.dll` | 只引用 Core 和两个预览数据项目。开发用命令与临时工作区见[构建说明](BUILDING_MODERN.md) |
 | [现代 WPF 适配](../src/WPF/Shared/ModernCore/PCLLF.WPF.Core.csproj) / [经典适配](../src/WPF/Shared/ClassicCore/PCLLF.Classic.WPF.Core.csproj) | `net10.0-windows` | 页面控制器、界面契约与图像显示 |
 | [现代 Presentation](../src/WPF/Modern/Presentation/PCLLF.Presentation.Modern.csproj) / [经典 Presentation](../src/WPF/Classic/Presentation/PCLLF.Classic.Presentation.csproj) | `net10.0-windows` | 控件、主题、动画和窗口表现层 |
 

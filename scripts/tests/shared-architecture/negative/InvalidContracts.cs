@@ -12,6 +12,7 @@ namespace PCLCS.Applications {
     public sealed class Proxy {
         public required Action<Action> Schedule { get; init; }
         public TaskScheduler GetScheduler() => TaskScheduler.FromCurrentSynchronizationContext();
+        public string FindPlatformSource() => "/_/src/Shared/Platform/Windows/WindowsShell.cs";
         public string FindView() => "pack://application:,,,/PCLLF.Classic;component/Views/Page.xaml";
     }
 }

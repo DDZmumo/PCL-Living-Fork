@@ -21,7 +21,7 @@ MAIN = "src/WPF/Host/PCLLF.WpfHost.csproj"
 MIGRATION = Path("tests/PCLLF.Migration.Tests/PCLLF.Migration.Tests.csproj")
 FRONTENDS = {"Modern": "src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj",
              "Classic": "src/WPF/Classic/Main/PCLLF.Classic.csproj"}
-HEADLESS = Path("PCLLF.Headless/PCLLF.Headless.csproj")
+HEADLESS = Path("src/Headless/PCLLF.Headless.csproj")
 FACADE = "tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj"
 BASELINE = "f4aa0fae62c3ee8af24c81e61844c8fdd13c8983"
 SHARED = "c774ae4c85fd94e0eaa171db21e78a65870df19b"
