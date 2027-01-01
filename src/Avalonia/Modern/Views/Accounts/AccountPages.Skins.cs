@@ -17,10 +17,11 @@ using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Modern.WorkspaceControls;
 using static PCLLF.Modern.LivingPage;
+using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class AccountPages : WorkspacePage
 {
     private PlayerWardrobe? wardrobe;
     private (string Owner, string? Skin, string? Cape)? skinPreview;
@@ -43,11 +44,11 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         Grid.SetRow(stage, 1);
         grid.Children.AddRange([side, header, stage]);
         escapeAction = gallery.Back;
-        Switch(new Scene(grid, side, header, stage, group, Route.Skins));
+        Pages.Layout.Switch(new Scene(grid, side, header, stage, group, Route.Skins));
         _ = Guard(gallery.OpenAsync);
     }
 
-    private sealed class SkinGallery(WorkspaceLayout host)
+    private sealed class SkinGallery(AccountPages host)
     {
         private const string ImportIcon = "M12,4 V15 M7,10 L12,15 L17,10 M5,19 H19";
         private const string FolderIcon = "M3,7 V18 A1,1 0 0 0 4,19 H20 A1,1 0 0 0 21,18 V9 A1,1 0 0 0 20,8 H12 L10,5 H4 A1,1 0 0 0 3,6 Z";

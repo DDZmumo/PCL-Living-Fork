@@ -109,7 +109,7 @@ internal sealed partial class InstancePages : WorkspacePage
                         return [Card(Caption(title, "请确认实例未被替换，且保留的文件完整、可读取。"),
                             Disclosure("查看检查结果", () => Hint(e.Message)), Nav("诊断与修复", Route.GameOptions))];
                     }
-                }, token, Card(Pages.Layout.LogBusy(history ? "正在核对还原点索引…" : "正在从本地保留的来源解析组件…")));
+                }, token, Card(Pages.Logs.LogBusy(history ? "正在核对还原点索引…" : "正在从本地保留的来源解析组件…")));
                 var version = string.Join(" · ", info.Loaders.Prepend("Minecraft " + info.Minecraft));
                 return [header, Card(Caption(version, history
                     ? "环境还原点不包含个人存档。还原前会再次核对备份文件。"
@@ -145,7 +145,7 @@ internal sealed partial class InstancePages : WorkspacePage
                 Card(Caption("受管实例", game.Problem ?? "按已发布的组件、Java 和游戏目录启动。执行整合包命令前会单独确认。"),
                     game.ManagedSelection == null ? Hint("尚未确认可用的运行环境。") : AsyncBtn("启动游戏", () => vm.StartAsync()),
                     editable ? Row(Nav("启动偏好", Route.GameJava), Nav("诊断与修复", Route.GameOptions)) : Nav("诊断与修复", Route.GameOptions))];
-        }, token, Card(Pages.Layout.LogBusy("正在检查实例管理记录…")));
+        }, token, Card(Pages.Logs.LogBusy("正在检查实例管理记录…")));
     }
 
     private static Grid ManagedFact(string key, string value)

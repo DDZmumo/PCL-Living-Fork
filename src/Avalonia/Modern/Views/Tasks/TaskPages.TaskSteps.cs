@@ -14,7 +14,7 @@ using static PCLLF.Modern.MultiplayerPages;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class TaskPages : WorkspacePage
 {
     private sealed class TaskSteps
     {

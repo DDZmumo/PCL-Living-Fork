@@ -11,11 +11,6 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class MainWindow
-{
-    internal static PCLCS.Platform.IJavaInstallerPlatform? JavaInstaller { get; set; }
-}
-
 internal sealed partial class JavaPages : WorkspacePage
 {
     internal Button JavaDownloadAction(JavaRuntimePackage package, CancellationToken token)

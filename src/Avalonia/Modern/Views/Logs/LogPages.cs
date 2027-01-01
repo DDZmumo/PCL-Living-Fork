@@ -15,9 +15,11 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class LogPages : WorkspacePage
 {
-    private bool exportingLogs;
+    internal LogPages(WorkspacePages pages) : base(pages) { }
+
+    internal bool IsExporting { get; private set; }
     private static readonly Color LogGreen = Color.FromRgb(63, 185, 80), LogRed = Color.FromRgb(240, 82, 79),
         LogAmber = Color.FromRgb(227, 163, 59), LogBlue = Color.FromRgb(76, 155, 240);
 
@@ -46,7 +48,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
             {
                 if (token.IsCancellationRequested) return;
                 stack.Children.Clear();
-                stack.Children.Add(Card(Pair(Note("无法读取日志信息。"), Btn("重试", Refresh))));
+                stack.Children.Add(Card(Pair(Note("无法读取日志信息。"), Btn("重试", Pages.Layout.Refresh))));
                 return;
             }
             if (token.IsCancellationRequested) return;
@@ -58,8 +60,8 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
                 Button export = null!;
                 export = AsyncBtn(caption, async () =>
                 {
-                    if (exportingLogs) return;
-                    exportingLogs = true;
+                    if (IsExporting) return;
+                    IsExporting = true;
                     try
                     {
                         var path = await SaveZip(caption, service.SuggestFileName(isGame));
@@ -79,7 +81,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
                         status.Content = bar;
                         InformationRise(bar, 0);
                     }
-                    finally { exportingLogs = false; export.Content = LauncherText.Get(caption); }
+                    finally { IsExporting = false; export.Content = LauncherText.Get(caption); }
                 });
                 export.Classes.Add("emphasis");
                 export.IsEnabled = enabled;

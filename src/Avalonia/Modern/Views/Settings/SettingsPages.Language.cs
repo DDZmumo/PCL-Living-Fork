@@ -8,8 +8,6 @@ namespace PCLLF.Modern;
 
 internal sealed partial class SettingsPages : WorkspacePage
 {
-    internal SettingsPages(WorkspacePages pages) : base(pages) { }
-
     private void LanguageSettings(TextBlock welcome, TextBlock instruction, TextBlock locale, Control sample)
     {
         var token = Token;

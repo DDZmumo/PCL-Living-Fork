@@ -18,6 +18,8 @@ namespace PCLLF.Modern;
 
 internal sealed partial class LaunchPages : WorkspacePage
 {
+    internal LaunchPages(WorkspacePages pages) : base(pages) { }
+
     internal bool AnimateSettings => Data.Motion && Data.VisualMode != 2;
 
     // Each settings card owns its header. Body motion is shared with the other workspaces.

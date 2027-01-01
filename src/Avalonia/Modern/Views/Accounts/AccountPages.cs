@@ -13,11 +13,14 @@ using PCLLF.Desktop.Platform;
 using static PCLLF.Modern.WorkspaceControls;
 using static PCLLF.Modern.InstancePages;
 using static PCLLF.Modern.LivingPage;
+using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class AccountPages : WorkspacePage
 {
+    internal AccountPages(WorkspacePages pages) : base(pages) { }
+
     private enum AccountKind { Microsoft, Offline, Site }
     private AccountKind accountKind;
     private readonly List<MicrosoftSession> signedAccounts = [];
@@ -41,9 +44,9 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
             Local == null ? model.Account == Session : model.EffectiveMethod == LoginMethod.Offline && model.Player == Local.Name;
     }
 
-    private void ShowAccountWorkspace(Group group)
+    internal void ShowAccountWorkspace(Group group)
     {
-        if (scene == null || !ShellNavigation.IsAccount(scene.Page))
+        if (Pages.Layout.VisiblePage is not { } previousPage || !ShellNavigation.IsAccount(previousPage))
         {
             focusedAccount = null;
             var initial = vm.PickingDefault ? vm.DefaultMethod : vm.PickingAccount?.Method ?? vm.EffectiveMethod;
@@ -62,7 +65,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         var grid = new Grid { ColumnDefinitions = new("280,24,*"), RowDefinitions = new("Auto,*") };
         columns = grid;
         sidebarWidth = 0;
-        UpdateWidth();
+        Pages.Layout.UpdateWidth();
         if (vm.Page == Route.Skins)
         {
             ShowSkinLibrary(grid, group);
@@ -95,7 +98,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         Grid.SetColumn(stage, 2);
         Grid.SetRow(stage, 1);
         grid.Children.AddRange([side, heading, stage]);
-        Switch(new Scene(grid, side, heading, stage, group, vm.Page));
+        Pages.Layout.Switch(new Scene(grid, side, heading, stage, group, vm.Page));
     }
 
     private Grid AccountHeading(string text)
@@ -260,7 +263,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
             if (!official) ToolTip.SetTip(identity, vm.NeedsDemoChoice ? "首次离线启动需正版验证或选择试玩" : "离线登录");
             middle = identity;
         }
-        if (Data.Motion && scene?.Page == Route.Accounts && displayedIdentity != (accountKind, name))
+        if (Data.Motion && Pages.Layout.VisiblePage == Route.Accounts && displayedIdentity != (accountKind, name))
         {
             var stage = new Pose(middle);
             stage.Apply(0, 12, .9);

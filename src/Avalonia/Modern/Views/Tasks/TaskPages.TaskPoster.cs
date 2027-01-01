@@ -13,7 +13,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class TaskPages : WorkspacePage
 {
     // Behind the scrolling task cards, with the lower strip left for the dev mark.
     private sealed class DownloadThreadPoster

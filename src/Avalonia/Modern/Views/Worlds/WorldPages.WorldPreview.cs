@@ -16,11 +16,6 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class MainWindow
-{
-    internal static Func<IAcceleratedVoxelRenderer>? CreateVoxelRenderer { get; set; }
-}
-
 internal sealed partial class WorldPages : WorkspacePage
 {
     private WorldViewer? worldPreview;

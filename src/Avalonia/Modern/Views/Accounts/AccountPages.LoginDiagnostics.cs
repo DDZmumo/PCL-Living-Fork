@@ -11,7 +11,7 @@ using static PCLLF.Modern.LivingPage;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class AccountPages : WorkspacePage
 {
     // Keep probes, timeouts, proxy detection and the interpretation of HTTP status
     // codes in the same UI-free implementation as the Windows login dialog.

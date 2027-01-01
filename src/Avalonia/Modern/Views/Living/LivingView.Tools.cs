@@ -6,8 +6,8 @@ using PCLLF.Agent.Core.Runtime;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.AccountPages;
 using static PCLLF.Modern.LivingPage;
-using static PCLLF.Modern.WorkspaceLayout;
 using static PCLLF.Modern.WorkspacePage;
 
 namespace PCLLF.Modern;

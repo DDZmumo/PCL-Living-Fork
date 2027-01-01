@@ -69,10 +69,10 @@ public sealed partial class MainWindow
             if (vm.Expanded) ReserveRail();
             rail.To(vm.Expanded ? 1 : 0, immediate);
         }
-        vm.PropertyChanged += (_, e) =>
+        ObserveProperties(vm, (_, e) =>
         {
             if (e.PropertyName == nameof(vm.Expanded)) Toggle(!vm.Data.Motion);
-        };
+        });
         Opened += (_, _) => Toggle(true);
         PropertyChanged += (_, e) =>
         {

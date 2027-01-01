@@ -17,6 +17,8 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     internal WorkspaceLayout(WorkspacePages pages) : base(pages) { }
 
+    internal bool RestartBlocked => Pages.Worlds.InWorldPreview || Pages.Living.Busy;
+
     public bool FindVersion()
     {
         if (findVersion == null || cancelSelection != null) return false;
@@ -67,7 +69,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
 
     public void Refresh() => _ = Guard(async () =>
     {
-        if (vm.Page == Route.Logs && exportingLogs) return;
+        if (vm.Page == Route.Logs && Pages.Logs.IsExporting) return;
         if (vm.Page == Route.Help) Pages.Help.RefreshCatalog();
         Pages.Downloads.Invalidate(vm.Page);
         if (vm.Page is Route.Instances or Route.Home) await vm.RefreshAsync();
@@ -105,7 +107,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         }
         if (vm.IsHome) { Switch(null); return; }
         var group = vm.CurrentGroup;
-        if (ShellNavigation.IsAccount(vm.Page)) { ShowAccountWorkspace(group); return; }
+        if (ShellNavigation.IsAccount(vm.Page)) { Pages.Accounts.ShowAccountWorkspace(group); return; }
         var current = vm.Page switch { Route.Detail => vm.DetailOrigin, Route.JavaDownload => Route.Java, _ => vm.Page };
         var heading = vm.Page switch {
             Route.Help when Pages.Help.InHelpDetail => Pages.Help.DetailTitle,
@@ -125,7 +127,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
             Pages.Instances.ManagedTabs(tabs);
         else if (current == Route.Tasks)
         {
-            TaskSidebar(tabs);
+            Pages.Tasks.TaskSidebar(tabs);
         }
         else
         {
@@ -242,12 +244,22 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
                 case Route.Mod or Route.Modpack or Route.Map or Route.ResourcePack or Route.Shader or Route.Datapack: Pages.Downloads.SearchPage(); break;
                 case Route.Favorites: Pages.Downloads.FavoritesPage(); break;
                 case Route.Detail: Pages.Downloads.DetailPage(scrollTo); break;
-                case Route.Tasks: TasksPage(); break;
+                case Route.Tasks: Pages.Tasks.TasksPage(); break;
                 case Route.JavaDownload: Add(Pages.Java.JavaDownloadSettings(vm.Selected?.Java ?? 17)); break;
                 case Route.Link or Route.Join or Route.Component: Pages.Multiplayer.RoomPage(); break;
                 case >= Route.Overview and <= Route.Clone: Pages.Instances.InstancePage(); break;
                 case >= Route.Launch and <= Route.Updates: Pages.Settings.SettingsPage(); break;
-                case >= Route.Agent and <= Route.About: Pages.Settings.MorePage(); break;
+                case Route.Agent: Pages.Living.AgentSettings(); break;
+                case Route.Tools: Pages.Tools.ToolboxPage(); break;
+                case Route.Worlds: Pages.Worlds.SeedExplorerPage(); break;
+                case Route.Schematics:
+                    if (vm.Selected is { } game) Pages.Instances.FilesPage(game);
+                    else Add(Nav("选择游戏实例", Route.Instances));
+                    break;
+                case Route.Help: Pages.Help.Show(); break;
+                case Route.Logs: Pages.Logs.LogsPage(); break;
+                case Route.Links: Pages.Links.Show(); break;
+                case Route.About: Pages.About.Show(); break;
             }
         }
         catch (Exception e) { Add(Card(Hint(e.GetBaseException().Message))); }

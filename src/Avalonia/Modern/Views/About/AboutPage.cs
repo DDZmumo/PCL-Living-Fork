@@ -10,8 +10,8 @@ using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
 using static PCLLF.Modern.LinksPage;
+using static PCLLF.Modern.LogPages;
 using static PCLLF.Modern.SettingsPages;
-using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
@@ -265,7 +265,7 @@ internal sealed partial class AboutPage : WorkspacePage
         {
             using var archive = new MemoryStream();
             InformationCatalog.SaveSource(archive);
-            var path = await Pages.Layout.SaveZip("保存组件对应源码", TransformerSourceArchive.FileName);
+            var path = await Pages.Logs.SaveZip("保存组件对应源码", TransformerSourceArchive.FileName);
             if (path == null) return;
             await File.WriteAllBytesAsync(path, archive.ToArray());
             vm.Notify("已保存 Transformer Discovery Service 对应源码。");

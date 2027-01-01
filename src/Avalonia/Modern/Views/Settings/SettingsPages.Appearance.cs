@@ -52,7 +52,7 @@ internal sealed partial class SettingsPages : WorkspacePage
                 Setting("页面切换动画", "控制页面、列表与面板的过渡。", motion)),
             WallpaperSettings());
         Add(SidebarColorSettings());
-        Add(Pages.Media.MusicSettings(), Pages.Layout.CustomHomeSettings(), VisibilitySettings());
+        Add(Pages.Media.MusicSettings(), Pages.Home.CustomHomeSettings(), VisibilitySettings());
     }
 
     private int? refocusProfile;
@@ -272,7 +272,7 @@ internal sealed partial class SettingsPages : WorkspacePage
         Data.SidebarStrength = defaults.SidebarStrength;
         Data.ResetMusicSettings();
         Data.Home = new();
-        Pages.Layout.RefreshCustomHome();
+        Pages.Home.RefreshCustomHome();
         if (vm.Dark) vm.ThemeCommand.Execute(null);
         Wallpaper.Scene(vm)?.Refresh();
     }

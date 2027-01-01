@@ -12,7 +12,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class HomePages : WorkspacePage
 {
     // Match LauncherMarkupNotice's legacy precedence. Only the text and tone
     // reach the callout, never resource names, settings keys or handlers.

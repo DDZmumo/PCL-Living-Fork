@@ -9,8 +9,9 @@ using PCLLF.Desktop.Backend;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class AccountPages : WorkspacePage
 {
+    // Both account surfaces share the same identity keys and decoding limits.
     internal (string? Key, string Uuid) ActiveIdentity()
     {
         if (vm.External is { } site) return (ExternalKey(site.Server, site.Id), site.Id.Replace("-", ""));

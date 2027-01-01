@@ -90,4 +90,14 @@ for view in modern.rglob("*.axaml"):
     for uri in re.findall(r'avares://PCLLF[.]Avalonia[.]Modern/([^"\s]+)', view.read_text(encoding="utf-8-sig")):
         if not uri.endswith(".axaml") and uri not in linked:
             raise ValueError(f"Missing linked Avalonia asset in {view}: {uri}")
+# Pages own their data. Keep the mount point out of page declarations and constructors.
+for area in ("Shell", "Views", "ViewModels"):
+    for source in (modern / area).rglob("*.cs"):
+        text = source.read_text(encoding="utf-8-sig")
+        if re.search(r"\bpartial\s+class\s+WorkspaceHost\b", text):
+            raise ValueError(f"WorkspaceHost may not be extended by partials: {source}")
+        if area == "Views" and re.search(r"\bWorkspaceHost\??\s+\w+", text):
+            raise ValueError(f"Use the page context instead of retaining the shell: {source}")
+        if re.search(r"\bprivate\s+(?:sealed\s+)?partial\s+class\s+(?:LivingView|ModPage|WorldViewer)\b", text):
+            raise ValueError(f"Page declared as a nested private type: {source}")
 print(f"PASS Avalonia layout: {len(nodes)} projects, {sum(map(len, graph.values()))} direct references.")

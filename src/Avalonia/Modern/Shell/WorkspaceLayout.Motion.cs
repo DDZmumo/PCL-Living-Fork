@@ -24,6 +24,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
     }
 
     private Scene? scene;
+    internal Route? VisiblePage => scene?.Page;
     private Scene? retiring;
     private Motion? changePage, changeTitle;
     private int navigation;
@@ -31,7 +32,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
     private readonly Dictionary<Group, Vector> scroll = [];
 
     // Both pages remain mounted during the transition. Only the incoming page accepts input.
-    private void Switch(Scene? next)
+    internal void Switch(Scene? next)
     {
         int turn = ++navigation;
         // A superseded frame must not write into, or keep scheduling, an old page.

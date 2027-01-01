@@ -12,7 +12,7 @@ using static PCLLF.Modern.HelpPage;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class HomePages : WorkspacePage
 {
     private Control HomeElement(HomeItem item, bool preview)
     {

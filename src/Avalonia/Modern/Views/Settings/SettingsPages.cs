@@ -10,6 +10,8 @@ namespace PCLLF.Modern;
 
 internal sealed partial class SettingsPages : WorkspacePage
 {
+    internal SettingsPages(WorkspacePages pages) : base(pages) { }
+
     internal const string Repository = "https://github.com/DDZmumo/PCL-Living-Fork";
 
     private ComboBox LauncherVisibilityChoice()
@@ -237,24 +239,6 @@ internal sealed partial class SettingsPages : WorkspacePage
             case Route.Updates:
                 Pages.Downloads.LauncherUpdatesPage();
                 break;
-        }
-    }
-
-    internal void MorePage()
-    {
-        switch (vm.Page)
-        {
-            case Route.Agent: Pages.Living.AgentSettings(); break;
-            case Route.Tools: Pages.Layout.ToolboxPage(); break;
-            case Route.Worlds: Pages.Worlds.SeedExplorerPage(); break;
-            case Route.Schematics:
-                if (vm.Selected is { } game) Pages.Instances.FilesPage(game);
-                else Add(Nav("选择游戏实例", Route.Instances));
-                break;
-            case Route.Help: Pages.Help.Show(); break;
-            case Route.Logs: Pages.Layout.LogsPage(); break;
-            case Route.Links: Pages.Links.Show(); break;
-            case Route.About: Pages.About.Show(); break;
         }
     }
 }

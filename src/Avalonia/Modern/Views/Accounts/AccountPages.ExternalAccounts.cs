@@ -9,7 +9,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class AccountPages : WorkspacePage
 {
     private readonly Dictionary<string, ExternalAccount> siteSessions = new(StringComparer.Ordinal);
     private string? displayedSite, siteForm;

@@ -9,8 +9,10 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class HomePages : WorkspacePage
 {
+    internal HomePages(WorkspacePages pages) : base(pages) { }
+
     private ContentControl? customHome;
     private CancellationTokenSource? homeLoad;
 
@@ -19,6 +21,13 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         customHome = outlet;
         outlet.ClipToBounds = true;
         _ = LoadHomeAsync(model);
+    }
+
+    internal void UnbindHome()
+    {
+        homeLoad?.Cancel();
+        homeLoad = null;
+        customHome = null;
     }
 
     internal void RefreshCustomHome() => _ = LoadHomeAsync(vm);
@@ -40,11 +49,11 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         try
         {
             var page = await Task.Run(() => CustomHomeDocument.Load(selected, request.Token), request.Token);
-            if (Current() && page != null) customHome.Content = HomeView(page, false);
+            if (Current() && page != null && customHome != null) customHome.Content = HomeView(page, false);
         }
         catch (Exception error)
         {
-            if (Current()) customHome.Content = Card(Caption("加载主页失败", error.Message),
+            if (Current() && customHome != null) customHome.Content = Card(Caption("加载主页失败", error.Message),
                 Row(Btn("重试", RefreshCustomHome), Nav("个性化", Route.Appearance)));
         }
         finally { if (homeLoad == request) homeLoad = null; }

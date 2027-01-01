@@ -12,7 +12,7 @@ using PCLLF.Desktop.Backend;
 using SkiaSharp;
 using static PCLLF.Modern.WorkspaceControls;
 using static PCLLF.Modern.AboutPage;
-using static PCLLF.Modern.WorkspaceLayout;
+using static PCLLF.Modern.HomePages;
 
 namespace PCLLF.Modern;
 

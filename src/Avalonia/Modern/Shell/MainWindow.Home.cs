@@ -68,11 +68,11 @@ public sealed partial class MainWindow
             HomeRight.Margin = new Thickness(left, 61, right, 25);
         }
         Stage.SizeChanged += (_, _) => ArrangeHome();
-        vm.PropertyChanged += (_, e) =>
+        ObserveProperties(vm, (_, e) =>
         {
             if (e.PropertyName == nameof(vm.Launching)) ArrangeHome();
-        };
-        vm.PageUpdated += () => RefreshRail(false);
+        });
+        ObservePage(vm, () => RefreshRail(false));
         Rail.SizeChanged += (_, e) =>
         {
             if (e.PreviousSize.Height != e.NewSize.Height) RefreshRail(true);
@@ -123,7 +123,7 @@ public sealed partial class MainWindow
             double enter = 1 - Math.Pow(1 - Motion.Unit((p - .45) / .55), 3);
             account.Apply(enter, 14 * (1 - enter), .88 + .12 * enter);
         });
-        vm.PropertyChanging += (_, e) =>
+        void BeforeIdentityChange(object? sender, System.ComponentModel.PropertyChangingEventArgs e)
         {
             if (e.PropertyName is not (nameof(vm.Player) or nameof(vm.Account)) ||
                 !IsVisible || !vm.Data.Motion || previous != null || vm.Scanning ||
@@ -140,7 +140,9 @@ public sealed partial class MainWindow
             }
             catch (Exception error) when (error is InvalidOperationException or NotSupportedException or ArgumentException)
             { ReleasePrevious(); }
-        };
+        }
+        vm.PropertyChanging += BeforeIdentityChange;
+        detachModel += () => vm.PropertyChanging -= BeforeIdentityChange;
         var backdrop = new Motion(this, 0, .3, 1, p =>
         {
             HomeIdentityBackdrop.IsVisible = p > .001 && HomeIdentityImage.Background != null;
@@ -165,7 +167,7 @@ public sealed partial class MainWindow
             Bitmap? next = null;
             if (nextPath != null)
             {
-                try { next = await Task.Run(() => WorkspaceLayout.LoadCardPicture(nextPath)); }
+                try { next = await Task.Run(() => AccountPages.LoadCardPicture(nextPath)); }
                 catch (Exception e) when (e is not OutOfMemoryException)
                 {
                     if (request == revision && !vm.Lifetime.IsCancellationRequested)
@@ -186,7 +188,7 @@ public sealed partial class MainWindow
         }
         void RefreshIdentity()
         {
-            var (nextKey, id) = Host.Pages.Layout.ActiveIdentity();
+            var (nextKey, id) = Host.Pages.Accounts.ActiveIdentity();
             AccountUuidText.Text = id.Length > 8 ? id[..4] + "...." + id[^4..] : id;
             string description = vm.Player + "，" + vm.AccountMethod;
             AutomationProperties.SetName(AccountSwitch, LauncherText.Get("当前账户：") + description);
@@ -208,9 +210,9 @@ public sealed partial class MainWindow
         {
             if (!vm.Expanded || key == null || vm.Launching) return;
             e.Handled = true;
-            Host.Pages.Layout.ChooseCardPicture(key);
+            Host.Pages.Accounts.ChooseCardPicture(key);
         };
-        vm.PropertyChanged += (_, e) =>
+        ObserveProperties(vm, (_, e) =>
         {
             if (e.PropertyName is nameof(vm.AccountMethodLocked) or nameof(vm.Player) or nameof(vm.Launching))
                 RefreshIdentity();
@@ -220,8 +222,8 @@ public sealed partial class MainWindow
                 HomeBadgeFrame.CornerRadius = HomeIdentity.CornerRadius = new CornerRadius(vm.Launching ? 16 : 12);
                 ShowPicture();
             }
-        };
-        vm.PageUpdated += RefreshIdentity;
+        });
+        ObservePage(vm, RefreshIdentity);
         Opened += (_, _) => { shuffle.To(1, true); ShowPicture(); };
         Closed += (_, _) => { ++revision; ReleasePrevious(); picture?.Dispose(); };
         RefreshIdentity();
@@ -264,10 +266,8 @@ public sealed partial class MainWindow
         }
         RecentWorldButton.PointerEntered += (_, _) => Hover(true);
         RecentWorldButton.PointerExited += (_, _) => Hover(false);
-        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.RecentIcon)) LoadIcon(); };
+        ObserveProperties(vm, (_, e) => { if (e.PropertyName == nameof(vm.RecentIcon)) LoadIcon(); });
         Closed += (_, _) => icon?.Dispose();
         LoadIcon();
     }
 }
-
-// Resolve through the deck's own identity and decoder so both account surfaces use identical keys and limits.

@@ -6,11 +6,6 @@ using PCLLF.Desktop.Backend;
 
 namespace PCLLF.Modern;
 
-public partial class Workbench
-{
-    internal Func<Instance, MmcCommandReview, CancellationToken, Task<bool>>? ReviewManagedLaunch { get; set; }
-}
-
 public sealed partial class MainWindow
 {
     private async Task<bool> ReviewManagedLaunch(Instance game, MmcCommandReview review, CancellationToken token)

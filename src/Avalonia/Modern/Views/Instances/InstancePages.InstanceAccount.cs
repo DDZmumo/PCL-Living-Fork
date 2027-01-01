@@ -14,8 +14,8 @@ using Avalonia.Styling;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.AccountPages;
 using static PCLLF.Modern.LivingPage;
-using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
@@ -66,7 +66,7 @@ internal sealed partial class InstancePages : WorkspacePage
                 Data.Profiles.FirstOrDefault(p => p.Name == (draft == LoginMethod.Follow ? Data.ProfileName : options.Profile)) ??
                 Data.Profiles.FirstOrDefault(p => p.Name == Data.ProfileName) ?? Data.Profiles[0] : null;
             var ms = effective == LoginMethod.Microsoft ?
-                draft == LoginMethod.Follow ? vm.DefaultMicrosoft : vm.Account ?? Pages.Layout.LastSignedAccount : null;
+                draft == LoginMethod.Follow ? vm.DefaultMicrosoft : vm.Account ?? Pages.Accounts.LastSignedAccount : null;
             var external = draft == LoginMethod.Follow ? vm.DefaultExternal : vm.External;
             name.Text = local?.Name ?? ms?.Name ?? (effective == LoginMethod.External ? external?.Name : null) ?? LauncherText.Get("未登录");
             var select = LauncherText.Get(effective == LoginMethod.Microsoft ? "选择账号" : "选择角色");

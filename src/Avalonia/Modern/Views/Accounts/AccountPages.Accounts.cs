@@ -3,7 +3,7 @@ using PCLLF.Desktop.Backend;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class AccountPages : WorkspacePage
 {
     private async Task SignIn()
     {

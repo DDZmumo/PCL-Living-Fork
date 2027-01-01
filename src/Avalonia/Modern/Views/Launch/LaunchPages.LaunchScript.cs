@@ -6,8 +6,6 @@ namespace PCLLF.Modern;
 
 internal sealed partial class LaunchPages : WorkspacePage
 {
-    internal LaunchPages(WorkspacePages pages) : base(pages) { }
-
     internal async Task ExportLaunchScriptAsync(Instance game)
     {
         var page = Token;

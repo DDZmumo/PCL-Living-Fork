@@ -387,7 +387,7 @@ internal sealed partial class ExportPages : WorkspacePage
             start.IsEnabled = true;
             Cascade([contents, settings]);
             return [contents, settings];
-        }, token, ExportStep(2, "导出内容列表", Pages.Layout.LogBusy("正在检查可导出的游戏文件…")));
+        }, token, ExportStep(2, "导出内容列表", Pages.Logs.LogBusy("正在检查可导出的游戏文件…")));
     }
 
     internal async Task<string?> SaveExportAs(string name, string extension, string title)

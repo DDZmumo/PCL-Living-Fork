@@ -186,7 +186,7 @@ internal sealed partial class InstancePages : WorkspacePage
         {
             status.Children.Clear();
             status.Children.Add(new GlassPanel { CornerRadius = new(14), Padding = new Thickness(18, 14),
-                Child = host.Pages.Layout.LogBusy("正在读取还原点…") });
+                Child = host.Pages.Logs.LogBusy("正在读取还原点…") });
             status.IsVisible = true;
             create.IsEnabled = selectAll.IsEnabled = false;
             try

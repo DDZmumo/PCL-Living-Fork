@@ -11,8 +11,10 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class ToolPages : WorkspacePage
 {
+    internal ToolPages(WorkspacePages pages) : base(pages) { }
+
     internal Task MoveToTrash(string path, CancellationToken token) => vm.Services.Files.MoveToTrash(path, token);
 
     internal async Task CleanLogs()

@@ -42,13 +42,13 @@ public sealed partial class MainWindow : Window
     {
         Wallpaper.Attach(this, vm);
         DataContext = vm;
-        Host.Pages.Layout.BindCustomHome(HomeContent, vm);
+        Host.Pages.Home.BindCustomHome(HomeContent, vm);
         Host.Pages.Media.AttachFloatingTools(FloatingTools, vm);
         Host.Pages.Media.AttachMedia(this, vm);
         PrimaryIcon.Child = Host.Pages.Instances.InstanceIcon(vm.Selected, 64);
         void MotionPolicy() => Classes.Set("reducedMotion", !vm.Data.Motion || vm.Data.VisualMode == 2);
         MotionPolicy();
-        vm.PageUpdated += MotionPolicy;
+        ObservePage(vm, MotionPolicy);
         ConfigureMotion(vm);
         ConfigureWindowSize(vm);
         ConfigureDesktopGlass();
@@ -65,6 +65,7 @@ public sealed partial class MainWindow : Window
             return (pixels.Width, pixels.Height);
         };
         vm.VisibilityRequested += ApplyGameVisibility;
+        detachModel += () => vm.VisibilityRequested -= ApplyGameVisibility;
         var held = new HashSet<Key>();
         Deactivated += (_, _) => held.Clear();
         Activated += (_, _) => {
@@ -107,7 +108,7 @@ public sealed partial class MainWindow : Window
                 case Key.Escape when vm.IsHome && vm.OptionsOpen: vm.OptionsOpen = false; break;
                 case Key.Escape: NavigateBack(vm, true); break;
                 case Key.F5:
-                    if (vm.IsHome && !vm.Living) Host.Pages.Layout.RefreshCustomHome();
+                    if (vm.IsHome && !vm.Living) Host.Pages.Home.RefreshCustomHome();
                     Host.Refresh();
                     break;
                 case Key.F11 when vm.Page == Route.Instances: Host.ToggleHidden(); break;
@@ -352,13 +353,15 @@ public sealed partial class MainWindow : Window
         });
         var notices = new GlassToastHost(ToastPanel, Stage, vm);
         Closed += (_, _) => notices.Dispose();
-        vm.PropertyChanged += (_, e) =>
+        var lastInstance = vm.Selected;
+        ObserveProperties(vm, (_, e) =>
         {
             bool snap = !vm.Data.Motion;
             switch (e.PropertyName)
             {
                 case nameof(vm.Selected):
-                    Host.Pages.Living.StopLiving();
+                    if (!ReferenceEquals(lastInstance, vm.Selected)) Host.Pages.Living.StopLiving();
+                    lastInstance = vm.Selected;
                     PrimaryIcon.Child = Host.Pages.Instances.InstanceIcon(vm.Selected, 64);
                     break;
                 case nameof(vm.IsHome):
@@ -385,7 +388,7 @@ public sealed partial class MainWindow : Window
                 case nameof(vm.OptionsOpen): options.To(vm.OptionsOpen && !vm.Running ? 1 : 0, snap); break;
                 case nameof(vm.ToastVisible) when !vm.ToastVisible: notices.Clear(); break;
             }
-        };
+        });
         // Hide() while launching can interrupt any of the current frame callbacks.
         Opened += (_, _) =>
         {
@@ -404,6 +407,8 @@ public sealed partial class MainWindow : Window
         dismissDialog?.Invoke();
         closing = false;
         ++closeAttempt;
+        detachModel?.Invoke();
+        detachModel = null;
         Host.ReleasePage();
         base.OnClosed(e);
         diagonalLeft.Dispose();

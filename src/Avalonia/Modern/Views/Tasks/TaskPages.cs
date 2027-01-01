@@ -15,8 +15,10 @@ using static PCLLF.Modern.MultiplayerPages;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class TaskPages : WorkspacePage
 {
+    internal TaskPages(WorkspacePages pages) : base(pages) { }
+
     private sealed class TaskMeter
     {
         internal readonly Grid Bar = new() { Height = 4, ClipToBounds = true };
@@ -47,7 +49,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         }
     }
 
-    private void TaskSidebar(StackPanel tabs)
+    internal void TaskSidebar(StackPanel tabs)
     {
         var model = vm;
         var jobs = model.JobQueue;
@@ -151,7 +153,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         Token.Register(() => model.JobProgressChanged -= RefreshTotals);
     }
 
-    private void TasksPage()
+    internal void TasksPage()
     {
         var model = vm;
         var jobs = model.JobQueue;

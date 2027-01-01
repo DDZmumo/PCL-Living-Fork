@@ -15,7 +15,7 @@ using static PCLLF.Modern.LivingPage;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class AccountPages : WorkspacePage
 {
     private (AccountKind Kind, string? Server)? displayedDeck;
     private sealed class AccountFace
@@ -106,7 +106,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         Grid.SetColumn(lane, 1);
         double position = selected;
         var deckKey = (accountKind, site?.Server);
-        bool animate = Data.Motion && scene?.Page != Route.Skins && (scene?.Page != Route.Accounts || displayedDeck != deckKey);
+        bool animate = Data.Motion && Pages.Layout.VisiblePage != Route.Skins && (Pages.Layout.VisiblePage != Route.Accounts || displayedDeck != deckKey);
         displayedDeck = deckKey;
         var lifetime = Token;
         var presence = Enumerable.Repeat(1d, cards.Length).ToArray();

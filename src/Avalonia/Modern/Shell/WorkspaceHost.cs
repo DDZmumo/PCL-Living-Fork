@@ -24,9 +24,7 @@ public sealed class WorkspaceHost : UserControl
             if (DataContext is not Workbench model) return;
             var current = pages = new WorkspacePages(model);
             Content = current.Surface.Deck;
-            model.PageUpdated += current.Layout.RenderPage;
-            current.Living.RestoreLocalAgent();
-            current.Layout.RenderPage();
+            current.Mount();
         };
     }
 
@@ -34,11 +32,7 @@ public sealed class WorkspaceHost : UserControl
     {
         if (pages is not { } current) return;
         pages = null;
-        current.Context.Model.PageUpdated -= current.Layout.RenderPage;
-        current.Worlds.ResetWorldPreview();
-        current.Living.StopLiving();
-        current.Media.Dispose();
-        current.Context.Dispose();
+        current.Dispose();
         Content = null;
     }
 

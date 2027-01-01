@@ -20,9 +20,17 @@
 | Launch、Sync、BackupSettings、DownloadSettings | SettingsPage | 启动偏好、同步、备份与带宽 | 保存偏好，取消页面检查 | Settings |
 | Java、JavaDownload | JavaPage、JavaDownloadSettings | 搜索、检测、下载与返回位置 | 离开 Java 及任务流程后丢弃返回位置 | JavaParity、JavaDiscoveryTests |
 | Appearance、System、Language、Experiments、Updates | SettingsPage | 主题、壁纸、音乐、导入与更新检查 | 页面订阅随令牌结束，窗口播放器随窗口关闭 | WpfSettings、MediaTests |
-| Agent、Tools | MorePage | 服务商配置、工具任务 | 取消页面回调，保留已确认任务 | AgentHelpParity |
-| Help | HelpPage | 目录、搜索词、展开项和详情栈 | 返回先退详情，再清查询，切离时清详情栈 | ModernPages、AgentHelpParity |
+| Agent、Tools | LivingPage.AgentSettings、ToolPages.ToolboxPage | 服务商配置、工具任务 | 取消页面回调，保留已确认任务 | AgentHelpParity |
+| Help | HelpPage.Show | 目录、搜索词、展开项和详情栈 | 返回先退详情，再清查询，切离时清详情栈 | ModernPages、AgentHelpParity |
 | Logs | LogsPage | 日志选择、读取和导出 | 离页停止呈现，导出期间禁止重复刷新 | GameLogWindowChecks |
-| Links、About | LinksPage、AboutPage | 内置图标、说明、通知和外链 | 结束文档，释放图像引用 | WorkspaceLayout |
+| Links、About | LinksPage.Show、AboutPage.Show | 内置图标、说明、通知和外链 | 结束文档，释放图像引用 | WorkspaceLayout |
 
-无窗口的 `ShellTests` 覆盖导航历史、连续切换、窗口取消和实例隔离。Windows 可执行测试覆盖真实控件和交互。
+## 代码归属
+
+- `Shell/WorkspaceHost.cs` 挂载与移除工作台。每次绑定只创建一组 `WorkspacePages`，释放时先移除模型事件，取消文档令牌，随后关闭预览、对话、主页读取和播放器。
+- `Shell/WorkspaceLayout.cs` 处理标题、侧栏、滚动、返回和路由分派。`WorkspaceLayout.Motion.cs` 在动画期间暂存退出场景，只有当前场景能响应输入。`PageSurface` 保存当前文档的控件引用。
+- `Shell/PageContext.cs` 提供导航、提示、工作台模型和当前文档令牌。页面通过 `Views/Common/WorkspacePage.cs` 使用这些能力。无状态控件构造器放在 `Controls/WorkspaceControls.cs`，页面之间只通过具名方法和只读状态交互。
+- `ViewModels/Workbench.Navigation.cs` 持有导航和选择。实例扫描、Java、启动及账号逻辑分别由同目录的 Instances、Java、Launch、Identity 分部维护。窗口级服务、交互和订阅仍在 `Shell/MainWindow.*`。
+- `Views/Living/LivingView.*` 与 `Views/Mods/ModPage.*` 各自维护交互与选择。`WorldViewer` 的地图、投影动画、材料面板分布在 Worlds 和 Schematics，关闭时等待在途绘制结束，再释放预览会话。
+
+运行 `python3 scripts/Check-AvaloniaLayout.py` 可检查项目关系、主题、字体和页面边界。无窗口的 `ShellTests` 覆盖导航历史、连续切换、窗口取消和实例隔离。Windows 可执行测试覆盖真实控件和交互。

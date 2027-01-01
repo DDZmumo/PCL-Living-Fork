@@ -38,7 +38,7 @@ internal sealed partial class InstancePages : WorkspacePage
         await vm.Job("删除实例", (_, token) =>
         {
             MmcInstanceCapabilities.RequireLegacy(path, "删除实例");
-            return Pages.Layout.MoveToTrash(Child(game.Root, "versions/" + Leaf(game.Id)), token);
+            return Pages.Tools.MoveToTrash(Child(game.Root, "versions/" + Leaf(game.Id)), token);
         },
             async () =>
             {
