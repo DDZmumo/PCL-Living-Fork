@@ -7,6 +7,43 @@ namespace PCLLF.Modern.Tests;
 public sealed class GameLogBufferTests
 {
     [Fact]
+    public async Task DiskBatchesRetainBothPipesAndFlushSparseAndFinalLines()
+    {
+        var root = Directory.CreateTempSubdirectory("lf-test-log-");
+        try
+        {
+            string path = Path.Combine(root.FullName, "latest.log");
+            var logs = new DesktopLogs(root.FullName);
+            using (var output = new DesktopGameOutput(new GameLogBuffer(), null, "hidden-token") { Writer = logs.GameOutput() })
+            {
+                Assert.NotNull(output.Writer);
+                output.Receive(false, "第一条 🌍 hidden-token\n");
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                while (new FileInfo(path).Length == 0) await Task.Delay(25, deadline.Token);
+                // Read the tail while the game still owns the writer.
+                using var read = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var text = new StreamReader(read);
+                Assert.Equal("第一条 🌍 [已隐藏]", await text.ReadLineAsync(deadline.Token));
+                void Write(bool error)
+                {
+                    for (int i = 0; i < 10000; i++)
+                        output.Receive(error, $"{(error ? "err" : "out")} 中文 {i}\n");
+                }
+                await Task.WhenAll(Task.Run(() => Write(true)), Task.Run(() => Write(false)));
+                output.Receive(true, "last line");
+                output.Receive(true, "");
+            }
+            string[] all = File.ReadAllLines(path);
+            Assert.Equal(20002, all.Length);
+            Assert.Equal("last line", all[^1]);
+            foreach (var pipe in new[] { "out", "err" })
+                Assert.Equal(Enumerable.Range(0, 10000).Select(i => $"{pipe} 中文 {i}"),
+                    all.Where(line => line.StartsWith(pipe, StringComparison.Ordinal)));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public void HiddenLogDoesNotQueueRendersAndVisibleReadersCoalesce()
     {
         var log = new GameLogBuffer();

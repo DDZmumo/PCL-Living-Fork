@@ -223,6 +223,9 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
             if (token.IsCancellationRequested) return;
             if (snapshot.Change == GameProcessChange.Ready)
             {
+                // The UI may exit immediately on Ready. Publish the diagnostic
+                // tail before reporting the transition, even for a very short game.
+                try { output.Writer?.Flush(); } catch (IOException) { }
                 try { deferred?.RecordReady(snapshot.ProcessId); }
                 catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException or
                     InvalidOperationException or System.ComponentModel.Win32Exception)

@@ -57,7 +57,7 @@ public sealed class DesktopLogs
     {
         try
         {
-            return TextWriter.Synchronized(new StreamWriter(Path.Combine(folder, "latest.log"), false) { AutoFlush = true });
+            return new GameLogWriter(Path.Combine(folder, "latest.log"));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
