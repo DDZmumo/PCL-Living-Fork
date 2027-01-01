@@ -75,13 +75,7 @@ public sealed partial class MainWindow : Window
                 ClientSize.Height), RenderScaling);
             return (pixels.Width, pixels.Height);
         };
-        vm.VisibilityRequested += (started, mode) =>
-        {
-            if (started && mode == 3) WindowState = WindowState.Minimized;
-            else if (started) Hide();
-            else if (mode == 1) Close();
-            else RestoreWindow();
-        };
+        vm.VisibilityRequested += ApplyGameVisibility;
         LiveLog.TextChanged += (_, _) => {
             if (vm.LogVisible && LiveLog.SelectionStart == LiveLog.SelectionEnd)
                 LiveLog.CaretIndex = LiveLog.Text?.Length ?? 0;
@@ -165,12 +159,20 @@ public sealed partial class MainWindow : Window
 
     internal Grid WallpaperStage => Stage;
 
+    internal void ApplyGameVisibility(bool started, int mode)
+    {
+        if (started && mode == 3) WindowState = WindowState.Minimized;
+        else if (started) Hide();
+        else if (mode == 1) Close();
+        else RestoreWindow();
+    }
+
+    private int restoreRequest;
     private Motion? windowTransition;
     private bool closing, finishing;
     private int closeAttempt;
 
-    private int restoreRequest;
-    internal void RestoreWindow()
+    private void RestoreWindow()
     {
         if (!IsVisible) Show();
         int request = ++restoreRequest;

@@ -212,7 +212,7 @@ internal static partial class Program
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
                 await Until(() => window.WindowState == WindowState.Minimized && desktop.OwnerMinimized && !desktop.Shown,
                     "minimize hides desktop material");
-                main.RestoreWindow();
+                main.ApplyGameVisibility(started: false, mode: 2);
                 try { await Until(() => desktop.Shown && !desktop.OwnerMinimized &&
                     window.WindowState == WindowState.Normal && window.IsVisible, "restore desktop material"); }
                 catch (TimeoutException)
