@@ -1,6 +1,6 @@
 # PCL Living Fork · Avalonia 现代工作台
 
-这份预览跟进上游 [avalonia-migration](https://github.com/DDZmumo/PCL-Living-Fork/tree/avalonia-migration) 的 C# 运行时。Linux、Windows 和 macOS 宿主共用 Avalonia 12.2.2 现代界面、.NET 10 和仓库里的 PCLLF.Core 与 PCLLF.Agent.Core。预览工程暂放在 `linux/`。Linux x64（glibc）已验证原版试玩。Windows x64 已验证 Win32 窗口与独立 JVM 夹具，macOS ARM64 目前仅完成交叉发布。
+这份预览跟进上游 [avalonia-migration](https://github.com/DDZmumo/PCL-Living-Fork/tree/avalonia-migration) 的 C# 运行时。Linux、Windows 和 macOS 宿主共用 Avalonia 12.2.2 现代界面、.NET 10 和仓库里的 PCLLF.Core 与 PCLLF.Agent.Core。预览工程暂放在 `linux/`。Linux x64（glibc）已验证原版试玩。Windows x64 已验证 Win32 窗口、独立 JVM 夹具和多种加载器的真实试玩，macOS ARM64 目前仅完成交叉发布。
 
 [第三阶段进度](../docs/PHASE3-PROGRESS.md) 记录 Windows 现代版的控件、启动和列表验证。在有 JDK 21 的 Windows 桌面运行 `python scripts/Test-LocalCi.py --suite avalonia-desktop --config Release` 可复测。各端覆盖范围见[跨平台矩阵](docs/PHASE4-PROGRESS.md)。稳定 WPF 入口仍保留。
 
@@ -10,7 +10,7 @@
 - `Backend/DesktopRuntime.cs` 将桌面模型绑定到上游 `LauncherSession`。实例列表来自 `InstanceCatalogService`，目录切换、选择和过期扫描由 `InstanceSelectionApplicationService` 与 `LauncherSelection` 仲裁。每次启动绑定已选实例、有效游戏目录和本次启动设置。
 - Avalonia 和 Headless 直接调用同一套 C# 服务，无需另开 CLI 进程。`JavaCatalog` 探测和筛选 Java，`GameManifestRules` 解析版本规则和参数，`DependencyReview` 检查模组。启动前检查目录身份、未完成的安装和整合包事务，并按清单校验实际使用的依赖、客户端、资源索引和日志配置文件。
 - `LauncherTaskRegistry` 记录任务和取消状态。`GameProcessRunner.RunAsync` 负责启动、读取两个输出流、识别就绪、停止和退出。桌面适配层保留试玩限制、登录参数、逐行日志脱敏、窗口标题和优先级。
-- 普通游戏目录遵循原有结构。完整的 `InstalledGameService.LaunchAsync` 需要专门初始化的 `LauncherWorkspace`。桌面端复用其中的只读校验，不给现有目录写入 `.pcllf-headless` 标记。Headless 的工作区备份恢复和 MMC 受管启动仍有各自的入口。
+- 普通游戏目录遵循原有结构。完整的 `InstalledGameService.LaunchAsync` 需要专门初始化的 `LauncherWorkspace`。桌面端复用其中的只读校验，不给现有目录写入 `.pcllf-headless` 标记。Windows 端可按 MMC 已发布的运行环境启动。它会重新核对实例身份、文件记录和 Java，遇到需要确认的自定义命令或运行环境变更时会停止。
 - `linux/Tests` 可在无图形环境运行。发布时 `package.py` 遍历每个宿主的运行时依赖，发现业务层间接引用 Avalonia 或宿主时会中止打包。
 
 ## 运行
@@ -36,7 +36,9 @@ Windows 预览的配置和数据位于 `%APPDATA%\PCLLF\ModernPreview`，缓存�
 
 检测到本机 PCL-LF 的可用配置时，预览版会询问是否导入。也可在「设置 → 通用 → WPF 设置」选择「读取本机」，或选择原启动器程序及其旁边的 `PCL/Setup.ini`。导入前会列出配置项、游戏目录和 Java 候选数量。原有注册表和配置文件保持不变。设置了 `PCLLF_PREVIEW_HOME` 时跳过自动检测，手动选择文件也不会读取系统注册表和用户的 Java 配置。
 
-导入只复制支持的设置。游戏目录指向原位置，之后对实例、模组和存档的操作会作用于这些文件。请先确认目录。未验证的 Java 路径需要手动确认。在「设置 → Java」可调整优先级，点击「下载 Java」进入独立页面，按 Esc 返回原列表。Windows 预览版下载的是 ZIP，解压后可在本机 Java 列表中导入。
+导入只复制支持的设置。游戏目录指向原位置，之后对实例、模组和存档的操作会作用于这些文件。请先确认目录。未验证的 Java 路径需要手动确认。在「设置 → Java」可调整优先级，点击「下载 Java」进入独立页面，按 Esc 返回原列表。Windows x64 可选择安装到启动器目录、仅保存 ZIP 或获取受支持发行版的官方 MSI。MSI 会验证发布者签名，只有用户勾选静默安装并确认后才会请求系统安装。使用自动选择或版本范围却没有匹配项时，启动器会先重新搜索，再尝试校验和安装 Mojang 运行时。指定 Java 和实例目录模式不会被自动替换。
+
+Windows 默认保留 GPU 渲染。显卡驱动不兼容或希望减少图形内存时，可用 `PCLLF.Desktop.Windows.exe --software` 测试软件渲染。软件渲染可能增加滚动和动画的 CPU 开销。游戏就绪且启动器失焦后会暂停动态壁纸，延迟回收可重建的缓存，切回后恢复。
 
 ### Windows 现代界面预览
 
@@ -62,11 +64,11 @@ Windows 预览的配置和数据位于 `%APPDATA%\PCLLF\ModernPreview`，缓存�
 
 ## 使用范围
 
-- 资源中心列出 Mojang 的版本清单，按正式版、预览版、远古版和愚人节版分组。当前支持安装 1.19 至 1.21.x 正式版，可选原版或 Fabric。安装页支持名称即时校验和 Enter 提交。添加 Fabric API 会创建隔离实例，组件与实例一起发布。其他版本可以查看，悬停查看客户端另存、更新日志和服务端下载操作。下载采用官方清单与文件哈希，默认跳过音乐及唱片资源。新实例默认使用独立游戏目录，可在启动选项调整。整合包始终隔离。补全会检查缺失文件，遇到已有的冲突文件会报错并保留原件。未覆盖所有版本组合、继承式版本、Forge、NeoForge 或 OptiFine。
-- 社区资源使用 Modrinth。地图搜索打开 CurseForge 网页，下载的 ZIP 可从实例存档页导入。资源详情沿用搜索指定的版本与加载器，目标不兼容时可另存为。支持筛选、翻页、查看文件、按分类管理收藏和导入导出。加载项目时会请求 Modrinth CDN 的图标。备注保存在本机，取消收藏后保留，导出收藏时会包含对应的备注。支持原版或 Fabric 的 .mrpack 安装，只下载 Modrinth CDN 上声明的客户端必需文件。数据包安装到选定存档。启用自动补全时，会将本机 Mod 的 SHA-512 文件哈希交给 Modrinth 查询依赖。只安装信任的 Mod 和整合包。
+- 资源中心列出 Mojang 的版本清单，按正式版、预览版、远古版和愚人节版分组。支持原版、Fabric、Forge、NeoForge、Quilt、LiteLoader 和部分 OptiFine 版本。切换 Minecraft 版本会重新核对加载器。添加 Fabric API 或把 OptiFine 作为模组安装时使用独立实例。Forge 与 NeoForge 使用校验过的官方安装器，在临时目录中生成支持库。安装器只接触临时启动器配置。缺少已记录的生成文件时可以重新补全，已有同名文件内容冲突时保留原件。部分历史版本、特殊版本和组合仍不支持自动安装。预览版默认跳过游戏音乐和唱片资源。
+- 社区资源使用 Modrinth。地图搜索打开 CurseForge 网页，下载的 ZIP 可从实例存档页导入。资源详情沿用搜索指定的版本与加载器，目标不兼容时可另存为。支持筛选、翻页、查看文件、按分类管理收藏和导入导出。加载项目时会请求 Modrinth CDN 的图标。备注保存在本机，取消收藏后保留，导出收藏时会包含对应的备注。支持原版、Fabric、Forge、NeoForge 或 Quilt 的单加载器 .mrpack 安装，只下载 Modrinth CDN 上声明的客户端必需文件。Quilt 变更可预览并安装为新实例，不在原实例上直接应用。数据包安装到选定存档。启用自动补全时，会将本机 Mod 的 SHA-512 文件哈希交给 Modrinth 查询依赖。只安装信任的 Mod 和整合包。
 - 游戏目录可切换、搜索和记住实例。实例页的「修改」把新配置安装到单独的实例，原实例不变，存档和模组不会自动复制。「基础设置同步」以当前实例为目标，保存前需确认。实例页还提供备注、收藏、Mod 启停与依赖检查、文件导入、按键、存档、截图、备份、克隆和导出。存档与实例还原会生成副本。共用游戏目录的存档和 Mod 也会共享，备份这种实例时请单独备份存档。删除模组和资源会请求系统回收，失败时停止。旧预览产生的 `.pcllf-trash` 目录不会自动清理，若需找回旧文件，请在文件管理器中显示隐藏文件。
 - 联机页可选装 Terracotta 0.4.2 Linux x86_64 组件。下载包和可执行文件都做 SHA-256 校验。创建或加入房间需显式操作。点击网络诊断后会连接公共节点及 STUN 服务。试玩模式不启用多人游戏。光环进场后停止旋转，准备或连接时持续旋转。关闭界面动画可跳过动效。
-- Java 按主版本分组。「启动优先级」中可上移、下移、从列表移除或打开目录，刷新会重新发现已移除的 Java。「检查更新」只读查询 Debian 的本地包索引或 Foojay，下载入口打开 Adoptium 网站，不会自动安装软件。
+- Java 按主版本分组。「启动优先级」中可上移、下移、从列表移除或打开目录，刷新会重新发现已移除的 Java。「检查更新」只读查询 Debian 的本地包索引或 Foojay，Linux 下载入口打开 Adoptium 网站。Windows 可从版本旁的更新提示进入下载和安装流程。
 - Microsoft 设备码登录需在启动前设置获授权的应用 ID `PCL_MS_CLIENT_ID`。登录时尝试从 Minecraft 官方纹理服务读取当前皮肤。会话和正版头像只保留至退出或到期，未验证的账号不能快速进入指定世界或服务器。
 - Living 输入框的「＋ → 本地检查」可查看当前实例的日志错误摘要、模组依赖或目录计数，无需配置模型。日志检查读取最近崩溃报告开头及 latest.log 末尾各最多 128 KiB，只摘取部分错误行。自动过滤可能遗漏隐私内容，加入草稿前请检查。「＋ → 排错技能」可选内置指南或自定义技能。在「更多 → LivingAgent → 扩展」打开技能目录，每个子目录存放一份 `SKILL.md`，目录名与文件头中的 `name` 一致。手动选择、预览并加入草稿后，文本随对话发送。Linux 版未启用脚本执行、MCP 或自动修改实例。
 - 「工具百宝箱」提供今日人品、启动器内存整理、清理 30 天前的压缩日志和自定义文件下载。清理先确认，然后使用桌面回收站。Windows 专属彩蛋不可用。更多页还提供种子与存档元数据和投影文件。三维世界和投影编辑器尚未移植。英文沿用 Core 翻译，尚未覆盖所有 Linux 文案。更新页仅查看上游发布信息。

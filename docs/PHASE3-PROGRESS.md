@@ -8,12 +8,12 @@
 
 | 阶段及原文件或功能 | Avalonia 控件或共享服务 | 现代 | 经典 Avalonia | 自动验证 | 画面证据与待办 |
 | --- | --- | --- | --- | --- | --- |
-| A1 · 入口、会话、Java、启动 | Desktop.Windows、DesktopRuntime、GameLaunchService、InstalledGameService、GameProcessRunner | 受限 | 未接入 | Tests.Desktop、SessionTests、SharedRuntimeTests | Windows 测试 JVM，Kali 试玩见 demo-menu.png。Windows 完整游戏和 WPF 性能对照待测 |
+| A1 · 入口、会话、Java、启动 | Desktop.Windows、DesktopRuntime、GameLaunchService、InstalledGameService、GameProcessRunner | 受限 | 未接入 | Tests.Desktop、SessionTests、SharedRuntimeTests | Windows 测试 JVM、原版和加载器试玩见本页的启动验证。Kali 试玩见 demo-menu.png |
 | A2 · GlassControls、GlassPresentation、ModAnimation | Avalonia.Shared 的 ControlParts、ViewportList 和 Motion，保留 Modern 的 WorkbenchStyles 和 GlassPanel | 受限 | 未接入 | Tests.Desktop/Gallery、Lists、InputParity、TooltipParity、MenuParity、MessageDialog、ToastParity | 深浅色、弹层、键盘和滚动已覆盖一批常用路径。远程图片按需加载、回收后焦点仍需专项验证 |
 | A3 · GlassLauncherView、GlassShellIntegration、动态路由 | MainWindow、ShellNavigation、WorkspaceHost | 受限 | 未接入 | Tests.Desktop/Shell、WorkspaceLayout、AccountLayout、workbench_x11.py | 标题、悬浮竖栏、主页已有，跨屏拖动、主页扩展待验收 |
 | A3 · 种子探索器、存档实景与投影预览 | WorkspaceHost.WorldPreview、MapHud、WorldDrawer、SchematicPanel、WorldPreviewSession | 受限 | 未接入 | Tests.Desktop/WorldPreviewParity、Tests/WorldPreviewTests | 工作区内查看和返回，投影采用有限分辨率的 CPU 渲染。完整材质和大场景性能仍需对照 |
 | A3 · 账号、Java、实例、启动诊断 | WorkspaceHost.Accounts、Settings、Instances、Library | 受限 | 未接入 | BackendTests、SessionTests | 登录取消、真实授权、实例副本层级待核对 |
-| A3 · 资源、安装、任务、克隆与导出 | WorkspaceHost.Downloads、Projects、Library、Clone、Export、DesktopJob | 受限 | 未接入 | SessionTests、CloneTests、ExportCatalogTests、ExportHostedTests、Tests.Desktop | 已区分私人备份和选择内容导出。MMC/Prism 仅检查，导出暂不附带启动器。完整加载器矩阵待验收 |
+| A3 · 资源、安装、任务、克隆与导出 | WorkspaceHost.Downloads、Projects、Library、Clone、Export、DesktopJob | 受限 | 未接入 | SessionTests、CloneTests、ExportCatalogTests、ExportHostedTests、Tests.Desktop | 已区分私人备份和选择内容导出。MMC/Prism 可检查和启动已发布环境，切换运行环境和写入管理数据待验收。导出暂不附带启动器 |
 | A3 · C# 生成的 GlassHelpPage、GlassLogsPage、GlassLinksPage、GlassAboutPage | WorkspaceHost.Help、HelpDetail、Logs、Links、About，复用 LogExportBackend 和内置数据 | 受限 | 未接入 | InformationTests、workbench_x11.py、demo_x11.py | cd3a6a58 的 help-detail、demo-logs、links-filtered、about-notices。部分示例操作未接入 |
 | A3 · 个人设置、联机和 Agent | WorkspaceHost.Settings、Room、Living，复用 Agent.Core | 受限 | 未接入 | workbench_x11.py 的外观与 Living 组 | 按第四阶段矩阵保留已有记录，未做 Windows 完整业务对照 |
 | A4 至 A7 · 经典界面、媒体、双端切换、淘汰 WPF | 待独立验收 | 未完成 | 未接入 | 保留原 WPF 回归 | 尚无替换或删除原入口的依据 |
@@ -66,7 +66,7 @@ Win32 夹具模拟 en-US 和 zh-CN 两组区域，先验证「返回」不会创
 
 - Kali Xfce 前台，软件渲染、125%。在 `PCLLF_RESOURCE_UI=1` 基础上设置 `PCLLF_INSTALL_CACHE` 指向受信任的 1.20.1 缓存目录，再运行 `linux/Tests/workbench_x11.py`。这会在临时目录复制 assets 与 libraries，联网安装原版 1.20.1。此用例不启动游戏。
 - 2026-12-31 实测从版本筛选进入安装页，提示已有同名实例，改名后回车下载。补齐资源并确认客户端大小、原实例配置未变、暂存目录清理及首页选中 Vanilla-acceptance。截图为 release-config125、install-ready、install-progress、install-finished。第一次索引连接重置，已加入有限重试。初次安装等待上限两分钟不足，改为最多十分钟并记录每半分钟的资源数量。
-- 140 项 Kali 测试通过。安装范围仍为 1.19 至 1.21.x 的正式版，沿用预览的音乐资源排除设置。上述前台验收未安装 Fabric API、Forge 或 MMC。第三方依赖精确锁定和批量更新回滚待验收。
+- 140 项 Kali 测试通过。该次验证范围为 1.19 至 1.21.x 的正式版，沿用预览的音乐资源排除设置。上述前台验收未安装 Fabric API、Forge 或 MMC。第三方依赖精确锁定和批量更新回滚待验收。
 
 ## A3 帮助与信息复测
 
@@ -131,4 +131,18 @@ Kali 前台设置 `PCLLF_INFORMATION_UI=1`，依次验证帮助、详情、返�
 
 Windows 实测包含 125% 与 150% 两个显示器间的窗口和浮层移动，另测 448 组布局。桌面套件使用隔离资料、临时版本目录和测试 JVM，投影使用合成方块和本地测试贴图。
 
-A2、A3 保持部分覆盖。外栏采样应用内部的壁纸，尚未复现所有系统桌面材质和独立模糊半径。Java 下载仍使用 ZIP 保存路径。完整游戏及加载器矩阵、真实在线授权、大型模组材质、持续视频播放、其他系统的桌面行为需要单独验收。主程序的 WPF 入口保留。
+以上为该次复核的范围。后续 Windows 验证见下表。
+
+## Windows 启动验证与剩余差距
+
+| 路径 | 验证内容 | 仍需验证 |
+| --- | --- | --- |
+| 系统磨砂 | 在 Windows 11 实窗检查悬浮栏、头像、窗口工具条的原生区域，跨 125% 和 150% 屏幕、最小化、恢复、明暗主题、降级与待机释放。参见 [GlassParity](../linux/Tests.Desktop/GlassParity.cs) | Windows 10 的 Accent 路径和不同显卡的实际效果 |
+| Java | 空本机列表从 Mojang 准备 Java 21 并通过启动流程运行测试 JVM。单独验证 Java 8、17、21、25 的下载和探测，以及 Temurin 17 受管 ZIP 安装、复用和卸载。参见 [AutomaticJavaTests](../linux/Tests/AutomaticJavaTests.cs) | MSI 只验证选择和取消，未在本机静默安装 |
+| 游戏安装与启动 | 以隔离目录和试玩身份验证 1.8.9、25w10a、26.4-snapshot-10、Fabric、Quilt、LiteLoader、Forge、NeoForge、OptiFine 及 Forge 与 OptiFine 组合。验证实际窗口和退出。参见 [LoaderProfileTests](../linux/Tests/LoaderProfileTests.cs) | 未穷举全部版本、模组、平台和 Java 组合。旧版 Forge 1.7.10 和 1.12.2 拒绝试玩，需要已有游戏授权才能继续 |
+| MMC / Prism | 在旧版 Forge 隔离副本上按已发布的 Windows x64、Java 26 环境核验 1,550 个文件并启动到 FML。身份变化、目录替换、未确认命令均有保护 | 该样例同样受试玩限制。未验证正版进入游戏、运行环境变更和组件编辑 |
+| 启动交互 | 检查自动选择、依赖确认、原生库准备、取消、异常退出、窗口恢复、分流日志脱敏、后台资源释放。参见 [LaunchDecisions](../linux/Tests.Desktop/LaunchDecisions.cs)、[LaunchParityTests](../linux/Tests/LaunchParityTests.cs) 和 [GameLogBufferTests](../linux/Tests/GameLogBufferTests.cs) | 真实 Microsoft 和外置账号登录、加入服务器、长期游戏与直播日志 |
+
+Windows 实测使用独立的预览配置、测试角色和游戏目录，试玩结果不能证明正版登录成功。后台回收使用共享的活动策略，Windows 只回收启动器自身工作集。工作集下降不能等同于私有提交量下降。切回时需要重新加载部分资源。
+
+A2、A3 仍有未核对的页面与边界条件，经典 Avalonia、完整跨平台验收和替换稳定入口属于后续阶段。WPF 入口保留。

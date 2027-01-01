@@ -4,7 +4,7 @@
 
 ## 工程边界
 
-独立验证第三阶段的 ModernOnly 入口和第四阶段的宿主边界。预览工程留在 `linux/`。[PR #265](https://github.com/DDZmumo/PCL-Living-Fork/pull/265) 以 `avalonia-migration` 为合并目标，已同步到 [39e70ddb](https://github.com/DDZmumo/PCL-Living-Fork/commit/39e70ddb96b9d1d98f3a133bce05140163d63470)。公共服务扩展位于 `PCLCS/Application/` 和 `PCLCS/Diagnostics/`，没有额外修改 WPF。Windows 端的启动验证、控件样例和千行列表见[第三阶段进度](../../docs/PHASE3-PROGRESS.md)。Windows 双 Avalonia、数据迁移和安装升级仍需单独验收。
+独立验证第三阶段的 ModernOnly 入口和第四阶段的宿主边界。预览工程留在 `linux/`。[PR #265](https://github.com/DDZmumo/PCL-Living-Fork/pull/265) 以 `avalonia-migration` 为合并目标，已同步到 [39e70ddb](https://github.com/DDZmumo/PCL-Living-Fork/commit/39e70ddb96b9d1d98f3a133bce05140163d63470)。公共服务扩展位于 PCLCS。Windows 宿主与 WPF 共享系统磨砂的原生实现，按编译目标选择窗口类型和调度器。Windows 端的启动验证、控件样例和千行列表见[第三阶段进度](../../docs/PHASE3-PROGRESS.md)。Windows 双 Avalonia、数据迁移和安装升级仍需单独验收。
 
 - App 选择 X11 或 Wayland，Desktop.Windows 选择 Win32，Desktop.MacOS 选择 Avalonia.Native。只有对应宿主直接引用对应的 Avalonia 平台包。
 - Avalonia.Modern 和 Avalonia.Shared 面向 net10.0。复用仓库的图标、图片、说明和部分中立 C# 文件。现代页面共享同一套视图与交互，Shared 已提供动画、基础控件和虚拟化列表。
@@ -22,13 +22,13 @@
 | `TaskApplicationService`、`LauncherTaskRegistry`、`Instances` | `DesktopJob` 将任务进度、取消和目录占用接回同一会话 | 安装收尾时保持占用，复制失败释放源和目标，旧句柄不能取消重试 |
 | `AboutContent`、`LauncherLinks` | 页面直接读取共享说明和分类，使用已有图片和图标 | 三端编译通过，Kali 前台分类切换通过 |
 
-桌面和 Headless 各自提供入口，直接引用同一套 C# 服务。Headless 的完整启动流程需要专门初始化的 `LauncherWorkspace`。桌面保留普通目录和离线账号的启动适配，不创建验证标记。工作区备份恢复、MMC 受管启动尚未接入桌面预览。下载、账号、配置迁移和联机等流程仍有预览实现。
+桌面和 Headless 各自提供入口，直接引用同一套 C# 服务。Headless 的完整启动流程需要专门初始化的 `LauncherWorkspace`。桌面保留普通目录和离线账号的启动适配，不创建验证标记。Windows 端通过共享会话核验并启动 MMC 已发布环境，仍保留单独的工作区备份入口。下载、账号、配置迁移和联机等流程仍有预览实现。
 
 ## 与上游实例扫描的衔接
 
 预览宿主直接调用 [PR #263](https://github.com/DDZmumo/PCL-Living-Fork/pull/263) 合入的 `PCLCS.Applications.InstanceCatalogService.Scan`。目录身份、实例顺序、选择候选、收藏、隐藏和 MMC 标识均来自 Core。首次读取实例时初始化收藏和隐藏状态，已有桌面设置优先。目录切换和退出时会取消过期扫描。
 
-启动兼容性单独检查。继承式版本或 MMC 实例即使排在原版之前，也不会被当作原版启动。`BackendTests` 对比同一目录在 Core 与桌面层的读取顺序和选择候选，并检查取消、跳过安装中的实例和扫描期间不写入游戏目录。
+启动兼容性单独检查。普通实例解析父版本、主文件和加载器。MMC 实例走独立的身份和运行环境校验，所属游戏目录不向普通写入操作开放。`BackendTests` 对比同一目录在 Core 与桌面层的读取顺序和选择候选，并检查取消、跳过安装中的实例和扫描期间不写入游戏目录。
 
 ## 验收矩阵
 
