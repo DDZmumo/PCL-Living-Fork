@@ -62,7 +62,7 @@ PUBLIC_SLIM_PATHS = {
     "scripts/Build-ModernRelease.ps1", "scripts/Build-UpdateBridge.ps1", "scripts/Write-BuildCredentials.ps1",
     "scripts/native-upgrade/LegacyBridgeValidation.cs", "scripts/native-upgrade/LegacyBridgeValidation.csproj",
     "tests/fixtures/legacy-upgrade/lf-8ff80de.zip", "desktop/Shared/Main/Modules/Base/ModBase.cs",
-    "PCLCS/Foundation/LauncherUpdatePaths.cs",
+    "src/Core/PCLLF.Core/Source/Foundation/LauncherUpdatePaths.cs",
     "desktop/Host/PCLLF.WpfHost.csproj", "desktop/Host/LauncherEntryPoint.cs", "desktop/Host/AssemblyInfo.cs",
     "modern/Main/My Project/AssemblyInfo.cs", "modern/Main/PCL-Living-Fork.Modern.csproj", "desktop/Shared/Main/app.manifest",
 }
@@ -70,9 +70,9 @@ PUBLIC_SLIM_PREFIXES = ("scripts/native-update-inspector/", "scripts/update-brid
 # These feature sources are exercised by Release and facade checks. Other paths
 # keep the separate fresh-machine test of the launcher replacement protocol.
 NATIVE_UPGRADE_INDEPENDENT_PREFIXES = (
-    "PCLCS/Minecraft/ModDependency", "PCLCS/Minecraft/PackDependencyGraph",
-    "PCLCS/Minecraft/PackLaunchDependencyProjection", "PCLCS/Minecraft/PackUpdate",
-    "PCLCS/Minecraft/ModpackInstall", "modern/Main/Pages/PageDownload/",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependency", "src/Core/PCLLF.Core/Source/Minecraft/PackDependencyGraph",
+    "src/Core/PCLLF.Core/Source/Minecraft/PackLaunchDependencyProjection", "src/Core/PCLLF.Core/Source/Minecraft/PackUpdate",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModpackInstall", "modern/Main/Pages/PageDownload/",
     "classic/modern/Main/Pages/PageDownload/",
     "desktop/Shared/Main/Modules/Minecraft/ModDependencyInspector", "desktop/Shared/Main/Modules/Minecraft/ModpackUpdate",
     "classic/modern/Main/Modules/Minecraft/ModpackUpdate",
@@ -150,10 +150,10 @@ RESOURCE_ONLINE_CHECKS = RESOURCE_CHECKS | {"Test-LaunchDependencies", "Test-Dep
 # Backup engine/workflow callers: grouped saves, clone guards and pre-upgrade flow.
 # Launch recovery/process-stop behavior is exercised directly by Test-WorldBackups.
 WORLD_BACKUP_PATHS = {
-    "PCLCS/Minecraft/WorldBackupContracts.cs",
-    "PCLCS/Minecraft/WorldBackupEngine.cs",
-    "PCLCS/Minecraft/WorldBackupEngine.Restore.cs",
-    "PCLCS/Minecraft/WorldBackupWorkflow.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/WorldBackupContracts.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/WorldBackupEngine.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/WorldBackupEngine.Restore.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/WorldBackupWorkflow.cs",
     "Plain Craft Launcher 2/Modules/Minecraft/WorldBackups.vb",
 }
 WORLD_BACKUP_CHECKS = {
@@ -165,11 +165,11 @@ WORLD_BACKUP_CHECKS = {
 # Its callers include modpack updates, clone migration and launch preparation;
 # the retained VB transaction and real instance adapters run in Windows checks.
 ENVIRONMENT_HISTORY_PATHS = {
-    "PCLCS/Minecraft/EnvironmentHistoryContracts.cs",
-    "PCLCS/Minecraft/EnvironmentHistoryEngine.cs",
-    "PCLCS/Minecraft/EnvironmentHistoryEngine.Restore.cs",
-    "PCLCS/Minecraft/EnvironmentHistoryWorkflow.cs",
-    "PCLCS/Minecraft/RecentEnvironmentChanges.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/EnvironmentHistoryContracts.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/EnvironmentHistoryEngine.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/EnvironmentHistoryEngine.Restore.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/EnvironmentHistoryWorkflow.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/RecentEnvironmentChanges.cs",
     "Plain Craft Launcher 2/Modules/Minecraft/EnvironmentHistory.vb",
     "Plain Craft Launcher 2/Modules/Minecraft/RecentEnvironmentChanges.vb",
 }
@@ -182,12 +182,12 @@ ENVIRONMENT_HISTORY_CHECKS = {
 # The clone check runs the retained real transaction, including rollback;
 # unrelated resource/dependency suites are not required by these exact paths.
 INSTANCE_CLONE_PATHS = {
-    "PCLCS/Minecraft/InstanceCloneContracts.cs",
-    "PCLCS/Minecraft/InstanceCloneEngine.cs",
-    "PCLCS/Minecraft/InstanceCloneEngine.Migration.cs",
-    "PCLCS/Minecraft/InstanceCloneGroupsEngine.cs",
-    "PCLCS/Minecraft/InstanceCloneExportIsolation.cs",
-    "PCLCS/Minecraft/InstanceCloneWorkflow.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/InstanceCloneContracts.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/InstanceCloneEngine.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/InstanceCloneEngine.Migration.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/InstanceCloneGroupsEngine.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/InstanceCloneExportIsolation.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/InstanceCloneWorkflow.cs",
     "PCLLF.WPF.Core/Instances/InstanceClonePageController.cs",
     "PCLLF.WPF.Core/Instances/InstanceCloneSelectionPresenter.cs",
     "Plain Craft Launcher 2/Modules/Minecraft/InstanceCloner.vb",
@@ -204,40 +204,40 @@ INSTANCE_CLONE_CHECKS = {
 # select the pack fixtures so dependency IDs cannot regress into mod identities.
 # Exact paths keep future, unclassified shared contracts on the full fallback.
 PACK_UPDATE_PATHS = {
-    "PCLCS/Minecraft/PackUpdateContracts.cs",
-    "PCLCS/Minecraft/PackUpdateEngine.Package.cs",
-    "PCLCS/Minecraft/PackUpdateEngine.Baseline.cs",
-    "PCLCS/Minecraft/PackUpdateEngine.Plan.cs",
-    "PCLCS/Minecraft/PackUpdateEngine.Transactions.cs",
-    "PCLCS/Minecraft/PackUpdateFlowContracts.cs",
-    "PCLCS/Minecraft/PackUpdateFlowEngine.cs",
-    "PCLCS/Minecraft/PackUpdateFlowEngine.Execute.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateContracts.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Package.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Baseline.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Plan.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Transactions.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateFlowContracts.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateFlowEngine.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateFlowEngine.Execute.cs",
     "PCLLF.WPF.Core/Modpacks/ModpackUpdatePreviewController.cs",
 }
-PACK_UPDATE_METADATA_PATH = "PCLCS/Minecraft/PackUpdateModInspection.cs"
+PACK_UPDATE_METADATA_PATH = "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateModInspection.cs"
 PACK_UPDATE_CHECKS = {"Test-ModpackUpdate", "Test-ModpackUpdateUx"}
 # History and clone use the same digest/atomic transaction contracts. Their
 # existing consumers stay selected when these shared implementations change.
 PACK_UPDATE_SHARED_PATHS = {
-    "PCLCS/Minecraft/PackUpdateContracts.cs",
-    "PCLCS/Minecraft/PackUpdateEngine.Package.cs",
-    "PCLCS/Minecraft/PackUpdateEngine.Transactions.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateContracts.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Package.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Transactions.cs",
 }
 # Exact local-inspector sources; the online/graph and launch repair/activation
 # checks consume its real report, path, version and provider contracts.
 # Toggle layout and world/modpack backup suites do not execute the inspector.
 MOD_DEPENDENCY_PATHS = {
-    "PCLCS/Minecraft/ModDependencyInspection.Contracts.cs",
-    "PCLCS/Minecraft/ModDependencyInspection.Archives.cs",
-    "PCLCS/Minecraft/ModDependencyInspection.FabricMetadata.cs",
-    "PCLCS/Minecraft/ModDependencyInspection.FmlMetadata.cs",
-    "PCLCS/Minecraft/ModDependencyInspection.Hps.cs",
-    "PCLCS/Minecraft/ModDependencyInspection.LegacyClassReader.cs",
-    "PCLCS/Minecraft/ModDependencyInspection.LegacyMetadata.cs",
-    "PCLCS/Minecraft/ModDependencyInspection.Loaders.cs",
-    "PCLCS/Minecraft/ModDependencyInspection.QuiltMetadata.cs",
-    "PCLCS/Minecraft/ModDependencyInspection.Resolution.cs",
-    "PCLCS/Minecraft/ModDependencyVersions.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Contracts.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Archives.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.FabricMetadata.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.FmlMetadata.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Hps.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.LegacyClassReader.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.LegacyMetadata.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Loaders.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.QuiltMetadata.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Resolution.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyVersions.cs",
     "Plain Craft Launcher 2/Modules/Minecraft/ModDependencyInspector.vb",
 }
 MOD_DEPENDENCY_CHECKS = {
@@ -247,10 +247,10 @@ MOD_DEPENDENCY_CHECKS = {
 # Online enrichment supplies exact-content DTOs to details/graph and the real
 # launch repair plan. Activation's handcrafted local report does not call it.
 MOD_DEPENDENCY_ONLINE_PATHS = {
-    "PCLCS/Minecraft/ModDependencyOnlinePipeline.cs",
-    "PCLCS/Minecraft/ModDependencyOnlinePipeline.Files.cs",
-    "PCLCS/Minecraft/ModDependencyOnlinePipeline.Matches.cs",
-    "PCLCS/Minecraft/ModDependencyTransport.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyOnlinePipeline.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyOnlinePipeline.Files.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyOnlinePipeline.Matches.cs",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyTransport.cs",
     "Plain Craft Launcher 2/Modules/Minecraft/ModDependencyOnline.vb",
 }
 MOD_DEPENDENCY_ONLINE_CHECKS = {
@@ -294,20 +294,20 @@ def choose(paths: list[str], full: bool = False, reason: str = "changed paths") 
         leaf = name.rsplit("/", 1)[-1]
         # Common source changes affect the modern product as well as whatever
         # precise legacy groups/scripts are already selected below.
-        if name.startswith(("PCLCS/", "PCLLF.WPF.Core/", "presentation/", "MeloongCore/")) or name in {"MeloongCore", ".gitmodules"}:
+        if name.startswith(("src/Core/PCLLF.Core/Source/", "PCLLF.WPF.Core/", "presentation/", "MeloongCore/")) or name in {"MeloongCore", ".gitmodules"}:
             native = True
         if name in SELECTION_CHECK_PATHS:
             # The native selection job always runs these real CLI regressions.
             # Changes to its test inputs alone do not require a product build.
             continue
-        elif name.startswith("PCLLF.MMCC.Core/"):
+        elif name.startswith("src/Core/PCLLF.MMCC.Core/"):
             # The pure Core is a genuine managed product dependency. Keep its
             # own rule group and the real modern Main graph in validation.
             include(("mmc-profile", "mmc-definition", "mmc-runtime-environment", "mmc-package-revision", "mmc-package-scope", "mmc-package-update", "mmc-platform-origin"), (), build=False)
             native = True
-        elif name == "PCLCS/Launch/MmcRuntimeEnvironmentOverlay.cs":
+        elif name == "src/Core/PCLLF.Core/Source/Launch/MmcRuntimeEnvironmentOverlay.cs":
             include(("mmc-runtime-environment",), (), build=False)
-        elif name == "PCLCS/Launch/MmcJavaPinStore.cs":
+        elif name == "src/Core/PCLLF.Core/Source/Launch/MmcJavaPinStore.cs":
             include(("mmc-java",), (), build=False)
         elif name == "docs/migration/source-inventory.baseline.json" or name == "scripts/Inventory-Migration.py":
             inventory = True
@@ -427,11 +427,11 @@ def choose(paths: list[str], full: bool = False, reason: str = "changed paths") 
                 unknown.append(name)
         elif name.startswith("scripts/Test-") and leaf.removesuffix(".ps1") in SCRIPTS:
             include((), (leaf.removesuffix(".ps1"),))
-        elif name in {"PCLCS/Resources/MmcPlatformOriginCatalog.cs", "PCLCS/Network/LegacyNetworkPlatformOrigin.cs"}:
+        elif name in {"src/Core/PCLLF.Core/Source/Resources/MmcPlatformOriginCatalog.cs", "src/Core/PCLLF.Core/Source/Network/LegacyNetworkPlatformOrigin.cs"}:
             include(("mmc-platform-origin",), (), build=False)
-        elif name in {"PCLCS/Resources/LegacyModFavorites.cs", "PCLCS/Resources/ResourceFavorites.cs", "PCLCS/Resources/ResourceProjectKey.cs"}:
+        elif name in {"src/Core/PCLLF.Core/Source/Resources/LegacyModFavorites.cs", "src/Core/PCLLF.Core/Source/Resources/ResourceFavorites.cs", "src/Core/PCLLF.Core/Source/Resources/ResourceProjectKey.cs"}:
             include(("mod-favorites",), (), build=False)
-        elif name == "PCLCS/Settings/LegacyUpdateLogPrompt.cs":
+        elif name == "src/Core/PCLLF.Core/Source/Settings/LegacyUpdateLogPrompt.cs":
             include(("settings",), (), build=False)
         elif name in WORLD_BACKUP_PATHS:
             include(("world-backups",), WORLD_BACKUP_CHECKS)
@@ -460,20 +460,20 @@ def choose(paths: list[str], full: bool = False, reason: str = "changed paths") 
             include(RESOURCE_GROUPS, RESOURCE_PAGE_CHECKS)
         elif name in RESOURCE_IMAGE_PATHS:
             include(RESOURCE_GROUPS, RESOURCE_IMAGE_CHECKS)
-        elif name.startswith("PCLCS/Minecraft/") and leaf.endswith(".cs"):
-            if name.startswith("PCLCS/Minecraft/MmcMetadata/"):
+        elif name.startswith("src/Core/PCLLF.Core/Source/Minecraft/") and leaf.endswith(".cs"):
+            if name.startswith("src/Core/PCLLF.Core/Source/Minecraft/MmcMetadata/"):
                 include(("mmc-metadata",), (), build=False)
-            elif name.startswith("PCLCS/Minecraft/MmcTransactions/"):
+            elif name.startswith("src/Core/PCLLF.Core/Source/Minecraft/MmcTransactions/"):
                 include(("mmc-transactions",), (), build=False)
-            elif name in {"PCLCS/Minecraft/MmcArtifacts/MmcNativeArchive.cs", "PCLCS/Minecraft/MmcArtifacts/MmcArtifactIo.cs"}:
+            elif name in {"src/Core/PCLLF.Core/Source/Minecraft/MmcArtifacts/MmcNativeArchive.cs", "src/Core/PCLLF.Core/Source/Minecraft/MmcArtifacts/MmcArtifactIo.cs"}:
                 include(("mmc-artifacts", "mmc-archive"), (), build=False)
-            elif name.startswith("PCLCS/Minecraft/MmcArtifacts/"):
+            elif name.startswith("src/Core/PCLLF.Core/Source/Minecraft/MmcArtifacts/"):
                 include(("mmc-artifacts",), (), build=False)
-            elif name.startswith("PCLCS/Minecraft/MmcConfiguration/"):
+            elif name.startswith("src/Core/PCLLF.Core/Source/Minecraft/MmcConfiguration/"):
                 include(("mmc-configuration",), (), build=False)
-            elif name.startswith("PCLCS/Minecraft/MmcArchive/"):
+            elif name.startswith("src/Core/PCLLF.Core/Source/Minecraft/MmcArchive/"):
                 include(("mmc-archive",), (), build=False)
-            elif name.startswith("PCLCS/Minecraft/MmcInstances/"):
+            elif name.startswith("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/"):
                 if leaf.startswith(("MmcImportRecovery", "MmcImportOperation", "MmcInstanceBackend.ImportRetry")):
                     include(("mmc-import-recovery",), (), build=False)
                 elif leaf.startswith(("MmcInstancePlatform", "MmcPlatformOrigin")):
@@ -549,7 +549,7 @@ def choose(paths: list[str], full: bool = False, reason: str = "changed paths") 
             include(("quick-play",), {"Test-LocalGameFeatures", "Test-GameFeatureRegressions", "Test-RecentWorldCard"})
         elif name == "Plain Craft Launcher 2/Modules/Minecraft/InstanceResourceStore.vb":
             include((*RESOURCE_GROUPS, "quick-play", "local-data", "personal-options", "keybindings", "world-metadata"), STORE_CHECKS, io_oracle=True)
-        elif name.startswith(("PCLCS/", "PCLLF.WPF.Core/", "Plain Craft Launcher 2/", "MeloongCore")) or name == ".gitmodules":
+        elif name.startswith(("src/Core/PCLLF.Core/Source/", "PCLLF.WPF.Core/", "Plain Craft Launcher 2/", "MeloongCore")) or name == ".gitmodules":
             unknown.append(name)
         elif is_documentation_path(name) or name in {"LICENCE", "LICENSE", ".gitignore"}:
             pass

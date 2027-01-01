@@ -61,7 +61,7 @@ def main():
     reject("desktop binding", CHECK["check_api"], "PCLCS", windows)
     reject("desktop binding", CHECK["check_api"], CHECK["WINDOWS"], dict(windows, ShellLiterals=[source + ".dll"]))
     reject("desktop binding", CHECK["check_api"], CHECK["WINDOWS"], dict(windows, ShellLiterals=["PCLLF.Modern"]))
-    reject("stale", CHECK["check_sources"], "PCLCS", {"/_/PCLCS/Service.cs": "wrong"}, {"PCLCS/Service.cs": "correct"})
+    reject("stale", CHECK["check_sources"], "PCLCS", {"/_/src/Core/PCLLF.Core/Source/Service.cs": "wrong"}, {"src/Core/PCLLF.Core/Source/Service.cs": "correct"})
     print("PASS shared architecture controls for targets, reverse edges, compiled API, scheduler, pack URI and PDB drift")
 
 

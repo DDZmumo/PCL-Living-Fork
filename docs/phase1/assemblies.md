@@ -4,7 +4,7 @@
 
 ## PR 与本地测量的区别
 
-本次 PR 在 `3ee790ff` 上增加 [Headless 工程](../../PCLLF.Headless/PCLLF.Headless.csproj)，保留原有七个主体工程的编译规则。按 Git 树核对，[Core](../../modern/Core/PCLLF.Core.csproj) 的 `PCLCS/**/*.cs` 通配范围由 422 个文件增加到 424 个。具体编译归属可按下方命令复查。
+本次 PR 在 `3ee790ff` 上增加 [Headless 工程](../../PCLLF.Headless/PCLLF.Headless.csproj)，保留原有七个主体工程的编译规则。按 Git 树核对，[Core](../../src/Core/PCLLF.Core/PCLLF.Core.csproj) 的 `src/Core/PCLLF.Core/Source/**/*.cs` 通配范围由 422 个文件增加到 424 个。具体编译归属可按下方命令复查。
 
 本页的 MSBuild、PE 和 PDB 统计来自已有 224 项变更的本地工作区及其 M2 增量。该工作区包含额外的源码拆分和链接调整。本次 PR 的两套 Main 仍分别编译[现代 ModLaunch.cs](../../desktop/Shared/Main/Modules/Minecraft/ModLaunch.cs) 与[经典 ModLaunch.cs](https://github.com/DDZmumo/PCL-Living-Fork/blob/3ee790ff3d450f2a259200593214abf8a4e140b0/classic/modern/Main/Modules/Minecraft/ModLaunch.cs)。经典端通过 [Main 工程](../../classic/modern/Main/PCLLF.Classic.csproj)链接现代的 `MmcLaunch*.cs`、`JavaRuntimeChoices.cs` 和 `LaunchDependencyCheck.cs`。[经典 WPF.Core](../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) 仍编译自己的资源页与依赖检查控制器。
 
@@ -43,7 +43,7 @@ M1 快照基于 `3ee790ff3d450f2a259200593214abf8a4e140b0` 上含本地修改的
 | [经典 Presentation](../../classic/modern/Presentation/PCLLF.Classic.Presentation.csproj) `PCLLF.Classic.Presentation` | 118 | 118 | 16 / 0 | 0 / 0 | 21 |
 | [现代 WPF.Core](../../PCLLF.WPF.Core/PCLLF.WPF.Core.csproj) `PCLLF.WPF.Core` | 128 | 0 | 0 / 0 | 0 / 0 | 3 |
 | [经典 WPF.Core](../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) `PCLLF.Classic.WPF.Core` | 124 | 102 | 0 / 0 | 0 / 0 | 3 |
-| [共享 Core](../../modern/Core/PCLLF.Core.csproj) `PCLCS` | 435 | 435 | 0 / 0 | 0 / 1 | 7 |
+| [共享 Core](../../src/Core/PCLLF.Core/PCLLF.Core.csproj) `PCLCS` | 435 | 435 | 0 / 0 | 0 / 1 | 7 |
 
 比较两个工程的 `Compile.FullPath`，相同路径表示同一份源码编入两个程序集。只按 Link 或文件名比较会混淆同名的两份实现。
 
@@ -79,7 +79,7 @@ M1 快照基于 `3ee790ff3d450f2a259200593214abf8a4e140b0` 上含本地修改的
 
 | 检查对象 | 生成来源与运行时归属 |
 |---|---|
-| PCLCS | 通配 `PCLCS/**/*.cs` 排除 bin 和 obj。唯一求值的 EmbeddedResource 为 `PCLCS.Localization.en-US.json`。[CoreResources.rsp](../../modern/Core/CoreResources.rsp)再传入 `Launch\JavaWrapper.jar`、`Launch\LwjglUnsafeAgent.jar`、`Launch\ModKeybindPatch.jar`、`Launch\authlib-injector.jar`、`Resource\WikiEntries.txt`、`Minecraft\OptiFineHashes.json`。这七个清单名区分大小写和反斜线。 |
+| PCLCS | 通配 `src/Core/PCLLF.Core/Source/**/*.cs` 排除 bin 和 obj。唯一求值的 EmbeddedResource 为 `PCLCS.Localization.en-US.json`。[CoreResources.rsp](../../src/Core/PCLLF.Core/CoreResources.rsp)再传入 `Launch\JavaWrapper.jar`、`Launch\LwjglUnsafeAgent.jar`、`Launch\ModKeybindPatch.jar`、`Launch\authlib-injector.jar`、`Resource\WikiEntries.txt`、`Minecraft\OptiFineHashes.json`。这七个清单名区分大小写和反斜线。 |
 | 现代 Main | [MainResources.targets](../../desktop/Shared/Main/MainResources.targets)生成 `LFResources/Resources.Designer.cs` 和 `PCL.Resources.resources`。后者含 `Custom`、`ForgeInstaller`、`Help`、`Transformer`、`libwebp64`。设计器已列入求值的 Compile，不能把 PDB 的 obj 文档数全部加到 Compile 上。非正式构建另有 `DevelopmentBuildTime.g.cs`。 |
 | 经典 Main | [ClassicMarkup.targets](../../classic/modern/Main/ClassicMarkup.targets)对 `Application.xaml`、`GlassLauncherView.xaml`、`GlassPresentationResources.xaml` 的生成副本改写程序集名，再提取 `ApplicationResources.xaml`。四份均为 Page。[LfWithEvents.targets](../../modern/BuildEvents/LfWithEvents.targets)按 [WithEvents.map](../../classic/modern/Main/WithEvents.map)投影，PDB 中有 52 份 `WithEventsProjected` 生成文档。`PCLLF.Classic.dll` 不嵌入 `PCL.Resources.resources`，[SharedPayload.cs](https://github.com/DDZmumo/PCL-Living-Fork/blob/3ee790ff3d450f2a259200593214abf8a4e140b0/classic/modern/Main/SharedPayload.cs)用 `Assembly.Load("LivingPCL")` 取得资源。该动态反向依赖不会显示在 AssemblyRef 表中。 |
 | WPF pack 资源 | `LivingPCL.g.resources` 有 134 个键，含 19 个 BAML。`PCLLF.Classic.g.resources` 有 150 个键，含 64 个 BAML。经典 Presentation 另有 16 个 BAML。现代 Presentation 的 `Controls/*.xaml` 通配在本次求值匹配 0 项。更改程序集名或 Link 前需复查 pack URI 与 XAML 绑定。 |
@@ -102,6 +102,6 @@ dotnet msbuild PCLLF.WPF.Core/PCLLF.WPF.Core.csproj -p:EnableUiEffectsPrototype=
 
 ## M2 本地增量
 
-与上面的 M1 快照相比，Core 的 Compile 和 Link 均由 435 增到 437。新增的 [InstanceCatalogReader](../../PCLCS/Minecraft/InstanceCatalogReader.cs) 和 [InstanceCatalogService](../../PCLCS/Application/InstanceCatalogService.cs) 只在该工程编译。[Headless](../../PCLLF.Headless/PCLLF.Headless.csproj) 是独立的 net10.0 控制台入口，仅直接引用 Core。两个 Main 不引用它，它也不在现代 Main 的 13 项递归工程图内。命令行入口单独检查 runtimeconfig、deps 和无桌面运行时执行结果，详见[进度](../PHASE1-PROGRESS.md)。
+与上面的 M1 快照相比，Core 的 Compile 和 Link 均由 435 增到 437。新增的 [InstanceCatalogReader](../../src/Core/PCLLF.Core/Source/Minecraft/InstanceCatalogReader.cs) 和 [InstanceCatalogService](../../src/Core/PCLLF.Core/Source/Application/InstanceCatalogService.cs) 只在该工程编译。[Headless](../../PCLLF.Headless/PCLLF.Headless.csproj) 是独立的 net10.0 控制台入口，仅直接引用 Core。两个 Main 不引用它，它也不在现代 Main 的 13 项递归工程图内。命令行入口单独检查 runtimeconfig、deps 和无桌面运行时执行结果，详见[进度](../PHASE1-PROGRESS.md)。
 
 普通 Release 和 local-ci Release 两次检查分别比对了 1,845 份非生成 C# 输入，未发现缺失或多余的源码。用户工作区继续修改后如需复核，应先使用目标构建方式生成同一批 DLL 与 PDB，再执行对应的检查命令。

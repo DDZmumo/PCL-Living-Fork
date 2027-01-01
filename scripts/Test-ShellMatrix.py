@@ -29,7 +29,7 @@ PROJECTS = {
     MODERN[0]: "modern/Main/PCL-Living-Fork.Modern.csproj",
     CLASSIC[0]: "classic/modern/Main/PCLLF.Classic.csproj",
 }
-# modern/Core, modern/BuildResources, modern/ThirdParty and modern/Java are
+# src/Core, modern/BuildResources, modern/ThirdParty and modern/Java are
 # common inputs. The root presentation and PCLLF.WPF.Core trees contain
 # shared sources as well. The modern WPF project itself is private.
 PRIVATE = {MODERN: ("modern/Main", "modern/Presentation", "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj"),

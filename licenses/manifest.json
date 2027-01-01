@@ -68,7 +68,7 @@
     {
       "id": "Apache Maven Artifact",
       "license": "Apache-2.0",
-      "scope": "adapted ComparableVersion and VersionRange logic in PCLCS/Minecraft/ModDependencyVersions.Maven.cs",
+      "scope": "adapted ComparableVersion and VersionRange logic in src/Core/PCLLF.Core/Source/Minecraft/ModDependencyVersions.Maven.cs",
       "version": "3.8.5",
       "source": "https://github.com/apache/maven/tree/maven-3.8.5/maven-artifact",
       "texts": [
@@ -371,7 +371,7 @@
       "scope": "original independent MMC component, patch and launch-definition semantic core; host and inherited sources retain their existing scope",
       "source": "https://github.com/DDZmumo/PCL-Living-Fork/tree/main/PCLLF.MMCC.Core",
       "texts": [
-        "PCLLF.MMCC.Core/LICENSE"
+        "src/Core/PCLLF.MMCC.Core/LICENSE"
       ]
     },
     {
@@ -380,7 +380,7 @@
       "scope": "original independent embedded C# agent harness core, multi-root workspace guard, and launcher toolchains",
       "source": "https://github.com/DDZmumo/PCL-Living-Fork/tree/main/PCLLF.Agent.Core",
       "texts": [
-        "PCLLF.Agent.Core/LICENSE"
+        "src/Core/PCLLF.Agent.Core/LICENSE"
       ]
     },
     {

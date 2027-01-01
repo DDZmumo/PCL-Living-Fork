@@ -29,7 +29,7 @@ try {
         $backend = Join-Path $fixture 'MemoryBackend.dll'
         $csharpCompiler = Join-Path (Split-Path $CompilerPath -Parent) 'csc.dll'
         $csharpSources = @(
-            (Join-Path $repoRoot 'PCLCS/Toolbox/LegacyMemoryOptimizationOperation.cs'),
+            (Join-Path $repoRoot 'src/Core/PCLLF.Core/Source/Toolbox/LegacyMemoryOptimizationOperation.cs'),
             (Join-Path $repoRoot 'PCLLF.Platform.Windows/Toolbox/LegacyNativeMemoryOptimizer.cs')
         )
         $references = @('mscorlib.dll','System.dll','System.Core.dll') | ForEach-Object { '/reference:' + (Join-Path $framework $_) }

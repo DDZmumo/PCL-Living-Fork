@@ -1,6 +1,6 @@
 # Real process-crash import recovery acceptance
 
-This explicit Windows test executable references the production `modern/PCLCS/PCLCS.Modern.csproj` graph. It does not link replacement host sources or modify the shared Migration/Native test selectors. It runs no JVM, Minecraft, UI, or external HTTP requests.
+This explicit Windows test executable references the production `modern/src/Core/PCLLF.Core/Source/PCLCS.Modern.csproj` graph. It does not link replacement host sources or modify the shared Migration/Native test selectors. It runs no JVM, Minecraft, UI, or external HTTP requests.
 
 Run the built apphost, with the .NET 10 runtime available:
 

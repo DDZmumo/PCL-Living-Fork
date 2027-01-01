@@ -17,7 +17,7 @@
 	<ItemGroup>
 		<!-- Historical net48 consumers retain the combined source graph. The modern
 		     product builds these adapters separately as PCLLF.WPF.Core. -->
-		<Compile Include="../PCLLF.WPF.Core/**/*.cs" Exclude="../PCLLF.WPF.Core/**/bin/**;../PCLLF.WPF.Core/**/obj/**;../PCLLF.WPF.Core/Glass/**;../PCLLF.WPF.Core/Motion/**;../PCLLF.WPF.Core/Agent/**"
+		<Compile Include="../../../../PCLLF.WPF.Core/**/*.cs" Exclude="../../../../PCLLF.WPF.Core/**/bin/**;../../../../PCLLF.WPF.Core/**/obj/**;../../../../PCLLF.WPF.Core/Glass/**;../../../../PCLLF.WPF.Core/Motion/**;../../../../PCLLF.WPF.Core/Agent/**"
 		         Link="Platform/Windows/%(RecursiveDir)%(Filename)%(Extension)" />
 		<PackageReference Include="Tomlyn" Version="2.11.2" ExcludeAssets="analyzers" />
 		<PackageReference Include="PolySharp" Version="1.15.0">
@@ -45,8 +45,8 @@
 	</ItemGroup>
 
 	<ItemGroup>
-	  <ProjectReference Include="..\MeloongCore\Shared\MeloongCore.csproj" />
-	  <ProjectReference Include="..\MeloongCore\Wpf\MeloongCore.Wpf.csproj" />
+	  <ProjectReference Include="..\..\..\..\MeloongCore\Shared\MeloongCore.csproj" />
+	  <ProjectReference Include="..\..\..\..\MeloongCore\Wpf\MeloongCore.Wpf.csproj" />
 	</ItemGroup>
 
 	<PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
@@ -72,7 +72,7 @@
 	  <Reference Include="Microsoft.VisualBasic" />
 	  <Reference Include="System.Drawing" />
 	  <Reference Include="Imazen.WebP">
-	    <HintPath>../Plain Craft Launcher 2/Resources/Imazen.WebP.dll</HintPath>
+	    <HintPath>../../../../Plain Craft Launcher 2/Resources/Imazen.WebP.dll</HintPath>
 	    <Private>false</Private>
 	  </Reference>
 	  <Reference Include="WindowsBase" />
@@ -82,7 +82,7 @@
 	  <Reference Include="System.IO.Compression" />
 	  <Reference Include="System.IO.Compression.FileSystem" />
 	  <Reference Include="Newtonsoft.Json">
-	    <HintPath>..\Plain Craft Launcher 2\Resources\Newtonsoft.Json.dll</HintPath>
+	    <HintPath>..\..\..\..\Plain Craft Launcher 2\Resources\Newtonsoft.Json.dll</HintPath>
 	  </Reference>
 	</ItemGroup>
 

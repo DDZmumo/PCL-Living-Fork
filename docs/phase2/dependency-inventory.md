@@ -98,10 +98,10 @@
 | `modern/BuildEvents/LfWithEvents.targets` | 14 | 编译或逻辑键 | [核对编译项和项目图](../../modern/BuildEvents/LfWithEvents.targets) |
 | `modern/BuildEvents/tests/ToolChecks/ToolChecks.csproj` | 5 | 编译或逻辑键 | [核对编译项和项目图](../../modern/BuildEvents/tests/ToolChecks/ToolChecks.csproj) |
 | `modern/BuildResources/tests/ResourceChecks/ResourceChecks.csproj` | 10 | 编译或逻辑键 | [核对编译项和项目图](../../modern/BuildResources/tests/ResourceChecks/ResourceChecks.csproj) |
-| `modern/Core/PCLLF.Core.csproj` | 41–42 | 工程引用 | [核对编译项和项目图](../../modern/Core/PCLLF.Core.csproj) |
-| `modern/Core/PCLLF.Core.csproj` | 74 | 类型名同词或生成规则 | [核对编译项和项目图](../../modern/Core/PCLLF.Core.csproj) |
-| `modern/Core/PCLLF.Core.csproj` | 27 | 编译或逻辑键 | [核对编译项和项目图](../../modern/Core/PCLLF.Core.csproj) |
-| `modern/Main/Application/AboutContent.cs` | 11、13–14、19–28 | 资源定位 | [Core 服务](../../PCLCS/Application/AboutContent.cs) |
+| `src/Core/PCLLF.Core/PCLLF.Core.csproj` | 41–42 | 工程引用 | [核对编译项和项目图](../../src/Core/PCLLF.Core/PCLLF.Core.csproj) |
+| `src/Core/PCLLF.Core/PCLLF.Core.csproj` | 74 | 类型名同词或生成规则 | [核对编译项和项目图](../../src/Core/PCLLF.Core/PCLLF.Core.csproj) |
+| `src/Core/PCLLF.Core/PCLLF.Core.csproj` | 27 | 编译或逻辑键 | [核对编译项和项目图](../../src/Core/PCLLF.Core/PCLLF.Core.csproj) |
+| `modern/Main/Application/AboutContent.cs` | 11、13–14、19–28 | 资源定位 | [Core 服务](../../src/Core/PCLLF.Core/Source/Application/AboutContent.cs) |
 | `modern/Main/Application/AboutLicenses.cs` | 22 | 资源定位 | [模块各自编译](../../desktop/Shared/Features/About/AboutLicenses.cs) |
 | `modern/Main/Application/MinecraftLaunchLogWindow.cs` | 638 | 资源定位 | [模块各自编译](../../desktop/Shared/Main/Application/MinecraftLaunchLogWindow.cs) |
 | `modern/Main/Application/ShellPreparation.cs` | 97 | 资源定位 | [各自工厂的 PrepareAsync](../../modern/Main/Application/ShellPreparation.cs) |
@@ -158,4 +158,4 @@
 | 更新、主题与进程 | 8 | `desktop/Shared/Main/Modules` |
 | 窗口表现 | 22 | `desktop/Shared/Main/Glass` |
 
-同一提交补齐了经典端的 23 个链接图标。额外的 Java 共用适配在 `c04d9a96` 单独合并。业务状态由 [LauncherSession](../../PCLCS/Application/LauncherSession.cs) 及各领域服务持有，编译共享视图本身不会共享静态状态。
+同一提交补齐了经典端的 23 个链接图标。额外的 Java 共用适配在 `c04d9a96` 单独合并。业务状态由 [LauncherSession](../../src/Core/PCLLF.Core/Source/Application/LauncherSession.cs) 及各领域服务持有，编译共享视图本身不会共享静态状态。

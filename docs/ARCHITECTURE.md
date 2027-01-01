@@ -33,7 +33,7 @@ flowchart TD
 | [主程序](../desktop/Host/PCLLF.WpfHost.csproj) | `net10.0-windows` / `LivingPCL.dll` | 唯一进程入口、两个 worker 子命令、Windows 服务与前端装配、主程序身份及退出清理 |
 | [WPF 协调器](../desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj) | `net10.0-windows` / `PCLLF.Wpf.Shared.dll` | 窗口工厂契约、切换、定位和回退，不引用两个实现 |
 | [现代](../modern/Main/PCL-Living-Fork.Modern.csproj) / [经典](../classic/modern/Main/PCLLF.Classic.csproj) | `net10.0-windows` / `PCLLF.Modern.dll`、`PCLLF.Classic.dll` | 各自的窗口、导航、样式、首帧、动画和展示订阅 |
-| [Core](../modern/Core/PCLLF.Core.csproj) | `net10.0` / `PCLCS.dll` | 业务规则、引擎、事务、会话、跨界面数据与平台契约 |
+| [Core](../src/Core/PCLLF.Core/PCLLF.Core.csproj) | `net10.0` / `PCLCS.dll` | 业务规则、引擎、事务、会话、跨界面数据与平台契约 |
 | [Windows 服务](../PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj) | `net10.0` / `PCLLF.Platform.Windows.dll` | 凭据、注册表、作业对象、系统信息、Java 发现、更新替换。无 WPF 依赖 |
 | [Headless](../PCLLF.Headless/PCLLF.Headless.csproj) | `net10.0` / `PCLLF.Headless.dll` | 只引用 Core 和两个预览数据项目。开发用命令与临时工作区见[构建说明](BUILDING_MODERN.md) |
 | [现代 WPF 适配](../PCLLF.WPF.Core/PCLLF.WPF.Core.csproj) / [经典适配](../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) | `net10.0-windows` | 页面控制器、界面契约与图像显示 |
@@ -60,9 +60,9 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 
 | 层 | 入口与职责 |
 | --- | --- |
-| [PCLLF.WorldPreview.Core](../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj) | 纯 `net10.0`。通过 `IWorldTileSource` 和 `IVoxelChunkSource` 读取地图数据。`BoundedVoxelVolume` 用于投影，`ChunkedVoxelVolume` 用于随视角移动的世界，两者由 `IVoxelFrameRenderer` 绘制。 |
-| [SchematicKit](../SchematicKit/Rendering/VoxelPreviewSurface.cs) | 投影和地图共用 `VoxelPreviewSurface`，合并过期帧、处理静止精绘和图形资源释放。`VoxelMaterialLibrary` 从客户端、模组和 KubeJS 资源读取材质。 |
-| [PCLLF.WorldPreview.Wpf](../PCLLF.WorldPreview.Wpf/HybridMapViewport.cs) | `HybridMapViewport` 继承共用控件，叠加俯视瓦片、区块调度、点选和相机。可用时通过 D3D11 和 WPF 共享表面绘制，图形设备不可用时自动回退 CPU。 |
+| [PCLLF.WorldPreview.Core](../src/Components/WorldPreview/Core/PCLLF.WorldPreview.Core.csproj) | 纯 `net10.0`。通过 `IWorldTileSource` 和 `IVoxelChunkSource` 读取地图数据。`BoundedVoxelVolume` 用于投影，`ChunkedVoxelVolume` 用于随视角移动的世界，两者由 `IVoxelFrameRenderer` 绘制。 |
+| [SchematicKit](../src/Components/SchematicKit/Wpf/Rendering/VoxelPreviewSurface.cs) | 投影和地图共用 `VoxelPreviewSurface`，合并过期帧、处理静止精绘和图形资源释放。`VoxelMaterialLibrary` 从客户端、模组和 KubeJS 资源读取材质。 |
+| [PCLLF.WorldPreview.Wpf](../src/Components/WorldPreview/Wpf/HybridMapViewport.cs) | `HybridMapViewport` 继承共用控件，叠加俯视瓦片、区块调度、点选和相机。可用时通过 D3D11 和 WPF 共享表面绘制，图形设备不可用时自动回退 CPU。 |
 | [Main](../desktop/Shared/Features/WorldPreview/GlassVoxelStage.cs) | `GlassVoxelStage` 统一场景裁剪和磨砂浮层。[宿主桥接](../desktop/Shared/Features/WorldPreview/LauncherWorldApplication.cs)负责定位实例、Java 和贴图，管理生成子进程。 |
 
 存档文件只读。种子叠层只填补未生成的区域，已经生成又被玩家挖空的位置保留原状。结构标记是预测位置。缺少对应客户端、运行库、映射或 Java 时，种子 3D 仍能显示估算地形。首次使用混淆版客户端可能需要联网下载并校验 Mojang 映射文件。
@@ -71,19 +71,19 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 
 ## 应用服务与状态归属
 
-[主程序](../desktop/Host/LauncherEntryPoint.cs)在创建窗口前构造一次 [LauncherSession](../PCLCS/Application/LauncherSession.cs)。[现代适配](../modern/Main/Application/LauncherApplicationServices.cs)与[经典适配](../classic/modern/Main/Application/LauncherApplicationServices.cs)分别绑定本地 Loader、McInstance 和设置投影，不在模块之间转换同名页面或实例类型。
+[主程序](../desktop/Host/LauncherEntryPoint.cs)在创建窗口前构造一次 [LauncherSession](../src/Core/PCLLF.Core/Source/Application/LauncherSession.cs)。[现代适配](../modern/Main/Application/LauncherApplicationServices.cs)与[经典适配](../classic/modern/Main/Application/LauncherApplicationServices.cs)分别绑定本地 Loader、McInstance 和设置投影，不在模块之间转换同名页面或实例类型。
 
 | 职责 | 会话状态与完成条件 |
 | --- | --- |
 | 任务、下载和安装 | `Tasks` 以操作 ID 和代次关联原生产者。`CancellationRequested` 表示取消已受理，只有终态且 `WorkloadActive == false` 才是收尾完成。界面退订不撤销文件操作。实例租约覆盖写入、回滚及迟到的旧工作线程 |
 | 登录、皮肤和账号 | `Accounts` 在同一个代次锁内检查请求并提交资料。设备挑战、故障与选角只交付给活动窗口一次。快照只含状态和任务元数据。原有设置事务继续保存凭据，切壳不复制令牌 |
 | 实例与设置 | `Selection` 发布一致的目录、卡片、实例与版本，拒绝旧扫描和错误游戏根。`Settings` 共享缓存和实例写入边界。偏好保存失败不得提前关闭原窗口 |
-| 启动与游戏 | [LaunchRequest](../PCLCS/Application/LaunchRequest.cs)绑定实例、游戏根、账号引用、Java 偏好、尺寸和目标。启动操作与游戏进程分别结算。`Games`、`ManagedGames` 和 `GameNotifications` 负责运行、终止、退出与效果归属，MMC 另等退出归档与 pin 收尾 |
+| 启动与游戏 | [LaunchRequest](../src/Core/PCLLF.Core/Source/Application/LaunchRequest.cs)绑定实例、游戏根、账号引用、Java 偏好、尺寸和目标。启动操作与游戏进程分别结算。`Games`、`ManagedGames` 和 `GameNotifications` 负责运行、终止、退出与效果归属，MMC 另等退出归档与 pin 收尾 |
 | 备份、历史和克隆 | `Backups` 与 `Instances` 共用路径租约，恢复、迁移和克隆在文件提交前重新核对目录身份。失败优先保留原数据与无法确认归属的外来文件 |
 | Agent、联机与更新 | 宿主持有一个 Agent 会话和 `Multiplayer`。原界面离开时移除订阅，保留对话、审批、房间和异步结果。更新策略、通道和下载校验共用 `Updates`，Windows 平台服务负责最后的替换 |
-| 内容与预览 | `Content` 提供受限下载和图像校验。投影格式由 [SchematicKit.Core](../SchematicKit.Core/SchematicKit.Core.csproj) 读取。受限标记解析、WebP 显示、渲染设备和返回导航由界面负责 |
+| 内容与预览 | `Content` 提供受限下载和图像校验。投影格式由 [SchematicKit.Core](../src/Components/SchematicKit/Core/SchematicKit.Core.csproj) 读取。受限标记解析、WebP 显示、渲染设备和返回导航由界面负责 |
 
-[ShellSnapshot](../PCLCS/Application/ShellSnapshot.cs)只包含可序列化的路由、选择、编辑对象、显示器、逻辑尺寸、焦点和滚动比例。未知页面回退首页。宿主保留原窗口和资源，等目标窗口已显示、内容渲染且页面挂载后再保存偏好、切换活动归属、释放原订阅。故障或超时恢复原窗口。业务交接信号在回退和成功时都会发出。
+[ShellSnapshot](../src/Core/PCLLF.Core/Source/Application/ShellSnapshot.cs)只包含可序列化的路由、选择、编辑对象、显示器、逻辑尺寸、焦点和滚动比例。未知页面回退首页。宿主保留原窗口和资源，等目标窗口已显示、内容渲染且页面挂载后再保存偏好、切换活动归属、释放原订阅。故障或超时恢复原窗口。业务交接信号在回退和成功时都会发出。
 
 壁纸与本地皮肤服务在初始化 Application 前分流。LF 正常关闭可能直接终止进程，宿主在 `LegacyMainTermination.BeforeLogFlush`、`ProcessExit` 和返回路径共用幂等清理逻辑。
 
@@ -103,7 +103,7 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 
 例如，新增模组操作时可以先在 `LegacyModPage.Commands.cs` 中绑定行为。现代版的[工具栏](../modern/Main/Glass/GlassResourceToolbar.cs)按标题实测宽度切换文字和图标，行内操作在可用宽度不足时由同一个按钮打开菜单。经典版使用自己的按钮与布局。用 [resource-toolbar](../tests/PCLLF.Native.Facade.Tests/ResourceToolbarChecks.cs) 检查长标题、隐藏后恢复、窄窗口和两端间距。
 
-通过 MSBuild 的 `Compile` 和 `Link` 引用共享文件时，两个程序集各有自己的静态字段。跨窗口或跨进程必须一致的状态应显式交接或在共享存储中校验。比如 [资源更新锁](../PCLCS/Resources/ResourceUpdateLocks.cs) 允许列表使用短期快照，替换前则必须取得目录写入权并重读配置。
+通过 MSBuild 的 `Compile` 和 `Link` 引用共享文件时，两个程序集各有自己的静态字段。跨窗口或跨进程必须一致的状态应显式交接或在共享存储中校验。比如 [资源更新锁](../src/Core/PCLLF.Core/Source/Resources/ResourceUpdateLocks.cs) 允许列表使用短期快照，替换前则必须取得目录写入权并重读配置。
 
 增加共用功能时，在 [实际主程序回归注册表](../tests/PCLLF.Native.Facade.Tests/FacadeTestRegistry.cs) 对应的领域文件注册用例，使用两个宿主验证同一行为。无 WPF 依赖的规则可直接加入 [Core 测试](../tests/PCLLF.Migration.Tests/Program.cs)。若拆分了已有选组规则覆盖的文件，记得核对 [CI 路由](../scripts/Select-MigrationChecks.py)。
 
@@ -139,6 +139,6 @@ dotnet run --project tests/PCLLF.Native.Facade.Tests --configuration Debug --no-
 
 纯业务测试现在引用 Core 工程，避免测试用源码副本与产品程序集脱节。`foundation` 组约束 Core 依赖和资源归属；WPF 组件测试核对适配库单向引用、真实图像解码和资源原始字节；Native facade 使用实际 Main 与新依赖图验证页面、任务和业务适配。
 
-Core 的六个兼容资源通过[编译器响应文件](../modern/Core/CoreResources.rsp)声明，保留原始反斜线名称及大小写，防止构建工具在 Linux 上将逻辑名称改为路径分隔符。英文语言包由[工程文件](../modern/Core/PCLLF.Core.csproj)作为第七个资源嵌入。更换兼容资源时应同时核对响应文件及增量编译输入。清单核对使用实际 DLL 中的精确名称。
+Core 的六个兼容资源通过[编译器响应文件](../src/Core/PCLLF.Core/CoreResources.rsp)声明，保留原始反斜线名称及大小写，防止构建工具在 Linux 上将逻辑名称改为路径分隔符。英文语言包由[工程文件](../src/Core/PCLLF.Core/PCLLF.Core.csproj)作为第七个资源嵌入。更换兼容资源时应同时核对响应文件及增量编译输入。清单核对使用实际 DLL 中的精确名称。
 
 普通本地测试使用自有临时数据。`PCL_NATIVE_REPOSITORY_ROOT` 必须指向真实源码工作树，供 facade 的 `review-fixes` 组检查当前工作流。`account-ui` 需单独选择，默认 facade 不运行它；真实注册表迁移的 `registry-data`、冷启动与升级 smoke 仍要求其声明的隔离 CI 环境，不能通过伪造环境变量运行。GUI 组件、冷启动、真实账号、游戏启动和发布包的证据分别报告，命令存在不表示某次提交已通过这些检查。

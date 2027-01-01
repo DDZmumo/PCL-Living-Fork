@@ -14,7 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../modern/Core/PCLLF.Core.csproj" />
+    <ProjectReference Include="../PCLLF.Core/PCLLF.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

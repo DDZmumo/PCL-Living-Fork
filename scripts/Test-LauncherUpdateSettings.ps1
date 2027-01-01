@@ -140,7 +140,7 @@ public static class SourceSettingsCheck {
    AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling",false);AppContext.SetSwitch("Switch.System.IO.BlockLongPaths",false);
    string exe=args[0],root=args[1],preview=args.Length>2?args[2]:"";
    string basis=AppContext.BaseDirectory;Require(Path.GetFileName(basis.TrimEnd('\\')).StartsWith("PclSourceSettings-"),"Settings fixture has unsafe base directory");
-   foreach(var file in new[]{"MeloongCore/Shared/bin/MeloongCore.dll","MeloongCore/Wpf/bin/MeloongCore.Wpf.dll","PCLCS/bin/PCLCS.dll","Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll","Plain Craft Launcher 2/Resources/ThrottleDebounce.dll"})Assembly.LoadFrom(Path.Combine(root,file));
+   foreach(var file in new[]{"MeloongCore/Shared/bin/MeloongCore.dll","MeloongCore/Wpf/bin/MeloongCore.Wpf.dll","src/Core/PCLLF.Core/Source/bin/PCLCS.dll","Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll","Plain Craft Launcher 2/Resources/ThrottleDebounce.dll"})Assembly.LoadFrom(Path.Combine(root,file));
    asm=Assembly.LoadFrom(exe);settings=asm.GetType("PCL.Settings");entries=(IDictionary)settings.GetField("Entries",F).GetValue(null);
    foreach(DictionaryEntry pair in entries){var entry=pair.Value;var cache=(IDictionary)entry.GetType().GetField("ValueCache",F).GetValue(entry);cache[""]=entry.GetType().GetField("DefaultValue",F).GetValue(entry);}
    var identify=entries["Identify"];((IDictionary)identify.GetType().GetField("ValueCache",F).GetValue(identify))[""]="source-settings-fixture";

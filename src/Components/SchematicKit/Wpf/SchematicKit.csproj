@@ -17,7 +17,15 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <ProjectReference Include="../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
-        <ProjectReference Include="../SchematicKit.Core/SchematicKit.Core.csproj" />
+        <ProjectReference Include="../../WorldPreview/Core/PCLLF.WorldPreview.Core.csproj" />
+        <ProjectReference Include="../Core/SchematicKit.Core.csproj" />
     </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Materials/BlockColors.cs" Link="Assets/BlockColors.cs" />
+    <Compile Include="../Materials/BlockNames.cs" Link="Assets/BlockNames.cs" />
+    <Compile Include="../Materials/BlockModelLoader.cs" Link="Assets/BlockModelLoader.cs" />
+    <Compile Include="../Materials/SchematicAssets.cs" Link="Assets/SchematicAssets.cs" />
+    <Compile Include="../Materials/TextureAtlas.Rules.cs" Link="Assets/TextureAtlas.Rules.cs" />
+    <Compile Include="../Materials/VoxelMaterialLibrary.cs" Link="Assets/VoxelMaterialLibrary.cs" />
+  </ItemGroup>
 </Project>

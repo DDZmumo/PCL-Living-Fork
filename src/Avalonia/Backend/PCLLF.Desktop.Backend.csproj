@@ -32,12 +32,12 @@
     <EmbeddedResource Include="../../../modern/ThirdParty/HMCLTransformerDiscoveryService/Build.ps1" LogicalName="PCLLF.Licenses.HMCLTransformerDiscoveryService.Build.ps1" WithCulture="false" />
     <EmbeddedResource Include="../../../modern/ThirdParty/HMCLTransformerDiscoveryService/source-manifest.json" LogicalName="PCLLF.Licenses.HMCLTransformerDiscoveryService.source-manifest.json" WithCulture="false" />
     <EmbeddedResource Include="../../../modern/ThirdParty/HMCLTransformerDiscoveryService/.gitattributes" LogicalName="PCLLF.Licenses.HMCLTransformerDiscoveryService..gitattributes" WithCulture="false" />
-    <ProjectReference Include="../../../modern/Core/PCLLF.Core.csproj" />
-    <ProjectReference Include="../../../PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
-    <ProjectReference Include="../../../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
-    <ProjectReference Include="../../../SchematicKit.Core/SchematicKit.Core.csproj" />
+    <ProjectReference Include="../../Core/PCLLF.Core/PCLLF.Core.csproj" />
+    <ProjectReference Include="../../Core/PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
+    <ProjectReference Include="../../Components/WorldPreview/Core/PCLLF.WorldPreview.Core.csproj" />
+    <ProjectReference Include="../../Components/SchematicKit/Core/SchematicKit.Core.csproj" />
     <!-- Share the WPF viewer's resource lookup and model compilation without its visual tree or atlas. -->
-    <Compile Include="../../../SchematicKit/Assets/BlockColors.cs;../../../SchematicKit/Assets/BlockNames.cs;../../../SchematicKit/Assets/BlockModelLoader.cs;../../../SchematicKit/Assets/SchematicAssets.cs;../../../SchematicKit/Assets/TextureAtlas.Rules.cs;../../../SchematicKit/Assets/VoxelMaterialLibrary.cs" Link="Materials/%(Filename)%(Extension)" />
+    <Compile Include="../../Components/SchematicKit/Materials/BlockColors.cs;../../Components/SchematicKit/Materials/BlockNames.cs;../../Components/SchematicKit/Materials/BlockModelLoader.cs;../../Components/SchematicKit/Materials/SchematicAssets.cs;../../Components/SchematicKit/Materials/TextureAtlas.Rules.cs;../../Components/SchematicKit/Materials/VoxelMaterialLibrary.cs" Link="Materials/%(Filename)%(Extension)" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
     <Compile Include="../../../presentation/Shell/MusicFileReader.cs" Link="Media/MusicFileReader.cs" />

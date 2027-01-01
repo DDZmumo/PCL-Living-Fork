@@ -20,7 +20,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../PCLCS/PCLCS.csproj" />
+    <ProjectReference Include="../src/Core/PCLLF.Core/Source/PCLCS.csproj" />
     <Compile Include="../desktop/Shared/Features/Markup/Presentation/LegacyBaseXaml.cs" Link="Foundation/LegacyBaseXaml.cs" />
     <Reference Include="Microsoft.VisualBasic" />
     <Reference Include="System.Drawing" />

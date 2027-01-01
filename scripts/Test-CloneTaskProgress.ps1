@@ -5,7 +5,7 @@ $root=Split-Path $PSScriptRoot -Parent
 $ExecutablePath=[IO.Path]::GetFullPath($ExecutablePath)
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 $refs=@($ExecutablePath,'System.dll','System.Core.dll','System.Xaml.dll',[Windows.Application].Assembly.Location,[Windows.Media.Brushes].Assembly.Location,[Windows.Threading.DispatcherObject].Assembly.Location)
-foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','PCLCS/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){[Reflection.Assembly]::LoadFrom((Join-Path $root $path))|Out-Null;$refs+=(Join-Path $root $path)}
+foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','src/Core/PCLLF.Core/Source/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){[Reflection.Assembly]::LoadFrom((Join-Path $root $path))|Out-Null;$refs+=(Join-Path $root $path)}
 $refs+=(Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8/Facades/netstandard.dll')
 $asm=[Reflection.Assembly]::LoadFrom($ExecutablePath);$flags=[Reflection.BindingFlags]'Public,NonPublic,Static,Instance'
 $entries=$asm.GetType('PCL.Settings').GetField('Entries').GetValue($null);foreach($entry in $entries.Values){$entry.ValueCache['']=$entry.DefaultValue};$entries['Identify'].ValueCache['']='clone-progress-fixture'

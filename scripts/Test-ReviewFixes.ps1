@@ -8,7 +8,7 @@ $ExecutablePath=[IO.Path]::GetFullPath($ExecutablePath)
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System.Xaml,System.Net.Http
 $references=@($ExecutablePath,'System.dll','System.Core.dll','System.Net.Http.dll','System.Xaml.dll',
  [Windows.Application].Assembly.Location,[Windows.Media.Brushes].Assembly.Location,[Windows.Threading.DispatcherObject].Assembly.Location)
-foreach($file in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','PCLCS/bin/PCLCS.dll','presentation/bin/PCLLF.Presentation.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){
+foreach($file in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','src/Core/PCLLF.Core/Source/bin/PCLCS.dll','presentation/bin/PCLLF.Presentation.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){
  $path=Join-Path $root $file;[Reflection.Assembly]::LoadFrom($path)|Out-Null;$references+=$path
 }
 $facade=Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8/Facades/netstandard.dll'
@@ -259,9 +259,9 @@ try{
    }
    return $included
   }
-  $buildInputs=@(& git -c core.quotepath=false -C $root ls-files -- 'PCLCS/**' 'Plain Craft Launcher 2/**' 'MeloongCore' '.gitmodules' '*.sln')
+  $buildInputs=@(& git -c core.quotepath=false -C $root ls-files -- 'src/Core/PCLLF.Core/Source/**' 'Plain Craft Launcher 2/**' 'MeloongCore' '.gitmodules' '*.sln')
   if($LASTEXITCODE -ne 0 -or $buildInputs.Count -eq 0){throw 'Cannot enumerate tracked CI build inputs'}
-  $buildInputs=@($buildInputs|Where-Object {$_ -notmatch '\.md$'})+@('PCLCS/Future/Nested/Input.cs','Future.sln','MeloongCore','.gitmodules')
+  $buildInputs=@($buildInputs|Where-Object {$_ -notmatch '\.md$'})+@('src/Core/PCLLF.Core/Source/Future/Nested/Input.cs','Future.sln','MeloongCore','.gitmodules')
   foreach($eventName in @('push','pull_request')){
    $patterns=@(Get-CiPathPatterns $workflow $eventName)
    foreach($path in $buildInputs){if(-not (Test-CiPath $patterns $path)){throw "CI $eventName filters omit build input: $path"}}
@@ -273,10 +273,10 @@ try{
    if($LASTEXITCODE -ne 0){throw 'CI check selection command failed'}
    return (($json -join [Environment]::NewLine)|ConvertFrom-Json)
   }
-  $metadata=Get-CiSelection @('--path','PCLCS/Minecraft/InstanceResourceDetailsRules.cs')
+  $metadata=Get-CiSelection @('--path','src/Core/PCLLF.Core/Source/Minecraft/InstanceResourceDetailsRules.cs')
   if($metadata.full -or -not $metadata.product_build -or -not $metadata.oracle -or @($metadata.groups).Count -ne 1 -or $metadata.groups[0] -cne 'resource-metadata'){throw 'Metadata change did not select its production compatibility chain'}
   if(@($metadata.windows_scripts) -notcontains 'Test-InstanceResources' -or @($metadata.windows_scripts) -notcontains 'Test-MapDetails' -or @($metadata.windows_scripts) -contains 'Test-ModDependencies'){throw 'Metadata checks omitted consumers or selected unrelated module checks'}
-  foreach($selection in @((Get-CiSelection @('--path','PCLCS/Future/Nested/Input.cs')),(Get-CiSelection @('--full')))){
+  foreach($selection in @((Get-CiSelection @('--path','src/Core/PCLLF.Core/Source/Future/Nested/Input.cs')),(Get-CiSelection @('--full')))){
    if(-not $selection.full -or -not $selection.product_build -or -not $selection.oracle -or -not $selection.inventory -or @($selection.groups).Count -eq 0){throw 'Unknown/shared or explicit complete checkpoint did not keep full coverage'}
    foreach($requiredGroup in @('world-metadata','local-data','personal-options','keybindings','quick-play','resource-entry','resource-paths','resource-files','resource-metadata')){if(@($selection.groups) -notcontains $requiredGroup){throw "Complete checkpoint omitted $requiredGroup"}}
    foreach($required in @('Test-Release','Test-ReviewFixes','Test-ModDependencies','Test-IconCompatibility')){if(@($selection.windows_scripts) -notcontains $required){throw "Complete checkpoint omitted $required"}}

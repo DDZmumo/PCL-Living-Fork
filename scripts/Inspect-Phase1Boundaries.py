@@ -17,7 +17,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "artifacts/phase1/boundaries"
 PROJECTS = {
-    "core": "modern/Core/PCLLF.Core.csproj",
+    "core": "src/Core/PCLLF.Core/PCLLF.Core.csproj",
     "windows": "PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj",
     "host": "desktop/Host/PCLLF.WpfHost.csproj",
     "shared-wpf": "desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj",
@@ -29,7 +29,7 @@ PROJECTS = {
     "classic-presentation": "classic/modern/Presentation/PCLLF.Classic.Presentation.csproj",
 }
 SCOPES = (
-    "PCLCS", "PCLLF.Platform.Windows", "desktop/Shared", "desktop/Host", "desktop/Wpf.Shared", "modern/Main/Modules", "classic/modern/Main/Modules",
+    "src/Core/PCLLF.Core/Source", "PCLLF.Platform.Windows", "desktop/Shared", "desktop/Host", "desktop/Wpf.Shared", "modern/Main/Modules", "classic/modern/Main/Modules",
     "modern/Main/Application", "classic/modern/Main/Application",
     "PCLLF.WPF.Core", "classic/PCLLF.WPF.Core", "presentation", "classic/presentation",
     "modern/Presentation", "classic/modern/Presentation",

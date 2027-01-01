@@ -48,7 +48,7 @@ dotnet run --project tests/PCLLF.Migration.Tests/PCLLF.Migration.Tests.csproj --
 只构建业务库时不需要 WPF 工具链：
 
 ```powershell
-dotnet build modern/Core/PCLLF.Core.csproj --configuration Debug -nr:false
+dotnet build src/Core/PCLLF.Core/PCLLF.Core.csproj --configuration Debug -nr:false
 dotnet run --project tests/PCLLF.Migration.Tests/PCLLF.Migration.Tests.csproj --configuration Debug -- --group foundation
 ```
 
@@ -196,7 +196,7 @@ python scripts/Test-LocalCi.py --suite headless --facade-group instance-list-sca
 | `desktop/Wpf.Shared` | 交接、窗口恢复和模块接口 |
 | `modern/Main`、`classic/modern/Main` | 相互独立的 WPF 窗口与本地资源 |
 | `desktop/Shared` | 两端可分别编译的通用 WPF 代码、静态资源和生成规则 |
-| `modern/Core/PCLLF.Core.csproj` | 编译 `PCLCS` 中的业务源码，目标 `net10.0`，兼容程序集名 `PCLCS` |
+| `src/Core/PCLLF.Core/PCLLF.Core.csproj` | 编译 `PCLCS` 中的业务源码，目标 `net10.0`，兼容程序集名 `PCLCS` |
 | `PCLLF.WPF.Core/PCLLF.WPF.Core.csproj` | 编译 `PCLLF.WPF.Core` 中的控制器、契约与服务，目标 `net10.0-windows`，程序集名 `PCLLF.WPF.Core` |
 | `presentation` | WPF 控件、页面、对话框与窗口表现层 |
 | `modern/BuildEvents` | 原 WithEvents 事件绑定的生成与校验 |
@@ -204,6 +204,6 @@ python scripts/Test-LocalCi.py --suite headless --facade-group instance-list-sca
 
 托管依赖通过正常依赖图或单文件 bundle 提供，不在主程序集资源中重复嵌入。Native 资源保留 `Custom`、`ForgeInstaller`、`Help`、`libwebp64`、`Transformer` 五个必要数据/原生负载。框架依赖的单文件包保留完整资源和身份校验，不使用会破坏 WPF 的裁剪来缩小体积。
 
-Core 的七个嵌入资源继续保存在 `PCLCS.dll`，大小写、反斜线资源名和读取行为保持一致。`PCLLF.WPF.Core.dll` 由项目引用自动进入构建及发布输出；维护按 DLL 加载的诊断工具时需要同时提供它。历史 `PCLCS/PCLCS.csproj` 是旧 net48 工程，不属于当前产品 solution。
+Core 的七个嵌入资源继续保存在 `PCLCS.dll`，大小写、反斜线资源名和读取行为保持一致。`PCLLF.WPF.Core.dll` 由项目引用自动进入构建及发布输出；维护按 DLL 加载的诊断工具时需要同时提供它。历史 `src/Core/PCLLF.Core/Source/PCLCS.csproj` 是旧 net48 工程，不属于当前产品 solution。
 
 版本说明使用原生 WPF Markdown 视图。Markdig 和其他第三方组件的许可保留在关于页与仓库第三方目录。

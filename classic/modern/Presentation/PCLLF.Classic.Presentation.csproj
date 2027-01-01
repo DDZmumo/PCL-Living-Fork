@@ -20,7 +20,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../modern/Core/PCLLF.Core.csproj" />
+    <ProjectReference Include="../../../src/Core/PCLLF.Core/PCLLF.Core.csproj" />
     <ProjectReference Include="../../PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj" />
     <Compile Include="../../../presentation/Controls/ClipboardInterceptorView.cs" />
     <Compile Include="../../presentation/Controls/ClassicControlAccess.cs" />

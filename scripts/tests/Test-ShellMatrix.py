@@ -29,7 +29,7 @@ class ShellMatrixTests(unittest.TestCase):
         self.root = Path(temp.name).resolve()
 
     def test_snapshots_exclude_private_inputs_and_stale_files(self):
-        common = {"modern/Core/PCLLF.Core.csproj", "PCLLF.WPF.Core/Common.cs", "presentation/Common.cs",
+        common = {"src/Core/PCLLF.Core/PCLLF.Core.csproj", "PCLLF.WPF.Core/Common.cs", "presentation/Common.cs",
                   PROJECTS[HOST], PROJECTS[SHARED]}
         modern = {PROJECTS[MODERN[0]], "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj", "modern/Presentation/Theme.xaml"}
         classic = {PROJECTS[CLASSIC[0]], "classic/presentation/Theme.xaml"}

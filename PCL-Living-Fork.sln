@@ -16,13 +16,13 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Platform.Windows", "P
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Headless", "PCLLF.Headless\PCLLF.Headless.csproj", "{0CBC0715-EA86-4BE7-96E9-F0ED90AF8F55}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.WorldPreview.Core", "PCLLF.WorldPreview.Core\PCLLF.WorldPreview.Core.csproj", "{A540C38D-8683-4686-97B3-3CCCC773AAAB}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.WorldPreview.Core", "src\Components\WorldPreview\Core\PCLLF.WorldPreview.Core.csproj", "{A540C38D-8683-4686-97B3-3CCCC773AAAB}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.WorldPreview.Wpf", "PCLLF.WorldPreview.Wpf\PCLLF.WorldPreview.Wpf.csproj", "{2C4A660F-604E-4B3E-9619-5584D88C189C}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.WorldPreview.Wpf", "src\Components\WorldPreview\Wpf\PCLLF.WorldPreview.Wpf.csproj", "{2C4A660F-604E-4B3E-9619-5584D88C189C}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SchematicKit.Core", "SchematicKit.Core\SchematicKit.Core.csproj", "{46C683FA-82FE-4DF5-9D93-3BC16D6E1525}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SchematicKit.Core", "src\Components\SchematicKit\Core\SchematicKit.Core.csproj", "{46C683FA-82FE-4DF5-9D93-3BC16D6E1525}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Agent.Core", "PCLLF.Agent.Core\PCLLF.Agent.Core.csproj", "{31D5DD5E-CD02-4A11-97FC-5CDA1EE70CBD}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Agent.Core", "src\Core\PCLLF.Agent.Core\PCLLF.Agent.Core.csproj", "{31D5DD5E-CD02-4A11-97FC-5CDA1EE70CBD}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Mmc.Export.Tests", "tests\PCLLF.Mmc.Export.Tests\PCLLF.Mmc.Export.Tests.csproj", "{1C4FEABF-3D2F-4077-8C52-F46561933E68}"
 EndProject
@@ -36,7 +36,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Agent.Tests", "tests\
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Modern", "modern\Main\PCL-Living-Fork.Modern.csproj", "{4499F2D2-18EF-4238-B1F0-7BD547AFF925}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Core", "modern\Core\PCLLF.Core.csproj", "{32DE4AAF-F4D6-42C5-9604-19236DE96C69}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Core", "src\Core\PCLLF.Core\PCLLF.Core.csproj", "{32DE4AAF-F4D6-42C5-9604-19236DE96C69}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Presentation.Modern", "modern\Presentation\PCLLF.Presentation.Modern.csproj", "{5023CD10-DFC3-589B-92CE-8E9A6B8EF932}"
 EndProject
@@ -50,9 +50,9 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Migration.Tests", "te
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.WPF.Core", "PCLLF.WPF.Core\PCLLF.WPF.Core.csproj", "{BDE9A58C-7E48-49B5-9C8F-013D7219D9C2}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.MMCC.Core", "PCLLF.MMCC.Core\PCLLF.MMCC.Core.csproj", "{4EF4EAED-0624-4795-BFA3-1A5F2EAF49A9}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.MMCC.Core", "src\Core\PCLLF.MMCC.Core\PCLLF.MMCC.Core.csproj", "{4EF4EAED-0624-4795-BFA3-1A5F2EAF49A9}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SchematicKit", "SchematicKit\SchematicKit.csproj", "{048A5892-E857-41F1-9986-255E76DC43A2}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SchematicKit", "src\Components\SchematicKit\Wpf\SchematicKit.csproj", "{048A5892-E857-41F1-9986-255E76DC43A2}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

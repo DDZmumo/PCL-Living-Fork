@@ -60,7 +60,7 @@ JDK 21 在目录名含表情时曾报告 URL 解码错误。目录改为中韩�
 
 ## A3 主页与实例图标
 
-- [实例目录](../PCLCS/Application/InstanceCatalogService.cs) 在本地快照附带已有的 Logo 元数据，不改变 Headless 的 JSON 输出。保留内置方块图标和实例自己的 `PCL/Logo.png`，不跟随任意绝对路径或外部网址。自定义图标经过链接、文件类型、长度、像素尺寸检查并在后台缩小。
+- [实例目录](../src/Core/PCLLF.Core/Source/Application/InstanceCatalogService.cs) 在本地快照附带已有的 Logo 元数据，不改变 Headless 的 JSON 输出。保留内置方块图标和实例自己的 `PCL/Logo.png`，不跟随任意绝对路径或外部网址。自定义图标经过链接、文件类型、长度、像素尺寸检查并在后台缩小。
 - [工作台](../src/Avalonia/Modern/Views/Instances/WorkspaceHost.Instances.cs) 在首页和列表复用同一控件。实例和项目缩略图仅在挂载时请求，脱离时释放，迟到结果不得覆盖新一行。Win32 已测试切换、延迟返回和重新挂载，新增 windows-home-custom.png。Kali 测试 133 项通过。未接入历史版本自定义路径和完整的资源图标库。
 
 ## A3 离线登录与试玩

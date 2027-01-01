@@ -85,7 +85,7 @@
 
 ### 1. 优化内容与安全不变量保持（提交 `32106473`）
 
-- **运行时改动**（仅 [MmcInstanceBackend.Launch.cs](../PCLCS/Minecraft/MmcInstances/MmcInstanceBackend.Launch.cs)）：移除 `MmcInstanceBackend.LaunchFiles` 中返回值被直接丢弃的并行路径预扫（`MmcInstancePaths.ForEachBounded` 调用 `paths.ResolveRelative` 约 `28.6k–30.4k` 次逐级祖先链接重检），保持 `Add(...)` 原有词法验证语义不变（未对全量宿主机 `TargetRelativePath` 强加额外的 `128` 级限制，防止合法 `128` 级远端工件在拼接 `PCL/MmcRuntime/<view>/libraries` 后被误拒）。
+- **运行时改动**（仅 [MmcInstanceBackend.Launch.cs](../src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcInstanceBackend.Launch.cs)）：移除 `MmcInstanceBackend.LaunchFiles` 中返回值被直接丢弃的并行路径预扫（`MmcInstancePaths.ForEachBounded` 调用 `paths.ResolveRelative` 约 `28.6k–30.4k` 次逐级祖先链接重检），保持 `Add(...)` 原有词法验证语义不变（未对全量宿主机 `TargetRelativePath` 强加额外的 `128` 级限制，防止合法 `128` 级远端工件在拼接 `PCL/MmcRuntime/<view>/libraries` 后被误拒）。
 - **物理与摘要安全门禁未削弱**：`LaunchFiles` 返回 6 行后，`PrepareLaunchCoreAsync` 立即在独占 `MmcAdmissionGate` 租约下进入 `ValidatePreparedLaunch`，继续对全部最终运行文件执行逐级物理 `ResolveRelative`（`EnsureNoLinks`）、只读 `FileStream` 打开与完整 `SHA256`/长度核验；清理逻辑亦保留物理重检。
 - **专项回归新增**：在 `tests/PCLLF.Migration.Tests/MmcInstanceBackendTests.cs` 与 `tests/PCLLF.Migration.Tests/MmcPrivatePayloadPathTests.cs` 增补 `DeepTargetLaunchValidation`（覆盖 121 段 `'a'` 组路径共 124 段原始相对路径、对应 128 段宿主机目标路径与展开后 131 段 Maven 库路径的验证与字节篡改拒绝），并接入 `--mmc-launch-validation-checks`。
 
@@ -130,7 +130,7 @@
 | Java 21 | 1,007.6 | 94.0 | 1,074.2 | 保持（`StructuralAuthorityUnchanged=true`、`ProviderPreferencesChanged=false`、`[]`） | 已排空 / 0 |
 
 - **功能、安全探针与 CI 选择器检查**：
-  - 私有 `.NET 10` SDK 编译 `modern\PCLCS\PCLCS.Modern.csproj` Release **0 警告 / 0 错误**。
+  - 私有 `.NET 10` SDK 编译 `modern\src\Core\PCLLF.Core\Source\PCLCS.Modern.csproj` Release **0 警告 / 0 错误**。
   - `PCLLF.Migration.Tests.exe --mmc-launch-validation-checks` **4/4 通过**（含 `DeepTargetLaunchValidation`）。
   - `PCLLF.Migration.Tests.exe --private-payload-path-checks` **9 通过 / 2 不可用 / 共 11 项**（`source-link` 与 `existing-source-link` 因当前 Windows 非管理员账户缺少创建文件符号链接特权抛出 `PayloadLinkFixtureUnavailableException`，如实计为不可用、未计作通过）。
   - 在隔离目录执行的冻结安全探针 `Probe.exe` 退出码 `0`（`artifacts/mmc-performance/candidate-d-launchfiles/directory-cache-probe.json`：`FreshCheckRejected=true`、`CachedCheckAccepted=false`、`HashReaderRejectedAncestorReplacement=true`、`PublicationRejectedAncestorReplacement=true`、`PublicationAppearedOutsideApprovedInstance=false`）。

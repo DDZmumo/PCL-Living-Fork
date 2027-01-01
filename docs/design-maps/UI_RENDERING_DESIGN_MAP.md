@@ -123,7 +123,7 @@ R2–R4 的数据来自 Windows 11、125% 缩放、1200 × 720 DIP 的独立 WPF
 - [现代壳](../../modern/Main/Glass/GlassShellIntegration.Wallpaper.cs) 请求同步视频，失败后还可以走 [LiveVideoFrost](../../PCLLF.WPF.Core/Glass/LiveVideoFrost.cs) 的缩小画面加 WPF 模糊。代码搜索中 [VideoWallpaperSampler](../../PCLLF.WPF.Core/Glass/VideoWallpaperSampler.cs) 的显式构造位于 [GlassShellChecks](../../tests/PCLLF.Native.Facade.Tests/GlassShellChecks.cs)。只改采样器无法证明生产路径受益。测试必须记录实际播放后端。
 - [经典主窗](../../classic/modern/Main/FormMain.xaml.cs) 由 ClassicFrost.SetBackdrop 连接 ImgBack。[经典主窗布局](../../classic/modern/Main/FormMain.xaml) 将侧栏与 PanMsg 分层。要从真实入口跟踪，避免只改同名 Glass 类。经典项目在 [WPF Core 工程](../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) 中链接部分共享源码，同时单独编译 GlassSurface 和 GlassMaterial。链接同一源文件也会生成两份静态状态。
 - [桌面合成](../../PCLLF.WPF.Core/Glass/GlassDesktopComposition.cs) 使用系统背景画刷。[弹出层](../../PCLLF.WPF.Core/Glass/GlassPopupBackdrop.cs) 已能共享宿主缓存。[场景磨砂](../../modern/Main/Glass/GlassSceneFrost.cs) 另有局部视觉取样。桌面、壁纸、窗口内已绘制内容是三种不同来源，不能相互冒充。
-- [体素渲染器](../../PCLLF.WorldPreview.Wpf/Gpu/D3D11VoxelRenderer.cs)、[原生桥](../../native/world_d3d11/bridge.cpp) 和 [编译脚本](../../native/world_d3d11/Build.ps1) 可参考 D3D11、D3D9 表面和 D3DImage 的交接方式。体素着色器、渲染线程和设备故障状态不直接供 UI 使用。不要让启动器依赖用户打开过地图，也不要在 UI 线程照搬阻塞式 Lock。
+- [体素渲染器](../../src/Components/WorldPreview/Wpf/Gpu/D3D11VoxelRenderer.cs)、[原生桥](../../native/world_d3d11/bridge.cpp) 和 [编译脚本](../../native/world_d3d11/Build.ps1) 可参考 D3D11、D3D9 表面和 D3DImage 的交接方式。体素着色器、渲染线程和设备故障状态不直接供 UI 使用。不要让启动器依赖用户打开过地图，也不要在 UI 线程照搬阻塞式 Lock。
 
 ## 2. 实现边界与数据流
 
@@ -266,7 +266,7 @@ internal interface IUiEffectBackend : IDisposable
 
 **必须在不加载任何自研图形 DLL 的情况下显示完整界面并能启动游戏。** 先实现可独立工作的 CPU 路径，再启用 GPU 试验。
 
-- 在 [设置定义](../../PCLCS/Settings/LegacySettingsDefinitions.cs) 增加共享设置 `UiEffectsBackend`，建议持久值为 0 自动、1 优先 GPU、2 强制 CPU。未知值回到自动，旧配置不重写。原型阶段自动沿用现有路径，GPU 可显式试用。达标后按效果逐个放开自动选择。
+- 在 [设置定义](../../src/Core/PCLLF.Core/Source/Settings/LegacySettingsDefinitions.cs) 增加共享设置 `UiEffectsBackend`，建议持久值为 0 自动、1 优先 GPU、2 强制 CPU。未知值回到自动，旧配置不重写。原型阶段自动沿用现有路径，GPU 可显式试用。达标后按效果逐个放开自动选择。
 - 两端均放在设置的「实验功能」页。见 [现代工作台](../../modern/Main/Glass/GlassExperimentsPage.cs) 与 [经典界面](../../classic/modern/Main/Pages/PageSetup/PageSetupExperiments.xaml)，检查各自绑定、同步与重置。显示“当前实际使用”和最近一次降级原因。已有 `UiPreviewForceCpu` 只影响投影与地图，保持独立。
 - “强制 CPU”限定为启动器自研界面效果，绕过原生 GPU 后端与需要实时 GPU 模糊的装饰路径。WPF 最终绘制、Windows 桌面合成与视频解码仍可能使用显卡。若需要整窗软件渲染，另行评估，不能将该选项宣传成整机零 GPU。
 
@@ -281,7 +281,7 @@ internal interface IUiEffectBackend : IDisposable
 | 自动或优先 GPU | 先显示基础界面，按能力、实测和功能开关启用通过验收的效果 | 缺库、设备或共享失败时自动转 CPU，优先 GPU 也可降级 |
 | CPU 路径也失败 | 放弃对应装饰层，保持文字、弹窗、进度和操作可用 | 记录一次原因，避免重试循环 |
 
-两套界面共用[视觉效果档位](../../PCLCS/Settings/VisualProfiles.cs)。没有新设置时，旧版 `UiPerformanceMode=True` 继续采用性能模式，其他情况默认均衡。上述视频上限适用于同步解码路径，兼容播放器由系统调度。软件渲染时同步视频最高 20 Hz，最小化或游戏运行且启动器失焦时暂停。
+两套界面共用[视觉效果档位](../../src/Core/PCLLF.Core/Source/Settings/VisualProfiles.cs)。没有新设置时，旧版 `UiPerformanceMode=True` 继续采用性能模式，其他情况默认均衡。上述视频上限适用于同步解码路径，兼容播放器由系统调度。软件渲染时同步视频最高 20 Hz，最小化或游戏运行且启动器失焦时暂停。
 
 ### 3.1 每种效果的 CPU 等价路径
 
@@ -435,7 +435,7 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 | 强制 CPU 或 GPU 失败 | 保留弹簧、变换、进度文字和竖栏回弹；背景用 CPU 小图或主题底色 | 保留已有 WPF 水面与气泡路径，按预算减少粒子数量。故障不得让整窗遮罩一直为零 |
 | 系统禁用动画、高对比度 | 尊重系统允许的动效范围，必要时直接呈现可读进度或最终界面 | Attach 当前检查 ClientAreaAnimation，实施时补核高对比度。不得因禁用某个动效而遗漏预加载完成通知 |
 
-两端共享 [UiSkipWindowAnimations](../../PCLCS/Settings/LegacySettingsDefinitions.cs)，但受控阶段不同。保持 [现代设置](../../modern/Main/Glass/GlassPersonalizationPage.cs) 与经典设置的说明准确。渲染方式决定特效怎样计算，跳过动画开关决定播放哪些阶段。若多个限制同时存在，先应用系统无障碍约束，再决定是否跳过阶段，最后选择可用渲染实现。
+两端共享 [UiSkipWindowAnimations](../../src/Core/PCLLF.Core/Source/Settings/LegacySettingsDefinitions.cs)，但受控阶段不同。保持 [现代设置](../../modern/Main/Glass/GlassPersonalizationPage.cs) 与经典设置的说明准确。渲染方式决定特效怎样计算，跳过动画开关决定播放哪些阶段。若多个限制同时存在，先应用系统无障碍约束，再决定是否跳过阶段，最后选择可用渲染实现。
 
 ### 串联方式与可复用部分
 

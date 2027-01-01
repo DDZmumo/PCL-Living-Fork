@@ -17,7 +17,7 @@ The complete Apache-2.0 text is shared with
 ../MeloongCore-Wpf/LICENSE.txt and is displayed with this Glavo attribution
 in PCL Living Fork's About page. It does not attribute this agent to MeloongCore.
 
-The unmodified runtime binary is PCLCS/Launch/LwjglUnsafeAgent.jar.
+The unmodified runtime binary is src/Core/PCLLF.Core/Source/Launch/LwjglUnsafeAgent.jar.
 SHA-256: 6c07d3508dc090a12076876bdc227a19ce195a41c9e2c6535c3f82213b1b2015
 
 Upstream: https://github.com/HMCL-dev/lwjgl-unsafe-agent

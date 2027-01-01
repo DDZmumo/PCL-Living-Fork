@@ -10,15 +10,15 @@
   <Folder Name="/Product/">
     <Project Path="PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj" />
     <Project Path="PCLLF.Headless/PCLLF.Headless.csproj" />
-    <Project Path="PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
-    <Project Path="PCLLF.WorldPreview.Wpf/PCLLF.WorldPreview.Wpf.csproj" />
-    <Project Path="SchematicKit.Core/SchematicKit.Core.csproj" />
-    <Project Path="SchematicKit/SchematicKit.csproj" />
-    <Project Path="modern/Core/PCLLF.Core.csproj" />
+    <Project Path="src/Components/WorldPreview/Core/PCLLF.WorldPreview.Core.csproj" />
+    <Project Path="src/Components/WorldPreview/Wpf/PCLLF.WorldPreview.Wpf.csproj" />
+    <Project Path="src/Components/SchematicKit/Core/SchematicKit.Core.csproj" />
+    <Project Path="src/Components/SchematicKit/Wpf/SchematicKit.csproj" />
+    <Project Path="src/Core/PCLLF.Core/PCLLF.Core.csproj" />
     <Project Path="PCLLF.WPF.Core/PCLLF.WPF.Core.csproj" />
     <Project Path="modern/Presentation/PCLLF.Presentation.Modern.csproj" />
-    <Project Path="PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj" />
-    <Project Path="PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
+    <Project Path="src/Core/PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj" />
+    <Project Path="src/Core/PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
   </Folder>
   <Folder Name="/Dependencies/">
     <Project Path="MeloongCore/Shared/MeloongCore.csproj" />

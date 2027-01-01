@@ -23,7 +23,7 @@
     <PackageReference Include="Stun.Net.Protocol" Version="11.0.0" />
     <PackageReference Include="Markdig" Version="1.6.0" />
     <None Include="../../../modern/ThirdParty/Markdig/LICENSE.txt" Link="Licenses/Markdig.txt" CopyToOutputDirectory="PreserveNewest" />
-    <ProjectReference Include="../../../PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
+    <ProjectReference Include="../../Core/PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
     <ProjectReference Include="../Backend/PCLLF.Desktop.Backend.csproj" />
     <ProjectReference Include="../Platform/PCLLF.Desktop.Platform.csproj" />
     <ProjectReference Include="../Shared/PCLLF.Avalonia.Shared.csproj" />

@@ -42,9 +42,9 @@
   <Import Project="../../../desktop/Shared/Main/CredentialBuild.targets" />
   <ItemGroup>
     <ProjectReference Include="../../../desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj" />
-    <ProjectReference Include="../../../modern/Core/PCLLF.Core.csproj" />
-    <ProjectReference Include="../../../PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
-    <ProjectReference Include="../../../SchematicKit/SchematicKit.csproj" />
+    <ProjectReference Include="../../../src/Core/PCLLF.Core/PCLLF.Core.csproj" />
+    <ProjectReference Include="../../../src/Core/PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
+    <ProjectReference Include="../../../src/Components/SchematicKit/Wpf/SchematicKit.csproj" />
     <ProjectReference Include="../../PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj" />
     <ProjectReference Include="../Presentation/PCLLF.Classic.Presentation.csproj" />
   </ItemGroup>

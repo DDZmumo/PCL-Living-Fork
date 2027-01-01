@@ -94,92 +94,92 @@ def main() -> int:
     expect(cli(extra=["--full"]), "complete", True, "explicit complete checkpoint", [])
     for path in ("README.md", "docs/BUILDING_MODERN.md", "docs/assets/calendar-dark.svg", "modern/Main/SOURCE_PROVENANCE.md"):
         expect(cli([path]), "no-checks", False, "documentation whitelist: " + path, [path], docs_only=True, public_slim=False)
-    for path in ("docs/assets/Generate-ReadmeCalendar.py", "docs/migration/data.json", "docs/AGENTS.md", "docs/../PCLCS/input.md", "docs/a\nREADME.md"):
+    for path in ("docs/assets/Generate-ReadmeCalendar.py", "docs/migration/data.json", "docs/AGENTS.md", "docs/../src/Core/PCLLF.Core/Source/input.md", "docs/a\nREADME.md"):
         expect(cli([path]), "complete", True, "code or ambiguous doc lookalike: " + path, [path], docs_only=False)
     expect(cli(["README.md"], extra=["--full"]), "complete", True, "manual full overrides docs whitelist", ["README.md"], docs_only=False)
     expect(cli(["README.md", "modern/Main/Fixture.cs"]), "no-checks", True, "mixed docs and native input retains product validation", ["README.md", "modern/Main/Fixture.cs"], docs_only=False)
     for path, scope, native in (
-        ("PCLCS/Resources/LegacyModFavorites.cs", "mod-favorites-tests", True),
+        ("src/Core/PCLLF.Core/Source/Resources/LegacyModFavorites.cs", "mod-favorites-tests", True),
         ("tests/PCLLF.Migration.Tests/LegacyModFavoritesTests.cs", "mod-favorites-tests", False),
-        ("PCLCS/Resources/ResourceFavorites.cs", "mod-favorites-tests", True),
-        ("PCLCS/Resources/ResourceProjectKey.cs", "mod-favorites-tests", True),
+        ("src/Core/PCLLF.Core/Source/Resources/ResourceFavorites.cs", "mod-favorites-tests", True),
+        ("src/Core/PCLLF.Core/Source/Resources/ResourceProjectKey.cs", "mod-favorites-tests", True),
         ("tests/PCLLF.Migration.Tests/ResourceFavoriteTests.cs", "mod-favorites-tests", False),
-        ("PCLCS/Settings/LegacyUpdateLogPrompt.cs", "settings-tests", True),
+        ("src/Core/PCLLF.Core/Source/Settings/LegacyUpdateLogPrompt.cs", "settings-tests", True),
         ("tests/PCLLF.Migration.Tests/UpdateLogPromptTests.cs", "settings-tests", False),
     ):
         expect(cli([path]), scope, native, "A-003 routing: " + path, [path])
     for path, native in (
-        ("PCLLF.MMCC.Core/Parsing/MmcPackageReader.cs", True),
-        ("PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj", True),
-        ("PCLLF.MMCC.Core/LICENSE", True),
-        ("PCLCS/Minecraft/MmcManagementReader.cs", True),
-        ("PCLCS/Minecraft/MmcInstancePaths.cs", True),
+        ("src/Core/PCLLF.MMCC.Core/Parsing/MmcPackageReader.cs", True),
+        ("src/Core/PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj", True),
+        ("src/Core/PCLLF.MMCC.Core/LICENSE", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcManagementReader.cs", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstancePaths.cs", True),
         ("tests/PCLLF.Migration.Tests/MmcProfileTests.cs", False),
         ("tests/PCLLF.Migration.Tests/MmcManagementTests.cs", False),
         ("tests/PCLLF.Migration.Tests/MmcInstancePathsTests.cs", False),
     ):
-        expect(cli([path]), "mmc-core-tests" if path.startswith("PCLLF.MMCC.Core/") else "mmc-profile-tests", native,
+        expect(cli([path]), "mmc-core-tests" if path.startswith("src/Core/PCLLF.MMCC.Core/") else "mmc-profile-tests", native,
                "MMC Core and host foundations: " + path, [path])
-    expect(cli(["PCLCS/Minecraft/MmcFutureInstaller.cs"]), "complete", True,
-           "future MMC mutation keeps conservative fallback", ["PCLCS/Minecraft/MmcFutureInstaller.cs"])
+    expect(cli(["src/Core/PCLLF.Core/Source/Minecraft/MmcFutureInstaller.cs"]), "complete", True,
+           "future MMC mutation keeps conservative fallback", ["src/Core/PCLLF.Core/Source/Minecraft/MmcFutureInstaller.cs"])
     for path, scope, native in (
-        ("PCLCS/Minecraft/MmcMetadata/MmcMetadataStore.cs", "mmc-metadata-tests", True),
-        ("PCLCS/Minecraft/MmcMetadata/MmcMetadataResolution.cs", "mmc-metadata-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcMetadata/MmcMetadataStore.cs", "mmc-metadata-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcMetadata/MmcMetadataResolution.cs", "mmc-metadata-tests", True),
         ("tests/PCLLF.Migration.Tests/MmcMetadataTests.cs", "mmc-metadata-tests", False),
-        ("PCLCS/Minecraft/MmcTransactions/MmcFileTransactions.cs", "mmc-transaction-tests", True),
-        ("PCLCS/Minecraft/MmcTransactions/MmcSessions.cs", "mmc-transaction-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcTransactions/MmcFileTransactions.cs", "mmc-transaction-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcTransactions/MmcSessions.cs", "mmc-transaction-tests", True),
         ("tests/PCLLF.Migration.Tests/MmcTransactionTests.cs", "mmc-transaction-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcSessionTests.cs", "mmc-transaction-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcResolutionTests.cs", "mmc-profile-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcCompilationTests.cs", "mmc-profile-tests", False),
-        ("PCLCS/Minecraft/MmcArtifacts/MmcArtifactMaterializer.cs", "mmc-artifact-tests", True),
-        ("PCLCS/Minecraft/MmcArtifacts/MmcNativeArchive.cs", "mmc-native-source-tests", True),
-        ("PCLCS/Minecraft/MmcArtifacts/MmcArtifactIo.cs", "mmc-native-source-tests", True),
-        ("PCLCS/Minecraft/MmcConfiguration/MmcConfigurationCoordinator.cs", "mmc-configuration-tests", True),
-        ("PCLCS/Minecraft/MmcArchive/MmcArchiveSourceReader.cs", "mmc-archive-tests", True),
-        ("PCLCS/Minecraft/MmcInstances/MmcVersionProjection.cs", "mmc-definition-tests", True),
-        ("PCLCS/Minecraft/MmcInstances/MmcPackageFileStager.cs", "mmc-package-stage-tests", True),
-        ("PCLCS/Minecraft/MmcInstances/MmcInstanceBackend.cs", "mmc-backend-tests", True),
-        ("PCLCS/Minecraft/MmcInstances/MmcSavedSourceStore.cs", "mmc-backend-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcArtifacts/MmcArtifactMaterializer.cs", "mmc-artifact-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcArtifacts/MmcNativeArchive.cs", "mmc-native-source-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcArtifacts/MmcArtifactIo.cs", "mmc-native-source-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcConfiguration/MmcConfigurationCoordinator.cs", "mmc-configuration-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcArchive/MmcArchiveSourceReader.cs", "mmc-archive-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcVersionProjection.cs", "mmc-definition-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcPackageFileStager.cs", "mmc-package-stage-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcInstanceBackend.cs", "mmc-backend-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcSavedSourceStore.cs", "mmc-backend-tests", True),
         ("tests/PCLLF.Migration.Tests/MmcInstanceBackendTests.cs", "mmc-backend-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcPrivatePayloadPathTests.cs", "mmc-backend-tests", False),
-        ("PCLCS/Minecraft/MmcInstances/MmcInstanceCloneBackend.cs", "mmc-clone-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcInstanceCloneBackend.cs", "mmc-clone-tests", True),
         ("tests/PCLLF.Migration.Tests/MmcInstanceCloneTests.cs", "mmc-clone-tests", False),
-        ("PCLCS/Minecraft/MmcInstances/MmcInstanceLifecycleBackend.cs", "mmc-lifecycle-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcInstanceLifecycleBackend.cs", "mmc-lifecycle-tests", True),
         ("tests/PCLLF.Migration.Tests/MmcInstanceLifecycleTests.cs", "mmc-lifecycle-tests", False),
-        ("PCLCS/Minecraft/MmcInstances/MmcInstanceHistoryBackend.cs", "mmc-history-tests", True),
-        ("PCLCS/Minecraft/MmcInstances/MmcInstanceLifecycleBackend.Purge.cs", "mmc-purge-tests", True),
-        ("PCLCS/Minecraft/MmcInstances/MmcInstanceLifecycleCatalog.Purge.cs", "mmc-purge-tests", True),
-        ("PCLCS/Minecraft/MmcInstances/MmcInstancePurgeNative.cs", "mmc-purge-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcInstanceHistoryBackend.cs", "mmc-history-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcInstanceLifecycleBackend.Purge.cs", "mmc-purge-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcInstanceLifecycleCatalog.Purge.cs", "mmc-purge-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcInstancePurgeNative.cs", "mmc-purge-tests", True),
         ("tests/PCLLF.Migration.Tests/MmcLifecycleCatalogPagingTests.cs", "mmc-catalog-paging-tests", False),
-        ("PCLCS/Minecraft/MmcInstances/MmcInstanceLifecycleCatalog.Paging.cs", "mmc-catalog-paging-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcInstanceLifecycleCatalog.Paging.cs", "mmc-catalog-paging-tests", True),
         ("tests/PCLLF.Migration.Tests/MmcInstancePurgeTests.cs", "mmc-purge-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcPurgeTxFPrimitiveTests.cs", "mmc-purge-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcInstanceHistoryTests.cs", "mmc-history-tests", False),
-        ("PCLCS/Minecraft/MmcInstances/MmcInstanceDefinitionChangeBackend.cs", "mmc-definition-change-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcInstanceDefinitionChangeBackend.cs", "mmc-definition-change-tests", True),
         ("tests/PCLLF.Migration.Tests/MmcInstanceDefinitionChangeTests.cs", "mmc-definition-change-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcPlatformOriginTests.cs", "mmc-platform-origin-tests", False),
-        ("PCLCS/Minecraft/MmcInstances/MmcInstancePlatformOriginBackend.cs", "mmc-platform-origin-tests", True),
-        ("PCLCS/Resources/MmcPlatformOriginCatalog.cs", "mmc-platform-origin-tests", True),
-        ("PCLCS/Network/LegacyNetworkPlatformOrigin.cs", "mmc-platform-origin-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcInstancePlatformOriginBackend.cs", "mmc-platform-origin-tests", True),
+        ("src/Core/PCLLF.Core/Source/Resources/MmcPlatformOriginCatalog.cs", "mmc-platform-origin-tests", True),
+        ("src/Core/PCLLF.Core/Source/Network/LegacyNetworkPlatformOrigin.cs", "mmc-platform-origin-tests", True),
         ("tests/PCLLF.Migration.Tests/MmcPackageRevisionTests.cs", "mmc-package-revision-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcPackageLocalScopeTests.cs", "mmc-package-scope-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcInstancePackageUpdateTests.cs", "mmc-package-update-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcStandardManagedTests.cs", "mmc-standard-managed-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcLegacyAdoptionTests.cs", "mmc-legacy-adoption-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcImportRecoveryTests.cs", "mmc-import-recovery-tests", False),
-        ("PCLCS/Minecraft/MmcInstances/MmcImportRecovery.cs", "mmc-import-recovery-tests", True),
-        ("PCLCS/Minecraft/MmcLegacyAdoptionService.cs", "mmc-legacy-adoption-tests", True),
-        ("PCLCS/Minecraft/MmcInstances/MmcInstancePackageUpdateCommit.cs", "mmc-package-update-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcImportRecovery.cs", "mmc-import-recovery-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcLegacyAdoptionService.cs", "mmc-legacy-adoption-tests", True),
+        ("src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcInstancePackageUpdateCommit.cs", "mmc-package-update-tests", True),
         ("tests/PCLLF.Migration.Tests/MmcArtifactTests.cs", "mmc-artifact-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcConfigurationTests.cs", "mmc-configuration-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcArchiveTests.cs", "mmc-archive-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcPackagePreservationTests.cs", "mmc-archive-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcDefinitionTests.cs", "mmc-definition-tests", False),
         ("tests/PCLLF.Migration.Tests/MmcLaunchAuthorityTests.cs", "mmc-definition-tests", False),
-        ("PCLCS/Launch/MmcJavaPinStore.cs", "mmc-java-tests", True),
+        ("src/Core/PCLLF.Core/Source/Launch/MmcJavaPinStore.cs", "mmc-java-tests", True),
         ("tests/PCLLF.Migration.Tests/MmcJavaPinTests.cs", "mmc-java-tests", False),
-        ("PCLCS/Launch/MmcRuntimeEnvironmentOverlay.cs", "mmc-runtime-environment-tests", True),
+        ("src/Core/PCLLF.Core/Source/Launch/MmcRuntimeEnvironmentOverlay.cs", "mmc-runtime-environment-tests", True),
         ("tests/PCLLF.Migration.Tests/MmcRuntimeEnvironmentTests.cs", "mmc-runtime-environment-tests", False),
     ):
         expect(cli([path]), scope, native, "MMC bounded stage routing: " + path, [path])
@@ -189,7 +189,7 @@ def main() -> int:
     registry = re.findall(r'^\s+\("([a-z0-9-]+)",', registry_block.group(1), re.MULTILINE)
     require(registry and len(registry) == len(set(registry)), "Production migration test registry is empty or contains duplicate keys.")
     require(registry == GOLD["scopes"]["complete"]["groups"], "Complete CI scope does not contain exactly the production migration test groups in canonical order.")
-    toolbox_path = "PCLCS/Toolbox/SymbioLauncherSwitch.cs"
+    toolbox_path = "src/Core/PCLLF.Core/Source/Toolbox/SymbioLauncherSwitch.cs"
     toolbox_plan = cli([toolbox_path])
     expect(toolbox_plan, "complete", True, "new toolbox code retains complete product validation", [toolbox_path])
     require("toolbox-surprise" in toolbox_plan["groups"], "Toolbox production changes must run their registered migration tests.")
@@ -237,7 +237,7 @@ def main() -> int:
         # base..head would incorrectly include the base's shared Core change;
         # the real PR's base...head must select only the proposed native path.
         git("read-tree", initial)
-        shared_path = "PCLCS/Minecraft/WorldBackupEngine.cs"
+        shared_path = "src/Core/PCLLF.Core/Source/Minecraft/WorldBackupEngine.cs"
         (fixture / shared_path).parent.mkdir(parents=True)
         (fixture / shared_path).write_text("// Diverged base path fixture; never compiled.\n", encoding="utf-8")
         git("add", shared_path)
@@ -297,7 +297,7 @@ def main() -> int:
         event({"pull_request": {"base": {"ref": "main", "sha": native_head}, "head": {"sha": package_head}}},
               "pull_request", scope="complete", native=True, label="main PR verifies changed public package code", paths=[packaging], public_slim=True)
         git("read-tree", native_head)
-        feature = "PCLCS/Minecraft/ModDependencyInspection.Fabric.cs"
+        feature = "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Fabric.cs"
         (fixture / feature).parent.mkdir(parents=True, exist_ok=True)
         (fixture / feature).write_text("// Loader fixture.\n", encoding="utf-8")
         git("add", feature)
@@ -314,7 +314,7 @@ def main() -> int:
         git("add", update_path)
         mixed_head = git("commit-tree", git("write-tree"), "-p", feature_head, "-m", "include the classic updater")
         event({"pull_request": {"base": {"ref": "main", "sha": native_head}, "head": {"sha": mixed_head}}},
-              "pull_request", scope="complete", native=True, label="mixed dependency and classic updater change requires an upgrade", paths=[feature, update_path])
+              "pull_request", scope="complete", native=True, label="mixed dependency and classic updater change requires an upgrade", paths=sorted([feature, update_path]))
         event_file.write_text("{not-json", encoding="utf-8")
         expect(cli(extra=["--event-file", str(event_file)], cwd=fixture, env=ENV | {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/" + BRANCH}),
                "complete", True, "malformed event fails closed", [])

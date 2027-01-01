@@ -12,7 +12,7 @@
     <Compile Include="../../../desktop/Shared/Main/Application/WindowsGameResourceSampler.cs" Link="Diagnostics/WindowsGameResourceSampler.cs" />
     <!-- Link only the shared D3D11 device. The offscreen
          entry point returns pixels and never creates a WPF/D3D9 surface. -->
-    <Compile Include="../../../PCLLF.WorldPreview.Wpf/Gpu/D3D11Native.cs" Link="Graphics/D3D11Native.cs" />
+    <Compile Include="../../Shared/WindowsGraphics/D3D11/D3D11Native.cs" Link="Graphics/D3D11Native.cs" />
     <EmbeddedResource Include="../../../native/world_d3d11/world_d3d11.dll.bin" LogicalName="world_d3d11.dll" />
     <!-- Share installer trust and the detachable helper process group with the Windows shells. -->
     <ProjectReference Include="../../../PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj" />

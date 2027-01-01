@@ -10,7 +10,7 @@ CE stable `1a7653127d578efdb2a9388999a3fdc67d9e49d5` was reviewed for C# WPF/My/
 
 The read-only native bundle identity reader adapts the actual .NET 10.0.14 bundle format at dotnet/runtime `6aa72daa24f66c01c3d7b6a32519e9d21396deec`; exact public paths, hashes and MIT license are in `modern/ThirdParty/dotnet-runtime-bundle`. The reader does not extract or execute candidates. LF managed identity/hash/rollback and old four-argument update handoff remain the baseline.
 
-[`LegacyPackMetadataNumberParser.cs`](../../PCLCS/Minecraft/LegacyPackMetadataNumberParser.cs) also contains an actual managed port of the CoreCLR number parser at `abbb8f685929c7aeaa087dae46fedc1bc2af4b17`, from `src/mscorlib/src/System/Number.cs` and `src/classlibnative/bcltype/number.cpp`. Its file header retains the .NET Foundation and Contributors attribution and the complete [upstream MIT license](https://github.com/dotnet/coreclr/blob/abbb8f685929c7aeaa087dae46fedc1bc2af4b17/LICENSE.TXT). Markdig 1.6.0 is an actual Main package dependency; its [BSD 2-Clause text](../ThirdParty/Markdig/LICENSE.txt), matching the [fixed upstream license](https://github.com/xoofx/markdig/blob/1.6.0/license.txt), is embedded for the About page. [NOTICE.md](../../NOTICE.md) links these existing notices; no additional implementation from the MMC mechanism-reference projects is introduced by this documentation update.
+[`LegacyPackMetadataNumberParser.cs`](../../src/Core/PCLLF.Core/Source/Minecraft/LegacyPackMetadataNumberParser.cs) also contains an actual managed port of the CoreCLR number parser at `abbb8f685929c7aeaa087dae46fedc1bc2af4b17`, from `src/mscorlib/src/System/Number.cs` and `src/classlibnative/bcltype/number.cpp`. Its file header retains the .NET Foundation and Contributors attribution and the complete [upstream MIT license](https://github.com/dotnet/coreclr/blob/abbb8f685929c7aeaa087dae46fedc1bc2af4b17/LICENSE.TXT). Markdig 1.6.0 is an actual Main package dependency; its [BSD 2-Clause text](../ThirdParty/Markdig/LICENSE.txt), matching the [fixed upstream license](https://github.com/xoofx/markdig/blob/1.6.0/license.txt), is embedded for the About page. [NOTICE.md](../../NOTICE.md) links these existing notices; no additional implementation from the MMC mechanism-reference projects is introduced by this documentation update.
 
 The complete typed `NativeHandles` sources and `modern/BuildEvents` preserve original VB named-part replacement/override/event ordering. WPF's original generated files are retained; only compilation inputs receive the declared-field projection. Original implicit XAML initialization and handler ordering are part of the migration contract, not permission to remove behavior.
 
@@ -23,14 +23,14 @@ references. The Java Wrapper and agent are explicit `PCLCS.csproj` embedded
 resources; the existing native resource schema retains `Resources/transformer.jar`.
 Their binaries are unchanged by this license/source delivery.
 
-- `PCLCS/Launch/JavaWrapper.jar`: Java Launch Wrapper 1.4.4, MIT,
+- `src/Core/PCLLF.Core/Source/Launch/JavaWrapper.jar`: Java Launch Wrapper 1.4.4, MIT,
   Copyright (c) 2022 00ll00. SHA-256
   `88eb3ee58854e916437831697ef6a2fd493da9bc4ffb018f620cd88f090952aa`
   equals the official [v1.4.4 release asset digest](https://github.com/00ll00/java_launch_wrapper/releases/tag/v1.4.4).
   The tag resolves to `da6121dcf3c5d0f1f02be402b1fbbfdd9e07e095`.
   Its complete [MIT text](../ThirdParty/JavaLaunchWrapper/LICENSE.txt) and
   [artifact record](../ThirdParty/JavaLaunchWrapper/NOTICE.txt) are retained.
-- `PCLCS/Launch/LwjglUnsafeAgent.jar`: LWJGL Unsafe Agent 2.0, Apache-2.0,
+- `src/Core/PCLLF.Core/Source/Launch/LwjglUnsafeAgent.jar`: LWJGL Unsafe Agent 2.0, Apache-2.0,
   Copyright 2026 Glavo. SHA-256
   `6c07d3508dc090a12076876bdc227a19ce195a41c9e2c6535c3f82213b1b2015`
   equals the official [2.0 release asset digest](https://github.com/HMCL-dev/lwjgl-unsafe-agent/releases/tag/2.0).
@@ -83,8 +83,8 @@ Current feature guides are retained under [file-task-progress-and-navigation.md]
 ## Independently implemented MMC foundations
 
 `PCLLF.MMCC.Core` is new C#/.NET 10 implementation under its own MPL-2.0
-[license](../../PCLLF.MMCC.Core/LICENSE). Its
-[mechanism and implementation record](../../PCLLF.MMCC.Core/README.md) identifies
+[license](../../src/Core/PCLLF.MMCC.Core/LICENSE). Its
+[mechanism and implementation record](../../src/Core/PCLLF.MMCC.Core/README.md) identifies
 the fixed format references and supported parsing slice. Upstream mechanisms
 inform behavior; Prism, HMCL and CE implementations are not copied, ported or
 line-by-line translated into this Core. This records implementation provenance,
@@ -102,7 +102,7 @@ filesystem or process authority.
 
 ## Native build inputs and preserved optional mode
 
-The toolbox daily-luck calculation and result wording were reconstructed from the user-supplied PCL 2.99 executable (SHA256 `5b64d6d540c376390470cea3ab99d47661e8bca81be2ba647ea83e7d2e9428fa`, MVID `0b152d43-0403-4f95-b151-c673fa4af019`, `PCL.PageOtherTest.Jrrp`, token `0x06000aea`) using execution-free REA metadata/CIL inspection. `PCLCS/Toolbox/LegacyDailyLuck.cs` and the inherited toolbox runtime retain the original PCL [LICENCE](../../LICENCE); they are excluded from the LF-original MPL file list. The existing pinned MeloongCore stable hash matches the embedded dependency's CIL. LF captures the local date once, uses its existing device identity and restores the result/zero-score/changed-clock dialogs; it does not reconstruct the original theme-13 unlock interface or claim to unlock a theme.
+The toolbox daily-luck calculation and result wording were reconstructed from the user-supplied PCL 2.99 executable (SHA256 `5b64d6d540c376390470cea3ab99d47661e8bca81be2ba647ea83e7d2e9428fa`, MVID `0b152d43-0403-4f95-b151-c673fa4af019`, `PCL.PageOtherTest.Jrrp`, token `0x06000aea`) using execution-free REA metadata/CIL inspection. `src/Core/PCLLF.Core/Source/Toolbox/LegacyDailyLuck.cs` and the inherited toolbox runtime retain the original PCL [LICENCE](../../LICENCE); they are excluded from the LF-original MPL file list. The existing pinned MeloongCore stable hash matches the embedded dependency's CIL. LF captures the local date once, uses its existing device identity and restores the result/zero-score/changed-clock dialogs; it does not reconstruct the original theme-13 unlock interface or claim to unlock a theme.
 
 The resource producer now reads `modern/BuildResources/LF.Resources.schema.json` and the actual Main project's explicit resource declarations. It reads only the five required data/native payloads from the inherited resource directory; managed dependencies use the normal .NET host graph; it does not read the old VB designer, `.vbproj` or `.resx`. The native application manifest is an exact copy at `desktop/Shared/Main/app.manifest`. The resource regression compares actual Main bytes and real typed getters; its explicit Linux defer mode reports all Windows getter calls pending.
 

@@ -3,7 +3,7 @@ Copyright (c) 2022 00ll00
 Licensed under the MIT License. The complete text is in LICENSE.txt and is
 embedded in PCL Living Fork's About page.
 
-The unmodified runtime binary is PCLCS/Launch/JavaWrapper.jar.
+The unmodified runtime binary is src/Core/PCLLF.Core/Source/Launch/JavaWrapper.jar.
 SHA-256: 88eb3ee58854e916437831697ef6a2fd493da9bc4ffb018f620cd88f090952aa
 
 Upstream: https://github.com/00ll00/java_launch_wrapper

@@ -25,7 +25,7 @@ HEADLESS = Path("PCLLF.Headless/PCLLF.Headless.csproj")
 FACADE = "tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj"
 BASELINE = "f4aa0fae62c3ee8af24c81e61844c8fdd13c8983"
 SHARED = "c774ae4c85fd94e0eaa171db21e78a65870df19b"
-STRICT = ("modern/Core/PCLLF.Core.csproj", "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj",
+STRICT = ("src/Core/PCLLF.Core/PCLLF.Core.csproj", "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj",
           "modern/Presentation/PCLLF.Presentation.Modern.csproj",
           "modern/BuildResources/ResourceGenerator.csproj", "modern/BuildEvents/filter-task/Lf.Build.Tasks.csproj")
 EXPLICIT = ("glass-onboarding-tour", "launch-relaunch", "mmc-launch-replay", "mmc-phase2-launch")

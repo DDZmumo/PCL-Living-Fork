@@ -16,7 +16,7 @@
 
 ## 中立契约与宿主事务
 
-[ShellSnapshot](../PCLCS/Application/ShellSnapshot.cs) 与 [ShellLifetime](../PCLCS/Application/ShellLifetime.cs) 在 Core。两端仅共享路由、窗口位置、选择和滚动信息。重复请求不会获得第二次切换权；切换结束后通知一次，回退时通知原界面。观察者异常不会中断后续订阅者。Core 的 foundation 新增并发、迟到释放、回退及 20 次往返检查。
+[ShellSnapshot](../src/Core/PCLLF.Core/Source/Application/ShellSnapshot.cs) 与 [ShellLifetime](../src/Core/PCLLF.Core/Source/Application/ShellLifetime.cs) 在 Core。两端仅共享路由、窗口位置、选择和滚动信息。重复请求不会获得第二次切换权；切换结束后通知一次，回退时通知原界面。观察者异常不会中断后续订阅者。Core 的 foundation 新增并发、迟到释放、回退及 20 次往返检查。
 
 [WPF 协调器](../desktop/Wpf.Shared/WpfShellHost.cs) 仅通过 [WPF 工厂](../desktop/Wpf.Shared/WpfShellContracts.cs) 获取模块，项目单独 Release 编译为 0 警告、0 错误。窗口可见且报告内容渲染后再交接主窗口并持久化，准备期间保留旧资源与输入恢复路径，退出与切换互斥。
 
@@ -37,10 +37,10 @@
 
 | 基线跨端调用 | 当前归属 | 单独验证 |
 |---|---|---|
-| CreateAbout、CreateLinks、ClassicPageStyle | [资料](../PCLCS/Application/AboutContent.cs)、[链接策略](../PCLCS/Application/LauncherLinks.cs) 和 [共享视图](../desktop/Shared/Features/About) 按模块编译。每次创建新滚动容器 | LauncherInformationTests、about-links、每端图标和许可资源 |
+| CreateAbout、CreateLinks、ClassicPageStyle | [资料](../src/Core/PCLLF.Core/Source/Application/AboutContent.cs)、[链接策略](../src/Core/PCLLF.Core/Source/Application/LauncherLinks.cs) 和 [共享视图](../desktop/Shared/Features/About) 按模块编译。每次创建新滚动容器 | LauncherInformationTests、about-links、每端图标和许可资源 |
 | 主页、帮助、SharedPayload、WebP | Core 管理下载与校验，两个模块编译同一份 [受限解析器](../desktop/Shared/Features/Markup)，以本地颜色和主题创建控件。WebP 按解码程序集注册 | LauncherContentTests、custom-content-security、各自的五个原始资源 |
-| ClassicAgentSession 和 AgentFactory | 会话、历史、审批和草稿在 [Agent.Core](../PCLLF.Agent.Core/Conversation)。经典卡片、滚动和工作区绑定在 [经典模块](../classic/modern/Main/Application/ClassicAgentSession.cs) | conversation-handoff、agent-chat-ui、agent-privacy，已翻阅的历史范围先于滚动位置恢复 |
-| 投影预览与 ForceCpuPreview | [PreviewSelection](../PCLCS/Application/PreviewSelection.cs) 持有选择和快照，视图由发起端创建。经典保留窗内弹层，关闭后取消加载 | WorldPreview.Tests、schematic-preview、preview-navigation |
+| ClassicAgentSession 和 AgentFactory | 会话、历史、审批和草稿在 [Agent.Core](../src/Core/PCLLF.Agent.Core/Conversation)。经典卡片、滚动和工作区绑定在 [经典模块](../classic/modern/Main/Application/ClassicAgentSession.cs) | conversation-handoff、agent-chat-ui、agent-privacy，已翻阅的历史范围先于滚动位置恢复 |
+| 投影预览与 ForceCpuPreview | [PreviewSelection](../src/Core/PCLLF.Core/Source/Application/PreviewSelection.cs) 持有选择和快照，视图由发起端创建。经典保留窗内弹层，关闭后取消加载 | WorldPreview.Tests、schematic-preview、preview-navigation |
 | 世界和种子探索 | 两端读取同一世界和实例身份，各自创建 [预览容器](../desktop/Shared/Features/WorldPreview)。打开失败保留来源，成功后只关闭一次 | world-preview、preview-navigation、区域与维度数据测试 |
 
 ## S5 切换、失败与交接记录
