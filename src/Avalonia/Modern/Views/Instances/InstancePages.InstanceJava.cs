@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Mirrors modern/Main/Glass/GlassInstanceJavaPage.cs. Management and downloads live in Settings.
+// Mirrors src/WPF/Modern/Main/Glass/GlassInstanceJavaPage.cs. Management and downloads live in Settings.
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;

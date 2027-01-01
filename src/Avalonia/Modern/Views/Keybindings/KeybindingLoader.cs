@@ -9,7 +9,7 @@ using Avalonia.Threading;
 
 namespace PCLLF.Modern;
 
-// Avalonia rendering of the keybinding page's PCLLF.WPF.Core/Glass/BlockCurveLoader.
+// Avalonia rendering of the keybinding page's src/WPF/Shared/ModernCore/Glass/BlockCurveLoader.
 internal sealed class KeybindingLoader : Control
 {
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(33) };

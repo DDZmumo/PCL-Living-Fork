@@ -1,8 +1,8 @@
 # 现代 C# 产品开发入口
 
-主产品已在 `main` 上使用 C#、.NET 10 和 WPF。打开 [PCL-Living-Fork.sln](../PCL-Living-Fork.sln) 或 [PCL-Living-Fork.Modern.slnx](../PCL-Living-Fork.Modern.slnx)，将 [PCLLF.WpfHost](../desktop/Host/PCLLF.WpfHost.csproj) 设为启动项目。两个解决方案使用同一套产品代码。旧 VB 产品工程已退役，独立的历史测试 oracle 继续保留。
+主产品已在 `main` 上使用 C#、.NET 10 和 WPF。打开 [PCL-Living-Fork.sln](../PCL-Living-Fork.sln) 或 [PCL-Living-Fork.Modern.slnx](../PCL-Living-Fork.Modern.slnx)，将 [PCLLF.WpfHost](../src/WPF/Host/PCLLF.WpfHost.csproj) 设为启动项目。两个解决方案使用同一套产品代码。旧 VB 产品工程已退役，独立的历史测试 oracle 继续保留。
 
-来源与许可见 [NOTICE.md](../NOTICE.md) 和 [SOURCE_PROVENANCE.md](../modern/Main/SOURCE_PROVENANCE.md)。迁移期任务账本与审计报告保存在 Git 历史中，已不作为当前开发计划。
+来源与许可见 [NOTICE.md](../NOTICE.md) 和 [SOURCE_PROVENANCE.md](../src/WPF/Modern/Main/SOURCE_PROVENANCE.md)。迁移期任务账本与审计报告保存在 Git 历史中，已不作为当前开发计划。
 
 业务 Core 与 Windows/WPF 适配层已分为独立程序集，依赖方向、现存宿主约束和新 UI 接入要求见 [架构边界](ARCHITECTURE.md)。
 
@@ -31,8 +31,8 @@ dotnet build PCL-Living-Fork.Modern.slnx --configuration Debug --no-restore -nr:
 日常开发可直接构建并启动 Windows 宿主。
 
 ```powershell
-dotnet build desktop/Host/PCLLF.WpfHost.csproj --configuration Debug --no-restore -nr:false
-dotnet run --project desktop/Host/PCLLF.WpfHost.csproj --configuration Debug --no-build
+dotnet build src/WPF/Host/PCLLF.WpfHost.csproj --configuration Debug --no-restore -nr:false
+dotnet run --project src/WPF/Host/PCLLF.WpfHost.csproj --configuration Debug --no-build
 ```
 
 普通启动使用正常用户数据路径。需要隔离验证时，使用仓库现有测试宿主，不伪造 CI 守卫环境。可选 LegacyLink 编译模式使用 `-p:EnableLegacyLink=true`；编译通过与服务实际可用是不同的验证范围。
@@ -63,7 +63,7 @@ dotnet run --project tests/PCLLF.Migration.Tests/PCLLF.Migration.Tests.csproj --
 ```powershell
 $dir = Join-Path $PWD ("artifacts/shells/" + [Guid]::NewGuid().ToString("N"))
 foreach ($flavor in "ModernOnly","ClassicOnly","Both") {
-    dotnet publish desktop/Host/PCLLF.WpfHost.csproj -c Release -r win-x64 --self-contained false -p:EnableWindowsTargeting=true -p:ShellFlavor=$flavor -m:1 -o "$dir/$flavor"
+    dotnet publish src/WPF/Host/PCLLF.WpfHost.csproj -c Release -r win-x64 --self-contained false -p:EnableWindowsTargeting=true -p:ShellFlavor=$flavor -m:1 -o "$dir/$flavor"
     if ($LASTEXITCODE -ne 0) { throw "Publish failed for $flavor" }
 }
 python scripts/Test-LocalCi.py --suite shells
@@ -192,12 +192,12 @@ python scripts/Test-LocalCi.py --suite headless --facade-group instance-list-sca
 
 | 路径 | 职责 |
 | --- | --- |
-| `desktop/Host` | Windows EXE 入口、模块选择和退出清理 |
-| `desktop/Wpf.Shared` | 交接、窗口恢复和模块接口 |
-| `modern/Main`、`classic/modern/Main` | 相互独立的 WPF 窗口与本地资源 |
+| `src/WPF/Host` | Windows EXE 入口、模块选择和退出清理 |
+| `src/WPF/Shared/HostContracts` | 交接、窗口恢复和模块接口 |
+| `src/WPF/Modern/Main`、`src/WPF/Classic/Main` | 相互独立的 WPF 窗口与本地资源 |
 | `src/Shared/Desktop` | 两端可分别编译的通用 WPF 代码、静态资源和生成规则 |
 | `src/Core/PCLLF.Core/PCLLF.Core.csproj` | 编译 `PCLCS` 中的业务源码，目标 `net10.0`，兼容程序集名 `PCLCS` |
-| `PCLLF.WPF.Core/PCLLF.WPF.Core.csproj` | 编译 `PCLLF.WPF.Core` 中的控制器、契约与服务，目标 `net10.0-windows`，程序集名 `PCLLF.WPF.Core` |
+| `src/WPF/Shared/ModernCore/PCLLF.WPF.Core.csproj` | 编译 `PCLLF.WPF.Core` 中的控制器、契约与服务，目标 `net10.0-windows`，程序集名 `PCLLF.WPF.Core` |
 | `presentation` | WPF 控件、页面、对话框与窗口表现层 |
 | `modern/BuildEvents` | 原 WithEvents 事件绑定的生成与校验 |
 | `modern/BuildResources` | 必要数据/原生资源及 WPF pack 资源清单 |

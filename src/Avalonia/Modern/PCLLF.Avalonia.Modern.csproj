@@ -9,8 +9,8 @@
     <AvaloniaResource Include="Assets/Fonts/*.ttf" />
     <AvaloniaResource Include="../../Shared/Desktop/Features/Agent/Images/Living*.png" Link="Assets/Agent/%(Filename)%(Extension)" />
     <AvaloniaResource Include="../../Shared/Desktop/Main/Images/Skins/Steve.png;../../Shared/Desktop/Main/Images/Blocks/*.png;../../Shared/Desktop/Main/Images/ReleaseTypes/*.png;../../Shared/Desktop/Main/Images/Icons/NoIcon.png" Link="Assets/%(Filename)%(Extension)" />
-    <AvaloniaResource Include="../../Shared/Desktop/Main/Images/Branding/DefaultBackground*.png;../../../modern/Main/Images/Branding/PCLLF.png" Link="Assets/%(Filename)%(Extension)" />
-    <EmbeddedResource Include="../../../modern/Main/Images/Branding/PCLLF.Logo.xaml" LogicalName="PCLLF.Logo" />
+    <AvaloniaResource Include="../../Shared/Desktop/Main/Images/Branding/DefaultBackground*.png;../../WPF/Modern/Main/Images/Branding/PCLLF.png" Link="Assets/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../WPF/Modern/Main/Images/Branding/PCLLF.Logo.xaml" LogicalName="PCLLF.Logo" />
     <Compile Include="../../Shared/Desktop/Main/Glass/StartupDecoration.cs" Link="Shared/StartupDecoration.cs" />
     <Compile Include="../../Shared/Desktop/Main/Application/LaunchLogModel.cs" Link="Shared/LaunchLogModel.cs" />
     <Compile Include="../../Shared/Desktop/Main/Glass/AccountCarousel.cs" Link="Shared/AccountCarousel.cs" />

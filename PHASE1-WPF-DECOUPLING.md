@@ -103,7 +103,7 @@ git diff --stat "$MAC" origin/main -- src/Core/PCLLF.Core/Source/Network src/Cor
 ### M1 记录依赖和现有行为
 
 - 先运行第 5 节现有基线。检查现代和经典 csproj 的 Compile、Link、ProjectReference、Aliases、条件编译、生成文件和资源，记录实际编译归属。以编译后的依赖和调用链为准。
-- 在 PCLCS、两套 Main/Modules、modern/Main/Application、两套 WPF.Core 与 Presentation 追踪 FrmMain、Page、Dispatcher、RunInUi、DispatchWait、MyMsgBox、Hint、DllImport、LibraryImport 和静态可变字段。区分未使用的 using、真正的业务决策和纯显示。
+- 在 PCLCS、两套 Main/Modules、src/WPF/Modern/Main/Application、两套 WPF.Core 与 Presentation 追踪 FrmMain、Page、Dispatcher、RunInUi、DispatchWait、MyMsgBox、Hint、DllImport、LibraryImport 和静态可变字段。区分未使用的 using、真正的业务决策和纯显示。
 - 输出“入口 → 状态所有者 → 读写副作用 → 旧 UI 回调 → 目标服务 → 测试”映射。先覆盖启动、登录、取消、安装和退出。记录双界面同一场景的差异，保留有意的显示差异。
 
 ### M2 证明一个不依赖窗口的纵向调用

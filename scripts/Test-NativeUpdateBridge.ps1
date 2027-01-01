@@ -26,7 +26,7 @@ if(@($Cases|Select-Object -Unique).Count -ne $Cases.Count -or $Cases.Count -eq 0
 if(-not $EvidenceRoot){$EvidenceRoot=Join-Path $WorkspaceRoot 'artifacts/native-upgrade'}
 $EvidenceRoot=[IO.Path]::GetFullPath($EvidenceRoot)
 if(-not $EvidenceRoot.StartsWith($WorkspaceRoot+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'EvidenceRoot must remain in the dedicated workspace.'}
-if(-not $NativeProjectPath){$NativeProjectPath=Join-Path $repoRoot 'desktop/Host/PCLLF.WpfHost.csproj'}
+if(-not $NativeProjectPath){$NativeProjectPath=Join-Path $repoRoot 'src/WPF/Host/PCLLF.WpfHost.csproj'}
 if(-not $SmokeSupportRoot){$SmokeSupportRoot=Join-Path $PSScriptRoot 'native-smoke'}
 . (Join-Path $PSScriptRoot 'native-upgrade/ReviewedUpgradeNotices.ps1')
 & (Join-Path $PSScriptRoot 'native-upgrade/Test-ReviewedUpgradeNotices.ps1') -UpgradeScriptPath $PSCommandPath

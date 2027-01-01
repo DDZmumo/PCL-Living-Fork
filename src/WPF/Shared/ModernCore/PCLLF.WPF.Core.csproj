@@ -15,10 +15,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj" />
-    <ProjectReference Include="../src/Core/PCLLF.Core/PCLLF.Core.csproj" />
+    <ProjectReference Include="../../../Shared/Platform/Windows/PCLLF.Platform.Windows.csproj" />
+    <ProjectReference Include="../../../Core/PCLLF.Core/PCLLF.Core.csproj" />
     <Reference Include="Imazen.WebP">
-      <HintPath>../Plain Craft Launcher 2/Resources/Imazen.WebP.dll</HintPath>
+      <HintPath>../../../../Plain Craft Launcher 2/Resources/Imazen.WebP.dll</HintPath>
       <Private>true</Private>
     </Reference>
   </ItemGroup>
@@ -45,12 +45,12 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Snapshot|AnyCPU'">
     <Optimize>true</Optimize>
   </PropertyGroup>
-  <Import Project="../native/ui_effects/UiEffects.targets" />
+  <Import Project="../../../../native/ui_effects/UiEffects.targets" />
   <ItemGroup>
-    <Compile Include="../src/Shared/WindowsGraphics/Composition/GlassCompositionHost.cs" Link="Glass/GlassCompositionHost.cs" />
-    <Compile Include="../src/Shared/WindowsGraphics/Composition/GlassDesktopComposition.cs" Link="Glass/GlassDesktopComposition.cs" />
-    <Compile Include="../src/Shared/WindowsGraphics/Composition/GlassWin10AccentHost.cs" Link="Glass/GlassWin10AccentHost.cs" />
-    <Compile Include="../src/Shared/WindowsGraphics/Composition/GlassWindowCloakWatch.cs" Link="Glass/GlassWindowCloakWatch.cs" />
-    <Compile Include="../src/Shared/WindowsGraphics/Composition/GlassBackdropRecovery.cs" Link="Glass/GlassBackdropRecovery.cs" />
+    <Compile Include="../../../Shared/WindowsGraphics/Composition/GlassCompositionHost.cs" Link="Glass/GlassCompositionHost.cs" />
+    <Compile Include="../../../Shared/WindowsGraphics/Composition/GlassDesktopComposition.cs" Link="Glass/GlassDesktopComposition.cs" />
+    <Compile Include="../../../Shared/WindowsGraphics/Composition/GlassWin10AccentHost.cs" Link="Glass/GlassWin10AccentHost.cs" />
+    <Compile Include="../../../Shared/WindowsGraphics/Composition/GlassWindowCloakWatch.cs" Link="Glass/GlassWindowCloakWatch.cs" />
+    <Compile Include="../../../Shared/WindowsGraphics/Composition/GlassBackdropRecovery.cs" Link="Glass/GlassBackdropRecovery.cs" />
   </ItemGroup>
 </Project>

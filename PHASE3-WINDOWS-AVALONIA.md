@@ -47,7 +47,7 @@
 
 ### A3 现代 Glass 主壳与页面
 
-按原来的 modern/Main/Glass、Application、Pages、Controls 和 presentation 目录做双向清单。Glass 中有大量用 C# 构造的视图，只统计 XAML 会漏掉功能。
+按原来的 src/WPF/Modern/Main/Glass、Application、Pages、Controls 和 presentation 目录做双向清单。Glass 中有大量用 C# 构造的视图，只统计 XAML 会漏掉功能。
 
 1. 先迁 GlassLauncherView.xaml、GlassShellIntegration、主窗口、标题栏、导航、返回、键盘、对话层和状态提示。窗口缩放和 DPI 在显示边界处理。
 2. 接入账号、皮肤、实例、Java、启动、日志、微软设备登录与失败诊断。验证登录取消、依赖冲突和崩溃后的导航。

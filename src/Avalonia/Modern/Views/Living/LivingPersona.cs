@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 PCL Living Fork contributors.
-// Dialogue and shuffle behaviour from modern/Main/Glass/GlassLivingPersonaAssets.cs.
+// Dialogue and shuffle behaviour from src/WPF/Modern/Main/Glass/GlassLivingPersonaAssets.cs.
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 

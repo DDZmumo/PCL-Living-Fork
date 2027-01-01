@@ -14,7 +14,7 @@
 
 ## 2. 设置与代码入口
 
-[全局设置定义](../../src/Core/PCLLF.Core/Source/Settings/LegacySettingsDefinitions.cs) · [工作台实验功能](../../modern/Main/Glass/GlassExperimentsPage.cs) · [经典实验功能](../../classic/modern/Main/Pages/PageSetup/PageSetupExperiments.xaml)
+[全局设置定义](../../src/Core/PCLLF.Core/Source/Settings/LegacySettingsDefinitions.cs) · [工作台实验功能](../../src/WPF/Modern/Main/Glass/GlassExperimentsPage.cs) · [经典实验功能](../../src/WPF/Classic/Main/Pages/PageSetup/PageSetupExperiments.xaml)
 
 | 工作包 | 设置键 | 当前默认 | 设置位置与行为 |
 | --- | --- | --- | --- |
@@ -26,7 +26,7 @@ L1 与 L3 仍按原设置键读取，手动开启时分别显示风险提示，�
 
 ### L1 启动流程加速
 
-共用 [任务编排](../../src/Core/PCLLF.Core/Source/Launch/LegacyLaunchLifecycle.cs)、[任务接口](../../src/Core/PCLLF.Core/Source/Launch/LegacyLaunchContracts.cs) 和 [加载器状态通知](../../src/Core/PCLLF.Core/Source/Loaders/LegacyLoaderBase.cs)。两端共享 [启动与等待入口](../../src/Shared/Desktop/Main/Modules/Minecraft/ModLaunch.cs)，[现代界面](../../modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 和 [经典界面](../../classic/modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 各自绑定窗口回调。任务状态变化时唤醒等待者，进度刷新仍保留 100 ms 超时。导出启动脚本不使用这条加速路径。
+共用 [任务编排](../../src/Core/PCLLF.Core/Source/Launch/LegacyLaunchLifecycle.cs)、[任务接口](../../src/Core/PCLLF.Core/Source/Launch/LegacyLaunchContracts.cs) 和 [加载器状态通知](../../src/Core/PCLLF.Core/Source/Loaders/LegacyLoaderBase.cs)。两端共享 [启动与等待入口](../../src/Shared/Desktop/Main/Modules/Minecraft/ModLaunch.cs)，[现代界面](../../src/WPF/Modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 和 [经典界面](../../src/WPF/Classic/Main/Modules/Minecraft/ModLaunch.Shell.cs) 各自绑定窗口回调。任务状态变化时唤醒等待者，进度刷新仍保留 100 ms 超时。导出启动脚本不使用这条加速路径。
 
 **普通实例**。预检后，文件补全成功才允许开始存档恢复。启用内存优化时，只有独立的内存优化可与文件补全重叠。依赖检查必须等 Java、登录、补全和恢复全部完成，之后再生成参数、处理 Natives、执行自定义命令、创建进程、等待游戏窗口。沿用 [原有 Natives 处理](../../src/Core/PCLLF.Core/Source/Launch/LegacyLaunchPrerun.cs)。下一轮重点验证补全失败、恢复未完成、取消和多人共用游戏目录的组合。
 

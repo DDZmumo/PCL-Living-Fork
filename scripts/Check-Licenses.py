@@ -20,7 +20,7 @@ def main() -> None:
     for name in covered:
         file = (root / name).resolve()
         assert file.is_relative_to(root), "Source path leaves workspace"
-        assert not name.startswith(("MeloongCore/", "modern/Presentation/NativeWpf/", "src/Shared/Desktop/Presentation/NativeWpf/", "presentation/Controls/")), "Third-party/inherited source in MPL scope"
+        assert not name.startswith(("MeloongCore/", "src/WPF/Modern/Presentation/NativeWpf/", "src/Shared/Desktop/Presentation/NativeWpf/", "presentation/Controls/")), "Third-party/inherited source in MPL scope"
         assert "SPDX-License-Identifier: MPL-2.0" in file.read_text(encoding="utf-8-sig")[:700], "Missing MPL notice: " + name
     assert "Mozilla Public License Version 2.0" in (root / manifest["originalLicenseText"]).read_text(encoding="utf-8"), "Missing MPL text"
     for component in manifest["components"]:
@@ -34,7 +34,7 @@ def main() -> None:
     index, offline = module.render(root)
     assert (root / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8") == index, "Regenerate third-party index"
     assert (root / "licenses/THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8") == offline, "Regenerate offline notices"
-    for frontend in ("modern/Main/PCL-Living-Fork.Modern.csproj", "classic/modern/Main/PCLLF.Classic.csproj"):
+    for frontend in ("src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj", "src/WPF/Classic/Main/PCLLF.Classic.csproj"):
         assert 'Licenses/ThirdParty.txt' in (root / frontend).read_text(encoding="utf-8-sig"), "Offline notices missing from " + frontend
     if args.deps:
         deps = json.loads(args.deps.read_text(encoding="utf-8-sig"))

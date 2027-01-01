@@ -10,7 +10,7 @@ using Path = Avalonia.Controls.Shapes.Path;
 
 namespace PCLLF.Modern;
 
-// Geometry and timing follow modern/Main/Glass/GlassStatusGlyph.cs.
+// Geometry and timing follow src/WPF/Modern/Main/Glass/GlassStatusGlyph.cs.
 internal sealed class ResourceEmptyGlyph : Viewbox
 {
     private readonly ScaleTransform zoom = new(), dot = new();

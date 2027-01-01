@@ -19,7 +19,7 @@
 
 ## Mac 开发机交接（历史基线）
 
-此分支在 [#263](https://github.com/DDZmumo/PCL-Living-Fork/pull/263) 的基础上包含开发机原有的 224 项改动。主线和本分支的代码归属有所不同。下文基线清单中的经典启动与工具箱历史链接指向 `3ee790ff`，当前分支由[经典 Main](../classic/modern/Main/PCLLF.Classic.csproj)链接[共享启动源码](../src/Shared/Desktop/Main/Modules/Minecraft/ModLaunch.cs)，两边保留各自的 `ModLaunch.Shell.cs`。经典 Presentation 也链接了[工具箱实现](../presentation/Pages/Auxiliary/LegacyToolboxPageRuntime.cs)。
+此分支在 [#263](https://github.com/DDZmumo/PCL-Living-Fork/pull/263) 的基础上包含开发机原有的 224 项改动。主线和本分支的代码归属有所不同。下文基线清单中的经典启动与工具箱历史链接指向 `3ee790ff`，当前分支由[经典 Main](../src/WPF/Classic/Main/PCLLF.Classic.csproj)链接[共享启动源码](../src/Shared/Desktop/Main/Modules/Minecraft/ModLaunch.cs)，两边保留各自的 `ModLaunch.Shell.cs`。经典 Presentation 也链接了[工具箱实现](../presentation/Pages/Auxiliary/LegacyToolboxPageRuntime.cs)。
 
 在 Mac 上使用 .NET 10 SDK、Git 和 Python 3，从仓库根目录验证无窗口入口。
 
@@ -67,7 +67,7 @@ flowchart LR
     Selection --> Snapshot[只读 JSON 快照]
 ```
 
-- [现代](../modern/Main/Modules/Minecraft/ModMinecraft.cs)与[经典](../classic/modern/Main/Modules/Minecraft/ModMinecraft.cs)保留原 `InitMcInstanceList*` 入口。原先置于[桌面适配入口](../src/Core/PCLLF.Core/Source/Minecraft/LegacyMinecraftInstances.cs)的目录批处理、冷扫描、排序与选择候选算法已提取到[产品读取器](../src/Core/PCLLF.Core/Source/Minecraft/InstanceCatalogReader.cs)。缓存路径复用批处理，仍按已保存顺序取数。冷扫描按 Star、API、OriginalLike、Rubbish、Fool、Error、Hidden 分组。
+- [现代](../src/WPF/Modern/Main/Modules/Minecraft/ModMinecraft.cs)与[经典](../src/WPF/Classic/Main/Modules/Minecraft/ModMinecraft.cs)保留原 `InitMcInstanceList*` 入口。原先置于[桌面适配入口](../src/Core/PCLLF.Core/Source/Minecraft/LegacyMinecraftInstances.cs)的目录批处理、冷扫描、排序与选择候选算法已提取到[产品读取器](../src/Core/PCLLF.Core/Source/Minecraft/InstanceCatalogReader.cs)。缓存路径复用批处理，仍按已保存顺序取数。冷扫描按 Star、API、OriginalLike、Rubbish、Fool、Error、Hidden 分组。
 - 读取器把按序排列的有效候选交给 [InstanceSelectionApplicationService.ResolveCatalog](../src/Core/PCLLF.Core/Source/Application/InstanceSelectionApplicationService.cs)。它优先使用已保存的有效名称，找不到时取第一条可自动选择的记录，返回[既有选择快照](../src/Core/PCLLF.Core/Source/Application/ApplicationSnapshots.cs)，不发布窗口事件。桌面继续通过 [SelectInstance](../src/Core/PCLLF.Core/Source/Minecraft/LegacyMinecraftFolders.cs) 更新选择、最近存档及原有登录状态。取消在枚举、批处理与发布前检查，目录缓存标记放在卡片写完之后。已经完成的单实例缓存写入不回滚。
 - [查询入口](../src/Core/PCLLF.Core/Source/Application/InstanceCatalogService.cs)每次扫描独立装配只读上下文，在同一 `PCLCS.dll` 内复用[真实解析器](../src/Core/PCLLF.Core/Source/Minecraft/LegacyMcInstance.cs)、[普通实例校验](../src/Core/PCLLF.Core/Source/Minecraft/LegacyMcInstance.Load.cs)和 [MMC 身份校验](../src/Core/PCLLF.Core/Source/Minecraft/LegacyMcInstance.Mmc.cs)。不注册活动配置、不写缓存、不修复投影、不替换桌面选中项。带 `.pclignore` 的普通目录由三个入口一致跳过，包括 WPF 首次加载。扫描不能证明安装已经结束，移除标记由安装或恢复流程负责。目录缓存键采用冷扫描中实际决定可见性的标记状态，避免安装在缓存查询与读取之间开始时把缺少实例的列表写到旧键下。原目录新增或移除标记后，下次普通扫描即可刷新。损坏或未决的受管实例保留诊断入口。
 - [开发入口](../PCLLF.Headless/Program.cs)仅引用 [Core 工程](../src/Core/PCLLF.Core/PCLLF.Core.csproj)。未引入额外 Application 程序集、IPC、后台服务或新的可变全局注册表。版本身份取不含扩展路径前缀和尾部分隔符的完整逻辑路径，MMC 的已验证身份另列 `managedId`。输出含路径，分享前请脱敏。
@@ -242,7 +242,7 @@ pwsh -NoProfile -File scripts/Inspect-Phase1Assemblies.ps1
 
 - 注册真实任务和工作线程后，句柄按 ID 与运行代次验证取消。已完成的显示行、取消请求和写入线程退出是三个时点。快速失败保留可关闭的诊断。MMC 正在提交时两个壳都拒绝取消。锁表按规范化目录组一次取得，旧回调只能释放原租约。全局清理和备份目录迁移与所有占用互斥。不同目录允许并发。
 - 目录与实例使用不可变选择行和代次。拒绝错误目录或尚未提交的实例，删除和重建同名 MMC 实例时区分 ID。启动入场固定 Java 和 GC、独立与全局参数、命令及等待策略、目录与安全占位符、内存和窗口。MMC 独立读取并复核配置摘要。普通和受管入口复用 Quick Play 单目标处理，覆盖 1.19.4、UTC 快照边界、IPv6、Unicode、Realms 冲突和入场时无服务器的情况。
-- 登录在刷新失败后可转入设备授权。识别同 UUID 改名，拒绝异 UUID 或旧代次，保持 #260 诊断。离线临时授权完成也要结算请求，成功与失败不会再被记录为取消。WPF 线程检查位于 [WpfApplicationCommands](../desktop/Wpf.Shared/WpfApplicationCommands.cs)，Core 的命令可在没有消息泵的线程使用。
+- 登录在刷新失败后可转入设备授权。识别同 UUID 改名，拒绝异 UUID 或旧代次，保持 #260 诊断。离线临时授权完成也要结算请求，成功与失败不会再被记录为取消。WPF 线程检查位于 [WpfApplicationCommands](../src/WPF/Shared/HostContracts/WpfApplicationCommands.cs)，Core 的命令可在没有消息泵的线程使用。
 - Java 文件选择与页面操作归各自界面。两端共用 [JavaSelectionSession](../src/Core/PCLLF.Core/Source/Application/JavaSelectionSession.cs) 的检查锁、版本索引和搜索 Worker。每次初始化都核验历史缓存，只合并首次空列表搜索。首次改造时历史坏缓存用例失败，修正后保留原来的 12 项异常与未知字段断言。
 - 安装输入、更新预览和结果由会话按当前壳交付，旧答复无效，确认后重新核对包和目录。下载先写同目录暂存，校验通过才替换。命令行替换需要对应计划的 `confirmation`，不再接受脱离计划的肯定答复。安装流程与模组搜索的取消贯穿实际 HTTP 传输。
 

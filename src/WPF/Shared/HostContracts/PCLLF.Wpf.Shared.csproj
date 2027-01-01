@@ -10,6 +10,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Using Remove="System.Windows.Forms;System.Drawing" />
-    <ProjectReference Include="../../src/Core/PCLLF.Core/PCLLF.Core.csproj" />
+    <ProjectReference Include="../../../Core/PCLLF.Core/PCLLF.Core.csproj" />
   </ItemGroup>
 </Project>

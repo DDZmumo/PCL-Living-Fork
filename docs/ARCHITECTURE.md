@@ -30,22 +30,22 @@ flowchart TD
 
 | 工程 | 框架 / 程序集 | 源码职责 |
 | --- | --- | --- |
-| [主程序](../desktop/Host/PCLLF.WpfHost.csproj) | `net10.0-windows` / `LivingPCL.dll` | 唯一进程入口、两个 worker 子命令、Windows 服务与前端装配、主程序身份及退出清理 |
-| [WPF 协调器](../desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj) | `net10.0-windows` / `PCLLF.Wpf.Shared.dll` | 窗口工厂契约、切换、定位和回退，不引用两个实现 |
-| [现代](../modern/Main/PCL-Living-Fork.Modern.csproj) / [经典](../classic/modern/Main/PCLLF.Classic.csproj) | `net10.0-windows` / `PCLLF.Modern.dll`、`PCLLF.Classic.dll` | 各自的窗口、导航、样式、首帧、动画和展示订阅 |
+| [主程序](../src/WPF/Host/PCLLF.WpfHost.csproj) | `net10.0-windows` / `LivingPCL.dll` | 唯一进程入口、两个 worker 子命令、Windows 服务与前端装配、主程序身份及退出清理 |
+| [WPF 协调器](../src/WPF/Shared/HostContracts/PCLLF.Wpf.Shared.csproj) | `net10.0-windows` / `PCLLF.Wpf.Shared.dll` | 窗口工厂契约、切换、定位和回退，不引用两个实现 |
+| [现代](../src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj) / [经典](../src/WPF/Classic/Main/PCLLF.Classic.csproj) | `net10.0-windows` / `PCLLF.Modern.dll`、`PCLLF.Classic.dll` | 各自的窗口、导航、样式、首帧、动画和展示订阅 |
 | [Core](../src/Core/PCLLF.Core/PCLLF.Core.csproj) | `net10.0` / `PCLCS.dll` | 业务规则、引擎、事务、会话、跨界面数据与平台契约 |
 | [Windows 服务](../src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj) | `net10.0` / `PCLLF.Platform.Windows.dll` | 凭据、注册表、作业对象、系统信息、Java 发现、更新替换。无 WPF 依赖 |
 | [Headless](../PCLLF.Headless/PCLLF.Headless.csproj) | `net10.0` / `PCLLF.Headless.dll` | 只引用 Core 和两个预览数据项目。开发用命令与临时工作区见[构建说明](BUILDING_MODERN.md) |
-| [现代 WPF 适配](../PCLLF.WPF.Core/PCLLF.WPF.Core.csproj) / [经典适配](../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) | `net10.0-windows` | 页面控制器、界面契约与图像显示 |
-| [现代 Presentation](../modern/Presentation/PCLLF.Presentation.Modern.csproj) / [经典 Presentation](../classic/modern/Presentation/PCLLF.Classic.Presentation.csproj) | `net10.0-windows` | 控件、主题、动画和窗口表现层 |
+| [现代 WPF 适配](../src/WPF/Shared/ModernCore/PCLLF.WPF.Core.csproj) / [经典适配](../src/WPF/Shared/ClassicCore/PCLLF.Classic.WPF.Core.csproj) | `net10.0-windows` | 页面控制器、界面契约与图像显示 |
+| [现代 Presentation](../src/WPF/Modern/Presentation/PCLLF.Presentation.Modern.csproj) / [经典 Presentation](../src/WPF/Classic/Presentation/PCLLF.Classic.Presentation.csproj) | `net10.0-windows` | 控件、主题、动画和窗口表现层 |
 
-核心业务源码由各自项目编译一次。`src/Shared/Desktop/Main`、`src/Shared/Desktop/Features`、`src/Shared/Desktop/Presentation` 是中立的界面源码和资源目录。两套 WPF 模块各编译一份需要本地控件类型的适配代码。此处的静态字段不会跨程序集共享。跨壳状态必须由宿主传入的同一个 `LauncherSession` 持有。
+核心业务源码由各自项目编译一次。`src/Shared/Desktop/Main`、`src/Shared/Desktop/Features`、`src/Shared/Desktop/Presentation` 是按编译方选用的界面源码和资源目录，包含 WPF 专用代码。两套 WPF 模块各编译一份需要本地控件类型的适配代码。此处的静态字段不会跨程序集共享。跨壳状态必须由宿主传入的同一个 `LauncherSession` 持有。
 
 `ShellFlavor` 只在主程序选择入口。单端构建过滤缺席端的项目引用，不提示切换，也不覆盖原来保存的另一端偏好。只有主程序装配和双端测试使用程序集别名。内置图像运行时按当前模块限定 pack URI，实例图标仍按原约定存储。每个模块都生成自己的五个原始负载和 WPF 资源。完整的构建矩阵与验收边界见[第二阶段记录](PHASE2-PROGRESS.md)。
 
 保留 `PCLCS` 命名空间及 Core 程序集名，避免把组织调整扩大为数据与资源迁移。Windows/WPF 类型移入 `PCLLF.WPF.Core.dll`，不提供旧程序集的全类型二进制兼容承诺；外部按反射定位这些类型的工具应按新归属加载。当前 Main、Presentation 和测试均显式引用适配工程。
 
-`PCLLF.WPF.Core` 位于仓库根目录，工程和对应源码按 Downloads、Instances、Resources 等领域一起归入该目录。历史 net48 工程通过源码链接保留原合并编译图；现代 Core 工程不包含这些适配源码。许可清单随文件移动更新，既有文件的来源与许可保持不变。
+`PCLLF.WPF.Core` 位于 `src/WPF/Shared/ModernCore/`，工程和对应源码按 Downloads、Instances、Resources 等领域一起归入该目录。历史 net48 工程通过源码链接保留原合并编译图；现代 Core 工程不包含这些适配源码。许可清单随文件移动更新，既有文件的来源与许可保持不变。
 
 Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF 适配层只使用公开 Core API，不借助 `InternalsVisibleTo` 访问内部实现。现有白盒测试单独取得 `PCLLF.Migration.Tests` 的内部可见性，从而对实际产品 DLL 保留既有回归检查。
 
@@ -71,7 +71,7 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 
 ## 应用服务与状态归属
 
-[主程序](../desktop/Host/LauncherEntryPoint.cs)在创建窗口前构造一次 [LauncherSession](../src/Core/PCLLF.Core/Source/Application/LauncherSession.cs)。[现代适配](../modern/Main/Application/LauncherApplicationServices.cs)与[经典适配](../classic/modern/Main/Application/LauncherApplicationServices.cs)分别绑定本地 Loader、McInstance 和设置投影，不在模块之间转换同名页面或实例类型。
+[主程序](../src/WPF/Host/LauncherEntryPoint.cs)在创建窗口前构造一次 [LauncherSession](../src/Core/PCLLF.Core/Source/Application/LauncherSession.cs)。[现代适配](../src/WPF/Modern/Main/Application/LauncherApplicationServices.cs)与[经典适配](../src/WPF/Classic/Main/Application/LauncherApplicationServices.cs)分别绑定本地 Loader、McInstance 和设置投影，不在模块之间转换同名页面或实例类型。
 
 | 职责 | 会话状态与完成条件 |
 | --- | --- |
@@ -93,15 +93,15 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 
 | 需要改什么 | 两端共用的入口 | 界面差异放在哪里 |
 | --- | --- | --- |
-| 游戏启动 | [启动流程](../src/Shared/Desktop/Main/Modules/Minecraft/ModLaunch.cs) | [现代版](../modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 和 [经典版](../classic/modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 的 `BindLaunchShell` |
-| 资源列表、筛选和存档备份 | [资源页控制器](../PCLLF.WPF.Core/Resources/ResourcePageController.cs) | [现代版](../PCLLF.WPF.Core/Resources/ResourcePageController.Modern.cs) 和 [经典版](../classic/PCLLF.WPF.Core/Resources/ResourcePageController.Classic.cs) 的提示与布局 |
+| 游戏启动 | [启动流程](../src/Shared/Desktop/Main/Modules/Minecraft/ModLaunch.cs) | [现代版](../src/WPF/Modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 和 [经典版](../src/WPF/Classic/Main/Modules/Minecraft/ModLaunch.Shell.cs) 的 `BindLaunchShell` |
+| 资源列表、筛选和存档备份 | [资源页控制器](../src/WPF/Shared/ModernCore/Resources/ResourcePageController.cs) | [现代版](../src/WPF/Shared/ModernCore/Resources/ResourcePageController.Modern.cs) 和 [经典版](../src/WPF/Shared/ClassicCore/Resources/ResourcePageController.Classic.cs) 的提示与布局 |
 | 模组搜索、筛选、批量选择和行操作 | [筛选与计数](../presentation/Mods/LegacyModPage.Filters.cs)、[按钮与依赖检查](../presentation/Mods/LegacyModPage.Commands.cs) | [现代版](../presentation/Mods/LegacyModPage.cs) 按页显示，[经典版](../classic/presentation/Mods/LegacyModPage.cs) 保留面板中的控件 |
 | 模组文件 | [安装](../presentation/Mods/LegacyModPage.Install.cs)、[启用、禁用与删除](../presentation/Mods/LegacyModPage.FileActions.cs)、[更新](../presentation/Mods/LegacyModPage.Update.cs) | `LocalModPageRuntime` 绑定实例、弹窗、任务和列表。后台提交后回到调度器，先确认仍为原实例和原列表 |
-| 模组依赖关系与检查结果 | [关系图](../PCLLF.WPF.Core/ModDependencies/ModDependencyGraphController.cs)、[检查页](../PCLLF.WPF.Core/ModDependencies/ModDependencyCheckViewController.cs) | [现代样式](../PCLLF.WPF.Core/ModDependencies/ModDependencyDialogStyle.Modern.cs) 和 [经典样式](../classic/PCLLF.WPF.Core/ModDependencies/ModDependencyDialogStyle.Classic.cs) |
+| 模组依赖关系与检查结果 | [关系图](../src/WPF/Shared/ModernCore/ModDependencies/ModDependencyGraphController.cs)、[检查页](../src/WPF/Shared/ModernCore/ModDependencies/ModDependencyCheckViewController.cs) | [现代样式](../src/WPF/Shared/ModernCore/ModDependencies/ModDependencyDialogStyle.Modern.cs) 和 [经典样式](../src/WPF/Shared/ClassicCore/ModDependencies/ModDependencyDialogStyle.Classic.cs) |
 | 启动器更新 | [版本选择与更新](../src/Shared/Desktop/Main/Modules/ModLauncherUpdate.cs)、[延后更新](../src/Shared/Desktop/Main/Modules/ModLauncherUpdate.Deferred.cs) | `ModLauncherUpdate.Shell.cs` 对接本界面的按钮、提示和进度 |
 | 背景音乐 | [播放、歌单与切换界面时的交接](../src/Shared/Presentation/Shell/MusicRuntime.cs) | [经典版](../classic/presentation/Shell/MusicRuntime.cs) 连接原来的按钮，[现代版](../src/Shared/Desktop/Main/Glass/GlassMusicCapsule.cs) 显示播放器和歌单 |
 
-例如，新增模组操作时可以先在 `LegacyModPage.Commands.cs` 中绑定行为。现代版的[工具栏](../modern/Main/Glass/GlassResourceToolbar.cs)按标题实测宽度切换文字和图标，行内操作在可用宽度不足时由同一个按钮打开菜单。经典版使用自己的按钮与布局。用 [resource-toolbar](../tests/PCLLF.Native.Facade.Tests/ResourceToolbarChecks.cs) 检查长标题、隐藏后恢复、窄窗口和两端间距。
+例如，新增模组操作时可以先在 `LegacyModPage.Commands.cs` 中绑定行为。现代版的[工具栏](../src/WPF/Modern/Main/Glass/GlassResourceToolbar.cs)按标题实测宽度切换文字和图标，行内操作在可用宽度不足时由同一个按钮打开菜单。经典版使用自己的按钮与布局。用 [resource-toolbar](../tests/PCLLF.Native.Facade.Tests/ResourceToolbarChecks.cs) 检查长标题、隐藏后恢复、窄窗口和两端间距。
 
 通过 MSBuild 的 `Compile` 和 `Link` 引用共享文件时，两个程序集各有自己的静态字段。跨窗口或跨进程必须一致的状态应显式交接或在共享存储中校验。比如 [资源更新锁](../src/Core/PCLLF.Core/Source/Resources/ResourceUpdateLocks.cs) 允许列表使用短期快照，替换前则必须取得目录写入权并重读配置。
 

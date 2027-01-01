@@ -29,7 +29,7 @@ $WorkspaceRoot=[IO.Path]::GetFullPath($WorkspaceRoot).TrimEnd('\')
 if(-not [IO.Directory]::Exists($WorkspaceRoot)){throw 'WorkspaceRoot does not exist.'}
 if([string]::Equals($WorkspaceRoot,[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\'),[StringComparison]::OrdinalIgnoreCase) -or $WorkspaceRoot.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase) -or $WorkspaceRoot.IndexOf('AppData\Local\Temp\',[StringComparison]::OrdinalIgnoreCase) -ge 0){throw 'PENDING: original LF refuses TEMP installs; use the CI workspace without altering that protection.'}
 if($WorkspaceRoot -match '[^\x00-\x7f]'){throw 'PENDING: this bounded fixture requires an ASCII CI workspace so original PurePath remains in its own install directory.'}
-if(-not $NativeProjectPath){$NativeProjectPath=Join-Path $repoRoot 'desktop/Host/PCLLF.WpfHost.csproj'}
+if(-not $NativeProjectPath){$NativeProjectPath=Join-Path $repoRoot 'src/WPF/Host/PCLLF.WpfHost.csproj'}
 if(-not [IO.File]::Exists($NativeProjectPath)){throw 'The formal complete Native Main project is missing.'}
 if(-not $FixtureProjectPath){$FixtureProjectPath=Join-Path $PSScriptRoot 'native-smoke/NativeSmokeFixture.csproj'}
 if(-not $NativeUpdaterSource){$NativeUpdaterSource=Join-Path $repoRoot 'src/Shared/Desktop/Main/Modules/ModernBundleIdentity.cs'}

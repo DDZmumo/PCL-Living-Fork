@@ -573,7 +573,7 @@
       "native": true
     },
     {
-      "path": "PCLLF.WPF.Core/Resources/ResourcePageController.cs",
+      "path": "src/WPF/Shared/ModernCore/Resources/ResourcePageController.cs",
       "scope": "resource-page",
       "native": true
     },
@@ -673,7 +673,7 @@
       "native": true
     },
     {
-      "path": "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj",
+      "path": "src/WPF/Shared/ModernCore/PCLLF.WPF.Core.csproj",
       "scope": "complete",
       "native": true
     },
@@ -709,12 +709,12 @@
     }
   ],
   "nativeOnlyPaths": [
-    "modern/Main/FormMain.xaml.cs",
-    "modern/Main/PCL-Living-Fork.Modern.csproj",
-    "modern/Main/FormMain.xaml",
+    "src/WPF/Modern/Main/FormMain.xaml.cs",
+    "src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj",
+    "src/WPF/Modern/Main/FormMain.xaml",
     "modern/BuildEvents/filter-task/Lf.Build.Tasks.csproj",
     "modern/BuildResources/Program.cs",
-    "modern/Presentation/NativeWpf/Utils/WindowsUtils.cs",
+    "src/WPF/Modern/Presentation/NativeWpf/Utils/WindowsUtils.cs",
     "modern/ThirdParty/NAudio.dll",
     "tests/PCLLF.Native.Facade.Tests/Program.cs",
     "scripts/Test-NativeLauncherSmoke.ps1",
@@ -796,9 +796,9 @@
       "native": true
     },
     {
-      "label": "PCLLF.WPF.Core/Modpacks/ModpackUpdatePreviewController.cs",
+      "label": "src/WPF/Shared/ModernCore/Modpacks/ModpackUpdatePreviewController.cs",
       "paths": [
-        "PCLLF.WPF.Core/Modpacks/ModpackUpdatePreviewController.cs"
+        "src/WPF/Shared/ModernCore/Modpacks/ModpackUpdatePreviewController.cs"
       ],
       "scope": "pack-update",
       "native": true

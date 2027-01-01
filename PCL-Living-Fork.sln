@@ -2,15 +2,15 @@
 # Visual Studio Version 17
 VisualStudioVersion = 17.14.0.0
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.WpfHost", "desktop\Host\PCLLF.WpfHost.csproj", "{B13E62A0-E2AC-4BC8-8F59-4A4AD81D25B7}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.WpfHost", "src\WPF\Host\PCLLF.WpfHost.csproj", "{B13E62A0-E2AC-4BC8-8F59-4A4AD81D25B7}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Wpf.Shared", "desktop\Wpf.Shared\PCLLF.Wpf.Shared.csproj", "{F3F39188-8D54-4A5E-B672-EA4380AFD9B2}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Wpf.Shared", "src\WPF\Shared\HostContracts\PCLLF.Wpf.Shared.csproj", "{F3F39188-8D54-4A5E-B672-EA4380AFD9B2}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Classic", "classic\modern\Main\PCLLF.Classic.csproj", "{2CB61A3E-E43C-4DEC-A702-D665A1819640}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Classic", "src\WPF\Classic\Main\PCLLF.Classic.csproj", "{2CB61A3E-E43C-4DEC-A702-D665A1819640}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Classic.Presentation", "classic\modern\Presentation\PCLLF.Classic.Presentation.csproj", "{57491580-CA55-4369-AB9C-902A3A33FF42}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Classic.Presentation", "src\WPF\Classic\Presentation\PCLLF.Classic.Presentation.csproj", "{57491580-CA55-4369-AB9C-902A3A33FF42}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Classic.WPF.Core", "classic\PCLLF.WPF.Core\PCLLF.Classic.WPF.Core.csproj", "{B636F74C-1EF0-4F13-956B-16296D424E0F}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Classic.WPF.Core", "src\WPF\Shared\ClassicCore\PCLLF.Classic.WPF.Core.csproj", "{B636F74C-1EF0-4F13-956B-16296D424E0F}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Platform.Windows", "src\Shared\Platform\Windows\PCLLF.Platform.Windows.csproj", "{13A42E56-0BE8-4102-B651-49377E202FC7}"
 EndProject
@@ -34,11 +34,11 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.WorldPreview.Tests", 
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Agent.Tests", "tests\PCLLF.Agent.Tests\PCLLF.Agent.Tests.csproj", "{654B5F99-2D94-4F11-923C-293B9CA985CA}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Modern", "modern\Main\PCL-Living-Fork.Modern.csproj", "{4499F2D2-18EF-4238-B1F0-7BD547AFF925}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Modern", "src\WPF\Modern\Main\PCL-Living-Fork.Modern.csproj", "{4499F2D2-18EF-4238-B1F0-7BD547AFF925}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Core", "src\Core\PCLLF.Core\PCLLF.Core.csproj", "{32DE4AAF-F4D6-42C5-9604-19236DE96C69}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Presentation.Modern", "modern\Presentation\PCLLF.Presentation.Modern.csproj", "{5023CD10-DFC3-589B-92CE-8E9A6B8EF932}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Presentation.Modern", "src\WPF\Modern\Presentation\PCLLF.Presentation.Modern.csproj", "{5023CD10-DFC3-589B-92CE-8E9A6B8EF932}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeloongCore", "MeloongCore\Shared\MeloongCore.csproj", "{D22BBF3C-2177-0208-4E29-8466AA41AC6F}"
 EndProject
@@ -48,7 +48,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Modern.Wpf.Tests", "t
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Migration.Tests", "tests\PCLLF.Migration.Tests\PCLLF.Migration.Tests.csproj", "{55964AC7-FCDD-5F5C-BFC5-45DB7772052F}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.WPF.Core", "PCLLF.WPF.Core\PCLLF.WPF.Core.csproj", "{BDE9A58C-7E48-49B5-9C8F-013D7219D9C2}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.WPF.Core", "src\WPF\Shared\ModernCore\PCLLF.WPF.Core.csproj", "{BDE9A58C-7E48-49B5-9C8F-013D7219D9C2}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.MMCC.Core", "src\Core\PCLLF.MMCC.Core\PCLLF.MMCC.Core.csproj", "{4EF4EAED-0624-4795-BFA3-1A5F2EAF49A9}"
 EndProject

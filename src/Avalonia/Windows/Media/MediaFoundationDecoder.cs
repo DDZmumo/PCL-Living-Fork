@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 PCL Living Fork contributors.
-// Adapted from PCLLF.WPF.Core/Glass/MediaFoundationVideoReader.cs. No WPF or D3D host required.
+// Adapted from src/WPF/Shared/ModernCore/Glass/MediaFoundationVideoReader.cs. No WPF or D3D host required.
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 

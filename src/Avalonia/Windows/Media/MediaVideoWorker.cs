@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Adapted from PCLLF.WPF.Core/Glass/WallpaperReaderWorker.cs.
+// Adapted from src/WPF/Shared/ModernCore/Glass/WallpaperReaderWorker.cs.
 using System.Diagnostics;
 using System.IO.MemoryMappedFiles;
 using System.Reflection;

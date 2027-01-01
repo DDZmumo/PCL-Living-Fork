@@ -29,11 +29,11 @@ class ShellMatrixTests(unittest.TestCase):
         self.root = Path(temp.name).resolve()
 
     def test_snapshots_exclude_private_inputs_and_stale_files(self):
-        common = {"src/Core/PCLLF.Core/PCLLF.Core.csproj", "PCLLF.WPF.Core/Common.cs", "presentation/Common.cs",
+        common = {"src/Core/PCLLF.Core/PCLLF.Core.csproj", "src/WPF/Shared/ModernCore/Common.cs", "presentation/Common.cs",
                   PROJECTS[HOST], PROJECTS[SHARED]}
-        modern = {PROJECTS[MODERN[0]], "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj", "modern/Presentation/Theme.xaml"}
-        classic = {PROJECTS[CLASSIC[0]], "classic/presentation/Theme.xaml"}
-        stale = {"desktop/Host/bin/LivingPCL.dll", "desktop/Host/obj/Main.g.cs", "artifacts/pkg/LivingPCL.dll"}
+        modern = {PROJECTS[MODERN[0]], "src/WPF/Shared/ModernCore/PCLLF.WPF.Core.csproj", "src/WPF/Modern/Presentation/Theme.xaml"}
+        classic = {PROJECTS[CLASSIC[0]], "src/WPF/Shared/ClassicCore/Glass.cs", "classic/presentation/Theme.xaml"}
+        stale = {"src/WPF/Host/bin/LivingPCL.dll", "src/WPF/Host/obj/Main.g.cs", "artifacts/pkg/LivingPCL.dll"}
         make_archive(self.root / "source.tar", common | modern | classic | stale)
         make_archive(self.root / "shared.tar", ["Shared/Core.cs", "Shared/bin/stale.dll"])
         for flavor, selected in [("Both", modern | classic), ("ModernOnly", modern), ("ClassicOnly", classic)]:
@@ -65,13 +65,13 @@ class ShellMatrixTests(unittest.TestCase):
 
     def test_real_path_and_import_origin_are_independent_of_link_name(self):
         items = [
-            ("Compile", "modern/Main/File.cs", "Neutral.cs", "", ""),
-            ("Resource", "src/Shared/Desktop/Logo.png", "Logo.png", "", "modern/Presentation/Hidden.targets"),
+            ("Compile", "src/WPF/Modern/Main/File.cs", "Neutral.cs", "", ""),
+            ("Resource", "src/Shared/Desktop/Logo.png", "Logo.png", "", "src/WPF/Modern/Presentation/Hidden.targets"),
         ]
         projects = {CLASSIC[0]: {"project": PROJECTS[CLASSIC[0]], "items": items}}
         errors = []
         matrix["project_graph"](projects, "Both", errors)
-        for path in ["modern/Main/File.cs", "modern/Presentation/Hidden.targets"]:
+        for path in ["src/WPF/Modern/Main/File.cs", "src/WPF/Modern/Presentation/Hidden.targets"]:
             self.assertTrue(any(path in error for error in errors))
 
     def test_deps_runtime_assets_and_unreachable_libraries(self):
@@ -105,8 +105,8 @@ class ShellMatrixTests(unittest.TestCase):
 
     def test_only_final_markup_and_actual_manifest_keys_are_accepted(self):
         name = CLASSIC[0]
-        original = "classic/modern/Main/Application.xaml"
-        generated = "classic/modern/Main/obj/Application.xaml"
+        original = "src/WPF/Classic/Main/Application.xaml"
+        generated = "src/WPF/Classic/Main/obj/Application.xaml"
         (self.root / generated).parent.mkdir(parents=True)
         (self.root / original).write_text('<Page xmlns:v="clr-namespace:Controls;assembly=PCLLF.Presentation"/>')
         (self.root / generated).write_text('<Page xmlns:v="clr-namespace:Controls;assembly=PCLLF.Classic.Presentation"/>')

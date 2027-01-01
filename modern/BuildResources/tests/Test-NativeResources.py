@@ -59,8 +59,8 @@ def main():
         parser.add_argument("--" + name, type=Path)
     args = parser.parse_args()
     if args.native_project is None:
-        project_path = ("classic/modern/Main/PCLLF.Classic.csproj" if args.main.name.casefold() == "pcllf.classic.dll"
-                        else "modern/Main/PCL-Living-Fork.Modern.csproj")
+        project_path = ("src/WPF/Classic/Main/PCLLF.Classic.csproj" if args.main.name.casefold() == "pcllf.classic.dll"
+                        else "src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj")
         args.native_project = repository / project_path
     project = ET.parse(args.native_project)
     assembly = project.findtext("./PropertyGroup/AssemblyName")

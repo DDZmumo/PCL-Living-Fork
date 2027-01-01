@@ -18,20 +18,20 @@
 
 [ShellSnapshot](../src/Core/PCLLF.Core/Source/Application/ShellSnapshot.cs) 与 [ShellLifetime](../src/Core/PCLLF.Core/Source/Application/ShellLifetime.cs) 在 Core。两端仅共享路由、窗口位置、选择和滚动信息。重复请求不会获得第二次切换权；切换结束后通知一次，回退时通知原界面。观察者异常不会中断后续订阅者。Core 的 foundation 新增并发、迟到释放、回退及 20 次往返检查。
 
-[WPF 协调器](../desktop/Wpf.Shared/WpfShellHost.cs) 仅通过 [WPF 工厂](../desktop/Wpf.Shared/WpfShellContracts.cs) 获取模块，项目单独 Release 编译为 0 警告、0 错误。窗口可见且报告内容渲染后再交接主窗口并持久化，准备期间保留旧资源与输入恢复路径，退出与切换互斥。
+[WPF 协调器](../src/WPF/Shared/HostContracts/WpfShellHost.cs) 仅通过 [WPF 工厂](../src/WPF/Shared/HostContracts/WpfShellContracts.cs) 获取模块，项目单独 Release 编译为 0 警告、0 错误。窗口可见且报告内容渲染后再交接主窗口并持久化，准备期间保留旧资源与输入恢复路径，退出与切换互斥。
 
 ## S2 入口、更新与退出
 
-- 进程从 [LauncherEntryPoint](../desktop/Host/LauncherEntryPoint.cs) 启动。组合项目 [PCLLF.WpfHost](../desktop/Host/PCLLF.WpfHost.csproj) 生成 `LivingPCL.exe`、`LivingPCL.dll`。保留清单、图标、产品名、程序集版本、单实例、工作目录、日志、更新身份和重启命令。对外 UI 程序集名改为 `PCLLF.Modern` 和 `PCLLF.Classic`。读取页面的反射工具需据此选择模块。
+- 进程从 [LauncherEntryPoint](../src/WPF/Host/LauncherEntryPoint.cs) 启动。组合项目 [PCLLF.WpfHost](../src/WPF/Host/PCLLF.WpfHost.csproj) 生成 `LivingPCL.exe`、`LivingPCL.dll`。保留清单、图标、产品名、程序集版本、单实例、工作目录、日志、更新身份和重启命令。对外 UI 程序集名改为 `PCLLF.Modern` 和 `PCLLF.Classic`。读取页面的反射工具需据此选择模块。
 - `--lf-wallpaper-reader` 和 `--local-skin-service` 优先分流。两种子命令都不创建 Application，不迁移账号，不轮换桌面日志。双端构建复用现代启动适配完成原有进程级初始化，单经典构建由经典适配完成。选择首个窗口、主窗口交接、延后退出和偏好提交均由协调器发起。
 - 启动时只绑定一次业务会话。正常退出可能直接调用进程 Kill，已在 `LegacyMainTermination.BeforeLogFlush` 注册清理，并保留 ProcessExit 和主循环返回的幂等兜底。取消账号、释放 Agent 和结束联机依次执行。游戏和房间仍活跃时按原策略保留联机辅助进程。
 - [Windows 更新服务](../src/Shared/Platform/Windows/WindowsUpdateInstaller.cs) 校验替换目标和身份。兼容桥继续使用相同四参数协议与 net48 身份。Windows 使用原有 Visual Studio 编译器，Mac 或 Linux 可用 [SDK 工程](../scripts/update-bridge/LegacyUpdateBridge.csproj) 交叉编译同一份程序。兼容性探针逐字节核对桥内负载、首次安装 ZIP 和实际主程序。
 
 ## S3 两个窗口工厂
 
-[现代工厂](../modern/Main/Application/ModernShellFactory.cs) 与 [经典工厂](../classic/modern/Main/Application/ClassicShellFactory.cs) 分别实现 [IWpfShellFactory 和 IWpfShell](../desktop/Wpf.Shared/WpfShellContracts.cs)。`PrepareAsync` 只准备本模块，窗口构造和恢复在唯一的 Dispatcher 上进行。宿主保留每个模块的资源字典，替换时临时固定原窗使用的字典，提交或回退后解开。两套同名样式不会永久加入全局合并列表。
+[现代工厂](../src/WPF/Modern/Main/Application/ModernShellFactory.cs) 与 [经典工厂](../src/WPF/Classic/Main/Application/ClassicShellFactory.cs) 分别实现 [IWpfShellFactory 和 IWpfShell](../src/WPF/Shared/HostContracts/WpfShellContracts.cs)。`PrepareAsync` 只准备本模块，窗口构造和恢复在唯一的 Dispatcher 上进行。宿主保留每个模块的资源字典，替换时临时固定原窗使用的字典，提交或回退后解开。两套同名样式不会永久加入全局合并列表。
 
-工厂通过 `BindSession` 绑定宿主创建的业务会话，各端自己维护控件、动画、滚动容器和退出展示。跨界面的日志展示选用当前模块，文件日志继续由同一个记录器写入。经典 ToolTip 类处理器只在自身活动时生效。桌面命令的线程要求在 [WpfApplicationCommands](../desktop/Wpf.Shared/WpfApplicationCommands.cs) 检查，注销会使已排到 Dispatcher 的回调失效。
+工厂通过 `BindSession` 绑定宿主创建的业务会话，各端自己维护控件、动画、滚动容器和退出展示。跨界面的日志展示选用当前模块，文件日志继续由同一个记录器写入。经典 ToolTip 类处理器只在自身活动时生效。桌面命令的线程要求在 [WpfApplicationCommands](../src/WPF/Shared/HostContracts/WpfApplicationCommands.cs) 检查，注销会使已排到 Dispatcher 的回调失效。
 
 ## S4 功能去向
 
@@ -39,14 +39,14 @@
 |---|---|---|
 | CreateAbout、CreateLinks、ClassicPageStyle | [资料](../src/Core/PCLLF.Core/Source/Application/AboutContent.cs)、[链接策略](../src/Core/PCLLF.Core/Source/Application/LauncherLinks.cs) 和 [共享视图](../src/Shared/Desktop/Features/About) 按模块编译。每次创建新滚动容器 | LauncherInformationTests、about-links、每端图标和许可资源 |
 | 主页、帮助、SharedPayload、WebP | Core 管理下载与校验，两个模块编译同一份 [受限解析器](../src/Shared/Desktop/Features/Markup)，以本地颜色和主题创建控件。WebP 按解码程序集注册 | LauncherContentTests、custom-content-security、各自的五个原始资源 |
-| ClassicAgentSession 和 AgentFactory | 会话、历史、审批和草稿在 [Agent.Core](../src/Core/PCLLF.Agent.Core/Conversation)。经典卡片、滚动和工作区绑定在 [经典模块](../classic/modern/Main/Application/ClassicAgentSession.cs) | conversation-handoff、agent-chat-ui、agent-privacy，已翻阅的历史范围先于滚动位置恢复 |
+| ClassicAgentSession 和 AgentFactory | 会话、历史、审批和草稿在 [Agent.Core](../src/Core/PCLLF.Agent.Core/Conversation)。经典卡片、滚动和工作区绑定在 [经典模块](../src/WPF/Classic/Main/Application/ClassicAgentSession.cs) | conversation-handoff、agent-chat-ui、agent-privacy，已翻阅的历史范围先于滚动位置恢复 |
 | 投影预览与 ForceCpuPreview | [PreviewSelection](../src/Core/PCLLF.Core/Source/Application/PreviewSelection.cs) 持有选择和快照，视图由发起端创建。经典保留窗内弹层，关闭后取消加载 | WorldPreview.Tests、schematic-preview、preview-navigation |
 | 世界和种子探索 | 两端读取同一世界和实例身份，各自创建 [预览容器](../src/Shared/Desktop/Features/WorldPreview)。打开失败保留来源，成功后只关闭一次 | world-preview、preview-navigation、区域与维度数据测试 |
 
 ## S5 切换、失败与交接记录
 
 1. `LauncherSession.TrySwitch` 在同一时刻只接受一个切换请求。更新弹窗和最终替换与切换互斥。实例选择提交、尚未完成的用户决定、游戏准备、关键文件提交或未关闭弹窗会提示延后。启动后的下载、游戏、登录轮询、Agent 流和联机房间可继续。
-2. 保留源窗，捕获启动实例和独立的编辑对象、路由、子页、滚动比例、显示器、逻辑尺寸和焦点。异步准备后重新核对阻塞条件。[定位代码](../desktop/Wpf.Shared/ShellWindowPlacement.cs) 恢复最大化之前的正常尺寸并处理消失的显示器。
+2. 保留源窗，捕获启动实例和独立的编辑对象、路由、子页、滚动比例、显示器、逻辑尺寸和焦点。异步准备后重新核对阻塞条件。[定位代码](../src/WPF/Shared/HostContracts/ShellWindowPlacement.cs) 恢复最大化之前的正常尺寸并处理消失的显示器。
 3. 目标窗口订阅同一业务会话。先 Show，再等待 Loaded、首帧、页面实际挂载及恢复产生的布局。目标呈现期间的异步异常会取消未提交的交接。在此期间不消费主动提示，不提前保存尺寸。
 4. 成功后更换 MainWindow 和输入归属，写入并读回 `UiShellStyle`，提交活动前端，再关闭原窗和退订。写入失败按原类型、原值或缺值回退。恢复或超时失败销毁目标，恢复旧字典、焦点和音乐。未识别路由回首页，业务选择不丢失。
 5. `ActiveShellChanged` 在成功和回退后各只通知一次。账号、更新、安装预览及游戏事件通过代次或操作 ID 排除旧答复。普通模组批量安装按文件提交，后项失败时保留并报告此前成功项。
@@ -113,7 +113,7 @@ python scripts/Test-LocalCi.py --suite package
 
 ## Windows 交接复核 · 4150e99b 之后
 
-- 修复 [WpfShellHost](../desktop/Wpf.Shared/WpfShellHost.cs) 在目标加载期间出现阻塞仍保存新偏好的问题。窗口挂载并排空 Loaded 回调后再次检查，出现待决事项则恢复原窗口、焦点和偏好。两端普通退出在确认后异步等候可见任务实际收尾，超时保持可交互。联机退出按仍有游戏进程存活判断。
-- [壁纸子进程](../PCLLF.WPF.Core/Glass/WallpaperReaderWorker.cs)实测卡在 Media Foundation 首次 ReadSample。备用进程从自己可用的逻辑处理器中选择最多四个，在创建解码器之前限制工作范围。工作线程只对实际操作设期限，客户端独立限制回复等待，超时走既有失败回退。暂停不计入超时，不改变启动器或游戏的处理器偏好。实测结果不用于推断所有设备的驱动行为。
+- 修复 [WpfShellHost](../src/WPF/Shared/HostContracts/WpfShellHost.cs) 在目标加载期间出现阻塞仍保存新偏好的问题。窗口挂载并排空 Loaded 回调后再次检查，出现待决事项则恢复原窗口、焦点和偏好。两端普通退出在确认后异步等候可见任务实际收尾，超时保持可交互。联机退出按仍有游戏进程存活判断。
+- [壁纸子进程](../src/WPF/Shared/ModernCore/Glass/WallpaperReaderWorker.cs)实测卡在 Media Foundation 首次 ReadSample。备用进程从自己可用的逻辑处理器中选择最多四个，在创建解码器之前限制工作范围。工作线程只对实际操作设期限，客户端独立限制回复等待，超时走既有失败回退。暂停不计入超时，不改变启动器或游戏的处理器偏好。实测结果不用于推断所有设备的驱动行为。
 - 使用合法临时目录执行导航回放。经典动画分别验证开启与禁止动效时的行为，保留无障碍设置。正式用例的 12 个核心组、14 个附加组均返回 0。实际两套 FormMain 离线往返 20 轮，模拟一次偏好写入后回退，41 个退出窗口均可回收，一项后台任务持续运行。额外的宿主测试验证 Loaded 时出现待决定的回退。
 - 三种 Windows x64 Release 组合在各自的中间与输出目录中构建，现代、经典、双端分别有 134、196、330 个界面资源键。三套目录版的 [壁纸和皮肤协议](../scripts/Test-DesktopWorkers.py)通过，包括帧内容、时间戳、暂停、回绕和退出。独立源码构建和单端真实冷启动由非 main 分支的 Build 托管工作流另行核验，保留原有用户资料保护。

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Adapted from modern/Main/Glass/GlassHelpPage.cs and the shared GlassPresentationExpander.
+// Adapted from src/WPF/Modern/Main/Glass/GlassHelpPage.cs and the shared GlassPresentationExpander.
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;

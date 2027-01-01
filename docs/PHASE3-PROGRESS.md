@@ -61,7 +61,7 @@ JDK 21 在目录名含表情时曾报告 URL 解码错误。目录改为中韩�
 ## A3 主页与实例图标
 
 - [实例目录](../src/Core/PCLLF.Core/Source/Application/InstanceCatalogService.cs) 在本地快照附带已有的 Logo 元数据，不改变 Headless 的 JSON 输出。保留内置方块图标和实例自己的 `PCL/Logo.png`，不跟随任意绝对路径或外部网址。自定义图标经过链接、文件类型、长度、像素尺寸检查并在后台缩小。
-- [工作台](../src/Avalonia/Modern/Views/Instances/WorkspaceHost.Instances.cs) 在首页和列表复用同一控件。实例和项目缩略图仅在挂载时请求，脱离时释放，迟到结果不得覆盖新一行。Win32 已测试切换、延迟返回和重新挂载，新增 windows-home-custom.png。Kali 测试 133 项通过。未接入历史版本自定义路径和完整的资源图标库。
+- [工作台](../src/Avalonia/Modern/Views/Instances/InstancePages.cs) 在首页和列表复用同一控件。实例和项目缩略图仅在挂载时请求，脱离时释放，迟到结果不得覆盖新一行。Win32 已测试切换、延迟返回和重新挂载，新增 windows-home-custom.png。Kali 测试 133 项通过。未接入历史版本自定义路径和完整的资源图标库。
 
 ## A3 离线登录与试玩
 
@@ -71,7 +71,7 @@ Win32 夹具模拟 en-US 和 zh-CN 两组区域，先验证「返回」不会创
 
 ## A3 下载与资源中心
 
-[PageDownloadInstall](../modern/Main/Pages/PageDownload/PageDownloadInstall.cs) 对应 [InstallSelection](../src/Avalonia/Modern/Views/Downloads/WorkspaceHost.Install.cs)。保留现有版本索引和工作台，沿用所选发行条目的校验值。版本名检查、临时网络故障的重试条件与 C# 安装服务共用。Fabric 和 Fabric API 支持独立选择及清除。资源详情继承搜索中的加载器、游戏版本，目标不匹配时只允许另存。文件同名、摘要不同时在开始传输前报错。
+[PageDownloadInstall](../src/WPF/Modern/Main/Pages/PageDownload/PageDownloadInstall.cs) 对应 [InstallSelection](../src/Avalonia/Modern/Views/Downloads/DownloadPages.Install.cs)。保留现有版本索引和工作台，沿用所选发行条目的校验值。版本名检查、临时网络故障的重试条件与 C# 安装服务共用。Fabric 和 Fabric API 支持独立选择及清除。资源详情继承搜索中的加载器、游戏版本，目标不匹配时只允许另存。文件同名、摘要不同时在开始传输前报错。
 
 - Kali Xfce 前台，软件渲染、125%。在 `PCLLF_RESOURCE_UI=1` 基础上设置 `PCLLF_INSTALL_CACHE` 指向受信任的 1.20.1 缓存目录，再运行 `tests/Avalonia/Scripts/Linux/workbench_x11.py`。这会在临时目录复制 assets 与 libraries，联网安装原版 1.20.1。此用例不启动游戏。
 - 2026-12-31 实测从版本筛选进入安装页，提示已有同名实例，改名后回车下载。补齐资源并确认客户端大小、原实例配置未变、暂存目录清理及首页选中 Vanilla-acceptance。截图为 release-config125、install-ready、install-progress、install-finished。第一次索引连接重置，已加入有限重试。初次安装等待上限两分钟不足，改为最多十分钟并记录每半分钟的资源数量。
@@ -79,13 +79,13 @@ Win32 夹具模拟 en-US 和 zh-CN 两组区域，先验证「返回」不会创
 
 ## A3 帮助与信息复测
 
-[GlassHelpPage](../modern/Main/Glass/GlassHelpPage.cs) 对应 [Help](../src/Avalonia/Modern/Views/About/WorkspaceHost.Help.cs) 和 [HelpDetail](../src/Avalonia/Modern/Views/About/WorkspaceHost.HelpDetail.cs)。内置教程的图形、按钮图标、文字对齐和提示标记使用受限控件绘制，不执行任意 XAML。友链和关于页的内容宽度上限分别为 1050 和 800。
+[GlassHelpPage](../src/WPF/Modern/Main/Glass/GlassHelpPage.cs) 对应 [Help](../src/Avalonia/Modern/Views/About/HelpPage.cs) 和 [HelpDetail](../src/Avalonia/Modern/Views/About/HelpPage.HelpDetail.cs)。内置教程的图形、按钮图标、文字对齐和提示标记使用受限控件绘制，不执行任意 XAML。友链和关于页的内容宽度上限分别为 1050 和 800。
 
 Kali 前台设置 `PCLLF_INFORMATION_UI=1`，依次验证帮助、详情、返回、Ctrl+F 搜索、Esc 清空、日志、友链、分类切换、关于、展开、离线许可。11 个截图点通过，保留原有 F5 刷新与日志导出流程。
 
 ## A3 备份与还原
 
-[实例管理](../src/Avalonia/Modern/Views/Instances/WorkspaceHost.Library.cs) 在导出压缩包和创建还原点前显示还原限制。[LibraryFiles](../src/Avalonia/Backend/Settings/WorkspaceData.cs) 对备份和还原使用相同的上限，最多 50,000 项，解压后合计不超过 4 GiB。预检遍历文件，超限或路径不符合要求时不创建压缩包。写入期间再次检查长度，取消或失败只清理本次创建的暂存文件。还原仍写入新目录，同名目标保留原件。
+[实例管理](../src/Avalonia/Modern/Views/Instances/InstancePages.Library.cs) 在导出压缩包和创建还原点前显示还原限制。[LibraryFiles](../src/Avalonia/Backend/Settings/WorkspaceData.cs) 对备份和还原使用相同的上限，最多 50,000 项，解压后合计不超过 4 GiB。预检遍历文件，超限或路径不符合要求时不创建压缩包。写入期间再次检查长度，取消或失败只清理本次创建的暂存文件。还原仍写入新目录，同名目标保留原件。
 
 [WorkspaceTests](../tests/Avalonia/Backend/Runtime/WorkspaceTests.cs) 覆盖刚好达到上限、多一项、多一字节、预检取消、非法名称和同名还原。容量边界使用长度参数验证，未在磁盘生成 4 GiB 文件。这里验证的是实例目录备份，尚未接入完整工作区的恢复流程。
 
@@ -105,7 +105,7 @@ Kali 前台设置 `PCLLF_INFORMATION_UI=1`，依次验证帮助、详情、返�
 ## 公共控件和资源页复核（基于 6654847f）
 
 - [选择控件](../tests/Avalonia/Windows/UI/GlassChoices.cs)检查开关行程、复选框勾线、混合态、键盘焦点、动画反转及禁用动画。[交互测试](../tests/Avalonia/Windows/UI/InteractionMotion.cs)在实际导出编辑器上反向切换展开状态，确认收起时立即停止响应点击，反转后保留编辑器，并检查快速换页后旧页退出。
-- [资源页](../src/Avalonia/Modern/Views/Resources/WorkspaceHost.ResourceList.cs)统一模组、资源包、光影和投影的搜索、工具栏、筛选、排序、分页和多选浮条。WPF 模组页将搜索单独放在工具卡外，其余资源放在卡内。为保持四个页面切换时位置一致，Avalonia 统一放在卡内。截图保留大缩略图，存档保留备份组。
+- [资源页](../src/Avalonia/Modern/Views/Resources/ResourcePages.ResourceList.cs)统一模组、资源包、光影和投影的搜索、工具栏、筛选、排序、分页和多选浮条。WPF 模组页将搜索单独放在工具卡外，其余资源放在卡内。为保持四个页面切换时位置一致，Avalonia 统一放在卡内。截图保留大缩略图，存档保留备份组。
 - [布局测试](../tests/Avalonia/Windows/Launch/ResourceLayout.cs)在一次性游戏目录里分别创建三项资源，对照四页的坐标和尺寸，再检查全选、取消、筛选和 980 × 620 工具栏。大列表另测默认每页 30 项与显示全部时的虚拟化。
 - 删除和替换交给操作系统回收，取消和失败路径使用测试替身。旧预览的隐藏目录只作保护，不提供应用内回收站入口。真实系统回收、不同磁盘卷和外部程序占用的行为仍需人工验证。
 

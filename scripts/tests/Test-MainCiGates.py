@@ -80,7 +80,7 @@ def main():
         for paths, expected in (
             (["README.md", "docs/assets/card.svg"], {"docs"}),
             (["scripts/Sync-CnbRelease.py"], {"cnb"}),
-            (["docs/example.md", "modern/Main/FormMain.xaml.cs"], {"wpf"}),
+            (["docs/example.md", "src/WPF/Modern/Main/FormMain.xaml.cs"], {"wpf"}),
             (["PCLLF.Headless/Program.cs", "scripts/Test-Headless.py"], {"wpf"}),
             (["global.json", "scripts/Test-CnbTrigger.py"], {"wpf", "cnb"}),
             (["arbitrary/unknown"], {"wpf"}),
@@ -115,10 +115,10 @@ def main():
     assert "actions/setup-java" not in str(native)
     local = runpy.run_path(str(ROOT / "scripts/Test-LocalCi.py"))
     assert "headless" in local["SUITES"] and local["HEADLESS"] == Path("PCLLF.Headless/PCLLF.Headless.csproj")
-    assert local["MAIN"] == "desktop/Host/PCLLF.WpfHost.csproj"
+    assert local["MAIN"] == "src/WPF/Host/PCLLF.WpfHost.csproj"
     assert local["MAIN"] in steps["main"]["run"] and local["MAIN"] in steps["package"]["run"]
-    assert local["FRONTENDS"] == {"Modern": "modern/Main/PCL-Living-Fork.Modern.csproj",
-                                  "Classic": "classic/modern/Main/PCLLF.Classic.csproj"}
+    assert local["FRONTENDS"] == {"Modern": "src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj",
+                                  "Classic": "src/WPF/Classic/Main/PCLLF.Classic.csproj"}
     assert "PCLLF.$flavor.dll" in steps["resources"]["run"] and "'Modern','Classic'" in steps["resources"]["run"]
     assert {"launcher-lifecycle", "launch-process", "account-ui", "glass-window", "updater", "pack-root-install",
             "classic-shell", "onboarding-backend", "resource-detail-loader-filters"}.issubset(local["REVIEW"])

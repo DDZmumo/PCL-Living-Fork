@@ -19,7 +19,7 @@
 
 对发行程序的分析不改变原作、源码与资产的版权归属；本项目保持独立第三方身份，不主张获得原作权利人背书。
 
-工具百宝箱的今日人品算法及结果文案参考维护者提供的 PCL 2.99 发行程序，经只读静态分析恢复。该派生实现保留原 PCL 许可，不纳入 PCLLF 原创代码的 MPL 清单；准确文件身份、方法与实现边界见 [来源记录](modern/Main/SOURCE_PROVENANCE.md)。
+工具百宝箱的今日人品算法及结果文案参考维护者提供的 PCL 2.99 发行程序，经只读静态分析恢复。该派生实现保留原 PCL 许可，不纳入 PCLLF 原创代码的 MPL 清单；准确文件身份、方法与实现边界见 [来源记录](src/WPF/Modern/Main/SOURCE_PROVENANCE.md)。
 - 原作者赞助链接：https://meloong.com/afd/a/LTCat 。
 
 ## 许可及第三方组件
@@ -36,7 +36,7 @@
 
 MeloongCore、第三方库、图标、字体、帮助文件及其他资源分别遵循其自身的许可与版权声明；保留关于页的原作者、协力开发者、资源贡献者和第三方许可列表。MeloongCore 的声明见 [MeloongCore/LICENSE.txt](MeloongCore/LICENSE.txt)。
 
-以下为本项目实际使用或移植内容的现有许可入口，具体文件与固定来源见 [源码来源记录](modern/Main/SOURCE_PROVENANCE.md)：
+以下为本项目实际使用或移植内容的现有许可入口，具体文件与固定来源见 [源码来源记录](src/WPF/Modern/Main/SOURCE_PROVENANCE.md)：
 
 - MeloongCore Shared 及选择性移植的 WPF 辅助代码：Apache-2.0；WPF 移植副本的完整文本见 [MeloongCore-Wpf/LICENSE.txt](modern/ThirdParty/MeloongCore-Wpf/LICENSE.txt)，原文件署名和修改说明保留在对应实现中。
 - .NET bundle 身份读取器使用的格式实现：MIT，Copyright (c) .NET Foundation and Contributors；见 [完整许可](modern/ThirdParty/dotnet-runtime-bundle/LICENSE.TXT)及[固定源文件清单](modern/ThirdParty/dotnet-runtime-bundle/source-manifest.json)。既有 CoreCLR 数值解析算法移植的 MIT 许可与署名完整保留在[对应源码文件头](src/Core/PCLLF.Core/Source/Minecraft/LegacyPackMetadataNumberParser.cs)。
@@ -53,7 +53,7 @@ Minecraft、Mojang 和 Microsoft 的名称与相关资产归相应权利人所�
 
 ### 启动器图标来源
 
-`modern/Main/Images/Branding/PCLLF.svg` 与 `PCLLF.png` 由维护者在 2026 年 11 月 16 日提供，并明确指定用于启动器图标。保留两份原始文件；`src/Shared/Desktop/Main/Images/Branding` 的 PNG／ICO 尺寸导出和原目录的 `PCLLF.Logo.xaml` 矢量呈现保持同一图案。界面中的单色矢量随主题前景色显示。这些图形资产不属于 MPL 源码授权范围。
+`src/WPF/Modern/Main/Images/Branding/PCLLF.svg` 与 `PCLLF.png` 由维护者在 2026 年 11 月 16 日提供，并明确指定用于启动器图标。保留两份原始文件；`src/Shared/Desktop/Main/Images/Branding` 的 PNG／ICO 尺寸导出和原目录的 `PCLLF.Logo.xaml` 矢量呈现保持同一图案。界面中的单色矢量随主题前景色显示。这些图形资产不属于 MPL 源码授权范围。
 
 ## 本地修改范围
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Adapted from modern/Main/Glass/GlassLogsPage.cs.
+// Adapted from src/WPF/Modern/Main/Glass/GlassLogsPage.cs.
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;

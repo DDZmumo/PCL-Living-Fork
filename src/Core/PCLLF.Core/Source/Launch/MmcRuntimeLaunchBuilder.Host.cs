@@ -4,7 +4,7 @@ using PCLLF.MMCC.Core;
 
 namespace PCLCS;
 
-// Extracted from modern/Main/Modules/Minecraft/MmcLaunch.cs.
+// Extracted from src/WPF/Modern/Main/Modules/Minecraft/MmcLaunch.cs.
 // Original LF host integration; governed by the repository LICENCE.
 public static partial class MmcRuntimeLaunchBuilder {
     private const string WrapperSha256 = "88eb3ee58854e916437831697ef6a2fd493da9bc4ffb018f620cd88f090952aa";

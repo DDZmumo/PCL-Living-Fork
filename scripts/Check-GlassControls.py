@@ -7,7 +7,7 @@ import sys
 from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-GLASS = ROOT / "modern/Main/Glass"
+GLASS = ROOT / "src/WPF/Modern/Main/Glass"
 SHARED = ROOT / "src/Shared/Desktop/Features"
 CONTROLS = SHARED / "Controls"
 KEY = "{http://schemas.microsoft.com/winfx/2006/xaml}Key"

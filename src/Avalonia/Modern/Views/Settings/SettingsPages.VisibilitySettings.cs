@@ -11,7 +11,7 @@ internal sealed partial class SettingsPages : WorkspacePage
 {
     private string? changingVisibility;
 
-    // Keep the option marks in sync with modern/Main/Glass/GlassPersonalizationPage.
+    // Keep the option marks in sync with src/WPF/Modern/Main/Glass/GlassPersonalizationPage.
     private static string VisibilityGlyph(string key) => key switch {
         "UiHiddenPageDownload" => "M8,1.5 V10 M4.5,6.5 L8,10 11.5,6.5 M2,10 V14 H14 V10",
         "UiHiddenPageFavorites" => "M8,14 L2.5,8.5 C-1,4.2 4,0 8,4.1 C12,0 17,4.2 13.5,8.5 Z",

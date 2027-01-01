@@ -14,7 +14,7 @@
 
 <div align="center">
 
-<a href="https://github.com/DDZmumo/PCL-Living-Fork/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pcllf-preview-dark.svg"><img src="modern/Main/Images/Branding/PCLLF.svg" alt="PCL Living Fork 正式版图标" width="90" height="90"></picture></a>
+<a href="https://github.com/DDZmumo/PCL-Living-Fork/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pcllf-preview-dark.svg"><img src="src/WPF/Modern/Main/Images/Branding/PCLLF.svg" alt="PCL Living Fork 正式版图标" width="90" height="90"></picture></a>
 
 # PCL Living Fork
 

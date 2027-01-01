@@ -136,7 +136,7 @@ internal sealed partial class AccountPages : WorkspacePage
         foreach (var child in underlying) child.IsEnabled = true;
     }
 
-    // Geometry and metrics from modern/Main/Glass/GlassLoginDiagnostics.cs.
+    // Geometry and metrics from src/WPF/Modern/Main/Glass/GlassLoginDiagnostics.cs.
     private static Viewbox LoginConnectionArt(IBrush tone, bool available)
     {
         var canvas = new Canvas { Width = 158, Height = 58, IsHitTestVisible = false };

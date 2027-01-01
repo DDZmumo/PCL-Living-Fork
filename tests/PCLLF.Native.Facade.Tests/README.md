@@ -1,10 +1,10 @@
 # Native facade Windows checks
 
-This is an STA .NET 10/WPF executable that references the genuine `desktop/Host/PCLLF.WpfHost.csproj` and both WPF modules. It adapts LF's `Test-MapDetails.ps1`, `Test-ResourceEntryPoints.ps1`, and `Test-WorldDetails.ps1` to the actual C# Main models and original-name page adapters. It does not contain a second filter, world reader, settings engine, or Main substitute.
+This is an STA .NET 10/WPF executable that references the genuine `src/WPF/Host/PCLLF.WpfHost.csproj` and both WPF modules. It adapts LF's `Test-MapDetails.ps1`, `Test-ResourceEntryPoints.ps1`, and `Test-WorldDetails.ps1` to the actual C# Main models and original-name page adapters. It does not contain a second filter, world reader, settings engine, or Main substitute.
 
 The entry assembly remains `LivingPCL.dll`. The two UI assemblies are `PCLLF.Modern.dll` and `PCLLF.Classic.dll`. `Native.Main` identifies the modern UI module for page reflection. Use `Native.HostPath` for update and product identity checks. Both factories receive the same product session.
 
-Main loads business code from `PCLCS.dll` (the `modern/Core` project) and Windows/WPF adapters from `PCLLF.WPF.Core.dll`. Both the normal project-reference route and the optional `LauncherMainAssembly` route include this adapter dependency. Keep the complete launcher output when staging checks; do not copy only the old three managed DLLs. See [architecture boundaries](../../docs/ARCHITECTURE.md).
+Main loads business code from `PCLCS.dll` (the `src/Core/PCLLF.Core` project) and Windows/WPF adapters from `PCLLF.WPF.Core.dll`. Both the normal project-reference route and the optional `LauncherMainAssembly` route include this adapter dependency. Keep the complete launcher output when staging checks; do not copy only the old three managed DLLs. See [architecture boundaries](../../docs/ARCHITECTURE.md).
 
 Run `python scripts/Test-LocalCi.py --facade-group shell-roundtrip` on Windows to exercise 20 round trips through the actual coordinator and compiled window adapters. It uses an offline, guarded fixture for startup, registry, scans and background work. It checks a single running loader, a failed preference write, task subscriptions, navigation, notification delivery and retired windows. The separate `PCLLF.WpfHost.Tests` program uses small WPF windows for deterministic constructor, dispatcher, mounting and exit faults.
 

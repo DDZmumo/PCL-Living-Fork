@@ -12,6 +12,6 @@
   <ItemGroup>
     <!-- Run the actual LF host graph, with no linked or substitute production sources. -->
     <ProjectReference Include="../../src/Core/PCLLF.Core/PCLLF.Core.csproj" />
-    <ProjectReference Include="../../PCLLF.WPF.Core/PCLLF.WPF.Core.csproj" />
+    <ProjectReference Include="../../src/WPF/Shared/ModernCore/PCLLF.WPF.Core.csproj" />
   </ItemGroup>
 </Project>

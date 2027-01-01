@@ -17,7 +17,7 @@
 	<ItemGroup>
 		<!-- Historical net48 consumers retain the combined source graph. The modern
 		     product builds these adapters separately as PCLLF.WPF.Core. -->
-		<Compile Include="../../../../PCLLF.WPF.Core/**/*.cs" Exclude="../../../../PCLLF.WPF.Core/**/bin/**;../../../../PCLLF.WPF.Core/**/obj/**;../../../../PCLLF.WPF.Core/Glass/**;../../../../PCLLF.WPF.Core/Motion/**;../../../../PCLLF.WPF.Core/Agent/**"
+		<Compile Include="../../../WPF/Shared/ModernCore/**/*.cs" Exclude="../../../WPF/Shared/ModernCore/**/bin/**;../../../WPF/Shared/ModernCore/**/obj/**;../../../WPF/Shared/ModernCore/Glass/**;../../../WPF/Shared/ModernCore/Motion/**;../../../WPF/Shared/ModernCore/Agent/**"
 		         Link="Platform/Windows/%(RecursiveDir)%(Filename)%(Extension)" />
 		<PackageReference Include="Tomlyn" Version="2.11.2" ExcludeAssets="analyzers" />
 		<PackageReference Include="PolySharp" Version="1.15.0">

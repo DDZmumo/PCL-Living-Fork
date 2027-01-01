@@ -42,13 +42,13 @@ git ls-tree "${mac}:SchematicKit.Core"
 git ls-tree 3ee790ff:SchematicKit
 ```
 
-- **从共同祖先到 Mac**，指定四个目录共 39 个文件，增加 794 行、删除 211 行。变化集中在 `PCLCS` 的备份、路径、Java、资源、安装等规则和 `PCLLF.WorldPreview.Core` 的世界读取与生成。`modern/Core` 和 `PCLLF.MMCC.Core` 在该范围没有变化。Mac 删除了历史 `src/Core/PCLLF.Core/Source/PCLCS.csproj`，Windows 保留原工程和解决方案。
+- **从共同祖先到 Mac**，指定四个目录共 39 个文件，增加 794 行、删除 211 行。变化集中在 `PCLCS` 的备份、路径、Java、资源、安装等规则和 `PCLLF.WorldPreview.Core` 的世界读取与生成。`src/Core/PCLLF.Core` 和 `PCLLF.MMCC.Core` 在该范围没有变化。Mac 删除了历史 `src/Core/PCLLF.Core/Source/PCLCS.csproj`，Windows 保留原工程和解决方案。
 - **从 Mac 到主线**，`src/Core/PCLLF.Core/Source/Network` 和 `src/Core/PCLLF.Core/Source/Launch` 共 11 个文件，增加 549 行、删除 217 行。保留 #260 的 `MicrosoftLoginNetwork.Send`、`PollDevice`、`DiagnoseAsync` 和 `LegacyLaunchOAuth.cs` 的分阶段调用。`LegacyServerAddress.TryParse` 的差异仅为类型及方法可见性，主线仍为 `internal`。另保留 #259 的 NeoForge 内嵌依赖、运行时可选依赖和清单折行修正。两端已提交的 `src/Core/PCLLF.Core/Source/Application` 及命令所列三个实例文件没有差异。
 - **工程边界**，Mac 解决方案含 6 个共享工程、1 个工作台宿主和 6 个测试工程。上面的目录枚举分别得到 Core 98、Tests 60、InstallChecks 26、SchematicKit.Core 7 个文件。Mac 的 `docs/MACOS_GAPS.md` 按共同祖先上的现代界面归并 32 组功能，未覆盖经典界面。它引用的 `da77cbfc` 下 `Windows/` 是历史对照目录。当前主线的工程边界以[架构说明](../ARCHITECTURE.md)为准。
 
 ## 实例扫描的调用链与副作用
 
-实验入口是 [Host.Main 第 52 行](https://github.com/DDZmumo/PCL-Living-Fork/blob/58ee3737e3e42649b3974fc0ae5c957619085f18/macOS/Core/Host.cs#L52) → [LaunchProfile.cs 的 Scan 和 ScanProfiles](https://github.com/DDZmumo/PCL-Living-Fork/blob/58ee3737e3e42649b3974fc0ae5c957619085f18/macOS/Core/LaunchProfile.cs#L210)。`macOS/Core/Instances.cs` 实现克隆和最近存档。主线[现代](../../modern/Main/Modules/Minecraft/ModMinecraft.cs)与[经典](../../classic/modern/Main/Modules/Minecraft/ModMinecraft.cs)的 `ModMinecraft.InitMcInstanceList` 分别在基线第 273、310 行把 `Loader.Input` 和取消回调交给 [LegacyMinecraftService.InitMcInstanceList](../../src/Core/PCLLF.Core/Source/Minecraft/LegacyMinecraftInstances.cs)。泛型 `McInstance` 和静态字段各属对应的 Main 程序集。
+实验入口是 [Host.Main 第 52 行](https://github.com/DDZmumo/PCL-Living-Fork/blob/58ee3737e3e42649b3974fc0ae5c957619085f18/macOS/Core/Host.cs#L52) → [LaunchProfile.cs 的 Scan 和 ScanProfiles](https://github.com/DDZmumo/PCL-Living-Fork/blob/58ee3737e3e42649b3974fc0ae5c957619085f18/macOS/Core/LaunchProfile.cs#L210)。`macOS/Core/Instances.cs` 实现克隆和最近存档。主线[现代](../../src/WPF/Modern/Main/Modules/Minecraft/ModMinecraft.cs)与[经典](../../src/WPF/Classic/Main/Modules/Minecraft/ModMinecraft.cs)的 `ModMinecraft.InitMcInstanceList` 分别在基线第 273、310 行把 `Loader.Input` 和取消回调交给 [LegacyMinecraftService.InitMcInstanceList](../../src/Core/PCLLF.Core/Source/Minecraft/LegacyMinecraftInstances.cs)。泛型 `McInstance` 和静态字段各属对应的 Main 程序集。
 
 | 观察点 | Mac 快照 | 主线基线与 M2 边界 |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ git ls-tree 3ee790ff:SchematicKit
 
 全量扫描的卡片顺序为收藏、可装模组、常规、不常用、愚人节、错误、隐藏（`-1, 2, 3, 4, 5, 6, 1`）。前五类通过 [LegacyMinecraftListOrder.SortByComparison](../../src/Core/PCLLF.Core/Source/Minecraft/LegacyMinecraftContracts.cs) 排序。至少一项发行年份不早于 2000 时先按发行时间降序，再依次优先有 Fabric、NeoForge、Forge、OptiFine、LiteLoader 的项，最后按组件编号及名称降序。比较相等时优先原先靠前的项。该方法会消耗输入列表。错误和隐藏卡片不走这个比较器。
 
-两套 WPF 的 [InstanceSelectionPageController.Render](../../PCLLF.WPF.Core/Instances/InstanceSelectionPageController.cs) 随后按受管和普通实例分组，分别应用隐藏筛选和克隆树，优先呈现 MMC。`InstanceListScanChecks.Run` 用 13 个普通实例检查跨批次的缓存顺序，`CheckFullScan` 另用 3 个实例检查元数据和缓存修正。[InstanceCatalogParityChecks](../../tests/PCLLF.Native.Facade.Tests/InstanceCatalogParityChecks.cs) 进一步比较两个 Main 的完整加载、发布、缓存命中、标记变化以及独立进程结果。比较范围是业务列表和选择，未把窗口分组与控件布局作为目录顺序。
+两套 WPF 的 [InstanceSelectionPageController.Render](../../src/WPF/Shared/ModernCore/Instances/InstanceSelectionPageController.cs) 随后按受管和普通实例分组，分别应用隐藏筛选和克隆树，优先呈现 MMC。`InstanceListScanChecks.Run` 用 13 个普通实例检查跨批次的缓存顺序，`CheckFullScan` 另用 3 个实例检查元数据和缓存修正。[InstanceCatalogParityChecks](../../tests/PCLLF.Native.Facade.Tests/InstanceCatalogParityChecks.cs) 进一步比较两个 Main 的完整加载、发布、缓存命中、标记变化以及独立进程结果。比较范围是业务列表和选择，未把窗口分组与控件布局作为目录顺序。
 
 **写入审计**。Mac 的 `scan` 不在 `GuardBackupStorage` 或 `BeginInstanceOperation` 的加锁名单，扫描方法内未见更新主线缓存的代码。Swift 的 `refresh` 仍会修改 `settings.selected`。主线旧流程在第一次取消检查前就可能写 `PCL.ini/InstanceCache` 和卡片缓存、清理首载的 `.pclignore`、刷新组件清单并保存配置。[LegacyMcInstance.Load](../../src/Core/PCLLF.Core/Source/Minecraft/LegacyMcInstance.Load.cs) 可重写普通实例的 `PCL/Setup.ini`，`ResolveGameDirectory` 可初始化隔离设置。[SelectInstance](../../src/Core/PCLLF.Core/Source/Minecraft/LegacyMinecraftFolders.cs) 还会写 `Version`、刷新最近存档并按登录服务器变更处理账号缓存。取消只能阻止尚未发生的发布，无法撤销上述写入。只读样例应在临时目录对比执行前后的文件和选择状态。
 

@@ -19,7 +19,7 @@ MIGRATION_BRANCH = "migration/csharp-modern-dotnet"
 DOCUMENT_FILES = {
     "README.md", "NOTICE.md", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md",
     "Plain Craft Launcher 2/Images/Branding/DESIGN.md",
-    "modern/Main/SOURCE_PROVENANCE.md", "modern/BuildEvents/tests/README.md",
+    "src/WPF/Modern/Main/SOURCE_PROVENANCE.md", "modern/BuildEvents/tests/README.md",
     "modern/BuildResources/README.md", "modern/BuildResources/tests/README.md",
     "tests/PCLLF.Native.Facade.Tests/README.md",
 }
@@ -63,8 +63,8 @@ PUBLIC_SLIM_PATHS = {
     "scripts/native-upgrade/LegacyBridgeValidation.cs", "scripts/native-upgrade/LegacyBridgeValidation.csproj",
     "tests/fixtures/legacy-upgrade/lf-8ff80de.zip", "src/Shared/Desktop/Main/Modules/Base/ModBase.cs",
     "src/Core/PCLLF.Core/Source/Foundation/LauncherUpdatePaths.cs",
-    "desktop/Host/PCLLF.WpfHost.csproj", "desktop/Host/LauncherEntryPoint.cs", "desktop/Host/AssemblyInfo.cs",
-    "modern/Main/My Project/AssemblyInfo.cs", "modern/Main/PCL-Living-Fork.Modern.csproj", "src/Shared/Desktop/Main/app.manifest",
+    "src/WPF/Host/PCLLF.WpfHost.csproj", "src/WPF/Host/LauncherEntryPoint.cs", "src/WPF/Host/AssemblyInfo.cs",
+    "src/WPF/Modern/Main/My Project/AssemblyInfo.cs", "src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj", "src/Shared/Desktop/Main/app.manifest",
 }
 PUBLIC_SLIM_PREFIXES = ("scripts/native-update-inspector/", "scripts/update-bridge/")
 # These feature sources are exercised by Release and facade checks. Other paths
@@ -72,11 +72,11 @@ PUBLIC_SLIM_PREFIXES = ("scripts/native-update-inspector/", "scripts/update-brid
 NATIVE_UPGRADE_INDEPENDENT_PREFIXES = (
     "src/Core/PCLLF.Core/Source/Minecraft/ModDependency", "src/Core/PCLLF.Core/Source/Minecraft/PackDependencyGraph",
     "src/Core/PCLLF.Core/Source/Minecraft/PackLaunchDependencyProjection", "src/Core/PCLLF.Core/Source/Minecraft/PackUpdate",
-    "src/Core/PCLLF.Core/Source/Minecraft/ModpackInstall", "modern/Main/Pages/PageDownload/",
-    "classic/modern/Main/Pages/PageDownload/",
+    "src/Core/PCLLF.Core/Source/Minecraft/ModpackInstall", "src/WPF/Modern/Main/Pages/PageDownload/",
+    "src/WPF/Classic/Main/Pages/PageDownload/",
     "src/Shared/Desktop/Main/Modules/Minecraft/ModDependencyInspector", "src/Shared/Desktop/Main/Modules/Minecraft/ModpackUpdate",
-    "classic/modern/Main/Modules/Minecraft/ModpackUpdate",
-    "PCLLF.WPF.Core/ModDependencies/", "classic/PCLLF.WPF.Core/ModDependencies/",
+    "src/WPF/Classic/Main/Modules/Minecraft/ModpackUpdate",
+    "src/WPF/Shared/ModernCore/ModDependencies/", "src/WPF/Shared/ClassicCore/ModDependencies/",
     "tests/PCLLF.Migration.Tests/ModDependency", "tests/PCLLF.Migration.Tests/PackUpdate",
 )
 # These files belong only to the real C#/.NET10 launcher/tooling. They have
@@ -84,9 +84,9 @@ NATIVE_UPGRADE_INDEPENDENT_PREFIXES = (
 # own cold-entry/facade checks; unknown future shared paths retain full fallback.
 NATIVE_ONLY_PREFIXES = (
     "src/Shared/Desktop/Main/", "src/Shared/Desktop/Presentation/NativeWpf/",
-    "desktop/Host/", "desktop/Wpf.Shared/", "src/Shared/Desktop/Features/",
-    "modern/Main/", "modern/BuildEvents/", "modern/BuildResources/",
-    "modern/Presentation/NativeWpf/", "modern/ThirdParty/",
+    "src/WPF/Host/", "src/WPF/Shared/HostContracts/", "src/Shared/Desktop/Features/",
+    "src/WPF/Modern/Main/", "modern/BuildEvents/", "modern/BuildResources/",
+    "src/WPF/Modern/Presentation/NativeWpf/", "modern/ThirdParty/",
     "tests/PCLLF.Native.Facade.Tests/", "scripts/native-smoke/",
     "scripts/native-update-inspector/", "scripts/tests/native-credentials/",
 )
@@ -127,18 +127,18 @@ RESOURCE_CHECKS = {"Test-InstanceResources", "Test-MapInstallAndRecycle", "Test-
 # These UI files serve the resource page and its existing offscreen consumers.
 # Exact paths keep unrelated/future platform contracts on the full fallback.
 RESOURCE_PAGE_PATHS = {
-    "PCLLF.WPF.Core/Resources/ResourcePageContracts.cs",
-    "PCLLF.WPF.Core/Resources/ResourcePageController.cs",
-    "PCLLF.WPF.Core/Resources/ResourcePageController.Recycle.cs",
-    "PCLLF.WPF.Core/Resources/ResourcePageController.Backups.cs",
+    "src/WPF/Shared/ModernCore/Resources/ResourcePageContracts.cs",
+    "src/WPF/Shared/ModernCore/Resources/ResourcePageController.cs",
+    "src/WPF/Shared/ModernCore/Resources/ResourcePageController.Recycle.cs",
+    "src/WPF/Shared/ModernCore/Resources/ResourcePageController.Backups.cs",
     "Plain Craft Launcher 2/Pages/PageInstance/PageInstanceResources.xaml.vb",
     "Plain Craft Launcher 2/Pages/PageInstance/PageInstanceResources.Recycle.vb",
     "Plain Craft Launcher 2/Pages/PageInstance/PageInstanceResources.Backups.vb",
     "Plain Craft Launcher 2/Pages/PageInstance/PageInstanceResources.xaml",
 }
 RESOURCE_IMAGE_PATHS = {
-    "PCLLF.WPF.Core/Resources/ResourceThumbnailController.cs",
-    "PCLLF.WPF.Core/Resources/InstanceResourceImages.cs",
+    "src/WPF/Shared/ModernCore/Resources/ResourceThumbnailController.cs",
+    "src/WPF/Shared/ModernCore/Resources/InstanceResourceImages.cs",
     "Plain Craft Launcher 2/Pages/PageInstance/MyScreenshotItem.xaml.vb",
     "Plain Craft Launcher 2/Pages/PageInstance/MyScreenshotItem.xaml",
 }
@@ -188,8 +188,8 @@ INSTANCE_CLONE_PATHS = {
     "src/Core/PCLLF.Core/Source/Minecraft/InstanceCloneGroupsEngine.cs",
     "src/Core/PCLLF.Core/Source/Minecraft/InstanceCloneExportIsolation.cs",
     "src/Core/PCLLF.Core/Source/Minecraft/InstanceCloneWorkflow.cs",
-    "PCLLF.WPF.Core/Instances/InstanceClonePageController.cs",
-    "PCLLF.WPF.Core/Instances/InstanceCloneSelectionPresenter.cs",
+    "src/WPF/Shared/ModernCore/Instances/InstanceClonePageController.cs",
+    "src/WPF/Shared/ModernCore/Instances/InstanceCloneSelectionPresenter.cs",
     "Plain Craft Launcher 2/Modules/Minecraft/InstanceCloner.vb",
     "Plain Craft Launcher 2/Modules/Minecraft/InstanceCloneGroups.vb",
     "Plain Craft Launcher 2/Modules/Minecraft/ExportedVersionIsolation.vb",
@@ -212,7 +212,7 @@ PACK_UPDATE_PATHS = {
     "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateFlowContracts.cs",
     "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateFlowEngine.cs",
     "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateFlowEngine.Execute.cs",
-    "PCLLF.WPF.Core/Modpacks/ModpackUpdatePreviewController.cs",
+    "src/WPF/Shared/ModernCore/Modpacks/ModpackUpdatePreviewController.cs",
 }
 PACK_UPDATE_METADATA_PATH = "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateModInspection.cs"
 PACK_UPDATE_CHECKS = {"Test-ModpackUpdate", "Test-ModpackUpdateUx"}
@@ -294,7 +294,7 @@ def choose(paths: list[str], full: bool = False, reason: str = "changed paths") 
         leaf = name.rsplit("/", 1)[-1]
         # Common source changes affect the modern product as well as whatever
         # precise legacy groups/scripts are already selected below.
-        if name.startswith(("src/Core/PCLLF.Core/Source/", "PCLLF.WPF.Core/", "presentation/",
+        if name.startswith(("src/Core/PCLLF.Core/Source/", "src/WPF/Shared/ModernCore/", "presentation/",
                             "src/Shared/Presentation/Shell/", "src/Shared/WindowsGraphics/", "MeloongCore/")) or name in {"MeloongCore", ".gitmodules"}:
             native = True
         if name in SELECTION_CHECK_PATHS:
@@ -450,9 +450,9 @@ def choose(paths: list[str], full: bool = False, reason: str = "changed paths") 
             include(("pack-update", "mod-dependencies"), MOD_DEPENDENCY_CHECKS | PACK_UPDATE_CHECKS)
         elif name in MOD_DEPENDENCY_ONLINE_PATHS:
             include(("mod-dependency-online",), MOD_DEPENDENCY_ONLINE_CHECKS)
-        elif name == "PCLLF.WPF.Core/Instances/KeybindingPageController.cs":
+        elif name == "src/WPF/Shared/ModernCore/Instances/KeybindingPageController.cs":
             include(("keybindings",), {"Test-LocalGameFeatures", "Test-GameFeatureRegressions", "Test-KeybindingGroups"})
-        elif name in {"PCLLF.WPF.Core/Instances/RecentWorldPageController.cs", "PCLLF.WPF.Core/Instances/RecentWorldQuickPlay.cs"}:
+        elif name in {"src/WPF/Shared/ModernCore/Instances/RecentWorldPageController.cs", "src/WPF/Shared/ModernCore/Instances/RecentWorldQuickPlay.cs"}:
             # These exact controllers own only the recent-world card chain.
             # PageLaunchRight remains a shared account/launch VB page and keeps
             # the conservative full fallback for future edits outside that chain.
@@ -550,7 +550,7 @@ def choose(paths: list[str], full: bool = False, reason: str = "changed paths") 
             include(("quick-play",), {"Test-LocalGameFeatures", "Test-GameFeatureRegressions", "Test-RecentWorldCard"})
         elif name == "Plain Craft Launcher 2/Modules/Minecraft/InstanceResourceStore.vb":
             include((*RESOURCE_GROUPS, "quick-play", "local-data", "personal-options", "keybindings", "world-metadata"), STORE_CHECKS, io_oracle=True)
-        elif name.startswith(("src/Core/PCLLF.Core/Source/", "PCLLF.WPF.Core/", "Plain Craft Launcher 2/", "MeloongCore")) or name == ".gitmodules":
+        elif name.startswith(("src/Core/PCLLF.Core/Source/", "src/WPF/Shared/ModernCore/", "Plain Craft Launcher 2/", "MeloongCore")) or name == ".gitmodules":
             unknown.append(name)
         elif is_documentation_path(name) or name in {"LICENCE", "LICENSE", ".gitignore"}:
             pass

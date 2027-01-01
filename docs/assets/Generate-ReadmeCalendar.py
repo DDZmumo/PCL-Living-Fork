@@ -927,8 +927,8 @@ BLOCK_THEMES = {
 
 
 def load_brand_logo_path(repo: Path) -> str | None:
-    """Read the single monochrome vector path from modern/Main/Images/Branding/PCLLF.svg."""
-    logo_file = repo / "modern/Main/Images/Branding/PCLLF.svg"
+    """Read the single monochrome vector path from src/WPF/Modern/Main/Images/Branding/PCLLF.svg."""
+    logo_file = repo / "src/WPF/Modern/Main/Images/Branding/PCLLF.svg"
     if not logo_file.is_file():
         return None
     try:

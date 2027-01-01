@@ -319,7 +319,7 @@ internal sealed partial class InstancePages : WorkspacePage
         State();
     }
 
-    // Same frame-clamped cubic entrance as PCLLF.WPF.Core/Motion/StaggeredEntrance.
+    // Same frame-clamped cubic entrance as src/WPF/Shared/ModernCore/Motion/StaggeredEntrance.
     private void LoginChoiceEntrance(UniformGrid choices)
     {
         if (!Data.Motion) return;

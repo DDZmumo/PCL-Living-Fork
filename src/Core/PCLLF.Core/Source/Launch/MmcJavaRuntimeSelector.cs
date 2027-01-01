@@ -16,7 +16,7 @@ using PCLLF.MMCC.Core;
 
 namespace PCLCS;
 
-// Extracted from modern/Main/Modules/Minecraft/MmcLaunchJava.cs.
+// Extracted from src/WPF/Modern/Main/Modules/Minecraft/MmcLaunchJava.cs.
 // Original LF Main integration; governed by the repository LICENCE.
 public sealed record MmcJavaRuntimePreference(string? Path, bool Force, string? VersionRange = null, bool InstanceFolderOnly = false);
 public sealed record MmcJavaRuntimeSelection(Java Java, MmcRuntimeEnvironment Environment, MmcRuntimeJavaSnapshot RuntimeJava) {

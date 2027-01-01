@@ -5,7 +5,7 @@ using PCLLF.MMCC.Core;
 
 namespace PCLCS;
 
-// Extracted from modern/Main/Modules/Minecraft/MmcLaunchPreferences.cs.
+// Extracted from src/WPF/Modern/Main/Modules/Minecraft/MmcLaunchPreferences.cs.
 // Original LF host implementation; governed by the repository LICENCE.
 public enum MmcPreferenceSource { InheritGlobal, UsePackage, Custom }
 

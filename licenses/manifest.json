@@ -39,7 +39,7 @@
     {
       "id": "PCL",
       "license": "LicenseRef-PCL",
-      "scope": "inherited source/assets; PCL 2.99 daily-luck reconstruction (see modern/Main/SOURCE_PROVENANCE.md)",
+      "scope": "inherited source/assets; PCL 2.99 daily-luck reconstruction (see src/WPF/Modern/Main/SOURCE_PROVENANCE.md)",
       "source": "https://github.com/Meloong-Git/PCL/tree/5ef81e490ae46b1100d61e33d0183094c7a80ca8",
       "texts": [
         "LICENCE"
@@ -565,7 +565,7 @@
     {
       "id": "Inherited/new artwork and help assets",
       "files": [
-        "modern/Main/Images",
+        "src/WPF/Modern/Main/Images",
         "src/Shared/Desktop/Features/Agent/Images",
         "src/Shared/Desktop/Main/Images",
         "Plain Craft Launcher 2/Resources/Help.zip"

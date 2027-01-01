@@ -13,8 +13,8 @@
     <Configurations>Debug;Release;Snapshot</Configurations>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <ApplicationManifest>../../src/Shared/Desktop/Main/app.manifest</ApplicationManifest>
-    <ApplicationIcon>../../src/Shared/Desktop/Main/Images/Branding/LivingPCL.ico</ApplicationIcon>
+    <ApplicationManifest>../../Shared/Desktop/Main/app.manifest</ApplicationManifest>
+    <ApplicationIcon>../../Shared/Desktop/Main/Images/Branding/LivingPCL.ico</ApplicationIcon>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <ShellFlavor Condition="'$(ShellFlavor)' == ''">Both</ShellFlavor>
     <IncludeModern Condition="'$(ShellFlavor)' == 'Both' or '$(ShellFlavor)' == 'ModernOnly'">true</IncludeModern>
@@ -22,17 +22,17 @@
     <DefineConstants Condition="'$(IncludeModern)' == 'true'">$(DefineConstants);HAS_MODERN</DefineConstants>
     <DefineConstants Condition="'$(IncludeClassic)' == 'true'">$(DefineConstants);HAS_CLASSIC</DefineConstants>
   </PropertyGroup>
-  <Import Project="../../src/Shared/Desktop/Main/CredentialBuild.targets" />
+  <Import Project="../../Shared/Desktop/Main/CredentialBuild.targets" />
   <ItemGroup>
-    <ProjectReference Include="../Wpf.Shared/PCLLF.Wpf.Shared.csproj" />
-    <ProjectReference Include="../../src/Core/PCLLF.Core/PCLLF.Core.csproj" />
-    <ProjectReference Include="../../src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj" />
-    <ProjectReference Include="../../modern/Main/PCL-Living-Fork.Modern.csproj" Aliases="modern"
+    <ProjectReference Include="../Shared/HostContracts/PCLLF.Wpf.Shared.csproj" />
+    <ProjectReference Include="../../Core/PCLLF.Core/PCLLF.Core.csproj" />
+    <ProjectReference Include="../../Shared/Platform/Windows/PCLLF.Platform.Windows.csproj" />
+    <ProjectReference Include="../Modern/Main/PCL-Living-Fork.Modern.csproj" Aliases="modern"
                       Condition="'$(IncludeModern)' == 'true'" PrivateAssets="compile" />
-    <ProjectReference Include="../../classic/modern/Main/PCLLF.Classic.csproj" Aliases="classic"
+    <ProjectReference Include="../Classic/Main/PCLLF.Classic.csproj" Aliases="classic"
                       Condition="'$(IncludeClassic)' == 'true'" PrivateAssets="compile" />
-    <Compile Include="../../src/Shared/Desktop/Main/Modules/ModernBundleIdentity.cs" Link="Modules/ModernBundleIdentity.cs" />
-    <Compile Include="../../src/Shared/Desktop/Features/Markup/BuildCredentials.cs" Link="Modules/Base/BuildCredentials.cs" />
+    <Compile Include="../../Shared/Desktop/Main/Modules/ModernBundleIdentity.cs" Link="Modules/ModernBundleIdentity.cs" />
+    <Compile Include="../../Shared/Desktop/Features/Markup/BuildCredentials.cs" Link="Modules/Base/BuildCredentials.cs" />
     <Using Include="System.IO" />
   </ItemGroup>
   <Target Name="ValidateShellFlavor" BeforeTargets="PrepareForBuild">

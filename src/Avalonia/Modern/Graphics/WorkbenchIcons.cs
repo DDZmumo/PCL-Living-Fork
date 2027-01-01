@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 namespace PCLLF.Modern;
 
-// Paths from modern/Main's ResourceBrowserCatalog, LauncherLanguage, LauncherExperiments,
+// Paths from src/WPF/Modern/Main's ResourceBrowserCatalog, LauncherLanguage, LauncherExperiments,
 // ModBase, InstanceSidebarIcons and GlassTerracottaPage. Their host types depend on WPF.
 internal static class WorkbenchIcons
 {

@@ -89,15 +89,15 @@ def main() -> int:
         expect(cli([path]), "no-checks", False, "routing self-check only: " + path, [path])
     for path in ("scripts/Test-NativeUpdateBridge.ps1", "scripts/native-upgrade/NativeUpdateFixture.cs", "scripts/tests/Test-BridgePayloadIdentity.ps1"):
         expect(cli([path]), "no-checks", True, "real native upgrade acceptance only: " + path, [path])
-    mixed = ["modern/Main/FormMain.xaml.cs", "Plain Craft Launcher 2/Modules/Minecraft/WorldBackups.vb"]
+    mixed = ["src/WPF/Modern/Main/FormMain.xaml.cs", "Plain Craft Launcher 2/Modules/Minecraft/WorldBackups.vb"]
     expect(cli(mixed), "world-backups", True, "mixed native and legacy consumers", mixed)
     expect(cli(extra=["--full"]), "complete", True, "explicit complete checkpoint", [])
-    for path in ("README.md", "docs/BUILDING_MODERN.md", "docs/assets/calendar-dark.svg", "modern/Main/SOURCE_PROVENANCE.md"):
+    for path in ("README.md", "docs/BUILDING_MODERN.md", "docs/assets/calendar-dark.svg", "src/WPF/Modern/Main/SOURCE_PROVENANCE.md"):
         expect(cli([path]), "no-checks", False, "documentation whitelist: " + path, [path], docs_only=True, public_slim=False)
     for path in ("docs/assets/Generate-ReadmeCalendar.py", "docs/migration/data.json", "docs/AGENTS.md", "docs/../src/Core/PCLLF.Core/Source/input.md", "docs/a\nREADME.md"):
         expect(cli([path]), "complete", True, "code or ambiguous doc lookalike: " + path, [path], docs_only=False)
     expect(cli(["README.md"], extra=["--full"]), "complete", True, "manual full overrides docs whitelist", ["README.md"], docs_only=False)
-    expect(cli(["README.md", "modern/Main/Fixture.cs"]), "no-checks", True, "mixed docs and native input retains product validation", ["README.md", "modern/Main/Fixture.cs"], docs_only=False)
+    expect(cli(["README.md", "src/WPF/Modern/Main/Fixture.cs"]), "no-checks", True, "mixed docs and native input retains product validation", ["README.md", "src/WPF/Modern/Main/Fixture.cs"], docs_only=False)
     for path, scope, native in (
         ("src/Core/PCLLF.Core/Source/Resources/LegacyModFavorites.cs", "mod-favorites-tests", True),
         ("tests/PCLLF.Migration.Tests/LegacyModFavoritesTests.cs", "mod-favorites-tests", False),
@@ -216,7 +216,7 @@ def main() -> int:
         git("add", "docs/fixture.md")
         git("commit", "--quiet", "-m", "selection fixture baseline")
         initial = git("rev-parse", "HEAD")
-        native_path = "modern/Main/Fixture.cs"
+        native_path = "src/WPF/Modern/Main/Fixture.cs"
         (fixture / native_path).parent.mkdir(parents=True)
         (fixture / native_path).write_text("// Git path fixture; never compiled.\n", encoding="utf-8")
         git("add", native_path)
@@ -308,7 +308,7 @@ def main() -> int:
               "merge_group", scope="complete", native=True, label="dependency-only merge group skips the fresh-host upgrade", paths=[feature], native_upgrade=False)
         event({"before": native_head, "after": feature_head}, "push", scope="complete", native=True,
               label="a main push still proves the exact package on a fresh host", paths=[feature], ref="refs/heads/main")
-        update_path = "classic/modern/Main/Modules/ModLauncherUpdate.Shell.cs"
+        update_path = "src/WPF/Classic/Main/Modules/ModLauncherUpdate.Shell.cs"
         (fixture / update_path).parent.mkdir(parents=True)
         (fixture / update_path).write_text("// Launcher upgrade fixture.\n", encoding="utf-8")
         git("add", update_path)
@@ -320,7 +320,7 @@ def main() -> int:
                "complete", True, "malformed event fails closed", [])
         output = fixture / "github-output"
         report = fixture / "report.json"
-        untrusted = "modern/Main/path\nNOT_AN_OUTPUT=true.cs"
+        untrusted = "src/WPF/Modern/Main/path\nNOT_AN_OUTPUT=true.cs"
         require("\n" in untrusted, "The output escaping fixture must contain a real newline.")
         plan = cli([untrusted], extra=["--github-output", str(output), "--report", str(report)])
         expect(plan, "no-checks", True, "real newline cannot inject a GitHub job output", [untrusted])

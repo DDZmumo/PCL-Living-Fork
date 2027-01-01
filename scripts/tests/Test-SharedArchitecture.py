@@ -41,7 +41,7 @@ def main():
     reject("WindowsBase", CHECK["check_project"], "PCLCS", props, dict(items, Reference=[facade, explicit]))
     reject("must target", CHECK["check_project"], "PCLCS", dict(props, TargetFramework="net10.0-windows"), items)
     reject("UseWPF", CHECK["check_project"], "PCLCS", dict(props, UseWPF="true"), items)
-    ui = {"FullPath": str(CHECK["ROOT"] / "modern/Main/PCL-Living-Fork.Modern.csproj"), "Aliases": "hidden"}
+    ui = {"FullPath": str(CHECK["ROOT"] / "src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj"), "Aliases": "hidden"}
     reject("disallowed project", CHECK["check_project"], "PCLCS", props, dict(items, ProjectReference=[ui]))
     reject("friend access", CHECK["check_project"], "PCLCS", props, dict(items, InternalsVisibleTo=[{"Identity": "Main"}]))
     for key in ("runtime", "runtimeTargets", "compile", "dependencies", "frameworkReferences"):

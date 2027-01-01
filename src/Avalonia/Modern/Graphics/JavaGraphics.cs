@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// Vector artwork and vendor aliases from modern/Main/Glass/GlassJavaGraphics.cs.
+// Vector artwork and vendor aliases from src/WPF/Modern/Main/Glass/GlassJavaGraphics.cs.
 using Avalonia;
 using Avalonia.Media;
 

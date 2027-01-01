@@ -233,7 +233,13 @@ internal static class Probe {
     private static bool Within(string path, string root) => Full(path).StartsWith(Full(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     private static string Required(string[] args, string key) { int at = Array.IndexOf(args, key); return at >= 0 && at + 1 < args.Length ? args[at + 1] : throw new ArgumentException("Missing " + key); }
     private static int Number(string[] args, string key, int fallback, int minimum, int maximum) { int value = args.Contains(key) ? int.Parse(Required(args, key), CultureInfo.InvariantCulture) : fallback; return value >= minimum && value <= maximum ? value : throw new ArgumentOutOfRangeException(key); }
-    private static string Repository() { for (var current = new DirectoryInfo(AppContext.BaseDirectory); current is not null; current = current.Parent) if (Directory.Exists(Path.Combine(current.FullName, "PCLLF.MMCC.Core")) && Directory.Exists(Path.Combine(current.FullName, "modern"))) return current.FullName; throw new IOException("Run from the built checkout output."); }
+    private static string Repository()
+    {
+        for (var current = new DirectoryInfo(AppContext.BaseDirectory); current is not null; current = current.Parent)
+            if (File.Exists(Path.Combine(current.FullName, "src", "Core", "PCLLF.MMCC.Core", "PCLLF.MMCC.Core.csproj")) &&
+                File.Exists(Path.Combine(current.FullName, "PCL-Living-Fork.Modern.slnx"))) return current.FullName;
+        throw new IOException("Run from the built checkout output.");
+    }
     private static void Write(string output, object value) { NoLinks(output); Directory.CreateDirectory(Path.GetDirectoryName(output)!); string pending = output + ".pending"; using (var stream = new FileStream(pending, FileMode.Create, FileAccess.Write, FileShare.None)) { JsonSerializer.Serialize(stream, value, Json); stream.Flush(true); } File.Move(pending, output, true); }
     private sealed class DeniedNetwork : HttpMessageHandler { internal int Attempts; protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) { Interlocked.Increment(ref Attempts); throw new IOException("Metadata network is forbidden during a retained-fixture probe."); } }
     private sealed class InlineProgress<T>(Action<T> action) : IProgress<T> { public void Report(T value) => action(value); }
