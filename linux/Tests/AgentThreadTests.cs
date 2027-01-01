@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
+using System.IO.Compression;
+using System.Text;
 using PCLLF.Desktop.Backend;
+using SkiaSharp;
 using Xunit;
 
 namespace PCLLF.Modern.Tests;
@@ -130,6 +133,52 @@ public sealed class AgentThreadTests
         Assert.Equal("latest.log", file.Name);
         Assert.Equal("latest.log", file.ToString());
         Assert.Equal("private text", file.Text);
+    }
+
+    [Fact]
+    public async Task AttachmentUsesWpfCredentialPolicyAndValidatesRealPixels()
+    {
+        using var text = new MemoryStream("accessToken=hide-me\nhello"u8.ToArray());
+        await Assert.ThrowsAsync<IOException>(() => AgentAttachment.ReadAsync("launcher_accounts.json", text));
+        Assert.Equal(0, text.Position);
+        var log = await AgentAttachment.ReadAsync("latest.log", text);
+        Assert.DoesNotContain("hide-me", log.Text);
+        Assert.Contains("hello", log.Text);
+        using var truncated = new MemoryStream([137, 80, 78, 71, 13, 10, 26, 10]);
+        await Assert.ThrowsAsync<IOException>(() => AgentAttachment.ReadAsync("preview.png", truncated));
+        using var pixels = new SKBitmap(24, 3);
+        pixels.Erase(SKColors.Blue);
+        using var encoded = pixels.Encode(SKEncodedImageFormat.Png, 100);
+        using var source = new MemoryStream(encoded.ToArray());
+        var image = await AgentAttachment.ReadAsync("preview.png", source);
+        Assert.Equal(24, image.ImageWidth);
+        Assert.Equal(3, image.ImageHeight);
+        Assert.Equal("image/png", image.MediaType);
+    }
+
+    [Fact]
+    public async Task CompressedLogsAreBoundedAndLongLogsKeepSanitizedHeadAndTail()
+    {
+        static async Task<MemoryStream> Zip(byte[] bytes)
+        {
+            var compressed = new MemoryStream();
+            await using (var writer = new GZipStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
+                await writer.WriteAsync(bytes);
+            compressed.Position = 0;
+            return compressed;
+        }
+
+        using var stream = await Zip(Encoding.UTF8.GetBytes("start\n" + new string('a', 140000) +
+            "\nAuthorization: Bearer hide-me\nend"));
+        var log = await AgentAttachment.ReadAsync("2027-01-01.log.gz", stream);
+        Assert.Equal("2027-01-01.log.gz", log.Name);
+        Assert.StartsWith("start", log.Text);
+        Assert.EndsWith("end", log.Text);
+        Assert.DoesNotContain("hide-me", log.Text);
+        Assert.True(log.Text!.Length < 100);
+        using var oversized = await Zip(new byte[4 * 1024 * 1024 + 1]);
+        var error = await Assert.ThrowsAsync<IOException>(() => AgentAttachment.ReadAsync("oversized.log.gz", oversized));
+        Assert.Contains("4 MiB", error.Message);
     }
 
     [Fact]

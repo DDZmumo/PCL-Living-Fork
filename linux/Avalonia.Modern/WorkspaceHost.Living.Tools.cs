@@ -17,6 +17,8 @@ public sealed partial class WorkspaceHost
 
     private sealed partial class LivingView
     {
+        private CancellationTokenSource? previewWork;
+
         private void InspectionMenu()
         {
             if (Vm.Selected is not { HasDataDirectory: true })
@@ -44,18 +46,8 @@ public sealed partial class WorkspaceHost
         {
             if (Vm.Selected is not { HasDataDirectory: true } game || !Settings.AgentInspectionEnabled || current.Archived) return;
             var item = Suggestions[(int)kind];
-            ShowMenu(add, 330, Stack(MenuLabel("正在检查 " + game.Id + "…")));
-            var progress = popup;
-            var ct = Vm.Lifetime.Token;
-            try
-            {
-                var result = await Task.Run(() => AgentInspection.Inspect(game, kind, ct), ct);
-                if (popup != progress || !ReferenceEquals(Vm.Selected, game) || !Vm.IsHome || !Vm.Living ||
-                    !Settings.AgentInspectionEnabled || current.Archived) return;
-                Dismiss();
-                Preview(item.Title + ".txt", result, item.Prompt, false);
-            }
-            finally { if (popup == progress) Dismiss(); }
+            await ReadPreview(item.Title + ".txt", item.Prompt, game,
+                ct => Task.Run(() => AgentInspection.Inspect(game, kind, ct), ct));
         }
 
         private async Task SkillMenu()
@@ -63,10 +55,12 @@ public sealed partial class WorkspaceHost
             if (!Settings.AgentSkills) return;
             ShowMenu(add, 320, Stack(MenuLabel("正在读取技能…")));
             var progress = popup;
+            using var work = CancellationTokenSource.CreateLinkedTokenSource(Vm.Lifetime.Token);
+            previewWork = work;
             try
             {
-                var list = await FindSkills(Vm.Lifetime.Token);
-                if (popup != progress || !Vm.IsHome || !Vm.Living) return;
+                var list = await FindSkills(work.Token);
+                if (work.IsCancellationRequested || popup != progress || !Vm.IsHome || !Vm.Living || !Settings.AgentSkills) return;
                 var menu = Stack(MenuLabel("排错技能"));
                 foreach (var skill in list)
                 {
@@ -81,38 +75,61 @@ public sealed partial class WorkspaceHost
                         note: skill.IsBuiltIn ? "内置 · " + skill.Name : skill.Description));
                 }
                 menu.Children.Add(Option("管理技能…", Icon(Route.GameOptions), () => { host.agentTab = 3; host.Go(Route.Agent); }));
+                previewWork = null;
                 Dismiss();
                 ShowMenu(add, 338, menu);
+            }
+            catch (OperationCanceledException) when (work.IsCancellationRequested) { }
+            finally { if (popup == progress) Dismiss(); }
+        }
+
+        private Task LoadSkill(AgentSkillSummary skill) =>
+            ReadPreview(skill.Name + ".md", "请参考所附指南，依据对话中的证据分析问题。缺少信息时请先询问。", null,
+                async ct =>
+                {
+                    if (skill.IsBuiltIn) return await AgentLocalTools.BuiltInSkill(skill.Name, ct);
+                    var path = LibraryFiles.Child(SkillDirectory, LibraryFiles.Leaf(skill.Name) + "/SKILL.md");
+                    AgentAttachment.ValidateSource(path);
+                    await using var input = File.OpenRead(path);
+                    return (await AgentAttachment.ReadAsync("SKILL.md", input, ct)).Text!;
+                });
+
+        private async Task ReadPreview(string name, string prompt, Instance? game, Func<CancellationToken, Task<string>> read)
+        {
+            var owner = current;
+            bool Available() => owner == current && Vm.IsHome && Vm.Living && !current.Archived && Settings.AgentEnabled &&
+                (game == null ? Settings.AgentSkills : ReferenceEquals(Vm.Selected, game) && Settings.AgentInspectionEnabled);
+            if (!Available()) return;
+            using var work = CancellationTokenSource.CreateLinkedTokenSource(Vm.Lifetime.Token);
+            ShowMenu(add, 330, Stack(Pair(MenuLabel("正在读取…"), host.Btn("取消", () => Dismiss()))));
+            previewWork = work;
+            var progress = popup;
+            try
+            {
+                var content = await read(work.Token);
+                if (work.IsCancellationRequested || !Available() || popup != progress) return;
+                previewWork = null;
+                Dismiss();
+                Preview(name, content, prompt, game);
+            }
+            catch (Exception) when (work.IsCancellationRequested) { }
+            catch (Exception)
+            {
+                if (popup != progress || !Available()) return;
+                Dismiss();
+                ShowMenu(add, 364, Stack(MenuLabel("无法读取本地预览。请检查文件是否存在、可读且未被占用。"),
+                    Row(host.Btn("取消", () => Dismiss()), host.AsyncBtn("重试", () =>
+                    {
+                        Dismiss();
+                        return ReadPreview(name, prompt, game, read);
+                    }))));
             }
             finally { if (popup == progress) Dismiss(); }
         }
 
-        private async Task LoadSkill(AgentSkillSummary skill)
+        private void Preview(string name, string source, string prompt, Instance? game)
         {
-            var owner = current;
-            string content;
-            if (skill.IsBuiltIn)
-            {
-                var guide = PclAgentSkillsCatalog.CreateBuiltInSkills().First(s => s.Frontmatter.Name == skill.Name);
-                content = await guide.GetContentAsync(Vm.Lifetime.Token);
-                // The shared catalogue wraps built-ins in metadata. Never treat
-                // custom Markdown or model replies as executable markup.
-                int start = content.IndexOf("<instructions>", StringComparison.Ordinal);
-                int end = content.LastIndexOf("</instructions>", StringComparison.Ordinal);
-                if (start >= 0 && end > start + 14) content = content[(start + 14)..end].Trim();
-            }
-            else
-            {
-                var path = LibraryFiles.Child(SkillDirectory, LibraryFiles.Leaf(skill.Name) + "/SKILL.md");
-                await using var input = File.OpenRead(path);
-                content = (await AgentAttachment.ReadAsync("SKILL.md", input, Vm.Lifetime.Token)).Text!;
-            }
-            if (current == owner && Vm.IsHome && Vm.Living && Settings.AgentSkills)
-                Preview(skill.Name + ".md", content, "请参考所附指南，依据对话中的证据分析问题。没有可调用的本地工具，缺少信息时请先询问。", true);
-        }
-
-        private void Preview(string name, string source, string prompt, bool skill)
-        {
+            bool skill = game == null;
             // Bind only the reviewed text to the request. Never re-open the file on send.
             var owner = current;
             var review = Edit("", source);
@@ -125,7 +142,7 @@ public sealed partial class WorkspaceHost
             var size = Hint("");
             var attach = host.Btn("加入草稿", () => {
                 if (owner != current || current.Archived || !Settings.AgentFiles || !Vm.IsHome || !Vm.Living ||
-                    !(skill ? Settings.AgentSkills : Settings.AgentInspectionEnabled)) return;
+                    !(skill ? Settings.AgentSkills : Settings.AgentInspectionEnabled && ReferenceEquals(game, Vm.Selected))) return;
                 if (files.Count >= 4) throw new IOException("每条消息最多添加四个附件。");
                 var text = review.Text?.Trim() ?? "";
                 if (text.Length == 0 || System.Text.Encoding.UTF8.GetByteCount(text) > 128 * 1024)

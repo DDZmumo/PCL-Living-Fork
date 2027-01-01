@@ -55,6 +55,15 @@ public sealed partial class WorkspaceHost
         }, retryable: false, access: JobAccess.Cleanup);
     }
 
+    private async Task CleanManagedMemory()
+    {
+        thumbnails.Clear();
+        cached.Clear();
+        long before = GC.GetTotalMemory(false);
+        long after = await Task.Run(() => GC.GetTotalMemory(true));
+        vm.Notify($"已清理启动器缓存，释放约 {Math.Max(0, before - after) / 1048576d:0.0} MB 托管内存。");
+    }
+
     private void ToolboxPage()
     {
         var ct = Token;
@@ -64,14 +73,7 @@ public sealed partial class WorkspaceHost
             vm.Notify($"你今天的人品值是：{score}" + LegacyDailyLuck.Description(score));
         });
         ToolTip.SetTip(luck, "看看今天的运气。同一天、同一设备的结果保持一致。");
-        var optimize = AsyncBtn("内存优化", async () =>
-        {
-            thumbnails.Clear();
-            cached.Clear();
-            long before = GC.GetTotalMemory(false);
-            long after = await Task.Run(() => GC.GetTotalMemory(true));
-            vm.Notify($"已清理启动器缓存，释放约 {Math.Max(0, before - after) / 1048576d:0.0} MB 托管内存。");
-        });
+        var optimize = AsyncBtn("内存优化", CleanManagedMemory);
         ToolTip.SetTip(optimize, "清理启动器缓存并回收托管内存");
         var cleanup = AsyncBtn("清理游戏垃圾", CleanLogs);
         ToolTip.SetTip(cleanup, "检查超过 30 天的游戏压缩日志，确认后移入回收站");
@@ -219,6 +221,11 @@ public sealed partial class WorkspaceHost
         }
         vm.PropertyChanged += BusyChanged;
         form.DetachedFromVisualTree += (_, _) => vm.PropertyChanged -= BusyChanged;
+        if (helpDownload is { } address)
+        {
+            helpDownload = null;
+            url.Text = address; // Same validation and explicit Start button as manually entered URLs.
+        }
         Validate();
 
         async Task Start()

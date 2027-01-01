@@ -186,8 +186,15 @@ public sealed partial class WorkspaceHost
 
         internal bool Dismiss(bool restoreFocus = true)
         {
+            if (toolApproval != null)
+            {
+                toolApproval.Cancel();
+                return true;
+            }
             if (!overlay.IsVisible) return false;
             approvalRequest?.TrySetResult(false);
+            previewWork?.Cancel();
+            previewWork = null;
             overlay.IsVisible = false;
             overlay.Children.Clear();
             popup = null; anchor = null;
@@ -328,7 +335,7 @@ public sealed partial class WorkspaceHost
                     Sync();
                 }), i == Approval, notes[i]));
             }
-            menu.Children.Add(MenuLabel("此预览版仅对手动选择的附件生效。"));
+            menu.Children.Add(MenuLabel("批准模式仅适用于手动添加的附件。模型请求的本地检查始终逐次确认。"));
             ShowMenu(approval, 320, menu);
         }
 

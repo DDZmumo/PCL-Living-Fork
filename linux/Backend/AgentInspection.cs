@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Text;
 using System.Text.RegularExpressions;
+using PCLCS;
+using PCLLF.Agent.Core.Workspace;
 
 namespace PCLLF.Desktop.Backend;
 
@@ -22,7 +24,10 @@ public static class AgentInspection
     public static string Inspect(Instance game, InspectionKind kind, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        if (game.Isolated) LibraryFiles.Child(game.Root, "versions/" + game.Id);
+        if (game.Isolated) LibraryFiles.Child(game.Root, "versions/" + LibraryFiles.Leaf(game.Id));
+        if (AgentWorkspaceGuard.IsSensitivePath(game.Data) ||
+            AgentWorkspaceGuard.IsSensitivePath(AgentWorkspaceGuard.ResolvePhysicalPath(game.Data)))
+            throw new IOException("不能读取私密配置目录。");
         var result = new StringBuilder();
         result.AppendLine($"Minecraft {game.Version} · {game.Loader} · 需要 Java {game.Java}");
         switch (kind)
@@ -54,27 +59,37 @@ public static class AgentInspection
         var latest = LibraryFiles.Child(game.Data, "logs/latest.log");
         var crashes = LibraryFiles.DataFolder(game, "crash-reports");
         var report = Directory.Exists(crashes) ? new DirectoryInfo(crashes).EnumerateFiles("crash-*.txt")
-            .Where(f => f.LinkTarget == null).MaxBy(f => f.LastWriteTimeUtc) : null;
+            .Take(1000).Where(f => f.LinkTarget == null && !AgentWorkspaceGuard.IsSensitivePath(f.FullName))
+            .MaxBy(f => f.LastWriteTimeUtc) : null;
         bool found = false;
-        if (report != null) Extract(report.FullName, true);
-        if (File.Exists(latest)) Extract(latest, false);
+        var crash = report != null ? Extract(LibraryFiles.Child(crashes, report.Name), true) : [];
+        var log = File.Exists(latest) ? Extract(latest, false) : [];
+        ct.ThrowIfCancellationRequested();
+        // Same analyzer as CrashReportService, using only the local bounded snapshots.
+        // Do not include detector details, which may contain paths or private log lines.
+        var reasons = LegacyCrashAnalyzer<object, object>.AnalyzeText([], log, [], crash, []);
+        if (reasons.Count > 0) output.AppendLine("启动器分析 · " + string.Join("、", reasons.Take(6).Select(x => x.Reason)));
         if (!found) output.AppendLine("没有找到崩溃报告或 latest.log 中的错误行。");
 
-        void Extract(string file, bool first)
+        string[] Extract(string file, bool first)
         {
             ct.ThrowIfCancellationRequested();
             using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var buffer = new byte[(int)Math.Min(stream.Length, ByteLimit)];
             if (!first && stream.Length > buffer.Length) stream.Seek(-buffer.Length, SeekOrigin.End);
             int size = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-            var lines = Encoding.UTF8.GetString(buffer, 0, size).Split('\n').Select(line => line.Trim())
+            var sanitizer = new LogExportBackend.LineSanitizer();
+            var safe = Encoding.UTF8.GetString(buffer, 0, size).Split('\n')
+                .Select(line => sanitizer.Clean(line.TrimEnd('\r'))).ToArray();
+            var lines = safe.Select(line => line.Trim())
                 .Where(line => line.Length is > 0 and <= 500 && !line.Any(char.IsControl) &&
                     Markers.Any(m => line.Contains(m, StringComparison.OrdinalIgnoreCase)) &&
                     !Sensitive.Any(m => line.Contains(m, StringComparison.OrdinalIgnoreCase))).Distinct().TakeLast(12).ToArray();
-            if (lines.Length == 0) return;
+            if (lines.Length == 0) return safe;
             found = true;
             output.AppendLine(first ? "最近的崩溃报告" : "latest.log 末尾的错误");
             foreach (var line in lines) output.AppendLine(line);
+            return safe;
         }
     }
 

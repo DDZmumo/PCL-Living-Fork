@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
-using System.Text;
+using System.Diagnostics;
 using PCLCS;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Microsoft.Extensions.AI;
+using PCLLF.Agent.Core.Conversation;
 using PCLLF.Agent.Core.Runtime;
+using PCLLF.Agent.Core.Security;
 using PCLLF.Desktop.Backend;
 
 namespace PCLLF.Modern;
@@ -230,7 +233,11 @@ public sealed partial class WorkspaceHost
                         preview.Children.Add(Pair(SingleLine(file.Name, 13, true), host.AsyncBtn("复制", () => host.Copy(text))));
                         preview.Children.Add(Paragraph(text, 12));
                     }
-                    else preview.Children.Add(Caption(file.Name, $"{file.MediaType} · {file.Image?.Length / 1024d:N1} KiB"));
+                    else
+                    {
+                        preview.Children.Add(Caption(file.Name, $"{file.MediaType} · {file.Image?.Length / 1024d:N1} KiB"));
+                        if (file.Image != null) preview.Children.Add(AttachmentPreview(file));
+                    }
                 }
                 ShowMenu(add, 460, preview, center: true);
             });
@@ -246,8 +253,39 @@ public sealed partial class WorkspaceHost
             return open;
         }
 
+        private static Control AttachmentPreview(AgentAttachment file)
+        {
+            var image = new Image { MaxHeight = 210, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+            var frame = new Border { Child = image, MinHeight = 22 };
+            Bitmap? bitmap = null;
+            frame.AttachedToVisualTree += (_, _) =>
+            {
+                try
+                {
+                    using var stream = new MemoryStream(file.Image!, writable: false);
+                    image.Source = bitmap = file.ImageHeight * 380 > file.ImageWidth * 210
+                        ? Bitmap.DecodeToHeight(stream, Math.Min(file.ImageHeight, 210))
+                        : Bitmap.DecodeToWidth(stream, Math.Min(file.ImageWidth, 380));
+                }
+                catch (Exception)
+                {
+                    frame.Child = Hint("无法预览这张图片，请移除后重新添加。");
+                }
+            };
+            frame.DetachedFromVisualTree += (_, _) =>
+            {
+                image.Source = null;
+                bitmap?.Dispose();
+                bitmap = null;
+            };
+            return frame;
+        }
+
         private void RenderReply(AgentReply reply, StackPanel body)
         {
+            if (reply.Activity.Actions.Count > 0) body.Children.Add(ActivityDetails(reply.Activity));
+            if (reply.Activity.Actions.Any(action => action.State == AgentActionState.Failed))
+                body.Children.Add(Hint("本地检查未完成。请确认文件可读且对话有足够空间，或从加号菜单手动预览。"));
             if (reply.Answer.Length > 0) body.Children.Add(FormattedAnswer(reply.Answer));
             var actions = Row();
             if (reply.State != AgentReplyState.Complete)
@@ -258,6 +296,8 @@ public sealed partial class WorkspaceHost
                     AgentReplyState.Empty => "模型没有返回文字。",
                     _ => "请求未完成，请检查网络、模型与接口设置。"
                 }));
+                if (reply.State == AgentReplyState.Failed && Settings.AgentLocalToolsEnabled)
+                    body.Children.Add(Hint("如果模型不支持工具调用，请在「LivingAgent → 工具」中关闭模型请求本地检查。"));
                 if (!current.Archived)
                 {
                     actions.Children.Add(host.AsyncBtn("重试", () => Retry(reply)));
@@ -292,13 +332,18 @@ public sealed partial class WorkspaceHost
             {
                 Title = "添加文件等内容", AllowMultiple = true,
                 FileTypeFilter = [new FilePickerFileType("日志、配置、文本或图片")
-                { Patterns = ["*.txt", "*.log", "*.md", "*.json", "*.toml", "*.properties", "*.cfg", "*.yml", "*.yaml", "*.png", "*.jpg", "*.jpeg", "*.webp"] }]
+                { Patterns = ["*.txt", "*.log", "*.log.gz", "*.md", "*.json", "*.json5", "*.toml", "*.properties", "*.cfg",
+                    "*.ini", "*.xml", "*.csv", "*.cs", "*.java", "*.js", "*.py", "*.yml", "*.yaml", "*.png", "*.jpg", "*.jpeg", "*.webp"] }]
             });
             foreach (var item in selected)
             {
                 if (files.Count >= 4) throw new IOException("每条消息最多添加四个附件。");
+                if (item.TryGetLocalPath() is { } path) AgentAttachment.ValidateSource(path);
                 await using var input = await item.OpenReadAsync();
-                var file = await AgentAttachment.ReadAsync(item.Name, input, Vm.Lifetime.Token);
+                var token = Vm.Lifetime.Token;
+                var name = item.Name;
+                var file = await Task.Run(() => AgentAttachment.ReadAsync(name, input, token), token);
+                token.ThrowIfCancellationRequested();
                 if (current != owner || !Vm.IsHome || !Vm.Living || !Settings.AgentFiles || !Settings.AgentEnabled) return;
                 if (file.Image != null && !Settings.AgentImages) throw new IOException("图片附件已关闭。");
                 files.Add(file);
@@ -507,7 +552,8 @@ public sealed partial class WorkspaceHost
             {
                 response = null;
                 RefreshQueue();
-                if (Vm.IsHome && Vm.Living && !overlay.IsVisible) draft.Focus();
+                if (Vm.IsHome && Vm.Living && !overlay.IsVisible && !Vm.Lifetime.IsCancellationRequested &&
+                    TopLevel.GetTopLevel(Root) is Window { IsActive: true }) draft.Focus();
             }
         }
 
@@ -527,17 +573,24 @@ public sealed partial class WorkspaceHost
             spinner.Start(Settings.Motion && Settings.VisualMode != 2);
             Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Loaded);
             RefreshQueue();
-            var answer = new StringBuilder();
+            var elapsed = Stopwatch.StartNew();
+            var log = new AgentActionLog(reply.Activity);
             // Batch visual updates, not provider reads. Only the active response is redrawn.
             var flush = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Settings.Motion ? 33 : 80) };
             void ShowOutput()
             {
                 flush.Stop();
-                if (answer.Length == 0 || response != source || !Vm.IsHome || !Vm.Living) return;
+                if (response != source || !Vm.IsHome || !Vm.Living) return;
                 bool follow = NearEnd();
-                spinner.Stop();
-                activity.IsVisible = false;
-                output.Text = answer.ToString();
+                if (log.Steps.LastOrDefault(step => step.Pending) is { } pending)
+                    output.Text = LauncherText.Get(pending.Title) + "…";
+                else if (log.PeekVisibleText() is { Length: > 0 } text)
+                {
+                    spinner.Stop();
+                    activity.IsVisible = false;
+                    output.Text = text;
+                }
+                else output.Text = LauncherText.Get("思考中…");
                 if (follow) Dispatcher.UIThread.Post(scroll.ScrollToEnd, DispatcherPriority.Loaded);
             }
             flushVisibleResponse = ShowOutput;
@@ -545,8 +598,13 @@ public sealed partial class WorkspaceHost
             var state = AgentReplyState.Failed;
             try
             {
-                using var client = AgentProviderFactory.CreateChatClient(provider);
                 var options = new ChatOptions { Reasoning = ((AgentReasoningEffortLevel)Effort).ToReasoningOptions() };
+                var game = Vm.Selected;
+                var tools = game == null ? null : AgentLocalTools.ForTurn(Settings, game,
+                    new SessionScopedApprovalGate((action, token) => ApproveTool(action, provider, game, token)),
+                    Limit - UsedTokens - Estimate(Settings.AgentInstructions));
+                var transport = host.AgentClientFactory?.Invoke(provider) ?? AgentProviderFactory.CreateChatClient(provider);
+                using var client = tools?.Connect(transport, options) ?? transport;
                 var input = new List<ChatMessage>();
                 if (!string.IsNullOrWhiteSpace(Settings.AgentInstructions))
                     input.Add(new ChatMessage(ChatRole.System, Settings.AgentInstructions));
@@ -559,8 +617,21 @@ public sealed partial class WorkspaceHost
                 await foreach (var part in client.GetStreamingResponseAsync(input, options, source.Token))
                 {
                     source.Token.ThrowIfCancellationRequested();
-                    if (string.IsNullOrEmpty(part.Text)) continue;
-                    answer.Append(part.Text);
+                    foreach (var content in part.Contents)
+                    {
+                        switch (content)
+                        {
+                            case TextContent text when part.Role is null || part.Role == ChatRole.Assistant:
+                                log.Answer.Append(text.Text);
+                                break;
+                            case FunctionCallContent call when tools != null:
+                                log.Begin(call.CallId, call.Name, null, elapsed.ElapsedMilliseconds);
+                                break;
+                            case FunctionResultContent result when tools != null:
+                                log.End(result.CallId, result.Result, result.Exception != null, elapsed.ElapsedMilliseconds);
+                                break;
+                        }
+                    }
                     if (!flush.IsEnabled && Vm.IsHome && Vm.Living) flush.Start();
                 }
                 source.Token.ThrowIfCancellationRequested();
@@ -577,7 +648,8 @@ public sealed partial class WorkspaceHost
                 flush.Stop();
                 spinner.Stop();
                 flushVisibleResponse = null;
-                current.Finish(answer.ToString(), state);
+                log.Finish(elapsed.ElapsedMilliseconds);
+                current.Finish(log.TakeVisibleText(), state);
                 response = null;
                 bool follow = NearEnd();
                 body.Children.Remove(live);

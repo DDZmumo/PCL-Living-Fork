@@ -7,6 +7,8 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using PCLCS;
+using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 
 namespace PCLLF.Modern;
@@ -14,6 +16,7 @@ namespace PCLLF.Modern;
 public sealed partial class WorkspaceHost
 {
     private InformationCatalog? helpCatalog;
+    private string? helpDownload;
     private string helpQuery = "";
     private HashSet<string> helpExpanded = ["指南"];
     private readonly Stack<(string Id, string Title, Vector Scroll)> helpTrail = new();
@@ -118,6 +121,9 @@ public sealed partial class WorkspaceHost
                 if (InHelpDetail)
                 {
                     var current = catalog.Resolve(helpTrail.Peek().Id) ?? throw new InvalidDataException("没有找到帮助内容。");
+                    if (current.Id == "启动器/备份设置.json")
+                        content.Children.Add(Card(Hint("下文的注册表步骤适用于旧版启动器。当前版本在「通用」中导入或导出设置，JSON 备份不包含账号和密钥。"),
+                            Nav("打开通用设置", Route.System)));
                     foreach (var node in current.Document().Elements())
                         if (HelpElement(node) is { } item) content.Children.Add(item);
                 }
@@ -196,8 +202,12 @@ public sealed partial class WorkspaceHost
         return ResourceBand(row);
     }
 
-    private async Task HelpAction(string type, string data)
+    // Treat actions in the bundled WPF examples as data. Never pass an executable,
+    // arguments, a registry file or a server address to a shell or the launch engine.
+    internal async Task HelpAction(string type, string data)
     {
+        var ct = Token;
+        if (ct.IsCancellationRequested || vm.Page != Route.Help) return;
         switch (type)
         {
             case "打开帮助" when helpCatalog?.Resolve(data) is { } target:
@@ -206,9 +216,33 @@ public sealed partial class WorkspaceHost
             case "打开网页": OpenInformationSite(data); break;
             case "复制文本": await Copy(data); break;
             case "弹出窗口" when TopLevel.GetTopLevel(this) is Window owner:
-                var message = data.Split('|');
-                await ConfirmAsync(owner, message[0], message.ElementAtOrDefault(1) ?? "", false);
+                var message = data.Split('|', 2);
+                await ConfirmAsync(owner, message[0], (message.ElementAtOrDefault(1) ?? "").Replace(@"\n", "\n"), false);
                 break;
+            case "下载文件":
+                if (!LauncherLinks.TryOpen(data, _ => { }) || LegacyToolboxDownloadSession.SuggestName(data).Length == 0)
+                    throw new IOException("地址无效。");
+                helpDownload = data;
+                Go(Route.Tools);
+                if (vm.Page != Route.Tools) helpDownload = null;
+                else vm.Notify(LauncherText.Get("已填入下载地址。检查保存位置和文件名后，点击「开始下载」。"));
+                break;
+            case "启动游戏":
+                // This help example includes a version and server. Let the user choose an
+                // installed instance without silently changing the selection or connecting.
+                Go(Route.Instances);
+                vm.Notify(LauncherText.Get("请手动选择并启动实例。帮助示例不会自动连接服务器。"));
+                break;
+            case "打开文件":
+                if (helpTrail.TryPeek(out var page) && page.Id == "启动器/备份设置.json")
+                {
+                    Go(Route.System);
+                    vm.Notify(LauncherText.Get("请在「设置文件」中导入或导出 JSON 备份。启动器不会直接操作注册表。"));
+                    break;
+                }
+                vm.Notify(LauncherText.Get("帮助示例不允许运行外部程序、脚本或注册表文件。"));
+                break;
+            case "内存优化": await CleanManagedMemory(); break;
             case "清理垃圾": await CleanLogs(); break;
             default: vm.Notify("当前平台暂不支持此帮助操作。"); break;
         }

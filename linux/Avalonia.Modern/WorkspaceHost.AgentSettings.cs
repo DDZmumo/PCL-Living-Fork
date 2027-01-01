@@ -70,6 +70,7 @@ public sealed partial class WorkspaceHost
         var allowFiles = Switch(Data.AgentFiles);
         var allowImages = Switch(Data.AgentImages);
         var allowInspection = Switch(Data.AgentInspectionEnabled);
+        var allowTools = Switch(Data.AgentLocalToolsEnabled);
         var allowSkills = Switch(Data.AgentSkills);
         var enabled = Switch(Data.AgentEnabled);
         var badge = SingleLine("", 12.5);
@@ -127,7 +128,7 @@ public sealed partial class WorkspaceHost
                 effort.SelectedIndex != Data.AgentEffort || context.Text != Data.AgentContext.ToString() ||
                     persona.IsChecked != Data.AgentPersona || (instructions.Text ?? "").Trim() != Data.AgentInstructions,
                 allowFiles.IsChecked != Data.AgentFiles || allowImages.IsChecked != Data.AgentImages ||
-                    allowInspection.IsChecked != Data.AgentInspectionEnabled,
+                    allowInspection.IsChecked != Data.AgentInspectionEnabled || allowTools.IsChecked != Data.AgentLocalToolsEnabled,
                 allowSkills.IsChecked != Data.AgentSkills, false
             ];
             changed = sections.Any(dirty => dirty);
@@ -299,9 +300,18 @@ public sealed partial class WorkspaceHost
             Setting("显示予生形象", "在欢迎页、回复和确认卡片中展示予生。", persona)),
             SectionBox("附加指令", Stack(Text("每次对话都会带上的约定"), instructions))));
         pages.Add(Stack(SectionBox("工具权限",
-            Setting("文件附件", "通过加号或 @ 手动选择日志、文本和配置文件。", allowFiles),
+            Setting("文件附件", "通过加号或 @ 添加文本、配置或日志（含 .log.gz）。长日志会节选，请在发送前预览。", allowFiles),
             Setting("图片附件", "允许添加 PNG、JPEG 和 WebP 图片。模型需支持图像输入。", allowImages),
-            Setting("本地检查", "从对话加号选择报错、模组或目录。先在本地预览，手动加入草稿才会成为附件。", allowInspection))));
+            Setting("本地检查", "从对话加号选择报错、模组或目录。先在本地预览，手动加入草稿才会成为附件。", allowInspection),
+            Setting("允许模型请求本地检查", "需要文件附件和本地检查权限。仅检查当前实例、系统概况和已开启的内置技能。每次先确认读取，再预览并确认发送。模型需支持工具调用。", allowTools))));
+        void SyncPermissions()
+        {
+            allowTools.IsEnabled = allowFiles.IsChecked == true && allowInspection.IsChecked == true;
+            if (!allowTools.IsEnabled) allowTools.IsChecked = false;
+        }
+        allowFiles.IsCheckedChanged += (_, _) => SyncPermissions();
+        allowInspection.IsCheckedChanged += (_, _) => SyncPermissions();
+        SyncPermissions();
         var count = Hint("正在读取…");
         var skillRows = Stack();
         skillRows.Spacing = 0;
@@ -415,7 +425,8 @@ public sealed partial class WorkspaceHost
                 "将新建对话，旧对话、草稿和排队消息会在本次启动期间保留为只读记录。它们不会发送至新服务。继续吗？")) return;
             if (ct.IsCancellationRequested || livingView?.Busy == true) return;
             var previous = (Data.Model, Data.Endpoint, Data.Anthropic, Data.AgentContext, Data.AgentInstructions,
-                Data.AgentFiles, Data.AgentImages, Data.AgentSkills, Data.AgentInspectionEnabled, Data.AgentPersona, Data.AgentEffort);
+                Data.AgentFiles, Data.AgentImages, Data.AgentSkills, Data.AgentInspectionEnabled, Data.AgentPersona, Data.AgentEffort,
+                Data.AgentLocalToolsEnabled);
             Data.Model = id; Data.Endpoint = url; Data.Anthropic = anthropic;
             Data.AgentContext = max;
             Data.AgentInstructions = instructions.Text?.Trim() ?? "";
@@ -423,12 +434,14 @@ public sealed partial class WorkspaceHost
             Data.AgentImages = allowImages.IsChecked == true;
             Data.AgentSkills = allowSkills.IsChecked == true;
             Data.AgentInspectionEnabled = allowInspection.IsChecked == true;
+            Data.AgentLocalToolsEnabled = allowTools.IsChecked == true;
             Data.AgentPersona = persona.IsChecked == true;
             Data.AgentEffort = Math.Max(0, effort.SelectedIndex);
             if (!vm.TrySave())
             {
                 (Data.Model, Data.Endpoint, Data.Anthropic, Data.AgentContext, Data.AgentInstructions, Data.AgentFiles,
-                    Data.AgentImages, Data.AgentSkills, Data.AgentInspectionEnabled, Data.AgentPersona, Data.AgentEffort) = previous;
+                    Data.AgentImages, Data.AgentSkills, Data.AgentInspectionEnabled, Data.AgentPersona, Data.AgentEffort,
+                    Data.AgentLocalToolsEnabled) = previous;
                 status.Text = "保存失败，已保留表单内容";
                 return;
             }
@@ -460,6 +473,7 @@ public sealed partial class WorkspaceHost
             forgetKey = true;
             context.Text = PclAgentOptions.DefaultContextWindowTokens.ToString();
             persona.IsChecked = allowFiles.IsChecked = allowImages.IsChecked = allowSkills.IsChecked = allowInspection.IsChecked = true;
+            allowTools.IsChecked = false;
             effort.SelectedIndex = 0;
             Dirty();
         });
@@ -514,7 +528,7 @@ public sealed partial class WorkspaceHost
         foreach (var field in new[] { credential, name, context, instructions })
             field.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) Dirty(); };
         effort.SelectionChanged += (_, _) => Dirty();
-        foreach (var option in new[] { persona, allowFiles, allowImages, allowInspection, allowSkills }) option.IsCheckedChanged += (_, _) => Dirty();
+        foreach (var option in new[] { persona, allowFiles, allowImages, allowInspection, allowTools, allowSkills }) option.IsCheckedChanged += (_, _) => Dirty();
         SelectTab(agentTab);
         SyncHeader();
     }

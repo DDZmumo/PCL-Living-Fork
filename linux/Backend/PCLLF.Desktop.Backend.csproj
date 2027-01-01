@@ -30,6 +30,7 @@
     <EmbeddedResource Include="../../modern/ThirdParty/HMCLTransformerDiscoveryService/source-manifest.json" LogicalName="PCLLF.Licenses.HMCLTransformerDiscoveryService.source-manifest.json" WithCulture="false" />
     <EmbeddedResource Include="../../modern/ThirdParty/HMCLTransformerDiscoveryService/.gitattributes" LogicalName="PCLLF.Licenses.HMCLTransformerDiscoveryService..gitattributes" WithCulture="false" />
     <ProjectReference Include="../../modern/Core/PCLLF.Core.csproj" />
+    <ProjectReference Include="../../PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
     <ProjectReference Include="../../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
     <ProjectReference Include="../../SchematicKit.Core/SchematicKit.Core.csproj" />
     <!-- Share the WPF viewer's resource lookup and model compilation without its visual tree or atlas. -->

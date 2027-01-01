@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Text;
+using PCLLF.Agent.Core.Conversation;
 
 namespace PCLLF.Desktop.Backend;
 
@@ -40,6 +41,7 @@ public enum AgentReplyState { Sending, Complete, Failed, Stopped, Empty }
 public sealed class AgentReply(AgentPrompt input)
 {
     public AgentPrompt Input { get; } = input;
+    public AgentChatMessageRecord Activity { get; } = new() { Role = "assistant" };
     public AgentReplyState State { get; internal set; }
     public string Answer { get; internal set; } = "";
 }
