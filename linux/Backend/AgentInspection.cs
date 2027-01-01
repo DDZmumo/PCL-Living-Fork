@@ -83,11 +83,27 @@ public static class AgentInspection
             ct.ThrowIfCancellationRequested();
             using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var buffer = new byte[(int)Math.Min(stream.Length, ByteLimit)];
-            if (!first && stream.Length > buffer.Length) stream.Seek(-buffer.Length, SeekOrigin.End);
+            bool clipped = !first && stream.Length > buffer.Length;
+            if (clipped) stream.Seek(-buffer.Length, SeekOrigin.End);
             int size = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
             var sanitizer = new LogExportBackend.LineSanitizer();
-            var safe = Encoding.UTF8.GetString(buffer, 0, size).Split('\n')
-                .Select(line => sanitizer.Clean(line.TrimEnd('\r'))).ToArray();
+            var raw = Encoding.UTF8.GetString(buffer, 0, size).ReplaceLineEndings("\n").Split('\n');
+            // The cutoff can be inside a value, or just after a credential
+            // header. Discard the partial line and its ambiguous continuation.
+            // Feed the first complete heading to the sanitizer even if we omit it.
+            int start = 0;
+            if (clipped)
+            {
+                start = 1;
+                while (start < raw.Length)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var next = raw[start++];
+                    sanitizer.Clean(next);
+                    if (next.Length > 0 && !char.IsWhiteSpace(next[0])) break;
+                }
+            }
+            var safe = raw.Skip(start).Select(sanitizer.Clean).ToArray();
             var lines = safe.Select(line => line.Trim())
                 .Where(line => line.Length is > 0 and <= 500 && !line.Any(char.IsControl) &&
                     Markers.Any(m => line.Contains(m, StringComparison.OrdinalIgnoreCase)) &&

@@ -87,6 +87,20 @@ public sealed class AgentLocalToolTests : IDisposable
         Assert.DoesNotContain(root.FullName, analysis);
     }
 
+    [Theory]
+    [InlineData("accessToken:\n", "ERROR private-value")]
+    [InlineData("Authorization: Bearer test\n", " ERROR private-value\n\tERROR second-private-value")]
+    public void ClippedLogDoesNotRevealTheFirstCredentialValue(string header, string value)
+    {
+        var logs = root.CreateSubdirectory("logs");
+        var tail = "\n" + value + "\nplain line\nERROR visible-test-entry\n";
+        File.WriteAllText(Path.Combine(logs.FullName, "latest.log"),
+            "prefix\n" + header.TrimEnd('\n') + tail.PadRight(128 * 1024, 'x'));
+        var result = AgentInspection.Inspect(Game, InspectionKind.Errors);
+        Assert.DoesNotContain("private-value", result);
+        Assert.Contains("visible-test-entry", result);
+    }
+
     [Fact]
     public async Task SystemInfoReadsHeapOnlyAfterApproval()
     {

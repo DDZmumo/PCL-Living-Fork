@@ -196,14 +196,23 @@ internal static partial class Program
                     {
                         var before = Volatile.Read(ref currentDevice);
                         Check(!hardware || before is { IsDisposed: false }, "missing live device before minimize");
+                        var preMinimize = Part<Image>("Image").Source;
                         Press(Key.OemPlus);
                         window.WindowState = WindowState.Minimized;
                         await Until(() => PCLCS.LauncherActivity.For(window).Sleeping && (before == null || before.IsDisposed),
                             "minimize drains in-flight requests and releases GPU resources");
                         await Task.Delay(160);
                         Check(Volatile.Read(ref currentDevice) == before, "hidden preview restarted rendering");
-                        window.WindowState = WindowState.Normal;
-                        await Until(() => !PCLCS.LauncherActivity.For(window).Sleeping, "resume preview");
+                        ((MainWindow)window).ShowFromHost();
+                        // A Win32 restore can transiently report Normal before the last
+                        // native minimize event. Let the host settle and verify both states
+                        // before routing input, including the software-rendering path.
+                        await Task.Delay(310);
+                        // Resuming the activity can precede the asynchronously queued
+                        // replacement frame. The old bitmap is still visible until then.
+                        await Until(() => window.WindowState == WindowState.Normal &&
+                            !PCLCS.LauncherActivity.For(window).Sleeping && Find<Image>("Image")?.Source is Bitmap resumed &&
+                            !ReferenceEquals(resumed, preMinimize), "resume preview with a newly rendered frame");
                         await Frame(kind);
                         Check(!hardware || Volatile.Read(ref currentDevice) is { IsDisposed: false } after && after != before,
                             "restore recreates a device for the pending frame");
@@ -218,8 +227,13 @@ internal static partial class Program
                         await Until(() => PCLCS.LauncherActivity.For(window).Sleeping &&
                             (canceledDevice == null || canceledDevice.IsDisposed), "release manually canceled preview");
                         await Task.Delay(160);
-                        window.WindowState = WindowState.Normal;
-                        await Until(() => !PCLCS.LauncherActivity.For(window).Sleeping, "restore canceled preview");
+                        ((MainWindow)window).ShowFromHost();
+                        // A Win32 restore can transiently report Normal before the last
+                        // native minimize event. Let the host settle and verify both states
+                        // before routing input, including the software-rendering path.
+                        await Task.Delay(310);
+                        await Until(() => window.WindowState == WindowState.Normal &&
+                            !PCLCS.LauncherActivity.For(window).Sleeping, "restore canceled preview");
                         await Task.Delay(180);
                         Check(Find<Button>("Retry") != null && Find<Button>("Cancel") == null &&
                             Find<TextBlock>("Message")?.Text == "已取消预览。" && Part<Image>("Image").Source == settled &&

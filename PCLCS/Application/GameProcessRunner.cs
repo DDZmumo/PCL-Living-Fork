@@ -234,14 +234,24 @@ public static class GameProcessRunner {
         CancellationToken token, GameOutputSink? output, Func<int>? afterVerifiedExit) {
         var receipt = running.Receipt;
         MmcAdmissionLease Acquire() => MmcAdmissionGate.Acquire(receipt.CanonicalRoot, receipt.InstanceId, TimeSpan.FromSeconds(10));
-        bool reported = false, postExitDone = false;
+        bool reported = false, postExitDone = false, drainSettled = false;
         // As in the WPF host, cancellation can suppress a command, never release an
         // unverified session. Keep the registry and instance lease until settlement.
         while (true) {
             try {
                 if (!running.AreAllProcessesExited) running.TerminateTree();
                 await running.WaitForExitAsync().ConfigureAwait(false);
-                await running.PipeDrainTask.ConfigureAwait(false);
+                if (!drainSettled) {
+                    // ObserveAsync already propagates a failed reader to its caller.
+                    // Once the group has exited the terminal task cannot recover
+                    // on retry. Still verify the receipt and release the reservation.
+                    var drain = running.PipeDrainTask;
+                    try { await drain.ConfigureAwait(false); }
+                    catch (Exception error) when (drain.IsFaulted || drain.IsCanceled) {
+                        Logger.Warn("MMC 游戏输出管道已停止 · " + error.GetType().Name);
+                    }
+                    drainSettled = true;
+                }
                 if (!postExitDone && !token.IsCancellationRequested && afterVerifiedExit != null) {
                     using (var lease = Acquire()) running.RecordVerifiedExit(lease);
                     // The hook runs outside admission after Exited.record and is
