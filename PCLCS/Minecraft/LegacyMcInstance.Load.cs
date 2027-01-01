@@ -62,14 +62,24 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
         return true;
     }
 
-    public TSelf Load() {
+    public TSelf Load() => LoadCore(false);
+
+    // Called only on a freshly constructed, read-only catalog entry. A complete
+    // legacy observation is already present in its context stamp. Never reuse a
+    // stamp across scans or for a launch, repair, write or managed instance.
+    internal TSelf LoadForCatalog() => LoadCore(host.CatalogOnly &&
+        Config.ContextStamp.Kind == MmcConfigurationContextKind.Unmanaged);
+
+    private TSelf LoadCore(bool observedOrdinary) {
         try {
-            MmcInstanceInspection managed = MmcInstanceInspector.Read(PathVersion);
-            UsesMmcBackend = !managed.IsLegacy;
-            if (!managed.IsLegacy || !managed.Management.ObservationComplete) {
-                ApplyManagedView(managed);
-                return Self;
-            }
+            if (!observedOrdinary) {
+                MmcInstanceInspection managed = MmcInstanceInspector.Read(PathVersion);
+                UsesMmcBackend = !managed.IsLegacy;
+                if (!managed.IsLegacy || !managed.Management.ObservationComplete) {
+                    ApplyManagedView(managed);
+                    return Self;
+                }
+            } else UsesMmcBackend = false;
             if (CheckLegacy()) {
                 switch (Version.VanillaName) {
                     case "Unknown": StateCode = 0; break;

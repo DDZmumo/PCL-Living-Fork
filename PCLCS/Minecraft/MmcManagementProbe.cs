@@ -118,14 +118,12 @@ public static class MmcManagementProbe {
             using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             long length = stream.Length;
             if (length > MmcManagementReader.MaximumDocumentBytes) throw new InvalidDataException("管理文件超过读取预算。");
-            using MemoryStream buffer = new((int)length);
-            byte[] chunk = new byte[8192];
-            int read;
-            while ((read = stream.Read(chunk, 0, chunk.Length)) != 0) {
-                if (buffer.Length + read > MmcManagementReader.MaximumDocumentBytes) throw new InvalidDataException("管理文件读取期间超过预算。");
-                buffer.Write(chunk, 0, read);
-            }
-            string content = StrictUtf8.GetString(buffer.GetBuffer(), 0, checked((int)buffer.Length));
+            // One bounded snapshot per document. A concurrent truncate or append
+            // is incomplete ownership evidence, never an ordinary writable profile.
+            var buffer = GC.AllocateUninitializedArray<byte>(checked((int)length));
+            stream.ReadExactly(buffer);
+            if (stream.ReadByte() != -1 || stream.Length != length) throw new IOException("管理文件在读取期间发生变化。");
+            string content = StrictUtf8.GetString(buffer);
             if (content.Length > 0 && content[0] == '\uFEFF') content = content[1..];
             return new(true, content);
         } catch (Exception ex) when (IsObservationFailure(ex)) {

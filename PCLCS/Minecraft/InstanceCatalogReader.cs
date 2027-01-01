@@ -109,8 +109,21 @@ internal static class InstanceCatalogReader<TInstance, TState, TCard>
                 CheckPath(entry.Name);
                 return PathUtils.AddSlashSuffix(entry.FullName);
             });
-        foreach (var (_, instance, _, _) in Prepare(folders, host, cached: false, cancellation, observed)) {
-            instanceList.Add(instance.Load());
+        var entries = Prepare(folders, host, cached: false, cancellation, observed);
+        if (host.CatalogOnly) {
+            // The read-only host has no attached settings writer, dispatcher or
+            // active WPF loader. Resolve each small batch concurrently but append
+            // in enumeration order so classification and preferred selection agree.
+            var options = new ParallelOptions { CancellationToken = cancellation.Token,
+                MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 4) };
+            foreach (var batch in entries.Chunk(12)) {
+                cancellation.Check();
+                if (batch.Length == 1) batch[0].Instance.LoadForCatalog();
+                else Parallel.For(0, batch.Length, options, i => batch[i].Instance.LoadForCatalog());
+                foreach (var row in batch) instanceList.Add(row.Instance);
+            }
+        } else {
+            foreach (var (_, instance, _, _) in entries) instanceList.Add(instance.Load());
         }
         cancellation.Check();
         Dictionary<TCard, List<TInstance>> results = [];
