@@ -296,11 +296,15 @@ internal static partial class Program
                 var original = button.Content;
                 Click(button);
                 await Frame("Schematic");
-                Check(button.Opacity < 1 && Equals(button.Content, PCLCS.LauncherText.Get(off)) &&
+                // Rendering a voxel frame and animating the independent 160 ms
+                // lighting control can finish in either order on a fast GPU.
+                await Until(() => Math.Abs(button.Opacity - .58) < .001, $"finish fading {id} off");
+                Check(Equals(button.Content, PCLCS.LauncherText.Get(off)) &&
                     !lit.SequenceEqual(SchematicPixels()), $"turn off {id} and redraw the sand block's shadow");
                 Click(button);
                 await Frame("Schematic");
-                Check(button.Opacity == 1 && Equals(original, button.Content) && lit.SequenceEqual(SchematicPixels()),
+                await Until(() => button.Opacity == 1, $"finish restoring {id} opacity");
+                Check(Equals(original, button.Content) && lit.SequenceEqual(SchematicPixels()),
                     $"restore {id} and the original lighting");
             }
             async Task ToggleLayers()

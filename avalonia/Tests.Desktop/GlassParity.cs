@@ -208,8 +208,18 @@ internal static partial class Program
             if (main.GlassMode == DesktopGlassMode.Native)
             {
                 Check(desktop.Shown && Alpha(rail) < 255, "native rail remains independent of the wallpaper");
-                for (int turn = 0; turn < 3; ++turn)
+                for (int turn = 0; turn < 5; ++turn)
                 {
+                    // The first pair deliberately tests an immediate reversal.
+                    // Subsequent cycles start after the previous native restore
+                    // has settled. DWM can otherwise keep a Normal HWND cloaked
+                    // when the harness minimizes it repeatedly in the same frame.
+                    if (turn > 1)
+                    {
+                        await Task.Delay(350);
+                        Check(desktop.Shown && !desktop.OwnerMinimized && window.WindowState == WindowState.Normal,
+                            $"restored owner and desktop material stayed visible after turn {turn - 1}");
+                    }
                     main.ApplyGameVisibility(started: true, mode: 3);
                     await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
                     await Until(() => window.WindowState == WindowState.Minimized && desktop.OwnerMinimized && !desktop.Shown,
