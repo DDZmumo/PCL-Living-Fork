@@ -24,8 +24,15 @@ public sealed partial class WorkspaceHost
 
         private void ResetView()
         {
+            var prior = view;
             var size = Resolution(session!.IsSchematic);
             view = session.Initial(size.Width, size.Height);
+            if (session.IsSchematic && prior.Width > 0)
+            {
+                view = view with { Slice = prior.Slice, SmoothLighting = prior.SmoothLighting,
+                    DirectionalShadows = prior.DirectionalShadows };
+            }
+            cameraMode = WorldCameraMode.Auto;
             view = view with { Scale = session.ClampScale(view.Scale, view.ThreeD) };
         }
 
@@ -38,160 +45,45 @@ public sealed partial class WorkspaceHost
                 dx = (at.X / viewport.Bounds.Width - .5) * view.Width;
                 dy = (at.Y / viewport.Bounds.Height - .5) * view.Height;
             }
-            view = view.Zoom(session.ClampScale(view.Scale * factor, view.ThreeD), dx, dy);
-            Schedule(debounce: true);
-        }
-
-        private void ShowSurvey(WorldSurvey result, WorldView camera)
-        {
-            var list = Stack(Hint(result.Summary), Hint($"X {Math.Floor(camera.X)} · Z {Math.Floor(camera.Z)}"));
-            list.VerticalAlignment = VerticalAlignment.Top;
-            if (result.Places.Count == 0) list.Children.Add(Hint("附近没有可显示的结果。"));
-            foreach (var place in result.Places)
+            double scale = view.Scale * factor;
+            if (cameraMode == WorldCameraMode.Auto && !session.IsSlime && !session.IsSchematic)
             {
-                if (Math.Abs((long)place.X) > WorldView.Limit || Math.Abs((long)place.Z) > WorldView.Limit) continue;
-                var jump = host.Btn(place.Label, () =>
+                // The bounded CPU volume supports a smaller distance than WPF's GPU stage.
+                // Use hysteresis for entry and exit while keeping the pointer anchor.
+                if (!view.ThreeD && scale <= HybridMapCamera.Enter3D && factor < 1)
                 {
-                    view = view with { Dimension = place.Dimension, X = place.X, Z = place.Z,
-                        Slice = camera.Slice, Scale = view.ThreeD ? view.Scale : Math.Min(.5, view.Scale) };
-                    Schedule();
-                });
-                jump.HorizontalAlignment = HorizontalAlignment.Stretch;
-                jump.HorizontalContentAlignment = HorizontalAlignment.Left;
-                jump.Content = Stack(SingleLine(place.Label, 12, true), Hint($"{place.X}, {place.Z}"));
-                jump.Height = 56;
-                ToolTip.SetTip(jump, place.Label);
-                list.Children.Add(jump);
+                    view = view.Zoom(session.ClampScale(scale, false), dx, dy);
+                    ChangeCamera(WorldCameraMode.Auto, true);
+                    return;
+                }
+                if (view.ThreeD && scale > session.ClampScale(1, true) && factor > 1)
+                {
+                    ChangeCamera(WorldCameraMode.Auto, false);
+                    return;
+                }
             }
-            sidePanel.Child = Scroll(list);
-            ShowSidePanel(true);
+            view = view.Zoom(session.ClampScale(scale, view.ThreeD), dx, dy);
+            Schedule(debounce: true);
         }
 
         private void BuildCommands(WorldPreviewSession source, Func<CancellationToken, WorldPreviewSession> reopen)
         {
             commands.Children.Clear();
+            headerActions.Children.Clear();
+            locator.IsVisible = false;
+            materialsButton = panelClose = null;
             sidePanel.Child = null;
             ShowSidePanel(false, snap: true);
-            bool syncing = false;
-            double? planScale = null;
-            var mode = host.Btn("3D", () =>
-            {
-                if (!view.ThreeD) planScale = view.Scale;
-                bool threeD = !view.ThreeD;
-                var size = Resolution(threeD || source.IsSchematic);
-                double scale = source.IsSchematic ? view.Scale : threeD ? .115 : planScale ?? .4;
-                view = view with { ThreeD = threeD, Yaw = threeD ? 35 : 0, Scale = source.ClampScale(scale, threeD),
-                    Width = size.Width, Height = size.Height };
-                Schedule();
-            });
-            mode.IsVisible = !source.IsSlime;
-            mode.Width = 48;
-            commands.Children.Add(mode);
-            var dimensions = Combo(["主世界", "下界", "末地"]);
-            dimensions.IsVisible = !source.IsSchematic && !source.IsSlime;
-            dimensions.SelectionChanged += (_, _) =>
-            {
-                if (syncing || dimensions.SelectedIndex < 0) return;
-                var dimension = Dimensions[dimensions.SelectedIndex];
-                var target = source.Locations.FirstOrDefault(p => p.Dimension == dimension);
-                view = view with { Dimension = dimension, X = target.X, Z = target.Z, Slice = null };
-                Schedule();
-            };
-            commands.Children.Add(dimensions);
-            var minus = host.Btn("−", () => Zoom(1.4));
-            var plus = host.Btn("＋", () => Zoom(1 / 1.4));
-            AutomationProperties.SetName(minus, "缩小");
-            AutomationProperties.SetName(plus, "放大");
-            commands.Children.Add(Row(minus, plus, host.Btn("复位", () => { ResetView(); Schedule(); })));
-            var rotate = host.Btn("旋转", () => { view = view with { Yaw = (view.Yaw + 45) % 360 }; Schedule(); });
-            commands.Children.Add(rotate);
-            if (!source.IsSchematic && !source.IsSlime)
-                commands.Children.Add(host.Btn("附近", () =>
-                {
-                    if (sideOpen) ShowSidePanel(false);
-                    else Schedule(survey: true);
-                }));
-            if (source.IsSave) commands.Children.Add(host.Btn("刷新", () => Schedule(reopen)));
-            foreach (var target in source.Locations)
-            {
-                var button = host.Btn(target.Label, () =>
-                {
-                    view = view with { X = target.X, Z = target.Z, Dimension = target.Dimension, Slice = null };
-                    Schedule();
-                });
-                ToolTip.SetTip(button, $"X {target.X} · Z {target.Z}");
-                commands.Children.Add(button);
-            }
-            if (source.IsSave && source.Seed is long seed)
-            {
-                var showSeed = host.AsyncBtn("种子地图", () =>
-                    new WorldViewer(host, dialog, "种子地图", token).ShowAsync(null, seed, source.Version));
-                ToolTip.SetTip(showSeed, seed.ToString());
-                commands.Children.Add(showSeed);
-            }
+            syncControls = null;
             if (source.IsSchematic)
             {
-                var materials = new ViewportList<SchematicMaterial>(item =>
-                {
-                    var name = SingleLine(BiomeKey.Short(item.Name), 12);
-                    ToolTip.SetTip(name, item.Name);
-                    return Pair(name, Text(item.Count.ToString("N0"), 12, true));
-                }, 8) { ItemsSource = source.Palette };
-                sidePanel.Child = Scroll(materials);
-                commands.Children.Add(host.Btn($"材料 ({source.Palette.Count})", () => ShowSidePanel(!sideOpen)));
+                BuildSchematicPanel(source);
+                return;
             }
-            TextBox x = Edit("X"), z = Edit("Z"), y = Edit("表层");
-            x.Width = z.Width = 88;
-            y.Width = 73;
-            x.MaxLength = z.MaxLength = 9;
-            y.MaxLength = 6;
-            AutomationProperties.SetName(x, "中心 X 坐标");
-            AutomationProperties.SetName(z, "中心 Z 坐标");
-            AutomationProperties.SetName(y, "可见层的最高 Y 坐标，留空显示表层");
-            void Locate()
-            {
-                if (!int.TryParse(x.Text, out int bx) || !int.TryParse(z.Text, out int bz) ||
-                    Math.Abs((long)bx) > WorldView.Limit || Math.Abs((long)bz) > WorldView.Limit)
-                {
-                    ShowMessage("请输入有效的 X 和 Z 整数坐标。");
-                    return;
-                }
-                var limits = source.Height(view.Dimension);
-                int? slice = null;
-                if (!source.IsSlime && !string.IsNullOrWhiteSpace(y.Text))
-                {
-                    if (!int.TryParse(y.Text, out int value) || value < limits.Min || value > limits.Max)
-                    {
-                        ShowMessage($"高度范围为 {limits.Min} 至 {limits.Max}，留空返回表层。");
-                        return;
-                    }
-                    slice = value;
-                }
-                view = source.IsSchematic ? view with { Slice = slice } : view with { X = bx, Z = bz, Slice = slice };
-                Schedule();
-            }
-            foreach (var input in new[] { x, z, y })
-                host.Enter(input, () => { Locate(); return Task.CompletedTask; });
-            var coordinates = Row(Text("X", 12), x, Text("Z", 12), z);
-            coordinates.IsVisible = !source.IsSchematic;
-            var layer = Row(Text("Y", 12), y);
-            layer.IsVisible = !source.IsSlime;
-            commands.Children.Add(Row(coordinates, layer, host.Btn(source.IsSchematic ? "切片" : "定位", Locate)));
-            commands.Children.Add(host.AsyncBtn("复制坐标", () => host.Copy($"{Math.Floor(view.X)} {view.Slice?.ToString() ?? "~"} {Math.Floor(view.Z)}")));
-            syncControls = () =>
-            {
-                syncing = true;
-                mode.Content = view.ThreeD ? "2D" : "3D";
-                ToolTip.SetTip(mode, view.ThreeD ? "切换到俯视图" : "切换到三维视图");
-                rotate.IsVisible = view.ThreeD;
-                dimensions.SelectedIndex = Array.IndexOf(Dimensions, view.Dimension);
-                x.Text = Math.Floor(view.X).ToString();
-                z.Text = Math.Floor(view.Z).ToString();
-                y.Text = view.Slice?.ToString() ?? "";
-                position.Text = $"X {x.Text} · Z {z.Text}  /  {view.Scale * view.Width:N0} 格宽";
-                detail.Text = view.ThreeD ? "左键平移 · 右键旋转 · 滚轮缩放" : "拖动平移 · 滚轮缩放";
-                syncing = false;
-            };
+            foreach (var child in stage.Children.Where(c => c != viewport && c != commandPlate && c != footer && c != locator).ToArray())
+                stage.Children.Remove(child);
+            lastSurvey = null;
+            BuildMapHud(source, reopen);
         }
 
         private void BindViewport()
@@ -215,10 +107,13 @@ public sealed partial class WorkspaceHost
             };
             viewport.PointerPressed += (_, e) =>
             {
-                if (loading || session == null) return;
+                if (loading || session == null || token.IsCancellationRequested) return;
                 var buttons = e.GetCurrentPoint(viewport).Properties;
-                rotate = view.ThreeD && buttons.IsRightButtonPressed;
-                if (!rotate && !buttons.IsLeftButtonPressed) return;
+                var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+                var orbit = session.IsSchematic || view.FreeFlight;
+                rotate = view.ThreeD && (orbit ? buttons.IsLeftButtonPressed :
+                    buttons.IsRightButtonPressed || shift && buttons.IsLeftButtonPressed);
+                if (!rotate && !(orbit ? buttons.IsRightButtonPressed : buttons.IsLeftButtonPressed)) return;
                 pressed = e.GetPosition(viewport);
                 viewport.Focus();
                 e.Pointer.Capture(viewport);
@@ -226,15 +121,22 @@ public sealed partial class WorkspaceHost
             };
             viewport.PointerMoved += (_, e) =>
             {
-                if (pressed is not { } origin || loading) return;
+                if (loading) return;
+                if (pressed is not { } origin)
+                {
+                    if (session is { IsSchematic: false } map) ProbeAt(e.GetPosition(viewport), map);
+                    return;
+                }
                 var delta = e.GetPosition(viewport) - origin;
                 if (rotate)
                 {
-                    view = view with { Yaw = (view.Yaw + delta.X * .45) % 360 };
+                    view = view.Look(view.Yaw + delta.X * .45, delta.Y * .35);
                     pressed = e.GetPosition(viewport);
-                    Schedule(debounce: true);
+                    // Sample the latest angle when the previous frame finishes. Cancelling
+                    // on every pointer move starves the renderer during a continuous drag.
+                    if (request == null) Schedule();
                 }
-                else { drag.X = delta.X; drag.Y = delta.Y; }
+                else { drag.X = delta.X; drag.Y = delta.Y; invalidatePlates?.Invoke(); }
                 e.Handled = true;
             };
             viewport.PointerReleased += (_, e) =>
@@ -250,15 +152,45 @@ public sealed partial class WorkspaceHost
             };
             viewport.PointerCaptureLost += (_, _) =>
             {
-                if (pressed.HasValue) drag.X = drag.Y = 0;
+                if (pressed.HasValue)
+                {
+                    drag.X = drag.Y = 0;
+                    invalidatePlates?.Invoke();
+                    if (rotate) Schedule();
+                }
                 pressed = null;
             };
             viewport.KeyDown += (_, e) =>
             {
-                if (loading || session == null) return;
+                if (loading || session == null || token.IsCancellationRequested || e.KeyModifiers.HasFlag(KeyModifiers.Alt)) return;
+                if (view.FreeFlight || session.IsSchematic)
+                {
+                    double move = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 12 : 3;
+                    double side = e.Key switch { Key.D => move, Key.A => -move, _ => 0 };
+                    double forward = e.Key switch { Key.W => move, Key.S => -move, _ => 0 };
+                    double up = e.Key switch { Key.E => move, Key.Q => -move, _ => 0 };
+                    if (side != 0 || forward != 0 || up != 0)
+                    {
+                        view = view.FreeFlight ? view.Fly(side, forward, up) :
+                            view.Pan(side * 5, -forward * 5) with { ElevationOffset = Math.Clamp(view.ElevationOffset + up, -348, 348) };
+                        Schedule(debounce: true);
+                        e.Handled = true;
+                        return;
+                    }
+                }
                 switch (e.Key)
                 {
+                    case Key.R:
                     case Key.Home: ResetView(); break;
+                    case Key.Add or Key.OemPlus: Zoom(1 / 1.4); e.Handled = true; return;
+                    case Key.Subtract or Key.OemMinus: Zoom(1.4); e.Handled = true; return;
+                    case Key.N when view.ThreeD: view = view with { Yaw = 0 }; break;
+                    case Key.PageUp or Key.PageDown when !session.IsSlime:
+                        var range = session.Height(view.Dimension);
+                        if (range.Min == range.Max) return;
+                        var next = (view.Slice ?? range.Surface) + (e.Key == Key.PageUp ? 10 : -10);
+                        view = view with { Slice = Math.Clamp(next, range.Min, range.Max) };
+                        break;
                     case Key.Up: view = view.Pan(0, -50); break;
                     case Key.Down: view = view.Pan(0, 50); break;
                     case Key.Left: view = view.Pan(-50, 0); break;

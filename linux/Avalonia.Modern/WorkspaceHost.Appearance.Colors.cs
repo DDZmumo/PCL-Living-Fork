@@ -26,7 +26,7 @@ public sealed partial class WorkspaceHost
         var status = Hint("");
         var undo = new Button { Content = LauncherText.Get("撤销"), Classes = { "slim" } };
         var indicator = new Border { CornerRadius = new CornerRadius(7), Height = 30, Width = 30 };
-        var preview = Row(indicator, status);
+        var preview = Leading(indicator, status, 6);
         var editor = Edit("#RRGGBB");
         editor.Width = 112;
         editor.MaxLength = 7;

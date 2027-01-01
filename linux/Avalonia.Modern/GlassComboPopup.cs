@@ -16,6 +16,7 @@ public sealed class GlassComboPopup : Decorator
 {
     private readonly List<ScrollViewer> hosts = [];
     private ComboBox? owner;
+    private TopLevel? ownerRoot;
     private Entrance? entrance;
 
     public GlassComboPopup() =>
@@ -27,10 +28,21 @@ public sealed class GlassComboPopup : Decorator
         owner = TemplatedParent as ComboBox ?? (Parent as Popup)?.PlacementTarget as ComboBox;
         if (owner != null)
         {
+            owner.PropertyChanged += OwnerChanged;
             foreach (var host in owner.GetVisualAncestors().OfType<ScrollViewer>())
             {
                 hosts.Add(host);
                 host.ScrollChanged += HostScrolled;
+            }
+            ownerRoot = TopLevel.GetTopLevel(owner);
+            if (ownerRoot != null)
+            {
+                // Constrain the shadow host too. Otherwise a long Java path can
+                // measure the native popup to the width of the entire monitor.
+                MaxWidth = ownerRoot.ClientSize.Width;
+                ownerRoot.SizeChanged += OwnerResized;
+                if (hosts.Count != 0)
+                    ownerRoot.AddHandler(PointerWheelChangedEvent, CapturedWheel, RoutingStrategies.Tunnel);
             }
         }
         if (Child is not Border surface || TopLevel.GetTopLevel(this) is not { } root) return;
@@ -45,8 +57,36 @@ public sealed class GlassComboPopup : Decorator
     }
 
     private bool ReducedMotion => owner != null &&
-        (TopLevel.GetTopLevel(owner)?.Classes.Contains("reducedMotion") == true ||
+        (ownerRoot?.Classes.Contains("reducedMotion") == true ||
          owner.DataContext is Workbench { Data.Motion: false } or Workbench { Data.VisualMode: 2 });
+
+    private void OwnerResized(object? sender, SizeChangedEventArgs e) => MaxWidth = e.NewSize.Width;
+
+    private void OwnerChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == IsEffectivelyEnabledProperty && owner is { IsDropDownOpen: true, IsEffectivelyEnabled: false })
+            owner.SetCurrentValue(ComboBox.IsDropDownOpenProperty, false);
+    }
+
+    private void CapturedWheel(object? sender, PointerWheelEventArgs e)
+    {
+        // The light-dismiss overlay receives wheel events outside the popup.
+        // Route them through the original page's ScrollContentPresenter so its
+        // native scrolling and chaining still apply. Never reroute option events.
+        if (e.Handled || e.Delta.Y == 0 || ownerRoot == null || owner is not { IsDropDownOpen: true } ||
+            e.Source is not Visual origin || TopLevel.GetTopLevel(origin) != ownerRoot ||
+            origin == this || this.IsVisualAncestorOf(origin)) return;
+        foreach (var host in hosts)
+        {
+            if (host.Presenter is not { } presenter || !new Rect(host.Bounds.Size).Contains(e.GetPosition(host))) continue;
+            if (origin == presenter) return;
+            var forwarded = new PointerWheelEventArgs(presenter, e.Pointer, ownerRoot, e.GetPosition(ownerRoot),
+                e.Timestamp, e.Properties, e.KeyModifiers, e.Delta);
+            presenter.RaiseEvent(forwarded);
+            e.Handled = forwarded.Handled;
+            return;
+        }
+    }
 
     private void OptionsWheel(object? sender, PointerWheelEventArgs e)
     {
@@ -65,6 +105,13 @@ public sealed class GlassComboPopup : Decorator
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        if (ownerRoot != null)
+        {
+            ownerRoot.SizeChanged -= OwnerResized;
+            ownerRoot.RemoveHandler(PointerWheelChangedEvent, CapturedWheel);
+            ownerRoot = null;
+        }
+        if (owner != null) owner.PropertyChanged -= OwnerChanged;
         foreach (var host in hosts) host.ScrollChanged -= HostScrolled;
         hosts.Clear();
         entrance?.Finish();

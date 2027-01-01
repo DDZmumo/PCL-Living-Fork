@@ -56,15 +56,7 @@ public sealed partial class WorkspaceHost
                 view = Divider();
                 break;
             case "MyHint":
-                var tone = item.Get("Theme", item.Flag("IsWarn") ? "Yellow" : "Blue") switch
-                {
-                    "Red" => LogRed, "Yellow" => LogAmber, _ => LogBlue
-                };
-                var hint = Surface(Text(text, 13));
-                hint.Background = Tint(tone, 25);
-                hint.BorderBrush = Tint(tone, 130);
-                hint.Padding = new Thickness(12, 9);
-                view = hint;
+                view = MarkupHint(text, item.Get("Theme"), item.Flag("IsWarn"));
                 break;
             case "MyImage":
                 view = (Control?)LocalHelpImage(item.Get("Source"), 32) ?? Hint("图片不可用");
@@ -153,11 +145,7 @@ public sealed partial class WorkspaceHost
                 }
                 else button.Content = Row(icon, Text(text));
             }
-            if (item.Kind == "MyTextButton")
-            {
-                button.Background = Brushes.Transparent;
-                button.BorderThickness = default;
-            }
+            if (item.Kind == "MyTextButton") StyleMarkupLink(button);
             if (item.Get("ColorType") == "Red") button.Bind(Button.ForegroundProperty, new DynamicResourceExtension("DangerInk"));
         }
         if (item.Properties.ContainsKey("Padding")) button.Padding = HomeInset(item.Get("Padding"));

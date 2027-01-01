@@ -152,7 +152,7 @@ public sealed partial class WorkspaceHost
     {
         var stack = Lines(10);
         stack.VerticalAlignment = VerticalAlignment.Top;
-        stack.Margin = new Thickness(2, 3, 12, 12);
+        stack.Margin = preview ? new Thickness(2, 3, 12, 12) : new Thickness(25, 25, 25, 10);
         if (page.Notices.Count > 0) stack.Children.Add(Card(Hint(string.Join(" ", page.Notices))));
         foreach (var item in page.Items) stack.Children.Add(HomeElement(item, preview));
         var view = Scroll(stack);

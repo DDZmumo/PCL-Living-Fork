@@ -80,6 +80,33 @@ internal static partial class Program
         Verify();
         Check(ReferenceEquals(vm.Selected, game), "filter preserved selection");
         Console.WriteLine($"PASS rapid filter, scroll, row identity and selection, {list.CreatedContainers} containers, {list.BoundRows} bindings");
+        search.Clear();
+        await Until(() => list.ItemCount == 1000, "clear filter for pagination");
+        pageSize.SelectedIndex = 1;
+        await Until(() => list.ItemCount == 30, "restore default page size");
+        var pager = (Panel)pageSize.Parent!;
+        Button Nav(string label) => pager.Children.OfType<Button>().Single(button =>
+            Avalonia.Automation.AutomationProperties.GetName(button) == PCLCS.LauncherText.Get(label));
+        var firstPage = Nav("第一页");
+        var nextPage = Nav("下一页");
+        var original = (string)list.Items[0]!;
+        Check(!firstPage.IsEnabled && nextPage.IsEnabled, "first page commands");
+        async Task Page(Button action)
+        {
+            Check(action.IsEnabled, "pager action enabled");
+            action.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        }
+        await Page(nextPage);
+        await Page(nextPage);
+        Check(firstPage.IsEnabled && original != (string)list.Items[0]!, "moved to page three");
+        scroller.ScrollToEnd();
+        window.UpdateLayout();
+        Snapshot(window, "windows-mods-pager");
+        await Page(firstPage);
+        Check((string)list.Items[0]! == original && !firstPage.IsEnabled && scroller.Offset.Y < 1,
+            $"first-page reset: first={list.Items[0]}, expected={original}, enabled={firstPage.IsEnabled}, y={scroller.Offset.Y}");
+        Console.WriteLine("PASS resource pagination, first-page command and scroll reset");
         var metadata = File.ReadAllText(Path.Combine(game.Folder, game.Id + ".json"));
         await Task.Run(() =>
         {

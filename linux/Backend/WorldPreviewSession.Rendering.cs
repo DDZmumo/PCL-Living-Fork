@@ -7,15 +7,28 @@ namespace PCLLF.Desktop.Backend;
 
 public sealed partial class WorldPreviewSession
 {
-    private readonly ByteLru<TileKey, WorldTilePixels> tiles = new(16L << 20);
+    private readonly ByteLru<(TileKey Key, double Opacity, bool Slime), WorldTilePixels> tiles = new(16L << 20);
     private readonly VoxelChunkWindow columns = new(24L << 20);
+    private sealed record TraceSnapshot(WorldView View, IVoxelVolume Volume, FrameView Camera,
+        int OriginX, int OriginZ, double Ground);
+    private TraceSnapshot? lastTrace;
+    private bool predictedColumns;
 
     public async Task<WorldFrame> RenderAsync(WorldView view, CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
+        await rendering.WaitAsync(token).ConfigureAwait(false);
+        try { return await RenderFrameAsync(view, token).ConfigureAwait(false); }
+        finally { rendering.Release(); }
+    }
+
+    private int Validate(WorldView view)
+    {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (view.Width is < 1 or > 960 || view.Height is < 1 or > 600 || !Enum.IsDefined(view.Dimension) ||
             !double.IsFinite(view.Scale) || !double.IsFinite(view.Yaw) ||
+            !(view.PitchDegrees is >= 5 and <= 89) || !(view.OverlayOpacity is >= 0 and <= 1) ||
+            !(Math.Abs(view.ElevationOffset) <= 348) || view.FreeFlight && (!view.ThreeD || IsSchematic) ||
+            view.SeedOverlay && !CanOverlaySeed ||
             !(Math.Abs(view.X) <= WorldView.Limit && Math.Abs(view.Z) <= WorldView.Limit) ||
             view.Scale != ClampScale(view.Scale, view.ThreeD) || (IsSlime && view.ThreeD) ||
             ((IsSchematic || IsSlime) && view.Dimension != WorldDimension.Overworld))
@@ -23,17 +36,80 @@ public sealed partial class WorldPreviewSession
         var range = Height(view.Dimension);
         int top = view.Slice ?? range.Surface;
         if (top < range.Min || top > range.Max) throw new ArgumentOutOfRangeException(nameof(view.Slice));
+        return top;
+    }
+
+    private async Task<WorldFrame> RenderFrameAsync(WorldView view, CancellationToken token)
+    {
+        int top = Validate(view);
         if (slimeSeed.HasValue) return SlimeMap(slimeSeed.Value, view, token);
-        if (model != null) return Trace(model, view, 0, 0, (top + 1) * .5, top, "", token);
+        if (model != null) return Trace(model, view, 0, 0,
+            (top + 1) * .5 + (view.ThreeD ? view.ElevationOffset : 0), top, "", token);
+        if (predictedColumns != view.SeedOverlay)
+        {
+            columns.Clear();
+            lastTrace = null;
+            predictedColumns = view.SeedOverlay;
+        }
         if (view.ThreeD) return await TerrainAsync(view, top, token).ConfigureAwait(false);
+        lastTrace = null;
         try { return await MapAsync(view, top, token).ConfigureAwait(false); }
         finally { TrimScratch(16); }
+    }
+
+    // A pointer event never waits for a render or races source disposal. Call off the UI thread:
+    // a 2D save probe may need to read a chunk. 3D hits use exactly the displayed camera and volume.
+    public WorldSample? Probe(WorldView view, double u, double v, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!(u is >= 0 and <= 1 && v is >= 0 and <= 1) || !rendering.Wait(0, token)) return null;
+        try
+        {
+            int top = Validate(view);
+            if (view.ThreeD || IsSchematic)
+            {
+                if (lastTrace is not { } trace || trace.View != view ||
+                    VoxelRayRenderer.Pick(trace.Volume, trace.Camera, (float)u, (float)v) is not { } hit) return null;
+                int bx = trace.OriginX + hit.X, bz = trace.OriginZ + hit.Z;
+                bool predicted = trace.Volume is ChunkedVoxelVolume world &&
+                    world.Column(hit.X, hit.Z)?.Fidelity == ChunkFidelity.ApproximateHeightmap;
+                return new(bx, bz, hit.Y, hit.Material.State.Name, trace.Volume.BiomeAt(hit.X, hit.Y, hit.Z),
+                    SlimeAt(view.Dimension, bx, bz), predicted);
+            }
+            int x = (int)Math.Floor(view.X + (u - .5) * view.Width * view.Scale);
+            int z = (int)Math.Floor(view.Z + (v - .5) * view.Height * view.Scale);
+            return Math.Abs(x) > WorldView.Limit || Math.Abs(z) > WorldView.Limit ? null :
+                SampleMap(view, x, z, top, token);
+        }
+        finally { rendering.Release(); }
+    }
+
+    private bool? SlimeAt(WorldDimension dimension, int x, int z) =>
+        dimension == WorldDimension.Overworld && Seed is long seed ? IsSlimeChunk(seed, x >> 4, z >> 4) : null;
+
+    private WorldSample SampleMap(WorldView view, int x, int z, int top, CancellationToken token)
+    {
+        bool predicted = source is SeedWorldSource;
+        WorldPointProbe? point;
+        if (source is SaveWorldSource save)
+        {
+            var local = save.Query(new(view.Dimension, x, top, z), token);
+            predicted = view.SeedOverlay && local.Status == ChunkStatus.Missing;
+            point = predicted ? composite!.Seed.ProbePoint(view.Dimension, x, z, top) : local.Probe;
+        }
+        else point = source?.ProbePoint(view.Dimension, x, z, top);
+        token.ThrowIfCancellationRequested();
+        return new(x, z, point?.Height, point?.Block ?? "", point?.Biome ?? "", SlimeAt(view.Dimension, x, z), predicted);
     }
 
     private async Task<WorldFrame> MapAsync(WorldView view, int top, CancellationToken token)
     {
         int zoom = Math.Clamp((int)Math.Floor(Math.Log2(view.Scale)), 0, 6);
-        int size = source!.TilePixelSize, side = size << zoom;
+        IWorldTileSource map = view.SeedOverlay ? composite! : source!;
+        if (view.SeedOverlay) composite!.Opacity = view.OverlayOpacity;
+        bool slime = view.SlimeOverlay && view.Dimension == WorldDimension.Overworld && zoom <= 4 && Seed.HasValue;
+        int highlight = BiomeKey.Of(view.HighlightBiome);
+        int size = map.TilePixelSize, side = size << zoom;
         int[] pixels = new int[view.Width * view.Height];
         int[] xs = Coordinates(view.X, view.Width, view.Scale), zs = Coordinates(view.Z, view.Height, view.Scale);
         int left = Tile(xs[0]), right = Tile(xs[^1]), north = Tile(zs[0]), south = Tile(zs[^1]);
@@ -47,12 +123,15 @@ public sealed partial class WorldPreviewSession
         await Parallel.ForEachAsync(requests, new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = 3 },
             async (key, ct) =>
             {
-                if (!tiles.TryGet(key, out var data))
+                var cacheKey = (key, view.SeedOverlay ? view.OverlayOpacity : -1, slime);
+                if (!tiles.TryGet(cacheKey, out var data))
                 {
-                    var rendered = await source.RenderTileAsync(key, new(Shade: true), ct).ConfigureAwait(false);
+                    var rendered = await map.RenderTileAsync(key, new(Shade: true, Slime: slime), ct).ConfigureAwait(false);
                     if (rendered == null) return;
                     data = rendered;
-                    if (data.SkippedChunks == 0) tiles.Put(key, data, data.Bytes);
+                    // Raw saves have no native seed generator on non-Windows platforms.
+                    if (slime && map is SaveWorldSource) TintSavedSlime(key, Seed!.Value, data);
+                    if (data.SkippedChunks == 0) tiles.Put(cacheKey, data, data.Bytes);
                 }
                 grid[key.TileZ - north, key.TileX - left] = data;
                 Interlocked.Add(ref loaded, data.LoadedChunks);
@@ -67,22 +146,46 @@ public sealed partial class WorldPreviewSession
             {
                 var tile = grid[tz, Tile(xs[x]) - left];
                 if (tile == null) continue;
-                var color = tile.Bgra[row + ((xs[x] >> zoom) & (size - 1))];
+                int i = row + ((xs[x] >> zoom) & (size - 1));
+                int color = tile.Bgra[i];
+                if (color != 0 && tile.Biomes is { } biomes)
+                {
+                    int id = biomes[i], alpha = color & unchecked((int)0xff000000);
+                    if (highlight != 0 && id != highlight) color = alpha | ((color & 0xfcfcfc) >> 2);
+                    else if (view.BiomeBorders && (i % size != 0 && biomes[i - 1] != id || i >= size && biomes[i - size] != id))
+                        color = alpha | ((color & 0xfefefe) >> 1);
+                }
                 pixels[y * view.Width + x] = color;
                 visible |= color != 0;
             }
         }
         var bx = (int)Math.Floor(view.X);
         var bz = (int)Math.Floor(view.Z);
-        var point = source is SaveWorldSource saved ? saved.Query(new(view.Dimension, bx, top, bz), token).Probe :
-            source.ProbePoint(view.Dimension, bx, bz, top);
-        string detail = point is { } p ? string.Join(" · ", new[]
+        var p = SampleMap(view, bx, bz, top, token);
+        string detail = string.Join(" · ", new[]
         {
-            BiomeKey.Short(p.Block), BiomeKey.Short(p.Biome), p.Height.HasValue ? $"Y {p.Height}" : ""
-        }.Where(s => s.Length > 0)) : "";
+            IsSave && p.Predicted ? "种子预测" : "", BiomeKey.Short(p.Block), BiomeKey.Short(p.Biome),
+            p.Y.HasValue ? $"Y {p.Y}" : ""
+        }.Where(s => s.Length > 0));
         if (IsSave) detail = $"{loaded:N0} 个区块" + (skipped > 0 ? $" · 跳过 {skipped:N0} 个损坏区块" : "") +
             (detail.Length == 0 ? "" : " · " + detail);
         return new(pixels, view.Width, view.Height, detail, !visible);
+    }
+
+    private static void TintSavedSlime(TileKey key, long seed, WorldTilePixels data)
+    {
+        int n = data.Size, step = 16 >> key.ZoomLevel;
+        for (int z = 0; z < n; z += step)
+        for (int x = 0; x < n; x += step)
+        {
+            if (!IsSlimeChunk(seed, (key.TileX * n + x) / step, (key.TileZ * n + z) / step)) continue;
+            for (int dz = 0; dz < step; dz++)
+            for (int dx = 0; dx < step; dx++)
+            {
+                ref int color = ref data.Bgra[(z + dz) * n + x + dx];
+                if (color != 0) color = unchecked((int)0xff1d7d27) + ((color & 0xfefefe) >> 1);
+            }
+        }
     }
 
     private static int[] Coordinates(double center, int count, double scale)
@@ -150,7 +253,8 @@ public sealed partial class WorldPreviewSession
     {
         int x = (int)Math.Floor(view.X), z = (int)Math.Floor(view.Z);
         var center = new ChunkKey(view.Dimension, x >> 4, z >> 4);
-        int radius = Math.Clamp((int)Math.Ceiling(Math.Max(view.Width, view.Height * 1.5) * view.Scale / 32) + 1, 2, 6);
+        double depth = view.Height / Math.Sin(view.Pitch);
+        int radius = Math.Clamp((int)Math.Ceiling(Math.Sqrt(view.Width * view.Width + depth * depth) * view.Scale / 32) + 1, 2, 6);
         // Bound a single orbit to 13 × 13 nearby chunks, even at the widest zoom.
         var materials = new MapMaterials();
         int? ground = null;
@@ -165,7 +269,9 @@ public sealed partial class WorldPreviewSession
                 {
                     var result = save.ReadChunk(key, token);
                     if (result.Status == ChunkStatus.TransientCorrupt) skipped++;
-                    data = result.Data;
+                    data = view.SeedOverlay && result.Status == ChunkStatus.Missing
+                        ? await composite!.Seed.LoadChunkAsync(key, token).ConfigureAwait(false)
+                        : result.Data;
                 }
                 else data = await ((IVoxelChunkSource)source!).LoadChunkAsync(key, token).ConfigureAwait(false);
                 if (data == null) continue;
@@ -180,23 +286,39 @@ public sealed partial class WorldPreviewSession
             }
         }
         var volume = columns.Snapshot(center, radius, Height(view.Dimension));
-        string detail = $"{volume.Loaded} 个区块" + (skipped > 0 ? $" · 已跳过 {skipped} 个损坏区块" : "");
-        return Trace(volume, view, volume.OriginX, volume.OriginZ, ground ?? Math.Min(top, 64), top, detail, token);
+        string detail = $"{volume.Loaded} 个区块" + (skipped > 0 ? $" · 已跳过 {skipped} 个损坏区块" : "") +
+            (view.SeedOverlay && volume.Exact < volume.Loaded ? $" · 其中 {volume.Loaded - volume.Exact} 个为预测" : "");
+        double target = ground ?? Math.Min(top, 64);
+        // Look rotates around the eye. Don't change the eye height as the ray moves across hills.
+        if (view.FreeFlight && lastTrace is { View.FreeFlight: true } previous &&
+            previous.View.Dimension == view.Dimension && previous.View.Slice == view.Slice &&
+            Math.Abs(previous.View.X - view.X) < 128 && Math.Abs(previous.View.Z - view.Z) < 128)
+            target = previous.Ground;
+        return Trace(volume, view, volume.OriginX, volume.OriginZ, target, top, detail, token);
     }
 
-    private static WorldFrame Trace(IVoxelVolume volume, WorldView view, int originX, int originZ, double ground,
-        int top, string detail, CancellationToken token)
+    private static FrameView Orbit(IVoxelVolume volume, WorldView view, int originX, int originZ, double ground, int top)
     {
-        var (sin, cos) = MathF.SinCos((float)(view.ThreeD ? view.Yaw * Math.PI / 180 : 0));
+        var (sin, cos) = MathF.SinCos((float)(view.ThreeD ? Math.IEEERemainder(view.Yaw, 360) * Math.PI / 180 : 0));
         var (sp, cp) = MathF.SinCos((float)view.Pitch);
         var forward = view.ThreeD ? new Vector3(sin * cp, -sp, -cos * cp) : -Vector3.UnitY;
         var right = new Vector3(cos, 0, sin);
         var up = Vector3.Cross(right, forward);
         var center = new Vector3((float)(view.X - originX), (float)ground, (float)(view.Z - originZ));
         var eye = center - forward * (float)Math.Max(512, (volume.Bounds.MaxY - ground + 8) / sp);
-        var frame = new FrameView(eye, forward, right * (float)(view.Width * view.Scale / 2),
+        return new FrameView(eye, forward, right * (float)(view.Width * view.Scale / 2),
             up * (float)(view.Height * view.Scale / 2), view.Width, view.Height, top, .01f, true);
-        var pixels = VoxelRayRenderer.Shared.Render(volume, frame, 1, new(true, false), null, token);
+    }
+
+    private WorldFrame Trace(IVoxelVolume volume, WorldView view, int originX, int originZ, double ground,
+        int top, string detail, CancellationToken token)
+    {
+        var frame = view.FreeFlight
+            ? view.FlightCamera().Frame(originX, originZ, ground, top, view.Width, view.Height, 1)
+            : Orbit(volume, view, originX, originZ, ground, top);
+        var quality = new VoxelQuality(view.SmoothLighting, view.DirectionalShadows);
+        var pixels = VoxelRayRenderer.Shared.Render(volume, frame, 1, quality, null, token);
+        lastTrace = new(view, volume, frame, originX, originZ, ground);
         var hit = VoxelRayRenderer.Pick(volume, frame, .5f, .5f);
         if (hit.HasValue) detail = (detail.Length > 0 ? detail + " · " : "") +
             $"{BiomeKey.Short(hit.Value.Material.State.Name)} · Y {hit.Value.Y}";

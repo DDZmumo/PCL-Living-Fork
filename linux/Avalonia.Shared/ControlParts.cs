@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 
@@ -24,12 +25,21 @@ public static class ControlParts
     {
         var button = new Button { Content = label, Classes = { "slim" }, VerticalAlignment = VerticalAlignment.Center };
         if (primary) button.Classes.Add("primary");
+        bool running = false;
         button.Click += async (_, _) =>
         {
-            if (!button.IsEffectivelyEnabled) return;
-            button.IsEnabled = false;
-            try { await run(); }
-            finally { button.IsEnabled = true; }
+            if (running || !button.IsEffectivelyEnabled) return;
+            running = true;
+            try
+            {
+                var task = run();
+                // A page can disable the command while it runs (for example,
+                // reaching page one). Remove only our temporary busy override.
+                using var busy = task.IsCompleted ? null :
+                    button.SetValue(Button.IsEnabledProperty, false, BindingPriority.Animation);
+                await task;
+            }
+            finally { running = false; }
         };
         return button;
     }

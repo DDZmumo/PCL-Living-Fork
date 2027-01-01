@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PCLLF.Modern;
@@ -55,6 +56,29 @@ internal static partial class Program
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             Check(slider.IsEffectivelyEnabled && data.Memory == 4096, "custom memory applied");
             Snapshot(window, "controls-instance-custom");
+            slider.BringIntoView();
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            using (var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true))
+            {
+                var center = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), window)!.Value;
+                thumb.RaiseEvent(new PointerPressedEventArgs(thumb, pointer, window, center, 1,
+                    new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
+                    KeyModifiers.None, 1));
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                ToolTip? DragHint() => window.GetVisualDescendants().OfType<ToolTip>()
+                    .SingleOrDefault(t => t.Classes.Contains("sliderDragHint"));
+                var hint = DragHint() ?? throw new InvalidOperationException("missing slider drag hint");
+                var pos = hint.TranslatePoint(default, window)!.Value;
+                var raise = center.Y - thumb.Bounds.Height / 2 - pos.Y - hint.Bounds.Height;
+                Check(Math.Abs(pos.X + hint.Bounds.Width / 2 - center.X) < 1.6 &&
+                    Math.Abs(raise - 5) < 1.6 && hint.Content?.ToString()?.Contains("4") == true,
+                    $"slider hint center and gap at {pos}, cursor {center}, gap {raise}");
+                Snapshot(window, "windows-slider-hint");
+                thumb.RaiseEvent(new PointerReleasedEventArgs(thumb, pointer, window, center, 2,
+                    new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased),
+                    KeyModifiers.None, MouseButton.Left));
+                Check(DragHint() == null, "release the slider hint");
+            }
             if (vm.Dark) vm.ThemeCommand.Execute(null);
             await Task.Delay(320);
             Snapshot(window, "controls-instance-light");

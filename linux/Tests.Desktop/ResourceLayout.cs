@@ -160,16 +160,34 @@ internal static partial class Program
                 Check(checks.All(c => c.IsChecked == false), route + " deselect all");
                 Check(!Find<Control>("resourceSelection").Any(), route + " dismiss selection dock");
 
-                var compact = SetTestViewport(window, 980, 620);
+                // A high-DPI monitor can map several targets onto the original
+                // viewport. Still check the toolbar there, but capture it once.
+                var sizes = new HashSet<Size> { wide };
+                CheckToolbar(wide);
+                foreach (var (width, height, suffix) in new[] { (980, 620, "narrow"), (810, 620, "compact"), (760, 540, "minimum") })
+                {
+                    var compact = TestViewport(window, width, height);
+                    if (!sizes.Add(compact)) continue;
+                    SetTestViewport(window, width, height);
+                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                    CheckToolbar(compact);
+                    Snapshot(window, $"windows-{route.ToString().ToLowerInvariant()}-{suffix}");
+                    ToggleAll();
+                    window.UpdateLayout();
+                    var plate = Find<Control>("resourceSelection").Single();
+                    var bounds = Box(plate);
+                    var actions = plate.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(Box).ToArray();
+                    Check(actions.Length > 1 && actions.All(b => b.Left >= bounds.Left && b.Right <= bounds.Right + tolerance &&
+                        Math.Abs(b.Center.Y - bounds.Center.Y) < tolerance), $"{route} clipped selection toolbar at {compact}");
+                    if (suffix == "minimum") Snapshot(window, $"windows-{route.ToString().ToLowerInvariant()}-selection-minimum");
+                    ToggleAll();
+                    window.UpdateLayout();
+                }
+                SetTestViewport(window, wide.Width, wide.Height);
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                Near(window.Bounds.Width, compact.Width, route + " compact width");
-                Near(window.Bounds.Height, compact.Height, route + " compact height");
-                Check(buttons.All(b => Box(b).Right <= Box(commands).Right + tolerance &&
-                    Math.Abs(Box(b).Y - Box(buttons[0]).Y) <= tolerance), route + " compact toolbar");
-                Snapshot(window, "windows-" + route.ToString().ToLowerInvariant() + "-narrow");
-                window.Width = wide.Width;
-                window.Height = wide.Height;
-                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                CheckToolbar(wide);
+                Near(Box(commands).Width, current.Commands.Width, route + " restored toolbar width");
+                Near(Box(buttons[0]).Width, current.FirstButton.Width, route + " restored first command width");
 
                 var query = search.GetVisualDescendants().OfType<TextBox>().Single();
                 query.Text = "layout-forest";
@@ -183,6 +201,23 @@ internal static partial class Program
                 {
                     Near(actual.X, expected.X, route + " " + part + " X");
                     Near(actual.Y, expected.Y, route + " " + part + " Y");
+                }
+
+                void CheckToolbar(Size size)
+                {
+                    Near(window.Bounds.Width, size.Width, route + " window width");
+                    Near(window.Bounds.Height, size.Height, route + " window height");
+                    var panel = Box(commands);
+                    double edge = panel.Left;
+                    foreach (var button in buttons)
+                    {
+                        var box = Box(button);
+                        Check(button.IsEffectivelyVisible && box.Width > 0 && box.Left >= edge - tolerance &&
+                            box.Right <= panel.Right + tolerance, $"{route} toolbar button clipped or overlapping at {size}");
+                        Near(box.Y, panel.Y, $"{route} toolbar baseline at {size}");
+                        Near(box.Height, 34, $"{route} command height at {size}");
+                        edge = box.Right;
+                    }
                 }
             }
         }

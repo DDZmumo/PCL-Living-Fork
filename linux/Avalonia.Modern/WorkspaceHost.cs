@@ -29,8 +29,7 @@ public sealed partial class WorkspaceHost : UserControl
     private void UpdateWidth()
     {
         if (columns == null) return;
-        double windowWidth = TopLevel.GetTopLevel(this)?.ClientSize.Width ?? Bounds.Width + 86;
-        double viewport = windowWidth - (vm.Expanded ? 104 : 0);
+        double viewport = TopLevel.GetTopLevel(this) is MainWindow shell ? shell.WorkspaceViewportWidth : Bounds.Width + 86;
         var fraction = Math.Clamp((viewport - 900) / 60, 0, 1);
         // GlassLauncherView.WorkspaceLayout keeps the two outside gutters fixed.
         // Only the gap between columns and the secondary column itself interpolate.
@@ -53,6 +52,7 @@ public sealed partial class WorkspaceHost : UserControl
     private Action? cancelSelection;
     public bool ConsumeBack(bool escape)
     {
+        if (BackFromWorldPreview()) return true;
         if (BackFromHelp()) return true;
         if (vm.Living && vm.IsHome && livingView?.Dismiss() == true) return true;
         if ((escape || vm.Page is Route.Login or Route.Skins) && escapeAction?.Invoke() == true) return true;
@@ -104,7 +104,7 @@ public sealed partial class WorkspaceHost : UserControl
         {
             if (token.IsCancellationRequested) return;
             var cause = ex.GetBaseException();
-            vm.Notify(Data.DebugDetails ? $"{cause.GetType().Name} · {cause.Message}" : cause.Message);
+            vm.Notify(Data.DebugDetails ? $"{cause.GetType().Name} · {cause.Message}" : cause.Message, GlassToastKind.Error);
         }
     }
 
@@ -233,50 +233,77 @@ public sealed partial class WorkspaceHost : UserControl
 
     public static Task<bool> ConfirmAsync(Window owner, string title, string message) => ConfirmAsync(owner, title, message, true);
 
-    internal static Task<bool> ConfirmDemoAsync(Window owner) => ConfirmAsync(owner, LauncherText.Get("正版验证"),
-        LauncherText.Get("你必须先登录正版账号，才能进行离线登录！"), true, trial: true);
-
-    private static Task<bool> ConfirmAsync(Window owner, string title, string message, bool canCancel, bool trial = false)
+    internal static async Task<bool> ConfirmDemoAsync(MainWindow owner)
     {
-        var dialog = new Window { Title = title, Width = 410, SizeToContent = SizeToContent.Height, FontFamily = owner.FontFamily,
-            CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            WindowDecorations = WindowDecorations.None, Background = Brushes.Transparent,
-            TransparencyLevelHint = [WindowTransparencyLevel.Transparent], Foreground = owner.Foreground };
-        var cancel = new Button { Content = LauncherText.Get(trial ? "返回" : "取消"), IsCancel = true };
-        var ok = new Button { Content = LauncherText.Get(trial ? "试玩" : "确定"), IsDefault = !trial, Classes = { "primary" } };
-        cancel.Click += (_, _) => dialog.Close(false);
-        ok.Click += (_, _) => dialog.Close(true);
-        var actions = canCancel ? Row(ok, cancel) : Row(ok);
-        if (trial)
+        var message = MessageText(LauncherText.Get("你必须先登录正版账号，才能进行离线登录！"));
+        var purchase = new Button { Content = LauncherText.Get("购买正版") };
+        var panel = Stack(message);
+        using var decision = new CancellationTokenSource();
+        purchase.Click += (_, _) =>
         {
-            var buy = new Button { Content = LauncherText.Get("购买正版") };
-            buy.Click += (_, _) =>
+            const string address = "https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj";
+            try { Visit(address); }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or NotSupportedException)
             {
-                const string address = "https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj";
-                try { Visit(address); }
-                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or NotSupportedException)
-                {
-                    var back = new Button { Content = LauncherText.Get("返回"), IsCancel = true };
-                    back.Click += (_, _) => dialog.Close(false);
-                    dialog.Content = Sheet(Stack(Text("无法打开浏览器", 18, true),
-                        Hint("请复制下方地址，在浏览器中打开。"), new TextBox { Text = address, IsReadOnly = true }, back));
-                    return;
-                }
-                dialog.Close(false);
-            };
-            actions.Children.Insert(0, buy);
-            dialog.Opened += (_, _) => ok.Focus();
+                message.Text = LauncherText.Get("无法打开浏览器") + " · " + LauncherText.Get("请复制下方地址，在浏览器中打开。");
+                if (panel.Children.Count == 1) panel.Children.Add(new TextBox { Text = address, IsReadOnly = true });
+                return;
+            }
+            decision.Cancel();
+        };
+        // Keep the explicit choice identifiable to desktop accessibility tools.
+        var oldTitle = owner.Title;
+        var caption = LauncherText.Get("正版验证");
+        try
+        {
+            owner.Title = caption;
+            return await owner.ShowPanelAsync(caption, panel, "试玩", cancellation: decision.Token,
+                extra: purchase, cancelLabel: "返回");
         }
-        actions.HorizontalAlignment = HorizontalAlignment.Right;
-        dialog.Content = Sheet(Stack(Text(title, 19, true), Text(message), actions));
-        return dialog.ShowDialog<bool>(owner);
+        finally { if (owner.Title == caption) owner.Title = oldTitle; }
+    }
+
+    private static Task<bool> ConfirmAsync(Window owner, string title, string message, bool canCancel) =>
+        owner is MainWindow main ? main.ShowMessageAsync(title, message, canCancel) : Task.FromResult(false);
+
+    internal static SelectableTextBlock MessageText(string message) => new()
+    {
+        Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 14, Margin = new Thickness(0, 0, 0, 6)
+    };
+
+    internal static Border MessageCard(string title, Control body, Panel actions, bool stretch = false)
+    {
+        var label = Text(title, 21, true);
+        label.Margin = new Thickness(2, 0, 2, 15);
+        var scroll = stretch ? body : Scroll(body);
+        if (!stretch) scroll.Classes.Add("messageScroll");
+        var layout = new Grid { RowDefinitions = new("Auto,*,Auto") };
+        Grid.SetRow(scroll, 1);
+        Grid.SetRow(actions, 2);
+        actions.Margin = new Thickness(0, 12, 0, 0);
+        foreach (var command in actions.Children.OfType<Button>())
+        {
+            command.Classes.Add("slim");
+            command.MinWidth = 88;
+            command.Padding = new Thickness(13, 0);
+            command.Margin = new Thickness(8, 5, 0, 0);
+        }
+        layout.Children.AddRange([label, scroll, actions]);
+        var card = Sheet(layout);
+        card.Classes.Add("messageCard");
+        card.CornerRadius = new CornerRadius(22);
+        card.Padding = new Thickness(30, 25, 30, 23);
+        return card;
     }
 
     private void RenderPage()
     {
+        if (TopLevel.GetTopLevel(this) is { } root) GlassToolTips.Dismiss(root);
+        ResetWorldPreview();
         scrollHome = null;
         if (backToTop != null) backToTop.IsVisible = false;
         if (vm.Page != Route.Help) helpTrail.Clear();
+        if (vm.Page != Route.Detail) captureProjectNote = null;
         if (!vm.IsHome) livingView?.Dismiss();
         document?.Cancel();
         document?.Dispose();
@@ -338,7 +365,7 @@ public sealed partial class WorkspaceHost : UserControl
         // WPF reserves an 88 DIP heading from the frame edge. The host already
         // includes the 24 DIP top inset. Only the page, not its title, is centered.
         var pane = new Grid { RowDefinitions = new("64,*") };
-        var back = Symbol("M14,5 L7,12 14,19", "返回", () => { if (!BackFromHelp()) vm.Back(); });
+        var back = Symbol("M14,5 L7,12 14,19", "返回", () => { if (!BackFromWorldPreview() && !BackFromHelp()) vm.Back(); });
         back.Width = back.Height = 36;
         back.Margin = new Thickness(0, 0, 4, 0);
         var title = Text(heading, 24, true);
@@ -400,10 +427,11 @@ public sealed partial class WorkspaceHost : UserControl
             body.Spacing = 22;
         }
         if (Data.VisualMode != 2) FadeScrollEdges(viewer);
-        scrollHome = SmoothScroll(viewer);
+        var scrollTo = SmoothScroll(viewer);
+        scrollHome = () => scrollTo(default);
         viewer.ScrollChanged += (sender, _) =>
         {
-            if (ReferenceEquals(sender, viewer) && backToTop != null) backToTop.IsVisible = viewer.Offset.Y > 160;
+            if (ReferenceEquals(sender, viewer) && backToTop != null) backToTop.IsVisible = !InWorldPreview && viewer.Offset.Y > 160;
         };
         documentHost = new Grid { MaxWidth = 920, Children = { viewer } };
         documentHost.Classes.Add("workspaceBody");
@@ -420,7 +448,7 @@ public sealed partial class WorkspaceHost : UserControl
                 case Route.Install: InstallPage(); break;
                 case Route.Mod or Route.Modpack or Route.Map or Route.ResourcePack or Route.Shader or Route.Datapack: SearchPage(); break;
                 case Route.Favorites: FavoritesPage(); break;
-                case Route.Detail: DetailPage(); break;
+                case Route.Detail: DetailPage(scrollTo); break;
                 case Route.Tasks: TasksPage(); break;
                 case Route.Link or Route.Join or Route.Component: RoomPage(); break;
                 case >= Route.Overview and <= Route.Clone: InstancePage(); break;

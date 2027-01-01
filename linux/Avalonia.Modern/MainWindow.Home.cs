@@ -55,20 +55,29 @@ public sealed partial class MainWindow
         }
         void ArrangeHome()
         {
-            double width = Motion.Unit((Bounds.Width - 900) / 60);
+            // Stage can be arranged before the window has Bounds. Use the same client
+            // width and expanded-rail allowance as WorkspaceHost, including on first show.
+            double viewport = WorkspaceViewportWidth;
+            double width = Motion.Unit((viewport - 900) / 60);
             HomeCard.Width = 260 + width * 20;
-            HomeIdentity.MaxWidth = HomeCard.Width - 74;
+            HomeIdentity.MaxWidth = HomeCard.Width - (vm.Launching ? 30 : 74);
             LaunchButton.Width = width < 1 ? 180 : 190;
-            double right = Stage.Bounds.Width < 650 ? 24 : 65;
-            HomeRight.Margin = new Thickness(25 + HomeCard.Width + 16 + 6 * width, 65, right, 35);
+            double left = 25 + HomeCard.Width + 16 + 8 * width;
+            // Preserve room for the two chat actions even at the preview's 760 DIP minimum.
+            double right = Math.Clamp(Stage.Bounds.Width - left - 262, 8, 68);
+            HomeRight.Margin = new Thickness(left, 61, right, 25);
         }
         Stage.SizeChanged += (_, _) => ArrangeHome();
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(vm.Launching)) ArrangeHome();
+        };
         vm.PageUpdated += () => RefreshRail(false);
         Rail.SizeChanged += (_, e) =>
         {
             if (e.PreviousSize.Height != e.NewSize.Height) RefreshRail(true);
         };
-        Opened += (_, _) => RefreshRail(true);
+        Opened += (_, _) => { RefreshRail(true); ArrangeHome(); };
         RefreshRail(true);
     }
 
@@ -132,14 +141,14 @@ public sealed partial class MainWindow
         };
         var backdrop = new Motion(this, 0, .3, 1, p =>
         {
-            HomeIdentityBackdrop.IsVisible = p > .001 && HomeIdentityImage.Source != null;
+            HomeIdentityBackdrop.IsVisible = p > .001 && HomeIdentityImage.Background != null;
             HomeIdentityBackdrop.Opacity = Motion.Unit(p);
             bool white = HomeIdentityBackdrop.IsVisible && p > .45;
             Tone(HomePlayer, white);
             Tone(HomeMethod, white);
             Tone(HomeCaption, white);
         });
-        void ShowPicture() => backdrop.To(HomeIdentityImage.Source != null && (vm.Launching || HomeIdentity.IsPointerOver) ? 1 : 0,
+        void ShowPicture() => backdrop.To(HomeIdentityImage.Background != null && (vm.Launching || HomeIdentity.IsPointerOver) ? 1 : 0,
             !vm.Data.Motion || !IsVisible);
         static void Tone(TextBlock label, bool white)
         {
@@ -163,7 +172,10 @@ public sealed partial class MainWindow
             }
             if (revision != request || vm.Lifetime.IsCancellationRequested) { next?.Dispose(); return; }
             picture = next;
-            HomeIdentityImage.Source = AccountCardImage.Source = picture;
+            AccountCardImage.Source = picture;
+            // The picture must not take part in measuring the header. A full-size Image
+            // with UniformToFill can otherwise cover the launch progress and stop button.
+            HomeIdentityImage.Background = picture == null ? null : new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
             AccountCardBackdrop.IsVisible = picture != null && AccountCardBackdrop.Opacity > .001;
             Tone(AccountNameText, picture != null);
             Tone(AccountMethodText, picture != null);
@@ -181,7 +193,8 @@ public sealed partial class MainWindow
             if (key == nextKey && path == nextPath) return;
             key = nextKey;
             path = nextPath;
-            HomeIdentityImage.Source = AccountCardImage.Source = null;
+            HomeIdentityImage.Background = null;
+            AccountCardImage.Source = null;
             AccountCardBackdrop.IsVisible = false;
             picture?.Dispose();
             picture = null;
@@ -199,7 +212,12 @@ public sealed partial class MainWindow
         {
             if (e.PropertyName is nameof(vm.AccountMethodLocked) or nameof(vm.Player) or nameof(vm.Launching))
                 RefreshIdentity();
-            if (e.PropertyName == nameof(vm.Launching)) ShowPicture();
+            if (e.PropertyName == nameof(vm.Launching))
+            {
+                HomeBadgeContent.Margin = vm.Launching ? new Thickness(12, 10, 22, 10) : new Thickness(6, 5, 10, 5);
+                HomeBadgeFrame.CornerRadius = HomeIdentity.CornerRadius = new CornerRadius(vm.Launching ? 16 : 12);
+                ShowPicture();
+            }
         };
         vm.PageUpdated += RefreshIdentity;
         Opened += (_, _) => { shuffle.To(1, true); ShowPicture(); };

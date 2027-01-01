@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 
@@ -18,7 +19,7 @@ public sealed partial class WorkspaceHost
     {
         private readonly TextBlock summary = SingleLine("备注", 13);
         private readonly TextBlock body;
-        private readonly Control icon = Glyph("M4,3 H14 L19,8 V21 H4 Z M14,3 V8 H19 M8,13 H15 M8,17 H13");
+        private readonly Avalonia.Controls.Shapes.Path icon = Glyph("M4,3 H14 L19,8 V21 H4 Z M14,3 V8 H19 M8,13 H15 M8,17 H13");
         private double amount;
 
         public FavoriteNoteBody(string text)
@@ -26,6 +27,8 @@ public sealed partial class WorkspaceHost
             ClipToBounds = true;
             icon.Width = icon.Height = 12;
             icon.Margin = default;
+            icon.StrokeThickness = 1.4;
+            icon.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, new DynamicResourceExtension("GlassAccent"));
             summary.Classes.Add("muted");
             summary.LineHeight = 20;
             body = new TextBlock { Text = "“" + text + "”", FontSize = 13, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
@@ -70,6 +73,7 @@ public sealed partial class WorkspaceHost
             Content = note, Padding = default, CornerRadius = new(10),
             HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(86, 2, 16, 8)
         };
+        button.Bind(Button.BackgroundProperty, new DynamicResourceExtension("Picked"));
         Avalonia.Automation.AutomationProperties.SetName(button, LauncherText.Get("备注") + " " + text);
         var motion = new Motion(note, expanded ? 1 : 0, .22, 1, note.Apply);
         void Update(bool next)
@@ -147,28 +151,8 @@ public sealed partial class WorkspaceHost
         var category = Combo(tags.Prepend("全部类型"), favoriteFilter.Category);
         var loader = Combo(ProjectLoaders(favoriteType), favoriteFilter.Loader);
         loader.IsVisible = favoriteType is Route.Mod or Route.Modpack or Route.Shader;
-        var fields = new Grid { ColumnDefinitions = new(loader.IsVisible ? "1.3*,*,*" : "1.3*,*"), ColumnSpacing = 8 };
-        fields.Children.Add(version);
-        Grid.SetColumn(category, 1);
-        fields.Children.Add(category);
-        if (loader.IsVisible) { Grid.SetColumn(loader, 2); fields.Children.Add(loader); }
-        Action applyFilters = null!;
-        var reset = Btn("重置条件", () =>
-        {
-            version.SelectedIndex = -1;
-            version.Text = "";
-            category.SelectedIndex = loader.SelectedIndex = 0;
-            query.Text = "";
-            applyFilters();
-        });
-        var options = Card(fields, Row(reset, Btn("应用筛选", () => applyFilters(), true)));
-        options.IsVisible = false;
-        bool filtersOpen = false;
-        void Filters(bool open)
-        {
-            filtersOpen = open;
-            Reveal(options, open);
-        }
+        query.Name = "ResourceSearchInput";
+        findVersion = () => { query.Focus(); query.SelectAll(); };
         var toggles = new List<Action<bool>>();
         var notes = new Button { Classes = { "slim" }, Content = LauncherText.Get(showFavoriteNotes ? "收起备注" : "展开备注") };
         notes.Click += (_, _) =>
@@ -177,13 +161,17 @@ public sealed partial class WorkspaceHost
             notes.Content = LauncherText.Get(showFavoriteNotes ? "收起备注" : "展开备注");
             foreach (var toggle in toggles) toggle(showFavoriteNotes);
         };
-        notes.IsVisible = items.Any(item => !string.IsNullOrWhiteSpace(item.Note));
-        var bar = SearchBar(query, () => { applyFilters(); return Task.CompletedTask; },
-            Row(notes, Btn("筛选设置", () => Filters(!filtersOpen))));
-        bar.Margin = new Thickness(0, 0, 0, 12);
-        void Apply()
+        ToolTip.SetTip(notes, LauncherText.Get("展开或收起本页所有收藏的备注"));
+        Func<Task> submit = null!;
+        Action clear = null!;
+        ProjectFilters(query, version, category, loader, () => submit(), notes, () =>
         {
-            Filters(false);
+            if (selectedFavorites.Count == 0) return false;
+            clear();
+            return true;
+        });
+        Task Apply()
+        {
             favoriteFilter = favoriteFilter with
             {
                 Query = query.Text?.Trim() ?? "", Version = version.Text?.Trim() ?? "",
@@ -191,17 +179,19 @@ public sealed partial class WorkspaceHost
                 Category = category.SelectedIndex > 0 ? (string)category.SelectedItem! : "", Offset = 0
             };
             Render();
+            return Task.CompletedTask;
         }
 
         var visible = new Dictionary<string, CheckBox>();
-        var count = Text("", 13, true);
-        Action selectionChanged = null!;
-        var selectPage = Symbol("M3,12 L9,18 21,5", "全选本页", () =>
+        var dock = new ResourceDock(this, "项目");
+        Button selectPage = null!;
+        selectPage = dock.Command("全选本页", Filled(LegacyBaseIcons.IconButtonCheck), () =>
         {
             selectedFavorites.UnionWith(visible.Keys);
-            selectionChanged();
+            UpdateSelection();
+            return Task.CompletedTask;
         });
-        var batch = Symbol(Icon(Route.DownloadSettings), "批量下载", () => _ = Guard(async () =>
+        var batch = dock.Command("批量下载", Filled(PCL.GlassSidebarIcons.Download), async () =>
         {
             var game = vm.Selected;
             if (game is not { HasDataDirectory: true }) throw new IOException("请先选择目标实例。");
@@ -219,19 +209,20 @@ public sealed partial class WorkspaceHost
                 world = picker.SelectedItem as string ?? throw new IOException("请选择存档。");
             }
             await PrepareProjects(selected, game, null, true, world, ct);
-        }));
+        });
         batch.IsVisible = favoriteType is Route.Mod or Route.ResourcePack or Route.Shader or Route.Datapack;
-        var add = Symbol(Icon(Route.Instances), "添加到收藏夹", () => _ = Guard(() => AddFavoriteSelection([.. selectedFavorites], ct)));
-        var remove = Symbol("M4,12 H20", "移出收藏夹", () =>
+        dock.Command("添加到收藏夹", Filled(LegacyBaseIcons.IconButtonOpen), () => AddFavoriteSelection([.. selectedFavorites], ct));
+        var remove = dock.Command("移出收藏夹", Filled(WorkbenchIcons.DisableIcon), () =>
         {
             Data.ChangeMembership(collection, selectedFavorites, false);
             vm.Save();
             OpenFavorites(collection);
+            return Task.CompletedTask;
         });
         remove.IsVisible = collection != "" && collection != Data.Collections[0];
-        var export = Symbol(Icon(Route.BackupSettings), "导出所选", () => _ = Guard(() =>
-            Copy(FavoriteCodes.Export(items.Where(item => selectedFavorites.Contains(item.Id))))));
-        var unfavorite = Symbol(Filled(LegacyBaseIcons.IconButtonDelete), "取消收藏", () => _ = Guard(async () =>
+        dock.Command("导出所选", Filled(LegacyBaseIcons.IconButtonSave), () =>
+            Copy(FavoriteCodes.Export(items.Where(item => selectedFavorites.Contains(item.Id)))));
+        var unfavorite = dock.Command("取消收藏", Filled(LegacyBaseIcons.IconButtonDelete), async () =>
         {
             var ids = selectedFavorites.ToHashSet();
             if (!await vm.Confirm("取消收藏", $"从所有收藏夹移除 {ids.Count} 个项目？个人备注将保留。")) return;
@@ -239,44 +230,21 @@ public sealed partial class WorkspaceHost
             Data.RemoveFavorites(ids);
             vm.Save();
             OpenFavorites(collection);
-        }));
-        var clear = Symbol("M4,4 L20,20 M4,20 L20,4", "取消选择", Clear);
-        var commands = Row(count, selectPage, batch, add, remove, export, unfavorite, clear);
-        commands.Spacing = 3;
-        foreach (var button in commands.Children.OfType<Button>()) button.Width = button.Height = 32;
-        var dock = new GlassPanel { Child = commands, Padding = new Thickness(12, 6), HorizontalAlignment = HorizontalAlignment.Center };
-        dock.IsVisible = false;
-        var pose = new Pose(dock);
-        var slide = new Motion(dock, 0, .27, .9, value =>
-        {
-            dock.IsVisible = value > 0;
-            pose.Apply(value, 12 * (1 - value));
         });
-        bool selecting = false;
-        void Clear() { selectedFavorites.Clear(); selectionChanged(); }
+        unfavorite.Bind(Button.ForegroundProperty, new DynamicResourceExtension("DangerInk"));
+        ToolTip.SetTip(unfavorite, LauncherText.Get("取消收藏会从所有收藏夹移除"));
+        dock.Cancel(Clear);
+        void Clear() { selectedFavorites.Clear(); UpdateSelection(); }
         void UpdateSelection()
         {
-            int total = selectedFavorites.Count;
-            count.Text = LauncherText.Format("已选 {0} 项", total);
             selectPage.IsEnabled = visible.Keys.Any(id => !selectedFavorites.Contains(id));
             foreach (var (id, check) in visible) check.IsChecked = selectedFavorites.Contains(id);
-            if (selecting == (total > 0)) return;
-            selecting = total > 0;
-            dock.IsHitTestVisible = selecting;
-            slide.To(selecting ? 1 : 0, !ResourceMotion);
+            dock.Show(selectedFavorites.Count);
         }
-        escapeAction = () =>
-        {
-            if (filtersOpen) { Filters(false); return true; }
-            if (!selecting) return false;
-            Clear();
-            return true;
-        };
-        ProjectListFrame(bar, options, dock);
         var cards = body;
         var list = viewer;
-        selectionChanged = UpdateSelection;
-        applyFilters = Apply;
+        submit = Apply;
+        clear = Clear;
         void Render()
         {
             if (ct.IsCancellationRequested) return;
@@ -293,10 +261,11 @@ public sealed partial class WorkspaceHost
             list.Offset = default;
             foreach (var (item, state) in hits.Skip(page * size).Take(size))
             {
-                var check = new CheckBox { IsChecked = selectedFavorites.Contains(item.Id), VerticalAlignment = VerticalAlignment.Center,
-                    Width = 28, MinHeight = 52, Margin = new Thickness(6, 0, 0, 0) };
+                var check = ResourceCheck(item.Title);
+                check.Height = 52;
+                check.Margin = new Thickness(6, 0, 0, 0);
+                check.IsChecked = selectedFavorites.Contains(item.Id);
                 visible[item.Id] = check;
-                Avalonia.Automation.AutomationProperties.SetName(check, "选择 " + item.Title);
                 check.IsCheckedChanged += (_, _) =>
                 {
                     if (check.IsChecked == true ? selectedFavorites.Add(item.Id) : selectedFavorites.Remove(item.Id)) UpdateSelection();
@@ -308,34 +277,32 @@ public sealed partial class WorkspaceHost
                 cards.Children.Add(ResourceBand(Leading(check, line, 0), check));
                 if (item.Note.Length > 0) cards.Children.Add(FavoriteNote(item.Note, toggles));
             }
+            notes.IsVisible = toggles.Count > 0;
             UpdateSelection();
             if (hits.Length == 0)
             {
-                var glyph = Glyph(Icon(Route.Favorites));
-                glyph.Width = glyph.Height = 38;
-                glyph.HorizontalAlignment = HorizontalAlignment.Center;
-                var empty = Stack(glyph, Text(Data.Favorites.Count == 0 ? "还没有收藏。点击资源项目旁的收藏按钮即可添加。" :
-                    items.Length == 0 ? "此收藏夹暂无当前类型的资源。" : "没有符合当前筛选条件的收藏。"));
-                empty.Margin = new Thickness(15, 70, 15, 0);
-                empty.HorizontalAlignment = HorizontalAlignment.Center;
-                cards.Children.Add(empty);
+                var message = Data.Favorites.Count == 0 ? "还没有收藏。点击资源项目旁的收藏按钮即可添加。" :
+                    items.Length == 0 ? "此收藏夹暂无当前类型的资源。" : "没有符合当前筛选条件的收藏。";
+                cards.Children.Add(ResourceStatus(message, 48, true, empty: true));
                 return;
             }
-            void Page(int next) { favoriteFilter = favoriteFilter with { Offset = next * size }; Render(); }
-            var prev = Symbol("M17,3 L8,12 17,21", "上一页", () => Page(page - 1));
-            var nextPage = Symbol("M7,3 L16,12 7,21", "下一页", () => Page(page + 1));
+            void Page(int step)
+            {
+                favoriteFilter = favoriteFilter with { Offset = step == 0 ? 0 : (page + step) * size };
+                Render();
+            }
+            var (pager, sizes, number, first, prev, next) = ProjectPager(size, Page);
+            first.IsEnabled = page > 1;
             prev.IsEnabled = page > 0;
-            nextPage.IsEnabled = (page + 1) * size < hits.Length;
-            var sizes = Combo(["15", "30", "50"], size.ToString());
-            sizes.Width = 70;
+            next.IsEnabled = (page + 1) * size < hits.Length;
+            number.Text = (page + 1).ToString();
+            ToolTip.SetTip(number, $"{page + 1} / {(hits.Length + size - 1) / size}");
             sizes.SelectionChanged += (_, _) =>
             {
-                if (sizes.SelectedItem is not string value) return;
-                favoriteFilter = favoriteFilter with { Size = int.Parse(value) };
+                if (sizes.SelectedIndex < 0 || ProjectPageSizes[sizes.SelectedIndex] == size) return;
+                favoriteFilter = favoriteFilter with { Size = ProjectPageSizes[sizes.SelectedIndex] };
                 Render();
             };
-            var pager = Row(prev, Text($"{page + 1} / {(hits.Length + size - 1) / size}"), nextPage, sizes);
-            pager.Margin = new Thickness(14, 10);
             cards.Children.Add(pager);
         }
         query.TextChanged += (_, _) =>

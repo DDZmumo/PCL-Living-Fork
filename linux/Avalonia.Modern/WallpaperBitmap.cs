@@ -90,6 +90,13 @@ internal sealed class WallpaperBitmap(Bitmap sharp, Bitmap? frost, Size size, Wa
     private static Bitmap Copy(SKBitmap bitmap) => new(PixelFormat.Bgra8888, AlphaFormat.Premul,
         bitmap.GetPixels(), new PixelSize(bitmap.Width, bitmap.Height), new Vector(96, 96), bitmap.RowBytes);
 
+    // The source belongs to the caller and stays pinned only for this synchronous copy.
+    internal static Bitmap? BlurFrame(IntPtr bgra, int width, int height, int edge)
+    {
+        using var source = new SKBitmap();
+        return source.InstallPixels(Info(width, height), bgra, width * 4) ? Blur(source, edge) : null;
+    }
+
     private static Bitmap Blur(SKBitmap source, int edge)
     {
         double scale = WallpaperQuality.DecodeScale(source.Width, source.Height, edge);

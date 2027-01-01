@@ -41,8 +41,9 @@ public sealed partial class MainWindow : Window
         Host.AttachFloatingTools(FloatingTools, vm);
         Host.AttachMedia(this, vm);
         PrimaryIcon.Child = Host.InstanceIcon(vm.Selected, 64);
-        Classes.Set("reducedMotion", !vm.Data.Motion);
-        vm.PageUpdated += () => Classes.Set("reducedMotion", !vm.Data.Motion);
+        void MotionPolicy() => Classes.Set("reducedMotion", !vm.Data.Motion || vm.Data.VisualMode == 2);
+        MotionPolicy();
+        vm.PageUpdated += MotionPolicy;
         ConfigureMotion(vm);
         vm.Confirm = (title, message) => WorkspaceHost.ConfirmAsync(this, title, message);
         vm.ConfirmDemo = () => WorkspaceHost.ConfirmDemoAsync(this);
@@ -66,7 +67,8 @@ public sealed partial class MainWindow : Window
         };
         vm.LauncherSize = () =>
         {
-            var pixels = PixelSize.FromSize(ClientSize, RenderScaling);
+            var pixels = PixelSize.FromSize(new Size(Math.Max(MinWidth, ClientSize.Width - NormalRailAllowance),
+                ClientSize.Height), RenderScaling);
             return (pixels.Width, pixels.Height);
         };
         vm.VisibilityRequested += (started, mode) =>
@@ -83,20 +85,34 @@ public sealed partial class MainWindow : Window
         var held = new HashSet<Key>();
         Deactivated += (_, _) => held.Clear();
         Activated += (_, _) => {
-            if (!vm.Scanning && !vm.Working && vm.Page is Route.Mods or Route.GameJava or Route.Instances)
+            if (!DialogLayer.IsVisible && !vm.Scanning && !vm.Working && vm.Page is Route.Mods or Route.GameJava or Route.Instances)
                 Host.Refresh();
         };
         AddHandler(KeyUpEvent, (_, e) => held.Remove(e.Key), RoutingStrategies.Tunnel, true);
         AddHandler(KeyDownEvent, async (_, e) =>
         {
+            // The list can live in a separate popup root, outside the ComboBox's
+            // visual ancestors. Its first Escape belongs to the dropdown.
+            if (e.Source is Visual source && (source.GetSelfAndVisualAncestors().Any(v =>
+                v is ComboBoxItem or ComboBox { IsDropDownOpen: true }) ||
+                source is Control item && item.GetSelfAndLogicalAncestors().OfType<ComboBox>().Any(c => c.IsDropDownOpen))) return;
+            if (DialogLayer.IsVisible)
+            {
+                if (e.Key == Key.Escape) { e.Handled = true; dismissDialog?.Invoke(); }
+                else if (e.Key == Key.Enter && held.Contains(Key.Enter)) e.Handled = true;
+                else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key is >= Key.D1 and <= Key.D7)
+                    e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt) { NavigateBack(vm, false); e.Handled = true; return; }
+            if (!e.Handled && Host.InWorldPreview && e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
+                e.Source is not TextBox && Host.BackFromWorldPreview()) { e.Handled = true; return; }
             if (!e.Handled && e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control && Host.FindVersion())
             {
                 e.Handled = true;
                 return;
             }
             if (e.Handled || e.Key is not (Key.Escape or Key.F5 or Key.F11 or Key.F12 or Key.Enter)) return;
-            if (e.Source is Visual source && source.GetSelfAndVisualAncestors().OfType<ComboBox>().Any(c => c.IsDropDownOpen)) return;
             if (e.Key == Key.Enter && (!vm.IsHome || vm.Living || vm.LogVisible || vm.Running ||
                 e.Source is TextBox or Button or ComboBox || e.KeyModifiers != KeyModifiers.None)) return;
             e.Handled = true;
@@ -121,7 +137,8 @@ public sealed partial class MainWindow : Window
             if (e.GetCurrentPoint(this).Properties.PointerUpdateKind is not
                 (PointerUpdateKind.XButton1Pressed or PointerUpdateKind.XButton2Pressed)) return;
             e.Handled = true;
-            NavigateBack(vm, false);
+            if (DialogLayer.IsVisible) dismissDialog?.Invoke();
+            else NavigateBack(vm, false);
         }, RoutingStrategies.Tunnel);
     }
 
@@ -157,6 +174,12 @@ public sealed partial class MainWindow : Window
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
+        if (dismissDialog != null && e.CloseReason is not (WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown))
+        {
+            e.Cancel = true;
+            dismissDialog();
+            return;
+        }
         // App can veto either close, including when a job starts during the exit animation.
         base.OnClosing(e);
         if (e.Cancel)
@@ -237,7 +260,8 @@ public sealed partial class MainWindow : Window
             .Select(t => new Pose(t)).ToList();
         var rail = new Motion(this, vm.Expanded ? 1 : 0, .4, .78, t =>
         {
-            Rail.Width = Math.Round(Math.Clamp(64 + 104 * t, 60, 180) * RenderScaling) / RenderScaling;
+            Rail.Width = Math.Round(Math.Clamp(FoldedRail + RailTravel * t, 60, FoldedRail + RailTravel) * RenderScaling) / RenderScaling;
+            if (!vm.Expanded && t == 0) ReleaseRail();
             ApplyAccountCard(t, vm.Expanded);
             chevron.Angle = t * 180;
             for (int i = 0; i < labels.Count; i++)
@@ -250,6 +274,7 @@ public sealed partial class MainWindow : Window
             }
         });
         rail.To(vm.Expanded ? 1 : 0, true);
+        ConfigureRailPlacement(vm, rail);
         ConfigureNavigation(vm);
         var card = new Pose(HomeCard);
         var right = new Pose(HomeRight);
@@ -316,7 +341,7 @@ public sealed partial class MainWindow : Window
         {
             bool compact = LaunchSlot.Bounds.Height < 330;
             LaunchOptionsHeading.IsVisible = !compact;
-            OptionsFlyout.Padding = compact ? new Thickness(14, 4) : new Thickness(15, 13, 15, 12);
+            OptionsFlyout.Padding = compact ? new Thickness(14, 4) : new Thickness(14, 10);
             LayoutOptions();
         };
         PrimaryCard.SizeChanged += (_, _) => LayoutOptions();
@@ -330,12 +355,8 @@ public sealed partial class MainWindow : Window
             dropdown.Apply(open, -20 * (1 - open));
             LayoutOptions();
         });
-        var toast = new Pose(ToastPanel);
-        var notice = new Motion(this, 0, .35, .8, t =>
-        {
-            ToastPanel.IsVisible = t > .001 || vm.ToastVisible;
-            toast.Apply(t, 18 * (1 - t), .96 + .04 * t);
-        });
+        var notices = new GlassToastHost(ToastPanel, Stage, vm);
+        Closed += (_, _) => notices.Dispose();
         var logs = new Pose(LogLayer);
         var log = new Motion(this, 0, .4, .86, t =>
         {
@@ -348,7 +369,6 @@ public sealed partial class MainWindow : Window
             bool snap = !vm.Data.Motion;
             switch (e.PropertyName)
             {
-                case nameof(vm.Expanded): rail.To(vm.Expanded ? 1 : 0, snap); break;
                 case nameof(vm.Selected): PrimaryIcon.Child = Host.InstanceIcon(vm.Selected, 64); break;
                 case nameof(vm.IsHome):
                     home.To(vm.IsHome ? 1 : 0, snap);
@@ -372,14 +392,13 @@ public sealed partial class MainWindow : Window
                     available.To(vm.Running ? 0 : 1, snap || !IsVisible);
                     goto case nameof(vm.OptionsOpen);
                 case nameof(vm.OptionsOpen): options.To(vm.OptionsOpen && !vm.Running ? 1 : 0, snap); break;
-                case nameof(vm.ToastVisible): notice.To(vm.ToastVisible ? 1 : 0, snap); break;
+                case nameof(vm.ToastVisible) when !vm.ToastVisible: notices.Clear(); break;
                 case nameof(vm.LogVisible): log.To(vm.LogVisible ? 1 : 0, snap); break;
             }
         };
         // Hide() while launching can interrupt any of the current frame callbacks.
         Opened += (_, _) =>
         {
-            rail.To(vm.Expanded ? 1 : 0, true);
             mode.To(vm.Living ? 1 : 0, true);
             chat.To(vm.Living ? 1 : 0, true);
             tide.To(vm.Launching ? 1 : 0, true);
@@ -387,13 +406,13 @@ public sealed partial class MainWindow : Window
             options.To(vm.OptionsOpen && !vm.Running ? 1 : 0, true);
             home.To(vm.IsHome ? 1 : 0, true);
             log.To(vm.LogVisible ? 1 : 0, true);
-            notice.To(vm.ToastVisible ? 1 : 0, true);
             Water.Refresh();
         };
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        dismissDialog?.Invoke();
         closing = false;
         ++closeAttempt;
         base.OnClosed(e);

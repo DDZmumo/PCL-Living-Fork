@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -49,6 +50,10 @@ public sealed partial class WorkspaceHost
             double depth = Math.Min(AccountCarousel.Depth, distance);
             Frame.Width = layout.Width;
             Frame.Height = layout.Height;
+            // With the rail expanded the last 25 DIP of the normal 192 DIP
+            // minimum may be unavailable. Keep both UUID actions on the card.
+            bool compact = layout.Width < 192;
+            Body.Margin = new Thickness(compact ? 12 : 22, 25);
             Pose.Offset.X = Math.Sign(rank) * layout.Shift(depth);
             Pose.Apply(opacity, 120 * (1 - presence), AccountCarousel.Scale(depth));
             Frame.ZIndex = 1001 - Math.Abs(fromFront);
@@ -58,7 +63,9 @@ public sealed partial class WorkspaceHost
             Body.Opacity = layout.Preview(distance);
             if (Footer != null)
             {
-                FooterShift.X = Motion.Unit(rank) * Math.Max(0, layout.Width - Footer.Bounds.Width - 32);
+                double inset = compact ? 6 : 16;
+                Footer.Margin = new Thickness(inset, 0, inset, 9);
+                FooterShift.X = Motion.Unit(rank) * Math.Max(0, layout.Width - Footer.Bounds.Width - 2 * inset);
                 Footer.Opacity = Body.Opacity;
             }
             foreach (var part in FrontOnly) part.Opacity = Motion.Unit(1 - 2 * distance);
@@ -81,6 +88,11 @@ public sealed partial class WorkspaceHost
         if (selected < 0) selected = Math.Max(0, entries.FindIndex(x => x.Current(vm)));
         var cards = entries.Select(ProfileCard).Append(site == null ? NewAccountCard() : SiteCard()).ToArray();
         var stage = new Grid { ColumnDefinitions = new("50,*,50"), MaxHeight = 564 };
+        stage.SizeChanged += (_, e) =>
+        {
+            var gutter = new GridLength(e.NewSize.Width < 292 ? 42 : 50);
+            stage.ColumnDefinitions[0].Width = stage.ColumnDefinitions[2].Width = gutter;
+        };
         var lane = new Grid { Background = Brushes.Transparent, Focusable = true, Margin = new Thickness(0, 12) };
         Grid.SetColumn(lane, 1);
         double position = selected;
@@ -346,6 +358,7 @@ public sealed partial class WorkspaceHost
     private AccountFace ProfileCard(Identity entry)
     {
         var card = new AccountFace();
+        var loading = Token;
         var expired = entry.Session?.Expires <= DateTimeOffset.UtcNow ||
             entry.Role != null && entry.Current(vm) && vm.External?.Expires <= DateTimeOffset.UtcNow;
         var current = entry.Current(vm) && vm.PickingAccount == null && !expired &&
@@ -355,6 +368,7 @@ public sealed partial class WorkspaceHost
         var action = current ? "正在使用" : expired ? "重新登录" : entry.Role != null ? "选择此角色" :
             vm.PickingAccount != null && entry.Local != null ? "使用此角色" : "使用此账号";
         var use = ShapePill(AsyncBtn(action, async () => {
+            if (loading.IsCancellationRequested) return;
             RequireIdle();
             if (entry.Role != null) await SelectRole(entry);
             else if (entry.Local != null) vm.UseProfile(entry.Local, true);
@@ -370,7 +384,6 @@ public sealed partial class WorkspaceHost
         if (current) use.Opacity = .7;
         var kind = IdentityText(entry.Kind, 12.5, 4);
         card.Body.Children.AddRange([PixelHead(entry.Local, entry.Session), name, kind, use]);
-        var loading = Token;
         var top = new Grid { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(15, 16) };
         if (!entry.Current(vm) && vm.PickingAccount == null && entry.Role == null && (entry.Session != null || Data.Profiles.Count > 1))
             top.Children.Add(DeleteAccountButton(entry));
@@ -383,7 +396,8 @@ public sealed partial class WorkspaceHost
         copy.Padding = new Thickness(4, 0);
         copy.Height = 26;
         copy.Opacity = .85;
-        ToolTip.SetTip(copy, "复制 UUID");
+        AutomationProperties.SetAutomationId(copy, "Account.CopyUuid");
+        ToolTip.SetTip(copy, LauncherText.Get("复制 UUID") + Environment.NewLine + id);
         var footer = Row(copy);
         card.Footer = footer;
         footer.HorizontalAlignment = HorizontalAlignment.Left;
@@ -391,7 +405,11 @@ public sealed partial class WorkspaceHost
         footer.VerticalAlignment = VerticalAlignment.Bottom;
         footer.Margin = new Thickness(16, 0, 16, 9);
         if (entry.Local is { } local)
-            footer.Children.Add(RoundAction(AccountEdit, "修改 UUID", () => EditPlayerId(card, local), 24, 12));
+        {
+            var edit = RoundAction(AccountEdit, "修改 UUID", () => EditPlayerId(card, local), 24, 12);
+            AutomationProperties.SetAutomationId(edit, "Account.EditUuid");
+            footer.Children.Add(edit);
+        }
         card.Content.Children.AddRange([top, footer]);
         card.FrontOnly.AddRange([top, use]);
         AccountPicture(card, entry.Key, name, kind, copy, top, loading);

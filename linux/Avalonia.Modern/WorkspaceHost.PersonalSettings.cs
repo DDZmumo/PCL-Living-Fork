@@ -290,7 +290,19 @@ public sealed partial class WorkspaceHost
             stage(PersonalOptionsCatalog.FromSlider(key, (int)slider.Value));
         };
         var field = Pair(slider, label);
+        field.VerticalAlignment = VerticalAlignment.Center;
+        field.RowDefinitions = new("Auto,Auto");
         field.ColumnSpacing = 8;
+        field.SizeChanged += (_, e) =>
+        {
+            // Keep both comparison columns aligned. At the minimum window width
+            // a side-by-side value would leave barely more than the 20 DIP thumb.
+            bool stacked = e.NewSize.Width < 128;
+            if (stacked == (Grid.GetRow(label) == 1)) return;
+            Grid.SetColumn(label, stacked ? 0 : 1);
+            Grid.SetRow(label, stacked ? 1 : 0);
+            field.ColumnSpacing = stacked ? 0 : 8;
+        };
         return field;
     }
 }

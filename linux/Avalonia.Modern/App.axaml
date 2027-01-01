@@ -6,11 +6,19 @@
     <StyleInclude Source="avares://PCLLF.Avalonia.Modern/GlassInputs.axaml"/>
     <StyleInclude Source="avares://PCLLF.Avalonia.Modern/GlassChoices.axaml"/>
     <StyleInclude Source="avares://PCLLF.Avalonia.Modern/GlassSliders.axaml"/>
+    <StyleInclude Source="avares://PCLLF.Avalonia.Modern/GlassMenus.axaml"/>
+    <StyleInclude Source="avares://PCLLF.Avalonia.Modern/GlassToolTips.axaml"/>
   </Application.Styles>
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="TipBase" Color="#202020"/>
+          <SolidColorBrush x:Key="TipFill" Color="#B0202020"/>
+          <SolidColorBrush x:Key="TipEdge" Color="#20FFFFFF"/>
+          <SolidColorBrush x:Key="TipInk" Color="#F5FFFFFF"/>
+          <SolidColorBrush x:Key="MapControl" Color="#CA202020"/>
+          <SolidColorBrush x:Key="MapStage" Color="#383838"/>
           <SolidColorBrush x:Key="GlassAccent" Color="#E6E6E6"/>
           <SolidColorBrush x:Key="GlassOnAccent" Color="#1A1A1A"/>
           <SolidColorBrush x:Key="GlassKnob" Color="#E8EEF5"/>
@@ -51,6 +59,12 @@
           <SolidColorBrush x:Key="Good" Color="#8CE1BB"/>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="TipBase" Color="#F6F8FC"/>
+          <SolidColorBrush x:Key="TipFill" Color="#C8F6F8FC"/>
+          <SolidColorBrush x:Key="TipEdge" Color="#24172330"/>
+          <SolidColorBrush x:Key="TipInk" Color="#EF263339"/>
+          <SolidColorBrush x:Key="MapControl" Color="#C8F6F8FC"/>
+          <SolidColorBrush x:Key="MapStage" Color="#FFFFFF"/>
           <SolidColorBrush x:Key="GlassAccent" Color="#2B2B2B"/>
           <SolidColorBrush x:Key="GlassOnAccent" Color="#FFFFFF"/>
           <SolidColorBrush x:Key="GlassKnob" Color="#FFFFFF"/>

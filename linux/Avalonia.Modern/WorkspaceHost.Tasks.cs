@@ -3,6 +3,8 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -47,25 +49,53 @@ public sealed partial class WorkspaceHost
     {
         var model = vm;
         var jobs = model.JobQueue;
+        // The shared rail measures its StackPanel with infinite height. Use the
+        // viewport as a floor so short windows can still scroll all four metrics.
+        var sidebar = new Grid { RowDefinitions = new("Auto,*") };
+        sidebar.Bind(MinHeightProperty, new ReflectionBinding("Viewport.Height")
+        {
+            RelativeSource = new RelativeSource { AncestorType = typeof(ScrollViewer) }
+        });
+        tabs.Children.Add(sidebar);
+
+        static Viewbox Fit(TextBlock text) => new()
+        {
+            Child = text, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        static Viewbox Caption(string name)
+        {
+            var label = SingleLine(name, 12.5);
+            label.Classes.Add("muted");
+            return Fit(label);
+        }
+
         var total = SingleLine("—", 28, true);
         var meter = new TaskMeter("总进度");
-        var head = Stack(Hint("总进度"), total, meter.Bar);
-        head.Spacing = 5;
-        head.Margin = new Thickness(10, 0, 10, 10);
+        meter.Bar.Margin = new Thickness(0, 10, 0, 14);
+        var percent = Fit(total);
+        percent.Margin = new Thickness(0, 2, 0, 0);
+        var head = Stack(Caption("总进度"), percent, meter.Bar);
+        head.Spacing = 0;
+        // The shared sidebar already provides the horizontal insets.
+        head.Margin = new Thickness(0, 4, 0, 0);
         ToolTip.SetTip(head, "本轮任务等权计算。当前任务尚未报告进度时显示为 —。");
-        tabs.Children.Add(head);
+        sidebar.Children.Add(head);
+        var tiles = new UniformGrid { Columns = 1, Rows = 4, Margin = new Thickness(0, 0, 0, 4) };
+        Grid.SetRow(tiles, 1);
+        sidebar.Children.Add(tiles);
 
         TextBlock Tile(string name, string tip)
         {
             var value = SingleLine("—", 20, true);
-            var labels = Stack(Hint(name), value);
-            labels.Spacing = 1;
+            var labels = Stack(Caption(name), Fit(value));
+            labels.Spacing = 2;
             var tile = Surface(labels, "Picked", 10, false);
             tile.Padding = new Thickness(12, 6);
             tile.MinHeight = 52;
             tile.Margin = new Thickness(0, 0, 0, 8);
             ToolTip.SetTip(tile, tip);
-            tabs.Children.Add(tile);
+            tiles.Children.Add(tile);
             return value;
         }
         var download = Tile("下载速度", "下载器实际收到的数据量");

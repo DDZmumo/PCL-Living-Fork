@@ -514,9 +514,9 @@ public sealed partial class WorkspaceHost
         {
             case Route.Agent: AgentSettings(); break;
             case Route.Tools: ToolboxPage(); break;
-            case Route.Schematics or Route.Worlds:
+            case Route.Worlds: SeedExplorerPage(); break;
+            case Route.Schematics:
                 if (vm.Selected is { } game) FilesPage(game);
-                else if (vm.Page == Route.Worlds) Add(AsyncBtn("种子地图", ShowSeedAsync, true), Nav("选择游戏实例", Route.Instances));
                 else Add(Nav("选择游戏实例", Route.Instances));
                 break;
             case Route.Help: HelpPage(); break;

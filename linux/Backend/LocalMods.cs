@@ -37,12 +37,24 @@ public static class LocalMods
     }
 
     // Only enumerate directory records here. The shared archive reader runs on background workers.
-    public static string[] List(Instance game)
+    public static string[] List(Instance game) => List(game, out _);
+
+    // Keep the same directory snapshot for either time direction. Reversing the
+    // path array reverses equal-time names and puts unavailable timestamps first.
+    public static string[] List(Instance game, out IReadOnlyDictionary<string, DateTime?> times)
     {
         var folder = new DirectoryInfo(Folder(game));
+        var snapshot = new Dictionary<string, DateTime?>(StringComparer.Ordinal);
+        times = snapshot;
         if (!folder.Exists) return [];
-        return folder.EnumerateFiles().Where(f => Supported(f.Name) && (f.Attributes & FileAttributes.ReparsePoint) == 0)
-            .OrderByDescending(f => f.CreationTimeUtc).ThenBy(f => f.Name, Names).Select(f => f.FullName).ToArray();
+        foreach (var file in folder.EnumerateFiles())
+        {
+            if (!Supported(file.Name) || (file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+            var time = file.CreationTimeUtc;
+            snapshot[file.FullName] = time > DateTime.FromFileTimeUtc(0) ? time : null;
+        }
+        return LocalResourceSort.ByTime(snapshot.Keys, true, path => snapshot[path],
+            path => Path.GetFileName(path), path => path).ToArray();
     }
 
     public static void Validate(Instance game, string path)

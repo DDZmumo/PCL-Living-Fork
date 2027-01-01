@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -187,7 +188,9 @@ public sealed partial class WorkspaceHost
             if (vm.PickerMethod != LoginMethod.Follow && vm.PickerMethod != (kind switch {
                 AccountKind.Site => LoginMethod.External, AccountKind.Offline => LoginMethod.Offline, _ => LoginMethod.Microsoft
             })) continue;
-            types.Children.Add(ShapePill(Btn(label, () => ChooseKind(kind)), accountKind == kind));
+            var button = ShapePill(Btn(label, () => ChooseKind(kind)), accountKind == kind);
+            AutomationProperties.SetAutomationId(button, "Account.Provider." + kind);
+            types.Children.Add(button);
         }
         if (vm.PickerMethod != LoginMethod.Follow)
         {
@@ -208,17 +211,22 @@ public sealed partial class WorkspaceHost
             pan.To(destination, !Data.Motion);
             e.Handled = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        kindStrip.SizeChanged += (_, e) =>
-        {
-            double pad = Math.Clamp((e.NewSize.Width - 120) / 6, 4, 16);
-            foreach (var b in types.Children.OfType<Button>()) b.Padding = new Thickness(pad, 0);
-        };
-        kindStrip.Loaded += (_, _) =>
+        void RevealProvider()
         {
             types.Children.OfType<Button>().FirstOrDefault(b => b.Classes.Contains("primary"))?.BringIntoView();
             destination = kindStrip.Offset.X;
             pan.To(destination, true);
+        }
+        kindStrip.SizeChanged += (_, e) =>
+        {
+            double pad = Math.Clamp((e.NewSize.Width - 120) / 6, 4, 16);
+            foreach (var b in types.Children.OfType<Button>()) b.Padding = new Thickness(pad, 0);
+            // The primary pill can move beyond the viewport after expanding
+            // the rail. Scroll after the new padding has been measured.
+            if (kindStrip.IsLoaded)
+                Avalonia.Threading.Dispatcher.UIThread.Post(RevealProvider, Avalonia.Threading.DispatcherPriority.Loaded);
         };
+        kindStrip.Loaded += (_, _) => RevealProvider();
         var top = Stack(Text("游戏账号", 20, true), kindStrip);
         top.Spacing = 14;
         layout.Children.Add(top);
@@ -235,8 +243,10 @@ public sealed partial class WorkspaceHost
         }
         else
         {
+            var player = IdentityText(name, 19, 14, true);
+            ToolTip.SetTip(player, name);
             var identity = Stack(PixelHead(official ? null : local, official ? activeMicrosoft : null),
-                IdentityText(name, 19, 14, true), IdentityText(method, 12.5, 4));
+                player, IdentityText(method, 12.5, 4));
             identity.Spacing = 0;
             if (!official) ToolTip.SetTip(identity, vm.NeedsDemoChoice ? "首次离线启动需正版验证或选择试玩" : "离线登录");
             middle = identity;
@@ -254,10 +264,14 @@ public sealed partial class WorkspaceHost
         // Only reserve the two corner buttons when they exist. In selection
         // mode the translated cancel command needs the entire sidebar width.
         var actions = new Grid { ColumnDefinitions = new(vm.PickingAccount == null ? "38,*,38" : "0,*,0") };
-        var center = Row(RoundAction("M9,4 L12,6 L15,4 L20,7 L18,11 L16,10 V20 H8 V10 L6,11 L4,7 Z", "皮肤库", () => {
+        var library = RoundAction("M9,4 L12,6 L15,4 L20,7 L18,11 L16,10 V20 H8 V10 L6,11 L4,7 Z", "皮肤库", () => {
             skinName = local.Name;
             Go(Route.Skins);
-        }));
+        });
+        // The server list and sign-in form have no role of their own. Opening
+        // the wardrobe here would silently target an offline or unrelated role.
+        library.IsVisible = accountKind != AccountKind.Site || SiteAccount?.Owns(vm.External) == true;
+        var center = Row(library);
         center.HorizontalAlignment = HorizontalAlignment.Center;
         center.Spacing = 10;
         Grid.SetColumn(center, 1);

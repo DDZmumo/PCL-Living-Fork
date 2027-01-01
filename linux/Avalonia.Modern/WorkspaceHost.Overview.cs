@@ -36,30 +36,16 @@ public sealed partial class WorkspaceHost
     }
 
 
-    private async Task<string?> InstanceTextDialog(string title, string initial, int limit, CancellationToken page)
+    private async Task<string?> InstanceTextDialog(string title, string initial, int limit, CancellationToken page,
+        string? prompt = null, string? placeholder = null)
     {
-        if (TopLevel.GetTopLevel(this) is not Window owner) return null;
-        var field = Edit(title, initial);
+        if (TopLevel.GetTopLevel(this) is not MainWindow owner) return null;
+        var field = Edit(placeholder ?? title, initial);
+        Avalonia.Automation.AutomationProperties.SetName(field, LauncherText.Get(placeholder ?? title));
         field.MaxLength = limit;
-        var box = new Window
-        {
-            Width = 435, MaxWidth = Math.Max(300, owner.ClientSize.Width - 32),
-            Title = title, CanResize = false, SizeToContent = SizeToContent.Height,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, WindowDecorations = WindowDecorations.None,
-            Background = Brushes.Transparent, TransparencyLevelHint = [WindowTransparencyLevel.Transparent],
-            Foreground = owner.Foreground, FontFamily = owner.FontFamily
-        };
-        var cancel = new Button { Content = LauncherText.Get("取消"), IsCancel = true };
-        var ok = new Button { Content = LauncherText.Get("确定"), Classes = { "primary" }, IsDefault = true };
-        ok.Click += (_, _) => box.Close((field.Text ?? "").Trim());
-        cancel.Click += (_, _) => box.Close(null);
-        var actions = Row(ok, cancel);
-        actions.HorizontalAlignment = HorizontalAlignment.Right;
-        box.Content = Sheet(Stack(Text(title, 18, true), field, actions));
-        box.Opened += (_, _) => { field.Focus(); field.SelectAll(); };
-        var result = await box.ShowDialog<string?>(owner);
-        page.ThrowIfCancellationRequested();
-        return result;
+        Control body = prompt == null ? field : Stack(Text(prompt), field);
+        bool accepted = await owner.ShowPanelAsync(title, body, "确定", focus: field, cancellation: page);
+        return accepted && !page.IsCancellationRequested ? (field.Text ?? "").Trim() : null;
     }
 
     private async Task RenameInstanceAsync(Instance game, string newName)
@@ -136,7 +122,7 @@ public sealed partial class WorkspaceHost
         var meters = new List<(TextBlock Value, string Folder, Func<string, bool> Filter)>();
         void Count(string label, Route route, string folder, Func<string, bool> filter)
         {
-            var value = Text("—", 22, true);
+            var value = SingleLine("—", 22, true);
             var button = Nav(label, route);
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.HorizontalContentAlignment = HorizontalAlignment.Left;
@@ -147,7 +133,10 @@ public sealed partial class WorkspaceHost
             var glyph = Glyph(Icon(route));
             glyph.Height = glyph.Width = 14;
             glyph.Margin = default;
-            var line = Row(glyph, Hint(label));
+            glyph.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, new DynamicResourceExtension("Muted"));
+            var caption = SingleLine(label, 12);
+            caption.Classes.Add("muted");
+            var line = Leading(glyph, caption, 6);
             line.VerticalAlignment = VerticalAlignment.Center;
             ToolTip.SetTip(button, "打开" + label);
             Avalonia.Automation.AutomationProperties.SetName(button, label);
@@ -157,9 +146,11 @@ public sealed partial class WorkspaceHost
             button.SizeChanged += (_, e) =>
             {
                 bool compact = e.NewSize.Width < 81;
-                button.Padding = compact ? new Thickness(4, 6) : new Thickness(e.NewSize.Width < 98 ? 11 : 14, 8);
+                button.Padding = compact ? new Thickness(4, 6) : new Thickness(Math.Clamp((e.NewSize.Width - 62) / 2, 8, 14), 8);
                 button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-                line.Children[0].IsVisible = !compact;
+                glyph.IsVisible = !compact;
+                line.ColumnSpacing = compact ? 0 : 6;
+                caption.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
                 value.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
             };
             tiles.Children.Add(button);
@@ -171,7 +162,8 @@ public sealed partial class WorkspaceHost
         Count("资源包", Route.Packs, "resourcepacks", Pack);
         Count("光影包", Route.Shaders, "shaderpacks", Pack);
         Count("存档", Route.Saves, "saves", Directory.Exists);
-        Count("截图", Route.Screenshots, "screenshots", p => Path.GetExtension(p).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg");
+        Count("截图", Route.Screenshots, "screenshots", p => File.Exists(p) &&
+            Path.GetExtension(p).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg");
         var block = Stack(header, tiles);
         block.Spacing = 20;
         var hero = new GlassPanel { CornerRadius = new(16), Padding = new Thickness(22.8, 20.8), Child = block };
@@ -196,6 +188,7 @@ public sealed partial class WorkspaceHost
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return "—"; }
             }).ToArray(), page);
             page.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(vm.Selected, game)) return;
             for (int i = 0; i < counts.Length; i++) meters[i].Value.Text = counts[i];
         });
         var shortcuts = new UniformGrid { Rows = 1, Margin = new Thickness(0, 0, -10, 0) };
@@ -329,11 +322,12 @@ public sealed partial class WorkspaceHost
         };
         var rename = AsyncBtn("重命名", async () =>
         {
-            if (await InstanceTextDialog("重命名", game.Id, 100, page) is { } next) await RenameInstanceAsync(game, next);
+            if (await InstanceTextDialog("重命名版本", game.Id, 100, page) is { } next) await RenameInstanceAsync(game, next);
         });
         var description = AsyncBtn("修改描述", async () =>
         {
-            if (await InstanceTextDialog("修改描述", options.Notes, 300, page) is not { } next) return;
+            if (await InstanceTextDialog("修改版本描述", options.Notes, 300, page,
+                "修改版本的描述文本，留空则使用 PCL 的默认描述。", "默认描述") is not { } next) return;
             var old = options.Notes;
             options.Notes = next;
             if (vm.TrySave()) UpdateHeader();
@@ -381,7 +375,7 @@ public sealed partial class WorkspaceHost
         export.IsEnabled = OperatingSystem.IsWindows();
         GroupBox("管理",
             Setting("补全文件", "校验依赖文件，重新下载缺失的文件和资源索引。游戏缺少音效时可以试试。", repair),
-            Setting("导出启动脚本", export.IsEnabled ? "生成一个批处理文件，不打开启动器界面也能启动这个版本。" : "当前仅 Windows 预览支持导出批处理文件。", export));
+            Setting("导出启动脚本", export.IsEnabled ? "生成一个批处理文件，不打开启动器也能启动这个版本。" : "当前仅 Windows 预览支持导出批处理文件。", export));
         var remove = AsyncBtn("删除", () => TrashInstance(game));
         SizeCommand(remove);
         remove.Classes.Add("toolDanger");

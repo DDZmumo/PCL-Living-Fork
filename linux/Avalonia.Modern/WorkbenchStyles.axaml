@@ -157,19 +157,6 @@
     <Setter Property="Background" Value="{DynamicResource CommandFill}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource CommandEdge}"/>
   </Style>
-  <Style Selector="FlyoutPresenter.priority, ContextMenu.folderMenu">
-    <Setter Property="CornerRadius" Value="9"/>
-    <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
-    <Setter Property="Background" Value="{DynamicResource Sheet}"/>
-    <Setter Property="Padding" Value="5"/>
-  </Style>
-  <Style Selector="ContextMenu.folderMenu MenuItem">
-    <Setter Property="MinWidth" Value="144"/>
-    <Setter Property="Height" Value="34"/>
-    <Setter Property="CornerRadius" Value="6"/>
-    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-  </Style>
   <Style Selector="Button.segment">
     <Setter Property="Height" Value="28"/>
     <Setter Property="MinHeight" Value="0"/>

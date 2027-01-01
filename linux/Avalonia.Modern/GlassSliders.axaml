@@ -38,6 +38,8 @@
             </Track.DecreaseButton>
             <Track.Thumb>
               <Thumb Name="PART_Thumb" Classes="glassSliderThumb" Width="20" Height="20"
+                     Classes.decreasePressed="{Binding #PART_DecreaseButton.IsPressed}"
+                     Classes.increasePressed="{Binding #PART_IncreaseButton.IsPressed}"
                      MinWidth="0" MinHeight="0" Focusable="False" Cursor="Hand"
                      HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Thumb.Template>
@@ -106,8 +108,13 @@
   <Style Selector="Thumb.glassSliderThumb:pointerover /template/ Ellipse#ThumbDot">
     <Setter Property="RenderTransform" Value="scale(1.17)"/>
   </Style>
-  <Style Selector="Thumb.glassSliderThumb:pressed /template/ Ellipse#ThumbDot, Slider:pressed /template/ Thumb.glassSliderThumb /template/ Ellipse#ThumbDot">
+  <!-- Avalonia keeps the original rail button pressed during move-to-point
+       drags. Slider itself only publishes orientation pseudo-classes. -->
+  <Style Selector="Thumb.glassSliderThumb:pressed /template/ Ellipse#ThumbDot, Thumb.glassSliderThumb.decreasePressed /template/ Ellipse#ThumbDot, Thumb.glassSliderThumb.increasePressed /template/ Ellipse#ThumbDot">
     <Setter Property="RenderTransform" Value="scale(0.83)"/>
+  </Style>
+  <Style Selector=":is(Window).reducedMotion Slider /template/ Thumb.glassSliderThumb /template/ Ellipse#ThumbDot">
+    <Setter Property="Transitions" Value="{x:Null}"/>
   </Style>
   <Style Selector="Slider:disabled">
     <Setter Property="Opacity" Value="0.42"/>

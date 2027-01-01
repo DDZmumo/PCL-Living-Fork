@@ -7,14 +7,45 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
+using SkiaSharp;
 
 namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
+    // Process only the bounded preview on the existing icon worker. The source archive
+    // and the shared fallback bitmap stay untouched, including on virtualized rebinds.
+    private static byte[] GrayThumbnail(byte[] thumbnail)
+    {
+        using var image = SKBitmap.Decode(thumbnail) ?? throw new InvalidDataException("无法读取资源缩略图。");
+        var pixels = image.Pixels;
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            var color = pixels[i];
+            byte value = (byte)((77 * color.Red + 150 * color.Green + 29 * color.Blue) >> 8);
+            pixels[i] = new SKColor(value, value, value, color.Alpha);
+        }
+        image.Pixels = pixels;
+        using var result = image.Encode(SKEncodedImageFormat.Png, 100);
+        return result.ToArray();
+    }
+
+    private static Border ResourceLockBadge(bool enabled = true) => new()
+    {
+        IsHitTestVisible = false, Width = 15, Height = 15, CornerRadius = new CornerRadius(8),
+        HorizontalAlignment = HorizontalAlignment.Right,
+        VerticalAlignment = enabled ? VerticalAlignment.Bottom : VerticalAlignment.Top,
+        BorderThickness = new Thickness(.8), BorderBrush = new SolidColorBrush(Color.FromArgb(145, 255, 255, 255)),
+        Background = new SolidColorBrush(Color.FromArgb(235, 40, 40, 40)),
+        Child = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(LockIcon), Fill = Brushes.White,
+            Width = 8, Height = 9.5, Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+    };
+
     private sealed partial class ModPage
     {
         // Match GlassResourceEntrance without waking up off-screen containers. A single
@@ -54,6 +85,12 @@ public sealed partial class WorkspaceHost
         private void SelectAll()
         {
             if (selected.Count == visible.Length) { ClearSelection(); return; }
+            SelectVisible();
+        }
+
+        private void SelectVisible()
+        {
+            EndRange();
             selected.UnionWith(visible);
             RefreshSelection();
         }
@@ -129,7 +166,9 @@ public sealed partial class WorkspaceHost
                     {
                         var data = LocalMods.ReadIcon(game, mod, ct);
                         ct.ThrowIfCancellationRequested();
-                        return data == null ? null : DecodeThumbnail(data);
+                        if (data == null) return null;
+                        var thumbnail = DecodeThumbnail(data);
+                        return mod.Locked ? GrayThumbnail(thumbnail) : thumbnail;
                     }, ct);
                 }
                 finally { host.iconSlots.Release(); }
@@ -137,49 +176,66 @@ public sealed partial class WorkspaceHost
             return image;
         }
 
+        private static Border DisabledBadge()
+        {
+            var minus = new Border { Width = 10, Height = 2, CornerRadius = new CornerRadius(1),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            minus.Bind(Border.BackgroundProperty, new DynamicResourceExtension("GlassPopup"));
+            var badge = new Border { Child = minus, Width = 20, Height = 20, CornerRadius = new CornerRadius(10),
+                Margin = new Thickness(0, 0, -5, -3), BorderThickness = new Thickness(1), IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
+            badge.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Muted"));
+            badge.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("GlassPopup"));
+            return badge;
+        }
+
         private Control RenderRow(string path)
         {
             string file = Path.GetFileName(path);
+            string name = Path.GetFileNameWithoutExtension(ModFileNames.EnabledPath(file));
             bool enabled = LocalMods.Enabled(path), updating = false, range = false;
             var check = ResourceCheck(file);
             var title = SingleLine(file, 14, true);
             title.LineHeight = 19;
             if (!enabled) title.TextDecorations = TextDecorations.Strikethrough;
-            var subtitle = SingleLine(file, 12);
+            var subtitle = SingleLine(name, 12);
             subtitle.Classes.Add("muted");
-            var summary = SingleLine("", 12);
-            summary.Classes.Add("muted");
-            subtitle.LineHeight = summary.LineHeight = 16;
-            var detail = Leading(subtitle, summary, 0);
-            detail.IsVisible = false;
+            subtitle.LineHeight = 16;
+            subtitle.IsVisible = false;
+            var update = host.Symbol(Filled(UpdateIcon), "更新", () => _ = host.Guard(() => ApplyUpdates([path])));
+            update.Width = update.Height = 21;
+            update.Padding = new Thickness(3);
+            update.Margin = new Thickness(2, 0, 0, 0);
+            if (update.Content is Control arrow) arrow.Width = arrow.Height = 15;
+            update.Opacity = .4;
+            update.IsVisible = false;
+            ToolTip.SetShowDelay(update, 100);
+            update.Click += (_, e) => e.Handled = true;
             var chips = Row();
-            chips.Spacing = 4;
+            chips.Spacing = 5;
+            chips.Margin = new Thickness(8, 0, 0, 0);
             chips.ClipToBounds = true;
-            var heading = Pair(title, chips);
+            var titleMarkers = Row(update, chips);
+            titleMarkers.Spacing = 0;
+            var heading = Pair(title, titleMarkers);
             heading.HorizontalAlignment = HorizontalAlignment.Left;
-            heading.ColumnSpacing = 6;
-            var labels = Stack(heading, detail);
+            heading.ColumnSpacing = 0;
+            heading.MinHeight = 21;
+            var labels = Stack(heading, subtitle);
             labels.Spacing = 0;
             var icon = new Border { Width = 32, Height = 32, Child = Artwork(null) };
             var art = new Grid { Width = 32, Height = 32, Children = { icon } };
+            Border? lockedBadge = null;
             if (!enabled)
             {
-                var disabled = Surface(Mark(WorkbenchIcons.DisableIcon, 16), "Sheet", 10, false);
-                disabled.Width = disabled.Height = 19;
-                disabled.Margin = new Thickness(0, 0, -5, -2);
-                disabled.HorizontalAlignment = HorizontalAlignment.Right;
-                disabled.VerticalAlignment = VerticalAlignment.Bottom;
-                art.Children.Add(disabled);
+                art.Children.Add(DisabledBadge());
                 title.Classes.Add("muted");
             }
-            var description = Leading(art, labels);
-            var body = host.Btn(file, () => check.IsChecked = check.IsChecked != true);
-            body.Classes.Clear();
-            body.Classes.Add("row");
-            body.Height = 44;
-            body.Padding = new Thickness(16, 2, 6, 2);
-            body.Content = description;
-            AutomationProperties.SetName(body, file);
+            var body = ResourceBody(file, art, labels);
+            body.Click += (_, e) =>
+            {
+                if (e.Source == body) check.IsChecked = check.IsChecked != true;
+            };
             var highlight = Surface(new Border(), "Picked", 8, false);
             highlight.IsHitTestVisible = false;
 
@@ -191,42 +247,66 @@ public sealed partial class WorkspaceHost
             }
             async Task Details()
             {
-                if (TopLevel.GetTopLevel(host) is not Window owner) return;
+                if (lifetime.IsCancellationRequested || TopLevel.GetTopLevel(host) is not Window owner) return;
+                LocalMods.Validate(game, path);
                 var current = info.GetValueOrDefault(path);
-                string metadata = string.Join(" · ", new[] { current?.Loader, current?.Version }
-                    .Where(text => !string.IsNullOrWhiteSpace(text)));
-                string content = string.Join("\n", new[] { metadata, current?.Description, current?.Problem, file }
+                string source = LauncherText.Format("文件：{0}（{1}）", file,
+                    InstanceResourceDetailsRules.FormatSize(new FileInfo(path).Length));
+                string? version = current?.Version is { Length: > 0 } installed
+                    ? LauncherText.Format("版本：{0}", installed) : null;
+                string? available = CanUpdate(path) ? UpdateDescription(updates[path]) : null;
+                string content = string.Join("\n", new[] { source, available ?? version, current?.Loader, current?.Description, current?.Problem }
                     .Where(text => !string.IsNullOrWhiteSpace(text)));
                 await ConfirmAsync(owner, title.Text ?? file, content.Length > 440 ? content[..440] + "…" : content, false);
             }
+            void OpenDetails(object? sender, ContextRequestedEventArgs e)
+            {
+                // A pointer context request opens local details. The keyboard menu key
+                // retains access to the complete action list, including copying the path.
+                if (!e.TryGetPosition(body, out _)) return;
+                e.Handled = true;
+                _ = host.Guard(Details);
+            }
+            body.ContextRequested += OpenDetails;
+            check.ContextRequested += OpenDetails;
             string state = enabled ? "禁用" : "启用";
             string toggleIcon = Filled(enabled ? WorkbenchIcons.DisableIcon : LegacyBaseIcons.IconButtonCheck);
             string graphIcon = Filled(LegacyBaseIcons.IconButtonList);
-            var update = host.Symbol(Filled(UpdateIcon), "更新", () => _ = host.Guard(() => ApplyUpdates([path])));
             var pin = host.Menu("锁定更新", Filled(LockIcon), () => Lock([path], !Locked(path)));
+            var installUpdate = host.Menu("更新", Filled(UpdateIcon), () => ApplyUpdates([path]));
             var menu = new ContextMenu
             {
                 Classes = { "folderMenu" },
                 ItemsSource = new[]
                 {
-                    host.Menu("模组信息", Filled(LegacyBaseIcons.IconButtonInfo), Details),
-                    host.Menu("依赖关系", graphIcon, () => { Relations(); return Task.CompletedTask; }),
-                    host.Menu("定位文件", Filled(LegacyBaseIcons.IconButtonOpen), Locate),
-                    host.Menu(state, toggleIcon, () => Toggle([path], !enabled)), pin,
-                    host.Menu("复制路径", "M8,8 H20 V21 H8 Z M4,16 V3 H16", () => host.Copy(path)),
-                    host.Menu("移除", Filled(LegacyBaseIcons.IconButtonDelete), () => Remove([path]))
+                    installUpdate, pin,
+                    host.Menu("详情", Filled(LegacyBaseIcons.IconButtonInfo), Details),
+                    host.Menu("查看模组依赖关系", graphIcon, () => { Relations(); return Task.CompletedTask; }),
+                    host.Menu("打开文件位置", Filled(LegacyBaseIcons.IconButtonOpen), Locate),
+                    host.Menu(state, toggleIcon, () => Toggle([path], !enabled)),
+                    host.Menu("复制路径", Filled(WorkbenchIcons.Copy), () => host.Copy(path)),
+                    host.Menu("删除", Filled(LegacyBaseIcons.IconButtonDelete), () => Remove([path]))
                 }
             };
             var row = new Grid { Height = 44, Background = Brushes.Transparent, ContextMenu = menu };
-            var more = host.Symbol(Filled("M2,9 H6 V13 H2 Z M9,9 H13 V13 H9 Z M16,9 H20 V13 H16 Z"),
+            const double actionPitch = 26;
+            Button ActionButton(string geometry, string hint, Action click)
+            {
+                var button = host.Symbol(geometry, LauncherText.Get(hint), click);
+                button.Width = actionPitch - 1;
+                button.Height = 30;
+                button.Margin = new Thickness(.5, 0);
+                if (button.Content is Control glyph) glyph.Width = glyph.Height = 15;
+                return button;
+            }
+            var more = ActionButton(Filled("M0,2 A2,2 0 1 0 4,2 A2,2 0 1 0 0,2 M7,2 A2,2 0 1 0 11,2 A2,2 0 1 0 7,2 M14,2 A2,2 0 1 0 18,2 A2,2 0 1 0 14,2"),
                 "更多操作", () => menu.Open(row));
             var quick = Row();
             quick.Spacing = 0;
             quick.IsVisible = false;
-            var actions = Row(update, more, quick);
+            var actions = Row(more, quick);
             actions.HorizontalAlignment = HorizontalAlignment.Right;
             actions.Spacing = 0;
-            update.Width = update.Height = more.Width = more.Height = 26;
             var line = Leading(check, new Grid { Children = { body, actions } }, 0);
             // Buttons overlay the end of the text. Never remeasure a long title when the pointer
             // enters the row or focus moves from the checkbox into the action strip.
@@ -236,7 +316,7 @@ public sealed partial class WorkspaceHost
             };
             void Mask()
             {
-                double covered = (quick.IsVisible ? 156 : 0) + (update.IsVisible ? 26 : 0) + (more.IsVisible ? 26 : 0);
+                double covered = (quick.IsVisible ? quick.Children.Count : more.IsVisible ? 1 : 0) * actionPitch;
                 if (covered == 0) { labels.OpacityMask = null; return; }
                 double end = labels.Bounds.Width - covered + 2;
                 if (end <= 0) { labels.OpacityMask = Brushes.Transparent; return; }
@@ -244,7 +324,24 @@ public sealed partial class WorkspaceHost
                 fade.EndPoint = new RelativePoint(end, 0, RelativeUnit.Absolute);
                 labels.OpacityMask = fade;
             }
-            labels.SizeChanged += (_, _) => Mask();
+            void FitChips()
+            {
+                double width = labels.Bounds.Width;
+                chips.IsVisible = width >= 180 && chips.Children.Count > 0;
+                if (!chips.IsVisible) return;
+                // A horizontal StackPanel measures its children at infinite width. Constrain
+                // each chip so the last one can ellipsize instead of clipping through a glyph.
+                double room = width - 100 - chips.Margin.Left - (update.IsVisible ? update.Width + update.Margin.Left : 0);
+                foreach (var chip in chips.Children)
+                {
+                    chip.IsVisible = room >= 34;
+                    if (!chip.IsVisible) continue;
+                    chip.MaxWidth = room;
+                    chip.Measure(Size.Infinity);
+                    room -= chip.DesiredSize.Width + chips.Spacing;
+                }
+            }
+            labels.SizeChanged += (_, _) => { FitChips(); Mask(); };
             var hoverBand = Surface(new Border(), "Hover", 8, false);
             hoverBand.IsHitTestVisible = false;
             hoverBand.Opacity = 0;
@@ -267,7 +364,11 @@ public sealed partial class WorkspaceHost
             row.AddHandler(InputElement.PointerPressedEvent, (_, e) => range = e.KeyModifiers.HasFlag(KeyModifiers.Shift),
                 RoutingStrategies.Tunnel);
             check.AddHandler(InputElement.PointerPressedEvent, (_, e) => BeginRange(path, e), RoutingStrategies.Tunnel);
-            body.AddHandler(InputElement.PointerPressedEvent, (_, e) => BeginRange(path, e), RoutingStrategies.Tunnel);
+            body.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+            {
+                if (e.Source is Visual hit && (hit == update || update.IsVisualAncestorOf(hit))) return;
+                BeginRange(path, e);
+            }, RoutingStrategies.Tunnel);
             check.IsCheckedChanged += (_, _) =>
             {
                 if (!updating) Select(path, check.IsChecked == true, range);
@@ -284,21 +385,22 @@ public sealed partial class WorkspaceHost
             }
             void Hover(bool show)
             {
-                bool compact = row.Bounds.Width < 366;
-                more.IsVisible = compact;
+                if (menu.IsOpen) return;
                 hover.To(show ? 1 : 0, !host.ResourceMotion || !show && hoverBand.Opacity == 0);
-                if (show && !compact && quickLock == null)
+                if (show && quickLock == null)
                 {
-                    quickLock = host.Symbol(Filled(UnlockIcon), "锁定更新", () => _ = host.Guard(() => Lock([path], !Locked(path))));
+                    quickLock = ActionButton(Filled(UnlockIcon), "锁定更新", () => _ = host.Guard(() => Lock([path], !Locked(path))));
                     quick.Children.AddRange([quickLock,
-                        host.Symbol(Filled(LegacyBaseIcons.IconButtonInfo), "模组信息", () => _ = host.Guard(Details)),
-                        host.Symbol(graphIcon, "依赖关系", Relations),
-                        host.Symbol(Filled(LegacyBaseIcons.IconButtonOpen), "定位文件", () => _ = host.Guard(Locate)),
-                        host.Symbol(toggleIcon, state, () => _ = host.Guard(() => Toggle([path], !enabled))),
-                        host.Symbol(Filled(LegacyBaseIcons.IconButtonDelete), "移除", () => _ = host.Guard(() => Remove([path])))]);
-                    foreach (var item in quick.Children) item.Width = item.Height = 26;
+                        ActionButton(Filled(LegacyBaseIcons.IconButtonInfo), "详情", () => _ = host.Guard(Details)),
+                        ActionButton(graphIcon, "查看模组依赖关系", Relations),
+                        ActionButton(Filled(LegacyBaseIcons.IconButtonOpen), "打开文件位置", () => _ = host.Guard(Locate)),
+                        ActionButton(toggleIcon, state, () => _ = host.Guard(() => Toggle([path], !enabled))),
+                        ActionButton(Filled(LegacyBaseIcons.IconButtonDelete), "删除", () => _ = host.Guard(() => Remove([path])))]);
                     UpdateLock();
                 }
+                // Reserve the selector and artwork plus 100 DIP of the mod title.
+                bool compact = row.Bounds.Width < 84 + 100 + quick.Children.Count * actionPitch;
+                more.IsVisible = show && compact;
                 if (shortcuts != (show && !compact))
                 {
                     shortcuts = show && !compact;
@@ -310,18 +412,14 @@ public sealed partial class WorkspaceHost
                 Mask();
             }
             Hover(false);
+            menu.Closed += (_, _) => Hover(row.IsPointerOver || row.IsKeyboardFocusWithin);
             row.PointerEntered += (_, _) => Hover(true);
             row.PointerExited += (_, _) => Hover(row.IsKeyboardFocusWithin);
             row.PropertyChanged += (_, e) =>
             {
                 if (e.Property == InputElement.IsKeyboardFocusWithinProperty) Hover(row.IsPointerOver || row.IsKeyboardFocusWithin);
             };
-            row.SizeChanged += (_, e) =>
-            {
-                chips.MaxWidth = Math.Clamp(e.NewSize.Width * .35, 55, 240);
-                subtitle.MaxWidth = Math.Max(60, e.NewSize.Width * .34);
-                Hover(row.IsPointerOver || row.IsKeyboardFocusWithin);
-            };
+            row.SizeChanged += (_, _) => Hover(row.IsPointerOver || row.IsKeyboardFocusWithin);
 
             LocalModInfo? loaded = null;
             (bool Duplicate, string? Update)? badges = null;
@@ -344,37 +442,54 @@ public sealed partial class WorkspaceHost
                 if (mod != null && !ReferenceEquals(loaded, mod))
                 {
                     loaded = mod;
-                    detail.IsVisible = mod.Ids.Length != 0 || mod.Description != null;
-                    title.Text = detail.IsVisible ? mod.Title : file;
-                    summary.Text = mod.Description is { Length: > 0 } text ? " · " + text : "";
+                    subtitle.IsVisible = mod.Ids.Length != 0 || mod.Description != null;
+                    title.Text = subtitle.IsVisible ? mod.Title.ReplaceLineEndings(" ") : file;
+                    subtitle.Text = mod.Description is { Length: > 0 } text ? name + " · " + text.ReplaceLineEndings(" ") : name;
                     AutomationProperties.SetName(body, title.Text);
+                    AutomationProperties.SetName(check, LauncherText.Get("选择 ") + title.Text);
                     if (!string.IsNullOrWhiteSpace(mod.Icon)) icon.Child = Artwork(mod);
                 }
-                pin.Header = LauncherText.Get(Locked(path) ? "解锁更新" : "锁定更新");
+                bool locked = Locked(path);
+                if (locked && lockedBadge == null) art.Children.Add(lockedBadge = ResourceLockBadge(enabled));
+                if (lockedBadge != null) lockedBadge.IsVisible = locked;
+                pin.Header = LauncherText.Get(locked ? "解除更新锁定" : "锁定更新");
+                pin.Icon = Mark(locked ? LockIcon : UnlockIcon);
                 pin.IsEnabled = mod is { Problem: null };
                 UpdateLock();
-                update.IsVisible = candidate != null;
-                Mask();
-                ToolTip.SetTip(update, "更新到 " + candidate);
-                chips.Children.Clear();
-                void Badge(string text, bool accent = false)
+                update.IsVisible = installUpdate.IsVisible = candidate != null;
+                if (candidate != null)
                 {
-                    var tag = Chip(text, 11, accent);
-                    tag.MaxWidth = 118;
+                    string comparison = UpdateDescription(updates[path]);
+                    ToolTip.SetTip(update, comparison + "\n" + LauncherText.Get("点击以更新。"));
+                    AutomationProperties.SetHelpText(update, comparison);
+                }
+                chips.Children.Clear();
+                void Badge(string text, bool accent = false, string? ink = null)
+                {
+                    var tag = Chip(text.ReplaceLineEndings(" "), 11, accent);
+                    if (tag.Child is TextBlock label)
+                    {
+                        label.MaxWidth = 170;
+                        if (ink != null) label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
+                    }
                     tag.CornerRadius = new CornerRadius(10);
                     tag.Padding = new Thickness(7, 1, 7, 2);
+                    ToolTip.SetTip(tag, text);
                     chips.Children.Add(tag);
                 }
-                if (mod?.Version is { Length: > 0 } version) Badge(version);
-                if (candidate != null) Badge("可更新", true);
-                if (!enabled) Badge("已禁用");
-                if (mod?.Problem != null) Badge("读取失败", true);
-                if (Locked(path)) Badge("已锁定");
+                if (mod?.Version is { Length: > 0 } version) Badge(version, ink: "Muted");
+                string? updateState = locked ? LauncherText.Get("已锁定更新") : candidate != null ? LauncherText.Get("可更新") : null;
+                if (updateState != null) Badge(updateState, !locked);
+                string? stateLabel = !enabled ? LauncherText.Get("已禁用") : mod?.Incompatible == true
+                    ? LauncherText.Format("不适用于 {0}", game.Fabric != null ? "Fabric" : game.Loader) : null;
+                if (stateLabel != null) Badge(stateLabel, ink: enabled ? "WarningInk" : "Muted");
+                if (mod?.Problem != null) Badge("读取失败", ink: "WarningInk");
                 if (markers.Item1) Badge("重复");
-                if (mod?.Incompatible == true) Badge("加载器不符", true);
-                chips.IsVisible = chips.Children.Count > 0;
+                FitChips();
+                string status = string.Join(" · ", new[] { stateLabel, updateState }.Where(t => t != null));
+                AutomationProperties.SetItemStatus(body, status);
                 string ids = mod == null ? "" : string.Join(", ", mod.Ids);
-                ToolTip.SetTip(body, string.Join("\n", new[] { title.Text, ids, mod?.Loader, mod?.Version, mod?.Description, file, mod?.Problem }
+                ToolTip.SetTip(body, string.Join("\n", new[] { title.Text, status, ids, mod?.Loader, mod?.Version, mod?.Description, file, mod?.Problem }
                     .Where(text => !string.IsNullOrEmpty(text)).Distinct()));
             }
             row.AttachedToVisualTree += (_, _) =>

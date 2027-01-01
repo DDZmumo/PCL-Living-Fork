@@ -81,7 +81,7 @@
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       <Setter Property="Height" Value="34"/>
       <Setter Property="Padding" Value="12,0,36,0"/>
-      <Setter Property="MaxDropDownHeight" Value="260"/>
+      <Setter Property="MaxDropDownHeight" Value="300"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="PlaceholderForeground" Value="{DynamicResource Muted}"/>
       <Setter Property="Template">
@@ -110,7 +110,8 @@
                      Text="{TemplateBinding Text, Mode=TwoWay}" Background="Transparent" BorderThickness="0"
                      Foreground="{TemplateBinding Foreground}" PlaceholderText="{TemplateBinding PlaceholderText}"
                      PlaceholderForeground="{TemplateBinding PlaceholderForeground}" FontSize="{TemplateBinding FontSize}"
-                     MinHeight="0" Margin="0,0,36,0" VerticalContentAlignment="Center" Padding="12,0"/>
+                     MinHeight="0" Margin="12,0,36,0" VerticalContentAlignment="Center" Padding="0"
+                     IsTabStop="False" Cursor="IBeam"/>
             <Path Name="Chevron" Classes="glassInputMotion" Data="M1,1 L6,6 11,1" Width="11" Height="6" Stretch="Uniform"
                   Stroke="{DynamicResource Muted}" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round"
                   VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,14,0" IsHitTestVisible="False"
@@ -165,7 +166,7 @@
             <Border Name="SelectionPill" Width="3" Height="16" Margin="1,0,0,0" CornerRadius="1.5"
                     HorizontalAlignment="Left" VerticalAlignment="Center" IsVisible="False" Background="{DynamicResource GlassAccent}"/>
             <ContentPresenter Name="PART_ContentPresenter" Margin="{TemplateBinding Padding}"
-                              Foreground="{TemplateBinding Foreground}" TextTrimming="CharacterEllipsis"
+                              Foreground="{TemplateBinding Foreground}" TextTrimming="CharacterEllipsis" MaxLines="1"
                               HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                               Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" ClipToBounds="True"/>
@@ -223,6 +224,11 @@
   </Style>
   <Style Selector="ComboBox">
     <Setter Property="Theme" Value="{StaticResource GlassComboBoxTheme}"/>
+  </Style>
+  <!-- GlassPageLayout.Choice limits page editors. Standalone dialogs keep
+       GlassPresentationComboBox's 300 DIP default and local values still win. -->
+  <Style Selector="local|WorkspaceHost ComboBox">
+    <Setter Property="MaxDropDownHeight" Value="260"/>
   </Style>
   <Style Selector="ComboBox[SelectedIndex=-1][IsEditable=False] /template/ TextBlock#PlaceholderTextBlock">
     <Setter Property="IsVisible" Value="True"/>
