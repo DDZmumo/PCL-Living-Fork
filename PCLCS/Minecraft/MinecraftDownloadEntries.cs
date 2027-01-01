@@ -17,7 +17,7 @@ public class MinecraftOptiFineEntryData {
     public string? RequiredForgeVersion;
     public string? RequiredNeoForgeVersion;
 
-    internal void SetForgeRequirement(string raw) {
+    public void SetForgeRequirement(string raw) {
         // The upstream "forge" column also carries NeoForge labels. Never strip
         // "Forge " from the middle of a loader name or interpret Neo118 as #118.
         string value = raw.Trim();

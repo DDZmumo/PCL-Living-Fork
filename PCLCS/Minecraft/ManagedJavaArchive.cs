@@ -15,7 +15,7 @@ internal static class ManagedJavaArchive
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(45);
 
     internal static async Task DownloadAsync(HttpClient client, JavaRuntimePackage package,
-        JavaRuntimeArchive source, string stage, Action<double>? progress, CancellationToken token)
+        JavaRuntimeArchive source, string stage, Action<double>? progress, CancellationToken token, Action<int>? downloaded = null)
     {
         if (!source.DownloadUri.IsAbsoluteUri || source.DownloadUri.Scheme != Uri.UriSchemeHttps ||
             source.DownloadUri.UserInfo.Length != 0 || !source.HasValidChecksum || package.Size is < 0 or > MaximumBytes)
@@ -51,6 +51,7 @@ internal static class ManagedJavaArchive
                 if (count > MaximumBytes || expected > 0 && count > expected)
                     throw new InvalidDataException("Java 安装包超出了大小限制。");
                 await archive.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+                downloaded?.Invoke(read);
                 if (expected > 0) progress?.Invoke((double)count / expected);
             }
             if (count == 0 || expected > 0 && count != expected)

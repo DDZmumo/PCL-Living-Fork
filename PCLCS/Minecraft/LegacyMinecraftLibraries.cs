@@ -132,7 +132,7 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
                             Url = (string?)(artifact["url"] ?? rootUrl),
                             LocalPath = artifact["path"] == null ? McLibGet((string)library["name"]!, customMcFolder: customMcFolder)
                                 : customMcFolder + "libraries\\" + artifact["path"]!.ToString().Replace("/", "\\"),
-                            Size = Conversions.ToLong(Conversion.Val(artifact["size"]!.ToString())),
+                            Size = artifact["size"] == null ? 0 : Conversions.ToLong(Conversion.Val(artifact["size"]!.ToString())),
                             IsNatives = false,
                             SHA1 = artifact["sha1"]?.ToString()
                         });

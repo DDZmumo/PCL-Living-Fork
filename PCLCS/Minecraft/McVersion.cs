@@ -199,7 +199,7 @@ public sealed class McVersion : IQuickPlayVersion {
                 RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
             return snapshot.Success ? $"{snapshot.Groups["core"].Value}-snapshot-{snapshot.Groups["number"].Value}" : jarName;
         }
-        string VersionPattern = @"(([1-9][0-9]w[0-9]{2}[a-g])|((1|[2-9][0-9])\.[0-9]+(\.[0-9]+)?(-(pre|rc|snapshot-?)[1-9]*| Pre-Release( [1-9])?)?))(_unobfuscated)?";
+        string VersionPattern = @"(([1-9][0-9]w[0-9]{2}[a-g])|((1|[2-9][0-9])\.[0-9]+(\.[0-9]+)?(-(pre|rc|snapshot-?)[0-9]*| Pre-Release( [1-9][0-9]*)?)?))(_unobfuscated)?";
         // 从 JSON 的 ID 中获取
         if (json["id"]!.ToString().RegexSeek(VersionPattern, RegexOptions.IgnoreCase) is string idMatch) return idMatch;
         // 非准确的版本判断警告

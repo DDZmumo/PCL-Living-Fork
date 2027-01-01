@@ -13,6 +13,8 @@ public sealed class ManagedJavaRuntimeStore
     private readonly string root;
     private readonly HttpClient client;
     private readonly MmcJavaPinStore pins;
+    private readonly bool independent;
+    private readonly Action<int>? downloaded;
 
     private sealed record Manifest(int Schema, JavaRuntimePackage Package, string Sha256, string Executable, string? Sha512 = null);
     private sealed record Installation(string Directory, Manifest Receipt, string Executable);
@@ -56,6 +58,23 @@ public sealed class ManagedJavaRuntimeStore
         this.root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         this.client = client;
         this.pins = pins;
+    }
+
+    // Standalone hosts have their own inventory. The receipt and package
+    // directory form the catalogue there, without touching Configs.JavaList.
+    private ManagedJavaRuntimeStore(string root, HttpClient client, Action<int>? downloaded)
+        : this(root, client, new MmcJavaPinStore(Path.Combine(root, ".pins")))
+    {
+        this.downloaded = downloaded;
+        independent = true;
+    }
+
+    public static ManagedJavaRuntimeStore ForIndependentProfile(string root, HttpClient client,
+        Action<int>? downloaded = null) => new(root, client, downloaded);
+
+    public IEnumerable<string> InstalledExecutables(CancellationToken token)
+    {
+        foreach (var bin in InstalledFolders(root, token)) yield return Path.Combine(bin, "java.exe");
     }
 
     public static bool IsManaged(string root, Java java) => GetInstalledPackage(root, java) is not null;
@@ -115,7 +134,7 @@ public sealed class ManagedJavaRuntimeStore
             stage = Path.Combine(root, ".install-" + Guid.NewGuid().ToString("N"));
             MmcInstancePaths.EnsureNoLinks(stage);
             Directory.CreateDirectory(stage);
-            await ManagedJavaArchive.DownloadAsync(client, package, archive, stage, progress, token).ConfigureAwait(false);
+            await ManagedJavaArchive.DownloadAsync(client, package, archive, stage, progress, token, downloaded).ConfigureAwait(false);
             return new(this, package, archive, target, stage, null, packageGate);
         }
         catch
@@ -140,7 +159,7 @@ public sealed class ManagedJavaRuntimeStore
         {
             var existing = new Java(Path.GetDirectoryName(existingExecutable)!);
             await VerifyJavaAsync(existing, package, probe, token).ConfigureAwait(false);
-            Publish(() => Register(existing), commit, token);
+            if (!independent) Publish(() => Register(existing), commit, token);
             progress?.Invoke(1);
             return existing;
         }
@@ -169,7 +188,7 @@ public sealed class ManagedJavaRuntimeStore
             try
             {
                 result = verified.RelocateDiscoveryResult(Path.GetDirectoryName(ManagedJavaArchive.ResolveInside(target, relative))!);
-                Register(result);
+                if (!independent) Register(result);
             }
             catch
             {
@@ -210,6 +229,14 @@ public sealed class ManagedJavaRuntimeStore
             Publish(() =>
             {
                 if (!canUninstall()) throw new IOException("请在游戏退出、启动任务结束后再卸载 Java。");
+                if (independent)
+                {
+                    MmcInstancePaths.EnsureNoLinks(installation.Directory);
+                    MmcInstancePaths.EnsureNoLinks(retired);
+                    Directory.Move(installation.Directory, retired);
+                    removed = retired;
+                    return;
+                }
                 lock (Configs.JavaList)
                 {
                     string prefix = installation.Directory + Path.DirectorySeparatorChar;

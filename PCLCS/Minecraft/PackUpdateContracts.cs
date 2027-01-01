@@ -25,6 +25,11 @@ public class PackUpdateFileData {
     public string? Payload;
     public bool OptionalFile;
 }
+// Only hosts that can offer a separate Quilt installation opt into preview.
+public interface IQuiltPackPreview {
+    string? QuiltVersion { get; set; }
+}
+
 public class PackUpdatePackageData<TFile> where TFile : PackUpdateFileData {
     public string? Name, Version, Minecraft;
     public Dictionary<ModLoaders, string> Loaders = new();

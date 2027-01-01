@@ -25,10 +25,14 @@ public sealed partial class InstalledGameService(LauncherSession session, Launch
     private static string PlatformName => OperatingSystem.IsMacOS() ? "osx" :
         OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : throw new PlatformNotSupportedException();
 
-    public async Task<LaunchSummary> LaunchAsync(InstalledGameOptions options, bool planOnly, CancellationToken token) {
-        token.ThrowIfCancellationRequested();
+    private static void ValidateOptions(InstalledGameOptions options) {
         if (options.MemoryMiB is < 128 or > 1048576 || options.Width is < 100 or > 32768 || options.Height is < 100 or > 32768 ||
             options.Server != null && options.World != null) throw new ArgumentException("启动选项无效。");
+    }
+
+    public async Task<LaunchSummary> LaunchAsync(InstalledGameOptions options, bool planOnly, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        ValidateOptions(options);
         string version = workspace.Resolve("versions", options.Instance);
         if (version.Contains(Path.PathSeparator)) throw new InvalidDataException("版本路径包含类路径分隔符。");
         var versionBinding = DirectoryBinding.Capture(version);
@@ -36,7 +40,7 @@ public sealed partial class InstalledGameService(LauncherSession session, Launch
         var inspection = MmcInstanceInspector.Read(version);
         versionBinding.Validate();
         if (!inspection.Management.CanUseLegacyBackend)
-            return await LaunchManagedAsync(options, inspection, planOnly, token).ConfigureAwait(false);
+            return await LaunchManagedCoreAsync(session, new(workspace, null, null), options, inspection, planOnly, token).ConfigureAwait(false);
 
         // A Java probe may run an external process. Reserve both roots before probing,
         // and never adopt a replacement directory just because its spelling is unchanged.
@@ -132,11 +136,12 @@ public sealed partial class InstalledGameService(LauncherSession session, Launch
     }
 
     private void CheckDependencies(InstalledProfile profile, JavaInstallation java, DependencyAction choice, CancellationToken token) =>
-        CheckDependencies(profile.GamePath, profile.Version, java.Version, choice, token);
+        CheckDependencies(profile.GamePath, profile.Version, java.Version, choice, token, workspace.Check);
 
-    private void CheckDependencies(string gamePath, McVersion version, Version java, DependencyAction choice, CancellationToken token) {
+    private static void CheckDependencies(string gamePath, McVersion version, Version java, DependencyAction choice,
+        CancellationToken token, Action<string> check) {
         string mods = Path.Combine(gamePath, "mods");
-        workspace.Check(mods);
+        check(mods);
         if (!Directory.Exists(mods) || version.ModLoaderVersions.Count == 0) return;
         var loader = version.ModLoaderVersions.First();
         var report = DependencyReview.Inspect(mods, loader.Key.ToString().ToLowerInvariant(), loader.Value,
@@ -162,18 +167,24 @@ public sealed partial class InstalledGameService(LauncherSession session, Launch
             throw new InvalidDataException("游戏文件校验失败。");
     }
 
-    private static async Task ExtractNatives(string path, IEnumerable<LegacyMinecraftLibrary> libraries, CancellationToken token) {
+    public static async Task ExtractNatives(string path, IEnumerable<LegacyMinecraftLibrary> libraries, CancellationToken token) {
+        long remaining = 512L << 20;
         foreach (var library in libraries.Where(item => item.IsNatives)) {
             using var archive = ZipFile.OpenRead(library.LocalPath);
             foreach (var entry in archive.Entries) {
                 token.ThrowIfCancellationRequested();
                 if (Path.GetExtension(entry.Name).ToLowerInvariant() is not (".dll" or ".so" or ".dylib" or ".jnilib")) continue;
                 if (entry.Name != Path.GetFileName(entry.Name) || entry.Name.Contains('\\') || entry.Name.Contains(':') ||
-                    entry.Length > 256 * 1024 * 1024) throw new InvalidDataException("原生库条目无效。");
+                    entry.Length > 256 * 1024 * 1024 || (remaining -= entry.Length) < 0)
+                    throw new InvalidDataException("原生库条目无效。");
                 using var source = entry.Open();
                 await using var output = new FileStream(Path.Combine(path, entry.Name), FileMode.CreateNew, FileAccess.Write);
                 await source.CopyToAsync(output, token).ConfigureAwait(false);
             }
         }
     }
+
+    public static void VerifyNativeOverrides(IEnumerable<LegacyMinecraftLibrary> libraries, string natives) =>
+        LegacyFreeTypeSecurityPatch.VerifyBeforeLaunch(
+            libraries.Where(f => f.RequiredSecuritySha256 != null).ToArray(), natives);
 }

@@ -70,7 +70,8 @@ public sealed partial class InstalledGameService {
             return configured with { Path = selected, Force = selected != null };
         }
 
-        public MmcRuntimeSettingsSnapshot Settings(InstalledGameOptions options, ImmutableArray<string> game, int bitness) {
+        public MmcRuntimeSettingsSnapshot Settings(InstalledGameOptions options, ImmutableArray<string> game, int bitness,
+            DesktopManagedLogin? login = null) {
             var memory = options.UseInstanceMemory ? preferences.FixedMemory() : null;
             var window = options.UseInstanceWindow ? preferences.WindowOverride() : null;
             int maximum = memory?.Maximum ?? options.MemoryMiB;
@@ -80,8 +81,8 @@ public sealed partial class InstalledGameService {
                 window?.Width ?? options.Width, window?.Height ?? options.Height, Guid.NewGuid()) {
                 UserJvmTokens = Jvm, ExtraGameTokens = game, Fullscreen = window?.Fullscreen ?? false,
                 EnvironmentOverride = package.EnvironmentOverride,
-                WrapperMode = preferences.WrapperMode(false),
-                DisableKeybindPatch = preferences.DisableKeybindPatch(false)
+                WrapperMode = preferences.WrapperMode(login?.DisableJavaWrapper == true),
+                DisableKeybindPatch = preferences.DisableKeybindPatch(login?.DisableKeybindPatch == true)
             };
         }
 

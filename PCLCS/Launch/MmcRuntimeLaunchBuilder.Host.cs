@@ -13,11 +13,11 @@ public static partial class MmcRuntimeLaunchBuilder {
         if (mode == MmcRuntimeWrapperMode.DirectMain) return [];
         if (mode != MmcRuntimeWrapperMode.JavaWrapper) throw new ArgumentOutOfRangeException(nameof(mode));
         byte[] bridge = MmcRuntimeBridgeTransport.CreateJarBytes();
-        return [new("JavaWrapper.jar", WrapperBytes(), WrapperSha256),
+        return [new("JavaWrapper.jar", JavaWrapperBytes(), WrapperSha256),
             new("MmcExactBridge.jar", bridge, Convert.ToHexStringLower(SHA256.HashData(bridge)))];
     }
 
-    private static byte[] WrapperBytes() {
+    public static byte[] JavaWrapperBytes() {
         using var input = typeof(MmcRuntimeLaunchBuilder).Assembly.GetManifestResourceStream("Launch\\JavaWrapper.jar")
             ?? throw new IOException("MMC JavaWrapper 资源缺失。");
         if (input.Length > 4 * 1024 * 1024) throw new IOException("MMC JavaWrapper 资源超过预算。");

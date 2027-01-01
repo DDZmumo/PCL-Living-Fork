@@ -62,12 +62,18 @@ internal sealed class BackupTarget {
     }
 
     internal static (string? Current, string? Legacy) ReadIsolation(string versionPath) {
+        var settings = ReadSetup(versionPath);
+        return (settings?.GetValueOrDefault("VersionArgumentIndieV2"), settings?.GetValueOrDefault("VersionArgumentIndie"));
+    }
+
+    internal static IReadOnlyDictionary<string, string>? ReadSetup(string versionPath) {
         string setup = Path.Combine(versionPath, "PCL", "Setup.ini");
         MmcInstancePaths.EnsureNoLinks(setup);
         if (Directory.Exists(setup)) throw new IOException("版本隔离设置文件被同名目录占用。");
         if (!File.Exists(setup)) return default;
-        var settings = LegacyBaseOperations.ParseIni(LegacyBaseOperations.ReadLegacyText(setup));
-        return (settings.GetValueOrDefault("VersionArgumentIndieV2"), settings.GetValueOrDefault("VersionArgumentIndie"));
+        if (new FileInfo(setup).Length > MmcManagementReader.MaximumDocumentBytes)
+            throw new InvalidDataException("实例设置超过读取上限。");
+        return LegacyBaseOperations.ParseIni(LegacyBaseOperations.ReadLegacyText(setup));
     }
 
     internal void Validate(string versionPath, string gameFolder, bool checkIsolation = true) {

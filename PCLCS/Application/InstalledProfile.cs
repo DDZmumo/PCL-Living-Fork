@@ -7,6 +7,43 @@ internal sealed record InstalledProfile(string Name, string GamePath, McVersion 
 public static partial class InstanceCatalogService {
     private enum FolderKind { }
 
+    /// <summary>Read the same merged metadata used by the launcher, without creating a writable workspace.</summary>
+    public static JObject ReadDesktopMetadata(string root, string name, CancellationToken token) {
+        string versions = Path.GetFullPath(Path.Combine(root, "versions"));
+        var host = ReadHost(root, token);
+        var create = host.CreateInstance;
+        host.CreateInstance = value => {
+            token.ThrowIfCancellationRequested();
+            string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(
+                Path.IsPathFullyQualified(value) ? value : Path.Combine(versions, value)));
+            if (!PathUtils.IsSame(Path.GetDirectoryName(path), versions))
+                throw new InvalidDataException("版本依赖目录越界。");
+            string json = Path.Combine(path, Path.GetFileName(path) + ".json");
+            MmcInstancePaths.EnsureNoLinks(json);
+            using var stream = LauncherWorkspace.OpenRegularFile(json);
+            if (stream.Length is <= 0 or > 16 << 20) throw new InvalidDataException("版本 JSON 大小无效。");
+            return create(path);
+        };
+        return host.CreateInstance(name).JsonObject;
+    }
+
+    /// <summary>Resolve old Maven declarations, native classifiers and duplicates with LF's library rules.</summary>
+    public static IReadOnlyList<LegacyMinecraftLibrary> ResolveDesktopLibraries(string root, JObject profile,
+        string minecraft, string platform, Func<JToken?, bool> rules, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        int order = 0;
+        var service = new LegacyMinecraftService<CatalogInstance, LegacyMinecraftFolder<FolderKind>, LegacyMinecraftLibrary,
+            object, State, Card, FolderKind>(new() {
+                Instance = ReadHost(root, token), NativePlatform = platform, PlatformRules = rules, NextUuid = () => ++order
+            });
+        var files = service.McLibListGetWithJson(profile, customMcFolder: PathUtils.AddSlashSuffix(root));
+        if (LegacyFreeTypeSecurityPatch.AppliesToGame(minecraft) && LegacyFreeTypeSecurityPatch.Find(files) is { } patch) {
+            if (platform != "windows") throw new PlatformNotSupportedException("此平台缺少已验证的 FreeType 修复库。");
+            patch.Apply(files, root, minecraft, false);
+        }
+        return files.AsReadOnly();
+    }
+
     // The identity probe and legacy metadata fallback can read these before the
     // library walk begins. Check the version itself and each inherited version.
     internal static void CheckLaunchMetadata(LauncherWorkspace workspace, string version) {
@@ -44,11 +81,34 @@ public static partial class InstanceCatalogService {
 
     // Never create a developer workspace just to inspect an existing desktop instance.
     public static bool ResolveInstanceIsolation(string version, bool? desktopSetting = null) =>
-        ResolveIsolation(Path.TrimEndingDirectorySeparator(Path.GetFullPath(version)), desktopSetting,
-            MmcInstancePaths.EnsureNoLinks) ?? false;
+        DesktopPreferences(version, desktopSetting).Isolated;
 
-    private static bool? ResolveIsolation(string version, bool? desktopSetting, Action<string> validate) {
-        var (current, legacy) = BackupTarget.ReadIsolation(version);
+    public static (bool Isolated, bool DisableWrapper, bool DisableKeybind, bool DisableLwjgl)
+        DesktopPreferences(string version, bool? desktopSetting) {
+        version = Path.TrimEndingDirectorySeparator(Path.GetFullPath(version));
+        // Most newly discovered profiles have none of these directories.
+        // Check the common ancestor once; a present or uncertain entry still
+        // takes the full settings and isolation path below, including link checks.
+        if (MmcInstancePaths.Attributes(Path.Combine(version, "PCL")) == null &&
+            (desktopSetting.HasValue || MmcInstancePaths.Attributes(Path.Combine(version, "mods")) == null &&
+             MmcInstancePaths.Attributes(Path.Combine(version, "saves")) == null)) {
+            MmcInstancePaths.EnsureNoLinks(version);
+            return (desktopSetting ?? false, false, false, false);
+        }
+        var setup = BackupTarget.ReadSetup(version);
+        bool Disabled(string key) => setup?.GetValueOrDefault(key)?.Trim() is { } value &&
+            (value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase));
+        return (ResolveIsolation(version, desktopSetting, MmcInstancePaths.EnsureNoLinks, setup) ?? false,
+            Disabled("VersionAdvanceDisableJLW"), Disabled("VersionAdvanceDisableKeybindPatch"), Disabled("VersionAdvanceDisableLUA"));
+    }
+
+    private static bool? ResolveIsolation(string version, bool? desktopSetting, Action<string> validate) =>
+        ResolveIsolation(version, desktopSetting, validate, BackupTarget.ReadSetup(version));
+
+    private static bool? ResolveIsolation(string version, bool? desktopSetting, Action<string> validate,
+        IReadOnlyDictionary<string, string>? setup) {
+        var current = setup?.GetValueOrDefault("VersionArgumentIndieV2");
+        var legacy = setup?.GetValueOrDefault("VersionArgumentIndie");
         if (current != null) {
             if (!bool.TryParse(current, out bool isolated)) throw new IOException("版本隔离设置无效。");
             return isolated;

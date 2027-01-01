@@ -67,10 +67,13 @@ public static class ModKeybindPatch {
 
     public static ReadOnlyMemory<byte> SupportBytes() => Payload.Value.AsMemory();
 
-    internal static string Argument(string jar, string gameFolder) {
+    internal static string Argument(string jar, string gameFolder) => RelativeArgument(MmcRuntimeFiles.JavaPath(jar), gameFolder);
+
+    public static string RelativeArgument(string jar, string gameFolder) {
+        if (jar.IndexOfAny(['=', '"', '\r', '\n', '\0']) >= 0) throw new IOException("键位保护补丁路径无效。");
         string optionsPath = MmcRuntimeFiles.JavaPath(Path.Combine(gameFolder, "options.txt"));
         // Windows' native agent options can lose characters outside the current encoding.
-        return "-javaagent:" + MmcRuntimeFiles.JavaPath(jar) + "=" +
+        return "-javaagent:" + jar + "=" +
             Convert.ToBase64String(Encoding.UTF8.GetBytes(optionsPath));
     }
 

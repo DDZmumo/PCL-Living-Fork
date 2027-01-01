@@ -191,11 +191,11 @@ public static class GameProcessRunner {
     }
 
     internal static async Task<GameProcessResult> MonitorManagedAsync(LauncherSession session, LaunchLifetime lifetime,
-        MmcRunningSession running, CancellationToken token) {
+        MmcRunningSession running, CancellationToken token, GameOutputSink? output = null) {
         try {
             session.ManagedGames.Register(running, lifetime);
             return await ObserveAsync(lifetime, running.Process, running.WaitForExitAsync(),
-                () => running.TerminateTree(), token).ConfigureAwait(false);
+                () => running.TerminateTree(), token, output: output).ConfigureAwait(false);
         } finally {
             if (!running.AreAllProcessesExited) running.TerminateTree();
             await running.WaitForExitAsync().ConfigureAwait(false);

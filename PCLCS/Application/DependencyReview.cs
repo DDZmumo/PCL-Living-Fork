@@ -41,6 +41,7 @@ public sealed record DependencyReport(IReadOnlyList<InspectedMod> Mods, IReadOnl
 
 /// <summary>Uses the product's read-only inventory path, including JAR-in-JAR resolution and loader rules.</summary>
 public static class DependencyReview {
+    public static void TrimIdleMemory() => Inspector.Index.TrimIdleMemory();
     internal sealed class Context : Inspector.ContextData;
     internal sealed class Mod : Inspector.ModData;
     internal sealed class Dependency : Inspector.DependencyData { public override ModDependencyKind KindValue { get; set; } }

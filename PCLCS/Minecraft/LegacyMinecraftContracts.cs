@@ -121,6 +121,7 @@ public class LegacyMinecraftLibrary {
     public bool IsNatives;
     public string? SHA1;
     internal string? RequiredSecuritySha256;
+    public string? SecuritySha256 => RequiredSecuritySha256;
     public string? Url {
         get => url;
         set => url = string.IsNullOrWhiteSpace(value) ? null : value;

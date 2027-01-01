@@ -123,7 +123,7 @@ public sealed partial class JavaRuntimeCatalog {
         return (parsed.Core, tail, parsed.Build);
     }
 
-    internal static JavaUpdateResult CompareUpdates(string vendor, string architecture, string type,
+    public static JavaUpdateResult CompareUpdates(string vendor, string architecture, string type,
         string current, IReadOnlyList<JavaRuntimePackage> packages) {
         if (ParseUpdateVersion(current) is not { } installed) return new(JavaUpdateState.Unknown);
         var compatible = packages.Where(p => p.Distribution == vendor && p.Architecture == architecture &&

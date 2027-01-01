@@ -135,7 +135,7 @@ public sealed class MmcInstancePaths {
         return true;
     }
 
-    internal static void EnsureNoLinks(string path) {
+    public static void EnsureNoLinks(string path) {
         string full = Path.GetFullPath(path);
         FileAttributes? leafAttributes = Attributes(full);
         if (leafAttributes is not null && (leafAttributes.Value & FileAttributes.ReparsePoint) != 0)

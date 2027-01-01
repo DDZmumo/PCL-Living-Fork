@@ -141,7 +141,10 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
                 foreach (var pair in new Dictionary<string, ModLoaders> { { "fabric-loader", ModLoaders.Fabric }, { "forge", ModLoaders.Forge }, { "neoforge", ModLoaders.NeoForge } })
                     if (json["dependencies"]?[pair.Key] is not null) result.Loaders[pair.Value] = json["dependencies"]![pair.Key]!.ToString();
                 foreach (JProperty dependency in ((JObject)json["dependencies"]!).Properties())
-                    if (!new[] { "minecraft", "fabric-loader", "forge", "neoforge" }.Contains(dependency.Name)) throw new IOException("暂不支持此整合包加载器：" + dependency.Name);
+                    if (dependency.Name == "quilt-loader" && result is IQuiltPackPreview preview)
+                        preview.QuiltVersion = dependency.Value.ToString();
+                    else if (!new[] { "minecraft", "fabric-loader", "forge", "neoforge" }.Contains(dependency.Name))
+                        throw new IOException("暂不支持此整合包加载器：" + dependency.Name);
                 foreach (JToken item in (json["files"] as JArray) ?? new JArray()) {
                     token.ThrowIfCancellationRequested();
                     if (item["env"]?["client"]?.ToString() == "unsupported") continue;

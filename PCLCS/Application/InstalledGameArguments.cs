@@ -117,11 +117,11 @@ public sealed partial class InstalledGameService {
 
     /// <summary>Complete an already validated JVM invocation. The caller publishes any returned bootstrap in its native directory.</summary>
     public static byte[]? AppendGameArguments(ProcessStartInfo start, int javaMajor, string entry, List<string> gameArgs,
-        string natives, Action<string> validateClasspath) {
+        string natives, Action<string> validateClasspath, bool useJavaWrapper = false) {
         var args = start.ArgumentList;
         if (OperatingSystem.IsWindows() && javaMajor >= 8 &&
-            (JavaArgumentEncoding.LosesText(entry) || args.Any(JavaArgumentEncoding.LosesText) || gameArgs.Any(JavaArgumentEncoding.LosesText))) {
-            return PrepareUnicodeLaunch(start, entry, gameArgs, natives, validateClasspath);
+            (useJavaWrapper || JavaArgumentEncoding.LosesText(entry) || args.Any(JavaArgumentEncoding.LosesText) || gameArgs.Any(JavaArgumentEncoding.LosesText))) {
+            return PrepareUnicodeLaunch(start, javaMajor, entry, gameArgs, natives, validateClasspath, useJavaWrapper);
         }
         args.Add(entry);
         foreach (string arg in gameArgs) args.Add(arg);
@@ -130,8 +130,8 @@ public sealed partial class InstalledGameService {
 
     // java.exe can convert even a CreateProcessW command to the active ANSI code page.
     // The bootstrap must be reachable before any Java code can restore the game arguments.
-    private static byte[] PrepareUnicodeLaunch(ProcessStartInfo start, string entry, List<string> gameArgs, string natives,
-        Action<string> validateClasspath) {
+    private static byte[] PrepareUnicodeLaunch(ProcessStartInfo start, int javaMajor, string entry, List<string> gameArgs, string natives,
+        Action<string> validateClasspath, bool useJavaWrapper) {
         var args = start.ArgumentList;
         var restored = new Dictionary<string, string>(StringComparer.Ordinal);
         string game = start.WorkingDirectory;
@@ -162,6 +162,21 @@ public sealed partial class InstalledGameService {
             .Select(item => Path.GetFullPath(item.Length == 0 ? "." : item, game)).ToArray();
         foreach (var path in paths) validateClasspath(path);
         var relative = paths.Select(path => MmcRuntimeFiles.RelativeJavaPath(game, path)).ToArray();
+        if (useJavaWrapper) {
+            var wrapper = MmcRuntimeFiles.RelativeJavaPath(game, Path.Combine(natives, "JavaWrapper.jar"));
+            if (JavaArgumentEncoding.LosesText(wrapper)) throw new IOException("Java 无法打开启动包装器。");
+            bootstrap = "-Djava.class.path=" + wrapper + Path.PathSeparator + bootstrap;
+            args.RemoveAt(--cp); // The wrapper and the VM must see the same single class path property.
+            args.Add("-Doolloo.jlw.tmpdir=" + MmcRuntimeFiles.RelativeJavaPath(game, natives));
+            args.Add("-Doolloo.jlw.debug=false");
+            if (javaMajor >= 9) {
+                args.Add("--add-exports");
+                args.Add("cpw.mods.bootstraplauncher/cpw.mods.bootstraplauncher=ALL-UNNAMED");
+            }
+            args.Add("oolloo.jlw.Wrapper");
+            args.Add("-jar");
+            args.Add(wrapper);
+        }
         args[cp] = bootstrap;
         bool useManifest = relative.Any(JavaArgumentEncoding.LosesText);
         if (!useManifest) args[cp] += Path.PathSeparator + string.Join(Path.PathSeparator, relative);

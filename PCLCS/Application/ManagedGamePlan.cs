@@ -25,7 +25,12 @@ public sealed partial class InstalledGameService {
     public async Task<ManagedGamePlan> InspectManagedAsync(string instance, CancellationToken token = default) {
         token.ThrowIfCancellationRequested();
         var inspection = MmcInstanceInspector.Read(workspace.Resolve("versions", instance));
-        var target = ManagedTarget(inspection);
+        return await InspectManagedCoreAsync(session, new(workspace, null, null), inspection, token).ConfigureAwait(false);
+    }
+
+    private static async Task<ManagedGamePlan> InspectManagedCoreAsync(LauncherSession session, ManagedScope scope,
+        MmcInstanceInspection inspection, CancellationToken token) {
+        var target = ManagedTarget(scope, inspection);
         using var reservation = session.Instances.TryReserve(InstanceOperation.Snapshot, target.Version, target.Game)
             ?? throw new IOException("实例正在使用。");
         var version = DirectoryBinding.Capture(target.Version);
@@ -34,13 +39,13 @@ public sealed partial class InstalledGameService {
         var preferences = ManagedPreferences.Read(inspection, saved.PackageConfiguration, token);
         var environment = inspection.Definition!.InstalledProjection!.RuntimeEnvironment
             ?? throw new InvalidDataException("旧版定义没有已发布的 Java 环境，请先在桌面端核实。");
-        var result = await PrepareManagedAsync(inspection, saved, environment, [], token).ConfigureAwait(false);
+        var result = await PrepareManagedAsync(scope, inspection, saved, environment, [], token).ConfigureAwait(false);
         var prepared = result.Snapshot!;
         var classes = await MmcClasspathInspector.ObservePublishedAsync(prepared, preferences.Jvm, preferences.Game, token)
             .ConfigureAwait(false);
         using var quiet = MmcConfigurationCoordinator.Quiesce(target.Version, token);
         using var lease = MmcAdmissionGate.Acquire(target.Version, prepared.Definition.InstanceId, TimeSpan.Zero, token);
-        workspace.Validate();
+        scope.Validate();
         version.Validate();
         game.Validate();
         preferences.Revalidate();
@@ -50,21 +55,21 @@ public sealed partial class InstalledGameService {
         return Describe(prepared, classes, preferences.RequiresCommandConfirmation);
     }
 
-    private LaunchLocation ManagedTarget(MmcInstanceInspection inspection) {
+    private static LaunchLocation ManagedTarget(ManagedScope scope, MmcInstanceInspection inspection) {
         if (!inspection.IsConsistent || !inspection.Management.ObservationComplete || inspection.PrimarySha256 is null)
             throw new InvalidDataException("受管实例未通过身份和投影检查。");
         var paths = inspection.Paths!;
-        workspace.Check(paths.InstanceRoot);
-        workspace.Check(paths.GameRoot);
+        scope.Check(paths.InstanceRoot);
+        scope.Check(paths.GameRoot);
         if (File.Exists(paths.ResolveRelative(MmcPathRole.Instance, ".pclignore")))
             throw new IOException("版本尚未安装完成。");
         return new(paths.InstanceRoot, paths.GameRoot);
     }
 
-    private async Task<MmcInstancePrepareLaunchResult> PrepareManagedAsync(MmcInstanceInspection inspection,
+    private static async Task<MmcInstancePrepareLaunchResult> PrepareManagedAsync(ManagedScope scope, MmcInstanceInspection inspection,
         MmcSavedInstanceSources saved, MmcRuntimeEnvironment environment,
         ImmutableArray<MmcInstanceLaunchSupportInput> support, CancellationToken token) {
-        workspace.Validate();
+        scope.Validate();
         var definition = inspection.Definition!;
         var result = await MmcInstanceBackend<object>.PrepareOfflineLaunchAsync(new(inspection.Paths!.InstanceRoot,
             environment, definition.InstanceId, definition.Generation, RepairIncomplete: false) {
