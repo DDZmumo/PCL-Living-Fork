@@ -27,6 +27,7 @@ internal static class Program
         return builder.AfterSetup(_ =>
         {
             MainWindow.CreateDesktopGlass = WindowsGlass.Attach;
+            MainWindow.RestoreNativeWindow = WindowsGlass.RestoreOwner;
             MainWindow.TrimLauncherWorkingSet = WindowsGlass.TrimLauncher;
             MainWindow.JavaInstaller = new PCLCS.WindowsJavaInstallerPlatform();
         });

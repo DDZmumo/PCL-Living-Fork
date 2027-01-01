@@ -161,7 +161,9 @@ public sealed partial class MainWindow : Window
 
     internal void ApplyGameVisibility(bool started, int mode)
     {
-        if (started && mode == 3) WindowState = WindowState.Minimized;
+        if (started) restoreRequest++;
+        if (started && mode == 0) Close();
+        else if (started && mode == 3) WindowState = WindowState.Minimized;
         else if (started) Hide();
         else if (mode == 1) Close();
         else RestoreWindow();
@@ -179,15 +181,16 @@ public sealed partial class MainWindow : Window
         if (WindowState == WindowState.Minimized)
         {
             WindowState = WindowState.Normal;
-            // A short-lived client can exit before Win32 has delivered the
-            // asynchronous minimize notification. Reconcile once after it settles.
+            // An immediate return can race asynchronous native minimization.
+            // Check both states after it settles, unless a later request wins.
             DispatcherTimer.RunOnce(() =>
             {
-                if (request != restoreRequest || !IsVisible || closing || WindowState != WindowState.Minimized) return;
-                WindowState = WindowState.Normal;
-                Activate();
+                if (request != restoreRequest || !IsVisible || closing) return;
+                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                RestoreNativeWindow?.Invoke(this);
             }, TimeSpan.FromMilliseconds(250));
         }
+        RestoreNativeWindow?.Invoke(this);
         Activate();
     }
 

@@ -53,6 +53,12 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
             }
             status?.Report(new(LaunchPhase.Checking));
             await Task.Run(ValidateReservation, stop.Token).ConfigureAwait(false);
+            if (OperatingSystem.IsWindows())
+            {
+                try { DeferredNatives.Recover(CacheDirectory, target.Game, stop.Token); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+                { log.Report("已保留上次启动的临时文件。"); }
+            }
             log.Report("检查 Java 和实例依赖…");
             if (options.InstanceFolderJava)
                 await Task.Run(() => GameSettings.CheckInstanceJava(instance, javaPath), stop.Token);
@@ -108,6 +114,7 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
             ValidateTarget();
             var temporary = LaunchNativeDirectory.Create(natives);
             var held = new List<FileStream>();
+            DeferredNatives? deferred = null;
             try
             {
                 status?.Report(new(LaunchPhase.Natives));
@@ -139,8 +146,14 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
                     LaunchPlan.ValidateAccount(options, stop.Token);
                     temporary.Validate();
                 }
+                if (options.CloseOnReady)
+                {
+                    try { deferred = new DeferredNatives(CacheDirectory, target.Game, natives, stop.Token); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+                    { log.Report("无法登记临时文件，启动器退出时将保留原生库。"); }
+                }
                 status?.Report(new(LaunchPhase.Starting));
-                var exitCode = await RunProcess(lifetime, start, instance, player, java, options, log, status, stop.Token);
+                var exitCode = await RunProcess(lifetime, start, instance, player, java, options, log, status, stop.Token, deferred);
                 if (exitCode == 0 && !stop.IsCancellationRequested && options.Personal != null)
                 {
                     try { options.Personal.Finish(); }
@@ -154,7 +167,7 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
                 // A detached Unix child can still own a pipe and use the native files.
                 if (!lifetime.PreserveNativeDirectory)
                 {
-                    try { temporary.Remove(); }
+                    try { temporary.Remove(); deferred?.Forget(); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.Report(e.Message); }
                 }
             }
@@ -164,7 +177,7 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
 
     private async Task<int> RunProcess(LaunchLifetime? lifetime, ProcessStartInfo? start, Instance instance,
         string player, JavaRuntime java, LaunchOptions options, IProgress<string> log,
-        IProgress<LaunchProgress>? status, CancellationToken token)
+        IProgress<LaunchProgress>? status, CancellationToken token, DeferredNatives? deferred = null)
     {
         using var titleStop = CancellationTokenSource.CreateLinkedTokenSource(token);
         var packet = start?.ArgumentList.Count >= 2 && start.ArgumentList[^2] == PCLCS.MmcRuntimeBridgeTransport.EntryPoint
@@ -184,6 +197,10 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
             if (token.IsCancellationRequested) return;
             if (snapshot.Change == GameProcessChange.Ready)
             {
+                try { deferred?.RecordReady(snapshot.ProcessId); }
+                catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException or
+                    InvalidOperationException or System.ComponentModel.Win32Exception)
+                { log.Report("无法登记游戏进程，启动器退出时将保留原生库。"); }
                 status?.Report(new(LaunchPhase.Ready));
                 return;
             }
@@ -201,10 +218,12 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
                 catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
                 { log.Report("系统未能更改游戏优先级，保持当前值。" + e.Message); }
             }
-            if (snapshot.Change == GameProcessChange.Created && !string.IsNullOrWhiteSpace(options.WindowTitle))
+            if (snapshot.Change == GameProcessChange.Created &&
+                (options.MaximizeWindow || !string.IsNullOrWhiteSpace(options.WindowTitle)))
                 rename = GameWindow.SetTitle(pid, options.WindowTitle.Replace("{version}", instance.Version)
                     .Replace("{name}", instance.Id).Replace("{user}", player), log, titleStop.Token, java.Path,
-                    () => session.Games.Any(g => g.SessionId == lifetime.SessionId && g.ProcessId == pid && !g.ProcessesExited));
+                    () => session.Games.Any(g => g.SessionId == lifetime.SessionId && g.ProcessId == pid && !g.ProcessesExited),
+                    maximize: options.MaximizeWindow && !options.Fullscreen);
         }
         Action<GameProcessSnapshot>? journal = null;
         void Bind(LaunchLifetime reserved)

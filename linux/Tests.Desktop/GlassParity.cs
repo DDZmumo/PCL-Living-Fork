@@ -208,19 +208,29 @@ internal static partial class Program
             if (main.GlassMode == DesktopGlassMode.Native)
             {
                 Check(desktop.Shown && Alpha(rail) < 255, "native rail remains independent of the wallpaper");
-                window.WindowState = WindowState.Minimized;
-                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                await Until(() => window.WindowState == WindowState.Minimized && desktop.OwnerMinimized && !desktop.Shown,
-                    "minimize hides desktop material");
-                main.ApplyGameVisibility(started: false, mode: 2);
-                try { await Until(() => desktop.Shown && !desktop.OwnerMinimized &&
-                    window.WindowState == WindowState.Normal && window.IsVisible, "restore desktop material"); }
-                catch (TimeoutException)
+                for (int turn = 0; turn < 3; ++turn)
                 {
-                    Console.WriteLine($"After restore: {window.WindowState}, visible={window.IsVisible}, " +
-                        $"mode={main.GlassMode}, {desktop.Status}, shown={desktop.Shown}, bounds={desktop.Regions[0]}");
-                    throw;
+                    main.ApplyGameVisibility(started: true, mode: 3);
+                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                    await Until(() => window.WindowState == WindowState.Minimized && desktop.OwnerMinimized && !desktop.Shown,
+                        "minimize hides desktop material");
+                    if (turn == 1)
+                    {
+                        await Task.Delay(330);
+                        Check(desktop.OwnerMinimized && !desktop.Shown, "a new minimize supersedes the old restore timer");
+                    }
+                    main.ApplyGameVisibility(started: false, mode: 2);
+                    try { await Until(() => desktop.Shown && !desktop.OwnerMinimized &&
+                        window.WindowState == WindowState.Normal && window.IsVisible, "restore desktop material"); }
+                    catch (TimeoutException)
+                    {
+                        Console.WriteLine($"After restore {turn}: {window.WindowState}, visible={window.IsVisible}, " +
+                            $"nativeMinimized={desktop.OwnerMinimized}, mode={main.GlassMode}, {desktop.Status}, " +
+                            $"shown={desktop.Shown}, bounds={desktop.Regions[0]}");
+                        throw;
+                    }
                 }
+                Console.WriteLine("PASS repeated immediate native restore, newer minimize wins and glass returns");
             }
             stage.Children.Remove(card);
             vm.BackgroundPath = hot;

@@ -7,6 +7,21 @@ namespace PCLLF.Modern.Tests;
 
 public sealed class WpfSettingsImportTests : IDisposable
 {
+    [Theory]
+    [InlineData("0", 0)]
+    [InlineData("2", 1)]
+    [InlineData("3", 2)]
+    [InlineData("4", 3)]
+    [InlineData("5", 4)]
+    public void ImportsReadyGameVisibility(string wpf, int expected)
+    {
+        var data = new WorkspaceData();
+        data.ApplyWpfSettings(Snapshot(new() { ["LaunchArgumentVisible"] = wpf, ["LaunchArgumentWindowType"] = "4" }));
+        Assert.Equal(OperatingSystem.IsWindows() ? 4 : 1, data.WindowMode);
+        if (wpf == "0" && !OperatingSystem.IsWindows()) Assert.Null(data.Visibility);
+        else Assert.Equal(expected, data.Visibility);
+    }
+
     private readonly DirectoryInfo temp = Directory.CreateTempSubdirectory("pcllf-wpf-import-");
     public void Dispose() => temp.Delete(true);
 
@@ -138,8 +153,8 @@ public sealed class WpfSettingsImportTests : IDisposable
             ["UiVisualProfile"] = "-1", ["UiMusicVolume"] = "NaN", ["UiMusicAuto"] = "on",
             ["UiGlassSidebarColor"] = "#XYZ123", ["UiGlassSidebarCustomColors"] = "broken",
             ["UiGlassWallpaperPath"] = Path.Combine(temp.FullName, "gone.png"),
-            ["LaunchRamCustom"] = "50", ["LaunchRamType"] = "2", ["LaunchArgumentVisible"] = "0",
-            ["LaunchArgumentWindowType"] = "4", ["LaunchArgumentWindowWidth"] = "0", ["LaunchArgumentWindowHeight"] = "100000",
+            ["LaunchRamCustom"] = "50", ["LaunchRamType"] = "2", ["LaunchArgumentVisible"] = "1",
+            ["LaunchArgumentWindowType"] = "5", ["LaunchArgumentWindowWidth"] = "0", ["LaunchArgumentWindowHeight"] = "100000",
             ["LaunchArgumentTitle"] = "a\nb", ["LaunchArgumentInfo"] = "--custom", ["LaunchAdvanceGC"] = "9999999999999",
             ["ToolDownloadThread"] = "256", ["ToolDownloadSpeed"] = "43", ["ToolLocalModPageSize"] = "17",
             ["LaunchAdvanceJvm"] = "-javaagent:unknown", ["LaunchAdvanceGame"] = "--userProperties",

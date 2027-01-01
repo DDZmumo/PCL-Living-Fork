@@ -14,6 +14,7 @@ internal static partial class Program
     private static async Task CheckSettings(Window window, Workbench vm, string jdk)
     {
         var data = vm.Data;
+        var originalVisibility = data.Visibility;
         var original = (data.Motion, data.HiddenFeatures, vm.RevealHidden, data.Timing, vm.Confirm, vm.Runtimes);
         T? Find<T>(string title) where T : Control => window.GetVisualDescendants().OfType<T>()
             .LastOrDefault(c => c.IsEffectivelyVisible && AutomationProperties.GetName(c) == PCLCS.LauncherText.Get(title));
@@ -34,6 +35,21 @@ internal static partial class Program
             Check(!vm.IsRailHidden(2) && !vm.IsPageHidden(Route.GameModify), "F12 reveals features");
             vm.Go(Route.Launch);
             await Until(() => Find<Slider>("自定义内存") != null, "global memory settings");
+            var visibility = window.GetVisualDescendants().OfType<ComboBox>().Single(c => c.IsEffectivelyVisible &&
+                AutomationProperties.GetAutomationId(c) == "Launch.Visibility");
+            int before = visibility.SelectedIndex;
+            bool asked = false;
+            vm.Confirm = (_, _) => { asked = true; return Task.FromResult(false); };
+            visibility.SelectedIndex = 0;
+            Check(visibility.ItemCount == 5 && asked && visibility.SelectedIndex == before && data.Visibility == originalVisibility,
+                "declining close-on-ready leaves the existing mode untouched");
+            vm.Confirm = (_, _) => Task.FromResult(true);
+            visibility.SelectedIndex = 0;
+            Check(data.Visibility == 0, "explicit close-on-ready choice");
+            visibility.SelectedIndex = before;
+            vm.Confirm = original.Confirm;
+            data.Visibility = originalVisibility;
+            Console.WriteLine("PASS game visibility modes and close-on-ready confirmation");
             vm.ToggleHiddenFeatures();
             Check(vm.Page == Route.Java && data.HiddenFeatures.Count == 3, "restoring hidden settings reroutes active page");
             data.Timing = false;
@@ -67,6 +83,7 @@ internal static partial class Program
         finally
         {
             (data.Motion, data.HiddenFeatures, vm.RevealHidden, data.Timing, vm.Confirm, vm.Runtimes) = original;
+            data.Visibility = originalVisibility;
             vm.Home();
             vm.Save();
         }

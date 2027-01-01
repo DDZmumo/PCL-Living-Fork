@@ -332,6 +332,11 @@ public partial class Workbench : ObservableObject
     [RelayCommand] Task PlayAsync() => StartAsync();
 
     private bool awaitingAccess;
+    private bool requestedExitWithGame;
+    private CancellationTokenRegistration stopOnShutdown;
+    internal bool MayExitWithGame => requestedExitWithGame && Running && ProcessActive && !Launching && !Working &&
+        !LogVisible && !ShowLog && launch is { IsCancellationRequested: false } && runtime.CanExitForGame;
+
     public async Task StartAsync(string? world = null, string? server = null)
     {
         if (awaitingAccess) return;
@@ -371,6 +376,8 @@ public partial class Workbench : ObservableObject
             Notify("游戏将以试玩模式启动！");
         }
         var visibility = Data.Visibility ?? (Data.Minimize ? 3 : 4);
+        if (visibility is < 0 or > 4 || visibility == 0 && !OperatingSystem.IsWindows()) visibility = 4;
+        requestedExitWithGame = false;
         Living = false;
         Home();
         LaunchStep = 0;
@@ -382,7 +389,9 @@ public partial class Workbench : ObservableObject
         lines = new();
         WatchLog();
         if (ShowLog) GameLogRequested?.Invoke();
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Lifetime.Token);
+        using var stop = new CancellationTokenSource();
+        using var onShutdown = Lifetime.Token.Register(static state => ((CancellationTokenSource)state!).Cancel(), stop);
+        stopOnShutdown = onShutdown;
         launch = stop;
         var timer = System.Diagnostics.Stopwatch.StartNew();
         bool hiddenForGame = false, openMods = false;
@@ -395,6 +404,16 @@ public partial class Workbench : ObservableObject
             Status = PCLCS.LauncherText.Get("游戏运行中");
             if (!ShowLog && !LogVisible && visibility != 4)
             {
+                if (visibility == 0)
+                {
+                    requestedExitWithGame = true;
+                    if (!MayExitWithGame)
+                    {
+                        requestedExitWithGame = false;
+                        Notify("当前会话需要启动器继续管理，游戏退出后将自动关闭。");
+                        visibility = 1;
+                    }
+                }
                 hiddenForGame = visibility is 1 or 2;
                 VisibilityRequested?.Invoke(true, visibility);
             }
@@ -508,6 +527,8 @@ public partial class Workbench : ObservableObject
         finally
         {
             readyTimeout.Cancel();
+            requestedExitWithGame = false;
+            stopOnShutdown = default;
             Running = Launching = ProcessActive = false; launch = null; UpdateRecent();
             if (hiddenForGame) VisibilityRequested?.Invoke(false, LogVisible ? 2 : visibility);
             if (openMods && !Lifetime.IsCancellationRequested && ReferenceEquals(game, Selected))

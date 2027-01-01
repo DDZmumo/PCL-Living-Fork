@@ -30,7 +30,7 @@ public sealed partial class App : Application
                 await vm.InitializeAsync();
             }
             window.Closing += (_, e) => {
-                if (vm.Running || vm.Working || runtime.HasActiveWork)
+                if (!vm.MayExitWithGame && (vm.Running || vm.Working || runtime.HasActiveWork))
                 {
                     e.Cancel = true;
                     if (!window.IsVisible) { window.Show(); window.Activate(); }

@@ -136,6 +136,7 @@ public static class LaunchScriptExport
             Advanced = data.LaunchSettings(local, memory),
             InstanceFolderJava = local.EffectiveJavaMode == 2,
             FastPrepare = data.FastPrepare,
+            MaximizeWindow = data.WindowMode == 4 && !(local.Fullscreen ?? data.Fullscreen),
             Backups = data.BackupPolicy(local),
             Personal = data.PersonalSync && !local.PersonalIndependent ? new DesktopPersonalSettings(data, game) : null
         };

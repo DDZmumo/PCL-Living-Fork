@@ -24,6 +24,14 @@ public sealed class DesktopRuntime
     public bool HasActiveWork => session.Launching != null || session.HasRunningGames ||
         session.Tasks.HasActiveWork || session.Tasks.HasBlockingCommit;
 
+    // Only a ready, ordinary Windows game can outlive this UI. MMC requires
+    // live session finalization and other tasks must keep their own leases.
+    public bool CanExitForGame => OperatingSystem.IsWindows() && Selected is { HasDataDirectory: true } game &&
+        session.Games is [{ Ready: true, Crashed: false, ProcessesExited: false, ExitCode: null } current] &&
+        string.Equals(current.InstancePath, game.Folder, StringComparison.OrdinalIgnoreCase) &&
+        !session.Tasks.HasActiveWork && !session.Tasks.HasBlockingCommit &&
+        Multiplayer.ReadSnapshot().CanChangeComponent;
+
     public static DesktopRuntime Load()
     {
         var data = WorkspaceData.Load();
@@ -213,10 +221,12 @@ public sealed class DesktopRuntime
             Data.CheckMods, Data.AutoFill, access, external)
         {
             ReviewMods = reviewMods,
+            CloseOnReady = OperatingSystem.IsWindows() && Data.Visibility == 0,
             Advanced = Data.LaunchSettings(local, memory),
             JavaRange = local.EffectiveJavaMode == 1 ? local.JavaRange : null,
             InstanceFolderJava = local.EffectiveJavaMode == 2,
             FastPrepare = Data.FastPrepare,
+            MaximizeWindow = OperatingSystem.IsWindows() && Data.WindowMode == 4 && !(local.Fullscreen ?? Data.Fullscreen),
             CompleteGameFiles = true,
             DownloadWorkers = Data.Parallelism,
             Backups = Data.BackupPolicy(local),

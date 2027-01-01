@@ -21,6 +21,19 @@ internal sealed class WindowsGlass : IDisposable
     // Same one-shot action as the WPF host, limited to the launcher itself.
     internal static void TrimLauncher() => _ = EmptyWorkingSet(-1);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int ShowWindow(nint hwnd, int command);
+
+    // The managed property can already be Normal when Win32 has just finished
+    // minimizing the HWND. A second property assignment would then be a no-op.
+    // Only an explicit game return/close veto requests this, never a glass refresh.
+    internal static void RestoreOwner(MainWindow window)
+    {
+        if (!window.IsVisible || window.TryGetPlatformHandle() is not { Handle: not 0 } handle) return;
+        if (GlassCompositionHost.IsIconic(handle.Handle)) _ = ShowWindow(handle.Handle, 9); // SW_RESTORE
+        (window.DesktopGlass as WindowsGlass)?.QueueSync();
+    }
+
     private readonly WallpaperScene scene;
     private readonly GlassBackdropRecovery recovery;
     private readonly GlassBackdropSystemState system;

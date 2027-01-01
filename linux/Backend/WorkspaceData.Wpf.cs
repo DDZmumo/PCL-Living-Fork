@@ -128,9 +128,11 @@ public sealed partial class WorkspaceData
         Flag("LaunchArgumentRam", b => CompactBeforeLaunch = b);
         Number("LaunchArgumentIndieV2", 0, 4, n => Isolation = n);
         Number("LaunchArgumentPriority", 0, 2, n => Priority = n);
-        // The preview has no immediate-exit or maximized startup mode.
-        Number("LaunchArgumentVisible", 2, 5, n => Visibility = n - 1);
-        Number("LaunchArgumentWindowType", 0, 3, n => { WindowMode = n; Fullscreen = n == 0; });
+        // WPF stores 0, 2, 3, 4, 5. The preview's pre-existing four modes use 1..4.
+        if (!OperatingSystem.IsWindows() || Integer("LaunchArgumentVisible") != 0)
+            Number("LaunchArgumentVisible", 2, 5, n => Visibility = n - 1);
+        else { Visibility = 0; settings++; }
+        Number("LaunchArgumentWindowType", 0, OperatingSystem.IsWindows() ? 4 : 3, n => { WindowMode = n; Fullscreen = n == 0; });
         Number("LaunchArgumentWindowWidth", 1, 99999, n => WindowWidth = n);
         Number("LaunchArgumentWindowHeight", 1, 99999, n => WindowHeight = n);
         Text("LaunchArgumentTitle", s => s.Length <= 100, s => WindowTitle = s);

@@ -27,7 +27,7 @@ public sealed record PortableSettings(string Format, int Memory, bool AutomaticM
             var settings = JsonSerializer.Deserialize<PortableSettings>(buffer.AsSpan(0, length),
                 new JsonSerializerOptions { RespectRequiredConstructorParameters = true });
             if (settings is { Format: Schema, Memory: >= WorkspaceData.MinimumMemoryMiB and <= WorkspaceData.MaximumMemoryMiB, GarbageCollector: >= 0 and <= 4,
-                WindowMode: >= 0 and <= 3, WindowWidth: > 0 and <= 99999, WindowHeight: > 0 and <= 99999,
+                WindowMode: >= 0 and <= 4, WindowWidth: > 0 and <= 99999, WindowHeight: > 0 and <= 99999,
                 Isolation: >= 0 and <= 4, Priority: >= 0 and <= 2, Parallelism: >= 1 and <= 12,
                 Language: "en-US" or "zh-CN" }) return settings;
         }
@@ -40,7 +40,7 @@ public sealed record PortableSettings(string Format, int Memory, bool AutomaticM
         data.Memory = Memory;
         data.AutomaticMemory = AutomaticMemory;
         data.GarbageCollector = GarbageCollector;
-        data.WindowMode = WindowMode;
+        data.WindowMode = WindowMode == 4 && !OperatingSystem.IsWindows() ? 1 : WindowMode;
         data.WindowWidth = WindowWidth;
         data.WindowHeight = WindowHeight;
         data.Fullscreen = Fullscreen;

@@ -13,9 +13,10 @@ namespace PCLLF.Desktop.Platform;
 public static class GameWindow
 {
     public static async Task SetTitle(int pid, string title, IProgress<string> log, CancellationToken token,
-        string? javaPath = null, Func<bool>? current = null)
+        string? javaPath = null, Func<bool>? current = null, bool maximize = false)
     {
-        if (token.IsCancellationRequested || pid <= 0 || string.IsNullOrWhiteSpace(title) || title.Contains('\0')) return;
+        if (token.IsCancellationRequested || pid <= 0 || title.Contains('\0') ||
+            string.IsNullOrWhiteSpace(title) && (!OperatingSystem.IsWindows() || !maximize)) return;
         if (OperatingSystem.IsWindows())
         {
             try
@@ -32,7 +33,7 @@ public static class GameWindow
                     log.Report("无法核对本次 Java 进程的路径，已跳过游戏标题设置。");
                     return;
                 }
-                await WatchWindows(process, pid, title, current, log, token).ConfigureAwait(false);
+                await WatchWindows(process, pid, title, current, log, token, maximize).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error) { log.Report("设置游戏标题失败。" + error.Message); }
@@ -99,7 +100,7 @@ public static class GameWindow
         Native.GetProcessId(process) == (uint)pid && Native.WaitForSingleObject(process, 0) == Native.WaitTimeout;
 
     private static async Task WatchWindows(SafeProcessHandle process, int pid, string title,
-        Func<bool> current, IProgress<string> log, CancellationToken token)
+        Func<bool> current, IProgress<string> log, CancellationToken token, bool maximize)
     {
         var timer = Stopwatch.StartNew();
         var type = new StringBuilder(256);
@@ -142,12 +143,22 @@ public static class GameWindow
             if (Native.EnumWindows(Visit, 0) == 0 || candidate == 0) continue;
             found = true;
             string desired = FormatTitle(title, DateTime.Now);
-            if (caption == desired) continue;
+            if (caption == desired && !maximize) continue;
             if (!current() || !Alive(process, pid) || token.IsCancellationRequested) return;
             if (Native.IsWindowVisible(candidate) == 0 ||
                 Native.GetClassNameW(candidate, type, type.Capacity) <= 0 || type.ToString() != windowClass ||
                 Native.GetWindowThreadProcessId(candidate, out var verifiedOwner) != thread || verifiedOwner != (uint)pid ||
                 token.IsCancellationRequested) continue;
+            if (maximize)
+            {
+                // Apply once, and only to this JVM's verified, unambiguous game window.
+                // Do not undo a player's later manual resize or minimization.
+                maximize = false;
+                if (Native.IsIconic(candidate) == 0 && Native.IsZoomed(candidate) == 0)
+                    _ = Native.ShowWindowAsync(candidate, 3); // SW_SHOWMAXIMIZED
+                if (string.IsNullOrWhiteSpace(title)) return;
+                if (caption == desired) continue;
+            }
             // A blocked render thread must not stall shutdown. Do not post a string pointer asynchronously.
             if (Native.SendMessageTimeoutW(candidate, Native.SetText, 0, desired, Native.SendFlags, 250, out var result) != 0 &&
                 result != 0)
@@ -181,6 +192,12 @@ public static class GameWindow
         internal static extern uint GetWindowThreadProcessId(nint window, out uint pid);
         [DllImport("user32.dll", ExactSpelling = true)]
         internal static extern int IsWindowVisible(nint window);
+        [DllImport("user32.dll", ExactSpelling = true)]
+        internal static extern int IsIconic(nint window);
+        [DllImport("user32.dll", ExactSpelling = true)]
+        internal static extern int IsZoomed(nint window);
+        [DllImport("user32.dll", ExactSpelling = true)]
+        internal static extern int ShowWindowAsync(nint window, int command);
         [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
         internal static extern int GetClassNameW(nint window, StringBuilder type, int capacity);
         [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]

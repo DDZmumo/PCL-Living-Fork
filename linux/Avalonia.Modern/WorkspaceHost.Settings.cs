@@ -11,6 +11,40 @@ public sealed partial class WorkspaceHost
 {
     private const string Repository = "https://github.com/DDZmumo/PCL-Living-Fork";
 
+    private ComboBox LauncherVisibilityChoice()
+    {
+        string[] modes = ["游戏启动后立即关闭", "游戏启动后隐藏，游戏退出后自动关闭", "游戏启动后隐藏，游戏退出后重新打开",
+            "游戏启动后最小化", "游戏启动后仍保持不变"];
+        int first = OperatingSystem.IsWindows() ? 0 : 1;
+        int selected = Math.Clamp(Data.Visibility ?? (Data.Minimize ? 3 : 4), first, 4);
+        var picker = Combo(modes.Skip(first).Select(PCLCS.LauncherText.Get), PCLCS.LauncherText.Get(modes[selected]));
+        Avalonia.Automation.AutomationProperties.SetAutomationId(picker, "Launch.Visibility");
+        var page = Token;
+        bool choosing = false;
+        picker.SelectionChanged += async (_, _) =>
+        {
+            if (choosing || picker.SelectedIndex < 0 || page.IsCancellationRequested) return;
+            choosing = true;
+            int next = picker.SelectedIndex + first;
+            try
+            {
+                if (next == 0 && !await vm.Confirm("启动器可见性",
+                        "游戏启动后立即关闭启动器会关闭崩溃检测和更改游戏窗口标题等功能。")) return;
+                if (page.IsCancellationRequested) return;
+                int? previous = Data.Visibility;
+                Data.Visibility = next;
+                if (vm.TrySave()) selected = next;
+                else Data.Visibility = previous;
+            }
+            finally
+            {
+                if (!page.IsCancellationRequested) picker.SelectedIndex = selected - first;
+                choosing = false;
+            }
+        };
+        return picker;
+    }
+
     private static GlassPanel SettingsHero(Route icon, Control labels, Control action, Control? footer = null)
     {
         var glyph = Glyph(Icon(icon));
@@ -56,8 +90,7 @@ public sealed partial class WorkspaceHost
             title.IsEnabled = DesktopTarget.Current.SupportsGameTitle;
             ToolTip.SetTip(title, DesktopTarget.Current.TitleHelp + "支持 {name}、{version}、{user}。");
             var info = SettingField("", Data.Information, v => Data.Information = v);
-            var visibility = Choice(["游戏启动后隐藏，游戏退出后自动关闭", "游戏启动后隐藏，游戏退出后重新打开",
-                "游戏启动后最小化", "游戏启动后仍保持不变"], (Data.Visibility ?? (Data.Minimize ? 3 : 4)) - 1, i => Data.Visibility = i + 1);
+            var visibility = LauncherVisibilityChoice();
             var priority = Choice(["高（优先保证游戏运行）", "中（平衡）", "低（优先保证其他程序运行）"], Data.Priority, v => Data.Priority = v);
             TextBox Dimension(string name, Func<int> current, Action<int> set)
             {
@@ -89,7 +122,10 @@ public sealed partial class WorkspaceHost
             Grid.SetColumn(height, 2);
             size.Children.AddRange([width, times, height]);
             size.IsVisible = !Data.Fullscreen && Data.WindowMode == 3;
-            var mode = Choice(["全屏", "默认", "与启动器尺寸一致", "自定义尺寸"], Data.Fullscreen ? 0 : Data.WindowMode,
+            string[] sizing = OperatingSystem.IsWindows()
+                ? ["全屏", "默认", "与启动器尺寸一致", "自定义尺寸", "最大化"]
+                : ["全屏", "默认", "与启动器尺寸一致", "自定义尺寸"];
+            var mode = Choice(sizing.Select(PCLCS.LauncherText.Get).ToArray(), Data.Fullscreen ? 0 : Data.WindowMode,
                 v => { Data.Fullscreen = v == 0; Data.WindowMode = v; Reveal(size, v == 3); });
             Add(SectionBox("启动选项",
                 Setting("默认版本隔离", "新安装的版本据此决定存档、Mod 等是否与其他版本分开存放。", isolate),
