@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using PCLCS;
@@ -35,26 +34,12 @@ public static class JavaUpdates
             ? new Version(version.Minor, version.Build, version.Revision, 0) : version;
     }
 
-    public static async Task<Version?> Latest(JavaRuntime java, string vendor, CancellationToken ct)
+    public static async Task<Version?> Latest(JavaRuntime java, string vendor, CancellationToken ct,
+        IJavaPackageSource? source = null)
     {
         var target = DesktopTarget.Current;
-        if (target.Linux && java.Path.StartsWith("/usr/lib/jvm/", StringComparison.Ordinal) && java.Vendor.Contains("Debian") &&
-            File.Exists("/usr/bin/apt-cache"))
-        {
-            using var tool = Process.Start(new ProcessStartInfo("/usr/bin/apt-cache")
-            {
-                ArgumentList = { "policy", $"openjdk-{java.Major}-jre-headless" },
-                UseShellExecute = false, RedirectStandardOutput = true, Environment = { ["LC_ALL"] = "C" }
-            }) ?? throw new IOException("无法查询本地软件包。");
-            try
-            {
-                var result = await tool.StandardOutput.ReadToEndAsync(ct);
-                await tool.WaitForExitAsync(ct);
-                var version = Regex.Match(result, @"(?m)^\s*Candidate:\s*(\S+)").Groups[1].Value;
-                return tool.ExitCode == 0 ? ComparisonVersion(version) : null;
-            }
-            catch (OperationCanceledException) { if (!tool.HasExited) tool.Kill(); throw; }
-        }
+        if (source != null && source.Manages(java.Path, java.Vendor))
+            return ComparisonVersion(await source.Candidate(java.Major, ct) ?? "");
         if (!JavaRuntimeCatalog.Distributions.ContainsKey(vendor) || !java.Supports(java.Major)) return null;
         var type = File.Exists(Path.Combine(Path.GetDirectoryName(java.Path)!, target.Windows ? "javac.exe" : "javac")) ? "jdk" : "jre";
         var os = target.Family == DesktopFamily.MacOS ? "macos" : target.MinecraftOS;

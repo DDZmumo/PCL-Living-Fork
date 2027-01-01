@@ -27,7 +27,9 @@ public partial class Workbench : ObservableObject
     internal Func<PCLCS.Applications.DependencyReport, CancellationToken, Task<PCLCS.Applications.DependencyAction>>?
         ReviewLaunchMods { get; set; }
     private readonly DesktopRuntime runtime;
-    internal DesktopServices Services => runtime.Services;
+    internal LaunchScriptExport? LaunchScripts => runtime.LaunchScripts;
+    internal DesktopTerracotta Rooms => runtime.Rooms;
+    internal DesktopHostServices Services => runtime.Services;
     internal PCLCS.ILogExportBackend? Diagnostics => runtime.Logs?.Export;
     private readonly IDesktopService desktop;
     private GameLogBuffer lines = new();

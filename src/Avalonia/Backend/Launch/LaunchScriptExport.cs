@@ -10,10 +10,10 @@ namespace PCLLF.Desktop.Backend;
 
 /// <summary>The batch file identifies a saved, local offline launch. It supplies no paths,
 /// JVM options, account fields or game arguments to the host.</summary>
-public static class LaunchScriptExport
+public sealed class LaunchScriptExport(ILaunchScriptPlatform platform, DesktopServices services)
 {
     public const string Command = "--launch-script";
-    private const string Executable = "PCLLF.Desktop.Windows.exe";
+    internal const string Executable = "PCLLF.Desktop.Windows.exe";
     private const string Stale = "启动器、账号、Java 或实例设置已变化，请在当前实例的概览中重新导出启动脚本。";
     private sealed record Plan(Instance Game, string Player, string Java, LaunchOptions Options, string Host, string Key);
 
@@ -36,7 +36,7 @@ public static class LaunchScriptExport
         return (mode, hash);
     }
 
-    internal static string Render(string host, string key)
+    internal static string CommandLine(string host, string key)
     {
         _ = Parse(key);
         // The only non-constant path in the batch is this installation's apphost.
@@ -46,12 +46,7 @@ public static class LaunchScriptExport
             host.Any(c => char.IsControl(c) || "%!\"&^|<>*/?".Contains(c)) || host.AsSpan(2).Contains(':') ||
             host[3..].Split('\\').Any(part => part is "" or "." or ".."))
             throw new IOException("启动器安装路径不适合批处理脚本，请使用不含命令行特殊字符的本地路径。");
-        return "@echo off\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\n" +
-            "\"%SystemRoot%\\System32\\chcp.com\" 65001 >nul || exit /b 1\r\n" +
-            $"\"{host}\" {Command} {key}\r\n" +
-            "if not errorlevel 1 exit /b 0\r\n" +
-            "echo 启动失败。请从启动器检查本地实例、离线账号和 Java，设置变化后请重新导出。\r\n" +
-            "pause\r\nexit /b 1\r\n";
+        return $"\"{host}\" {Command} {key}";
     }
 
     internal static Profile OfflinePlayer(Instance game, Preferences settings, WorkspaceData data, LaunchAccess access)
@@ -69,29 +64,24 @@ public static class LaunchScriptExport
         return matches[0];
     }
 
-    private static void Local(string path)
+    private void Local(string path)
     {
-        if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") || path.StartsWith("//") ||
-            path.AsSpan(2).Contains(':') || new DriveInfo(Path.GetPathRoot(path)!).DriveType != DriveType.Fixed)
-            throw new IOException("启动脚本只支持本机固定磁盘上的启动器、配置、Java 和游戏。");
+        platform.ValidateLocal(path);
         CloneService.NoLinks(path);
     }
 
-    private static async Task<string> Digest(string path, CancellationToken token)
+    private async Task<string> Digest(string path, CancellationToken token)
     {
         Local(path);
         await using var input = File.OpenRead(path);
         return Convert.ToHexString(await SHA256.HashDataAsync(input, token).ConfigureAwait(false));
     }
 
-    private static async Task<Plan> ReadAsync(LaunchAccess access, CancellationToken token)
+    private async Task<Plan> ReadAsync(LaunchAccess access, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("启动脚本目前仅支持 Windows 独立宿主。");
-        var host = Path.Combine(AppContext.BaseDirectory, Executable);
+        var host = platform.LocateHost();
         Local(host);
-        if (!string.Equals(Environment.ProcessPath, host, StringComparison.OrdinalIgnoreCase) || !File.Exists(host))
-            throw new IOException("请使用 Windows 独立宿主 PCLLF.Desktop.Windows.exe 打开后导出。");
         Local(DesktopPaths.Config);
         Local(DesktopPaths.Data);
         Local(DesktopPaths.Logs);
@@ -159,7 +149,7 @@ public static class LaunchScriptExport
         return new(game, profile.Name, java, options, host, Ticket(access, Convert.ToHexString(SHA256.HashData(identity))));
     }
 
-    private static async Task CheckLocalInputs(Instance game, DesktopGameProfile profile, CancellationToken token)
+    private async Task CheckLocalInputs(Instance game, DesktopGameProfile profile, CancellationToken token)
     {
         var metadata = profile.Metadata;
         Local(game.ClientFile);
@@ -175,11 +165,10 @@ public static class LaunchScriptExport
         _ = LibraryFiles.Child(game.Data, "mods");
     }
 
-    public static async Task ExportAsync(Instance game, string player, string javaPath, LaunchAccess access,
+    public async Task ExportAsync(Instance game, string player, string javaPath, LaunchAccess access,
         string target, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("仅支持 Windows 启动脚本。");
         Local(target);
         if (Path.Exists(target)) throw new IOException("文件已存在，请选择新的脚本名称。");
         var plan = await ReadAsync(access, token);
@@ -192,7 +181,7 @@ public static class LaunchScriptExport
         var natives = LaunchNativeDirectory.Plan(game.Data, DesktopPaths.Cache, windows: true);
         _ = await LaunchPlan.CreateAsync(game, runtime, player, natives, token, plan.Options, supportJar: _ => { });
         if ((await ReadAsync(access, token)).Key != plan.Key) throw new IOException(Stale);
-        await WriteNewAsync(target, Render(plan.Host, plan.Key), token);
+        await WriteNewAsync(target, platform.Render(plan.Host, plan.Key), token);
     }
 
     internal static async Task WriteNewAsync(string path, string text, CancellationToken ct)
@@ -221,7 +210,7 @@ public static class LaunchScriptExport
 
     // The dedicated WinExe entry accepts exactly the locally issued fingerprint.
     // File arguments, Java paths, account details and version names are never accepted.
-    public static async Task<int> RunAsync(string key)
+    public async Task<int> RunAsync(string key)
     {
         try
         {
@@ -231,7 +220,7 @@ public static class LaunchScriptExport
             string journal = LibraryFiles.Child(DesktopPaths.Logs, "LastGameRun.json");
             if (File.Exists(journal)) InstanceMaintenance.CheckJournal(journal, [plan.Game.Folder, plan.Game.Data]);
             var logs = new DesktopLogs(DesktopPaths.Logs);
-            var launcher = new GameLaunchService(new LauncherSession(), new JavaDiscovery(), logs);
+            var launcher = new GameLaunchService(new LauncherSession(), new JavaDiscovery(services.Java), logs, services);
             int exit = await launcher.RunAsync(plan.Game, plan.Java, plan.Player, new Progress<string>(), default, plan.Options);
             return exit == 0 ? 0 : 1;
         }

@@ -118,7 +118,7 @@ public sealed partial class WorkspaceHost
     internal void AttachMedia(MainWindow window, Workbench model)
     {
         var player = audio = new MediaMusic(action => Dispatcher.UIThread.Post(action),
-            () => PlayTrack(music.Next(automatic: true)), error => { model.Notify(error); updatePlayer?.Invoke(); });
+            () => PlayTrack(music.Next(automatic: true)), error => { model.Notify(error); updatePlayer?.Invoke(); }, model.Services.Audio);
         player.Volume = model.Data.MusicVolume;
         model.Data.MusicFiles ??= [];
         if (!Enum.IsDefined(model.Data.MusicMode)) model.Data.MusicMode = MusicOrder.Sequential;
@@ -307,7 +307,7 @@ public sealed partial class WorkspaceHost
             bool visible = !PCLCS.LauncherActivity.For(window).Sleeping && window.IsVisible &&
                 window.WindowState != WindowState.Minimized && host.IsAttachedToVisualTree();
             bool animate = !host.IsVisible || panel.IsVisible != expanded;
-            host.IsVisible = MediaMusic.Available && music.Tracks.Count != 0;
+            host.IsVisible = audio?.Available == true && music.Tracks.Count != 0;
             const double bottom = 50;
             host.Margin = new(0, 0, 15, bottom);
             AlignTools();
@@ -430,7 +430,7 @@ public sealed partial class WorkspaceHost
                     listing = false;
                     break;
                 case nameof(model.ProcessActive):
-                    if (MediaMusic.Available && model.Data.MusicPolicy != MusicGamePolicy.Keep)
+                    if (audio?.Available == true && model.Data.MusicPolicy != MusicGamePolicy.Keep)
                     {
                         bool playNow = model.ProcessActive == (model.Data.MusicPolicy == MusicGamePolicy.PlayInGame);
                         if (playNow && !player.Loaded) PlayTrack(music.Current ?? music.Next());
@@ -476,8 +476,8 @@ public sealed partial class WorkspaceHost
     private void PlayTrack(string? path)
     {
         if (path == null || mediaClosed || audio == null) return;
-        if (MediaMusic.Available) audio.Play(path);
-        else MediaMusic.OpenExternal(path);
+        if (audio?.Available == true) audio.Play(path);
+        else MediaMusic.OpenExternal(vm.Services.Files, path);
         updatePlayer?.Invoke();
     }
 
@@ -499,7 +499,7 @@ public sealed partial class WorkspaceHost
         if (mediaClosed || revision != musicRevision || token.IsCancellationRequested) return;
         music.Replace(found, Data.MusicMode);
         if (music.Current == null) audio?.Stop();
-        if (first && Data.MusicAuto && MediaMusic.Available &&
+        if (first && Data.MusicAuto && audio?.Available == true &&
             !(vm.ProcessActive && Data.MusicPolicy == MusicGamePolicy.PauseInGame)) PlayTrack(music.Next());
         MusicChanged?.Invoke();
         updatePlayer?.Invoke();
@@ -519,7 +519,7 @@ public sealed partial class WorkspaceHost
         Data.MusicFiles = Data.MusicFiles.Concat(files).Distinct(MusicLibrary.Paths).ToList();
         vm.Save();
         await ScanMusic();
-        if (MediaMusic.Available) openPlayer?.Invoke();
+        if (audio?.Available == true) openPlayer?.Invoke();
     }
 
     private Slider VolumeSlider()
@@ -568,13 +568,13 @@ public sealed partial class WorkspaceHost
         var external = Pair(system, Btn("系统播放器打开", () =>
         {
             if (system.SelectedIndex >= 0 && system.SelectedIndex < music.Tracks.Count)
-                MediaMusic.OpenExternal(music.Tracks[system.SelectedIndex]);
+                MediaMusic.OpenExternal(vm.Services.Files, music.Tracks[system.SelectedIndex]);
         }));
         void RefreshControls()
         {
             int n = music.Tracks.Count;
             count.Text = $"共 {n} 首 · 可直接添加本地音乐，也可将文件放入音乐文件夹。";
-            open.IsVisible = n > 0 && MediaMusic.Available;
+            open.IsVisible = n > 0 && audio?.Available == true;
             clear.IsVisible = n > 0;
             mode.SelectedIndex = (int)Data.MusicMode;
             external.IsVisible = n > 0;
@@ -590,7 +590,7 @@ public sealed partial class WorkspaceHost
         RefreshControls();
         var library = Stack(count, actions, external);
         library.Margin = new(0, 12);
-        if (!MediaMusic.Available)
+        if (audio?.Available != true)
             return SectionBox("背景音乐", Hint("当前平台可管理本地曲目并交给系统播放器打开。内置播放和音频可视化目前仅支持 Windows。"), library);
         var visual = Toggle("音频可视化", Data.VisualMode != 2 && Data.MusicVisualizer,
             value => { Data.MusicVisualizer = value; updatePlayer?.Invoke(); });

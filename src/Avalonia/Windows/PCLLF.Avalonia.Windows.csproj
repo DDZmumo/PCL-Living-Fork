@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="PCLLF.Desktop.Tests" />
+    <Reference Include="NAudio" HintPath="../../../Plain Craft Launcher 2/Resources/NAudio.dll" Private="true" />
     <Compile Include="../../../desktop/Shared/Main/Application/WindowsGameResourceSampler.cs" Link="Diagnostics/WindowsGameResourceSampler.cs" />
     <!-- Link only the shared D3D11 device. The offscreen
          entry point returns pixels and never creates a WPF/D3D9 surface. -->

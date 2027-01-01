@@ -24,15 +24,15 @@ public sealed partial class WorkspaceHost
             TerracottaOperation.Leave => "正在返回大厅…",
             TerracottaOperation.Disable => "正在停止联机服务…",
             TerracottaOperation.Repair => "正在修复陶瓦联机组件…",
-            TerracottaOperation.UseBundled => LauncherText.Format("正在改回陶瓦联机 {0}…", DesktopTerracotta.Version),
+            TerracottaOperation.UseBundled => LauncherText.Format("正在改回陶瓦联机 {0}…", vm.Rooms.Version),
             TerracottaOperation.Uninstall => "正在卸载陶瓦联机组件…",
             _ => "正在下载并校验陶瓦联机组件…"
         });
         return snapshot.Room?.State switch
         {
-            null when !DesktopTerracotta.Supported =>
+            null when !vm.Rooms.Supported =>
                 $"当前平台为 {vm.Services.Capabilities.Session}，暂未提供适配的联机组件。仍可检测网络。",
-            null => LauncherText.Get(DesktopTerracotta.Cached ?
+            null => LauncherText.Get(vm.Rooms.Cached ?
                 "组件已在本机，启用后即可创建或加入房间。" : "陶瓦联机为可选组件，下载启用后即可创建或加入房间。"),
             "waiting" => LauncherText.Get(joining ? "粘贴房主分享的房间码，即可加入对方的世界。" :
                 "在游戏中对局域网开放存档后创建房间，再把房间码发给好友。"),

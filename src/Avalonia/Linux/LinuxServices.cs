@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
+using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Host.Linux;
 
 internal static class LinuxServices
 {
-    internal static DesktopServices Create(bool nativeWayland) => new()
+    internal static DesktopHostServices Create(bool nativeWayland) => new()
     {
+        Rooms = new LinuxRoomPlatform(),
         Capabilities = LinuxSession.Detect(nativeWayland),
         GameWindow = new X11GameWindow(),
+        JavaPackages = new DebianJavaPackages(),
         Java = new LinuxJavaDiscovery(),
         Files = new(new LinuxFileActions())
     };

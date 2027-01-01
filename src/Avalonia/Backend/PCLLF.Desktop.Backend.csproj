@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="PCLLF.Linux.Tests" />
+    <InternalsVisibleTo Include="PCLLF.Desktop.Windows" />
+    <InternalsVisibleTo Include="PCLLF.Linux" />
     <Compile Include="../../../desktop/Shared/Features/Multiplayer/TerracottaComponent.cs;../../../desktop/Shared/Features/Multiplayer/TerracottaUpdates.cs" Link="Multiplayer/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Downloads/LiteLoader.json" LogicalName="PCLLF.LiteLoader.json" />
     <EmbeddedResource Include="../../../Plain Craft Launcher 2/Resources/Help.zip" LogicalName="PCLLF.Help.zip" />

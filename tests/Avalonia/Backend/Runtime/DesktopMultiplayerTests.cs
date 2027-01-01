@@ -11,6 +11,17 @@ namespace PCLLF.Modern.Tests;
 
 public sealed class DesktopMultiplayerTests
 {
+    [Fact]
+    public async Task UnsupportedRoomCannotEnqueueOrStart()
+    {
+        var room = new DesktopTerracotta(null);
+        Assert.False(room.Supported);
+        Assert.False(room.Cached);
+        Assert.Equal(ComponentHealth.Unsupported, await room.VerifyAsync(default));
+        Assert.Throws<PlatformNotSupportedException>(() => room.ComponentJob(new LauncherSession().Multiplayer));
+        await Assert.ThrowsAsync<PlatformNotSupportedException>(() => room.StartAsync(default));
+    }
+
     [Theory]
     [InlineData("Stable", "Independent", "NAT1")]
     [InlineData("Stable", "Address", "NAT2")]
@@ -62,15 +73,15 @@ public sealed class DesktopMultiplayerTests
         try
         {
             var file = Path.Combine(folder.FullName, "helper");
-            Assert.Equal(ComponentHealth.Missing, await DesktopTerracotta.VerifyAsync(file, default));
+            Assert.Equal(ComponentHealth.Missing, await RoomArchive.VerifyAsync(file, 11861032, "", default));
             await File.WriteAllTextAsync(file, "invalid executable");
-            Assert.Equal(ComponentHealth.Invalid, await DesktopTerracotta.VerifyAsync(file, default));
+            Assert.Equal(ComponentHealth.Invalid, await RoomArchive.VerifyAsync(file, 11861032, "", default));
             using (var stream = File.OpenWrite(file)) stream.SetLength(11861032);
             if (OperatingSystem.IsLinux())
                 File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            Assert.Equal(ComponentHealth.Invalid, await DesktopTerracotta.VerifyAsync(file, default));
+            Assert.Equal(ComponentHealth.Invalid, await RoomArchive.VerifyAsync(file, 11861032, "", default));
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                DesktopTerracotta.VerifyAsync(file, new CancellationToken(true)));
+                RoomArchive.VerifyAsync(file, 11861032, "", new CancellationToken(true)));
             Assert.True(File.Exists(file));
         }
         finally { folder.Delete(true); }

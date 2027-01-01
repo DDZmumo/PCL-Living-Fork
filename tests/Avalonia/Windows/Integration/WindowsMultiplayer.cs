@@ -18,7 +18,7 @@ internal static partial class Program
     // No helper, account, diagnostic probe or game is launched. Even loopback HTTP is handled in memory.
     private static async Task CheckWindowsMultiplayer(Window window, Workbench vm)
     {
-        if (!DesktopTerracotta.Windows) return;
+        if (!vm.Rooms.Windows) return;
         var host = window.GetVisualDescendants().OfType<WorkspaceHost>().Single();
         var session = vm.Multiplayer;
         var saved = vm.Page;
@@ -46,7 +46,7 @@ internal static partial class Program
             vm.Data.Motion = false;
             await Go(Route.Component);
             await Until(() => Find("下载组件") is { IsEffectivelyEnabled: true }, "automatic local component check");
-            Check(Shows("v" + DesktopTerracotta.Version) && Shows("启动器适配版本") && Find("检查更新") != null &&
+            Check(Shows("v" + vm.Rooms.Version) && Shows("启动器适配版本") && Find("检查更新") != null &&
                 !Visible<TextBlock>().Any(t => t.Text?.Contains("Linux x86_64") == true), "Windows release and upstream cards");
             await Click("校验文件");
             await Until(() => Find("校验文件") is { IsEffectivelyEnabled: true }, "manual verification completed");

@@ -25,7 +25,7 @@ public sealed partial class WorkspaceHost
         if (known)
         {
             AddTab("组件与补丁", Route.GameModify);
-            if (OperatingSystem.IsWindows()) AddTab("启动偏好", Route.GameJava);
+            if (vm.Services.Capabilities.CanEditManagedLaunch) AddTab("启动偏好", Route.GameJava);
             AddTab("整合包更新", Route.PackUpdate);
             AddTab("环境还原点", Route.Backups);
         }
@@ -62,7 +62,7 @@ public sealed partial class WorkspaceHost
                 _ => "MMC / Prism"
             };
             var emblem = new Image { Source = Asset(view.Details == null ? "RedstoneBlock" : "CommandBlock"), Width = 38, Height = 38 };
-            bool editable = OperatingSystem.IsWindows() && view.Details is { HasGameDirectory: true };
+            bool editable = vm.Services.Capabilities.CanEditManagedLaunch && view.Details is { HasGameDirectory: true };
             var header = Card(Pair(Leading(emblem,
                 Lines(2, SingleLine(game.Id, 17, true), Hint(editable ? name : name + "  ·  只读"))),
                 Symbol(ReloadIcon, "重新检查状态", Refresh)));

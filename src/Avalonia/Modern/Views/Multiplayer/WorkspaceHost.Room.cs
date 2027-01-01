@@ -53,7 +53,7 @@ public sealed partial class WorkspaceHost
         var session = vm.Multiplayer;
         if (vm.Working || !session.ReadSnapshot().CanChangeComponent)
             throw new IOException("请先等待当前任务结束并退出联机房间。");
-        var job = roomJob = vm.JobQueue.Enqueue(DesktopTerracotta.ComponentJob(session, update, enable));
+        var job = roomJob = vm.JobQueue.Enqueue(vm.Rooms.ComponentJob(session, update, enable));
         try { await job.Completion; }
         finally { if (roomJob == job) roomJob = null; }
         return job.State == DesktopJobState.Succeeded;
@@ -61,7 +61,7 @@ public sealed partial class WorkspaceHost
 
     private void RoomComponentPage()
     {
-        if (DesktopTerracotta.Windows) { WindowsRoomComponentPage(); return; }
+        if (vm.Rooms.Windows) { WindowsRoomComponentPage(); return; }
         var ct = Token;
         var status = Hint("");
         var healthDot = new Border { Width = 8, Height = 8, CornerRadius = new(4), Background = Brushes.SlateGray };
@@ -73,7 +73,7 @@ public sealed partial class WorkspaceHost
         var notice = Hint("");
         Button verify = null!, install = null!;
         verify = AsyncBtn("校验组件", Check);
-        install = AsyncBtn(DesktopTerracotta.Cached ? "重新安装" : "下载并安装", async () =>
+        install = AsyncBtn(vm.Rooms.Cached ? "重新安装" : "下载并安装", async () =>
         {
             if (vm.Multiplayer.ReadSnapshot().Room != null &&
                 !await vm.Confirm("重新安装陶瓦联机", "重新安装会停止当前联机服务，是否继续？")) return;
@@ -82,31 +82,31 @@ public sealed partial class WorkspaceHost
         }, true);
         var actions = new WrapPanel { Children = { install, verify, Btn("项目主页", () => Visit(DesktopTerracotta.ProjectUrl)) } };
         foreach (var child in actions.Children) child.Margin = new Thickness(0, 0, 7, 5);
-        Add(Card(Pair(Caption("陶瓦联机", DesktopTerracotta.Supported ? "启动器适配版本 · Linux x86_64" : vm.Services.Capabilities.Session), Chip(DesktopTerracotta.Version, 13, true)),
+        Add(Card(Pair(Caption("陶瓦联机", vm.Rooms.Supported ? "启动器适配版本 · Linux x86_64" : vm.Services.Capabilities.Session), Chip(vm.Rooms.Version, 13, true)),
             healthLine, progress, actions, notice,
             Hint("安装时从 Terracotta 项目发布页下载固定版本，并核验安装包和可执行文件的 SHA-256。")));
         void RefreshComponent(TerracottaSnapshot snapshot)
         {
-            install.IsVisible = verify.IsVisible = DesktopTerracotta.Supported;
+            install.IsVisible = verify.IsVisible = vm.Rooms.Supported;
             install.IsEnabled = !checking && snapshot.CanChangeComponent && !vm.Working;
             verify.IsEnabled = !checking && snapshot.IsIdle;
             progress.IsVisible = progress.IsIndeterminate = Data.Motion && (checking || !snapshot.IsIdle);
-            if (!DesktopTerracotta.Supported) status.Text = LauncherText.Get("当前平台暂不支持此版本。");
-            notice.Text = !DesktopTerracotta.Supported ? $"当前平台为 {vm.Services.Capabilities.Session}，暂未提供适配的联机组件。仍可在联机大厅检测网络。" :
+            if (!vm.Rooms.Supported) status.Text = LauncherText.Get("当前平台暂不支持此版本。");
+            notice.Text = !vm.Rooms.Supported ? $"当前平台为 {vm.Services.Capabilities.Session}，暂未提供适配的联机组件。仍可在联机大厅检测网络。" :
                 snapshot.HasActiveRoom ? "请先退出房间或取消连接，再更换组件。" :
                 !snapshot.IsIdle ? "正在处理联机组件…" : snapshot.Failure?.Message;
             notice.IsVisible = !string.IsNullOrEmpty(notice.Text);
         }
         async Task Check()
         {
-            if (checking || !DesktopTerracotta.Supported) return;
+            if (checking || !vm.Rooms.Supported) return;
             checking = true;
             RefreshComponent(vm.Multiplayer.ReadSnapshot());
             status.Text = LauncherText.Get("正在校验组件…");
             healthDot.Background = Brushes.SlateGray;
             try
             {
-                var health = await Task.Run(() => DesktopTerracotta.VerifyAsync(ct), ct);
+                var health = await Task.Run(() => vm.Rooms.VerifyAsync(ct), ct);
                 ct.ThrowIfCancellationRequested();
                 healthDot.Background = health switch
                 {
@@ -164,21 +164,21 @@ public sealed partial class WorkspaceHost
         foreach (var item in new Control[] { halo, heading, detail, chip, error })
             item.HorizontalAlignment = HorizontalAlignment.Center;
 
-        bool offerDownload = !DesktopTerracotta.Cached;
+        bool offerDownload = !vm.Rooms.Cached;
         var enable = AsyncBtn(offerDownload ? "下载并启用" : "启用陶瓦联机", async () =>
         {
             if (vm.Working || !session.ReadSnapshot().IsIdle) return;
-            if (DesktopTerracotta.Windows)
+            if (vm.Rooms.Windows)
             {
                 await InstallRoomComponent(enable: true);
                 return;
             }
-            if (!DesktopTerracotta.Cached)
+            if (!vm.Rooms.Cached)
             {
                 if (!offerDownload && !await vm.Confirm("下载并启用", "本地陶瓦联机组件已移除。是否重新下载并启用？")) return;
                 if (ct.IsCancellationRequested || !await InstallRoomComponent()) return;
             }
-            if (!ct.IsCancellationRequested) await session.EnableAsync(DesktopTerracotta.StartAsync, vm.Lifetime.Token);
+            if (!ct.IsCancellationRequested) await session.EnableAsync(vm.Rooms.StartAsync, vm.Lifetime.Token);
         }, true);
         var cancel = Btn("取消", () =>
         {
@@ -341,8 +341,8 @@ public sealed partial class WorkspaceHost
                 ? host ? "尚未收到有效房间码，请稍后重试。" : "陶瓦没有返回可用的本机转发地址，请重新加入房间。" : null);
             error.IsVisible = !string.IsNullOrEmpty(error.Text);
             cancel.IsVisible = setup && !idle && roomJob is { CanCancel: true };
-            enable.IsVisible = setup && DesktopTerracotta.Supported && !cancel.IsVisible;
-            if (setup) offerDownload = !DesktopTerracotta.Cached;
+            enable.IsVisible = setup && vm.Rooms.Supported && !cancel.IsVisible;
+            if (setup) offerDownload = !vm.Rooms.Cached;
             enable.Content = LauncherText.Get(offerDownload ? "下载并启用" : "启用陶瓦联机");
             enable.IsEnabled = idle && !vm.Working;
             create.IsVisible = waiting && host;

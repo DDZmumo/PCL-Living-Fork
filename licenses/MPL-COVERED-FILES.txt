@@ -1151,7 +1151,6 @@ src/Avalonia/Backend/Schematics/PortableBlockShapes.cs
 src/Avalonia/Backend/Downloads/ProjectCompatibility.cs
 src/Avalonia/Backend/Downloads/Release.cs
 src/Avalonia/Backend/Resources/ResourceTrash.cs
-src/Avalonia/Backend/Multiplayer/Room.Windows.cs
 src/Avalonia/Backend/Multiplayer/Room.cs
 src/Avalonia/Backend/Schematics/SchematicResources.cs
 src/Avalonia/Backend/Runtime/Toolbox.cs
@@ -1332,3 +1331,16 @@ src/Avalonia/Windows/Media/MediaFoundationDecoder.cs
 src/Avalonia/Windows/Media/MediaVideoWorker.cs
 src/Avalonia/Windows/Media/WindowsMedia.cs
 src/Avalonia/Windows/Migration/WindowsWpfSettingsSource.cs
+src/Avalonia/Backend/Multiplayer/IRoomPlatform.cs
+src/Avalonia/Backend/Multiplayer/RoomArchive.cs
+src/Avalonia/Backend/Multiplayer/RoomPackage.cs
+src/Avalonia/Backend/Multiplayer/RoomUpdate.cs
+src/Avalonia/Linux/Multiplayer/LinuxRoomPlatform.cs
+src/Avalonia/Windows/Multiplayer/WindowsRoomPlatform.cs
+src/Avalonia/Backend/Launch/ILaunchScriptPlatform.cs
+src/Avalonia/Windows/Integration/WindowsLaunchScript.cs
+src/Avalonia/Linux/Java/DebianJavaPackages.cs
+src/Avalonia/Platform/Contracts/IJavaPackageSource.cs
+src/Avalonia/Backend/Media/IAudioOutput.cs
+src/Avalonia/Backend/Runtime/DesktopHostServices.cs
+src/Avalonia/Windows/Media/WindowsAudioOutput.cs

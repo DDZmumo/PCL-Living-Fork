@@ -26,6 +26,13 @@ public sealed class DesktopFiles(IDesktopFileActions? actions = null)
         OpenFolder(Path.GetDirectoryName(file)!);
     }
 
+    public void OpenLocalFile(string path)
+    {
+        if (!Path.IsPathFullyQualified(path) || !File.Exists(path))
+            throw new FileNotFoundException("文件已移动或删除。", path);
+        Shell.Open(Path.GetFullPath(path));
+    }
+
     public void Visit(string address)
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||

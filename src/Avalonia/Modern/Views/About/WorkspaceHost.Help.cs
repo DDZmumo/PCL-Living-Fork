@@ -83,7 +83,7 @@ public sealed partial class WorkspaceHost
             bar.Margin = new Thickness(0, 0, 0, 15);
             host.RowDefinitions = new("Auto,*");
             Grid.SetRow(scroller, 1);
-            if (OperatingSystem.IsWindows())
+            if (vm.Services.Capabilities.HasStartupGuide)
             {
                 var guide = Btn("开始界面导览", () => (TopLevel.GetTopLevel(this) as MainWindow)?.StartGuide(vm, true));
                 guide.Margin = new Thickness(0, 0, 0, 15);

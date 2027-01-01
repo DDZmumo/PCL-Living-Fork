@@ -7,6 +7,19 @@ namespace PCLLF.Modern.Tests;
 
 public sealed class WpfSettingsImportTests : IDisposable
 {
+    [Fact]
+    public void WindowModesFollowHostCapabilities()
+    {
+        var settings = Snapshot(new() { ["LaunchArgumentVisible"] = "0", ["LaunchArgumentWindowType"] = "4" });
+        var data = new WorkspaceData();
+        data.ApplyWpfSettings(settings, DesktopCapabilities.Default);
+        Assert.Null(data.Visibility);
+        Assert.Equal(1, data.WindowMode);
+        data.ApplyWpfSettings(settings, DesktopCapabilities.Default with { CanMaximize = true, CanExitForGame = true });
+        Assert.Equal(0, data.Visibility);
+        Assert.Equal(4, data.WindowMode);
+    }
+
     [Theory]
     [InlineData("0", 0)]
     [InlineData("2", 1)]

@@ -371,7 +371,7 @@ public sealed partial class WorkspaceHost
         SizeCommand(repair);
         var export = AsyncBtn("导出", () => ExportLaunchScriptAsync(game));
         SizeCommand(export);
-        export.IsEnabled = OperatingSystem.IsWindows();
+        export.IsEnabled = vm.LaunchScripts != null;
         GroupBox("管理",
             Setting("补全文件", "校验依赖文件，重新下载缺失的文件和资源索引。游戏缺少音效时可以试试。", repair),
             Setting("导出启动脚本", export.IsEnabled ? "生成一个批处理文件，不打开启动器也能启动这个版本。" : "当前仅 Windows 预览支持导出批处理文件。", export));

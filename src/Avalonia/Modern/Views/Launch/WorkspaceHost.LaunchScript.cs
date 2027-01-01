@@ -10,7 +10,7 @@ public sealed partial class WorkspaceHost
     {
         var page = Token;
         CheckSelection(game, page);
-        if (!OperatingSystem.IsWindows()) throw new IOException("启动脚本目前只支持 Windows 独立宿主。");
+        if (vm.LaunchScripts is not { } scripts) throw new IOException("启动脚本目前只支持 Windows 独立宿主。");
         string player = vm.Player;
         var local = Data.For(game);
         void CheckOffline()
@@ -40,7 +40,7 @@ public sealed partial class WorkspaceHost
         await vm.Job("导出启动脚本", (progress, ct) =>
         {
             progress.Report(new(0, 0, "正在核对本地实例、Java 和离线角色…"));
-            return LaunchScriptExport.ExportAsync(game, player, java, mode, path, ct);
+            return scripts.ExportAsync(game, player, java, mode, path, ct);
         }, retryable: false, access: JobAccess.Snapshot(game));
     }
 }

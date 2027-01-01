@@ -11,6 +11,7 @@ internal static class LinuxSession
             (nativeWayland ? "原生 Wayland" : "X11 / XWayland");
         return new DesktopCapabilities(name, "自定义游戏标题需要 X11 或 XWayland 及 xdotool。")
         {
+            CanPlaceWindow = !nativeWayland,
             SupportsGameTitle = DesktopCapabilities.CanAddressX11(nativeWayland,
                 Environment.GetEnvironmentVariable("DISPLAY"), File.Exists("/usr/bin/xdotool"))
         };

@@ -201,17 +201,14 @@ internal sealed class MusicCommands
 }
 
 // The UI only posts commands. Open, seek, pause and device disposal stay serialized off the UI thread.
-public sealed class MediaMusic(Action<Action> dispatch, Action ended, Action<string> failed) : IDisposable
+public sealed class MediaMusic(Action<Action> dispatch, Action ended, Action<string> failed,
+    IAudioOutput? output = null) : IDisposable
 {
-    public static bool Available => OperatingSystem.IsWindows();
-    public static void OpenExternal(string path)
+    public bool Available => output != null;
+    public static void OpenExternal(DesktopFiles files, string path)
     {
         if (!MusicLibrary.IsTrack(path) || !File.Exists(path)) throw new IOException("未找到这首本地音乐。");
-        var start = OperatingSystem.IsWindows()
-            ? new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }
-            : new System.Diagnostics.ProcessStartInfo(OperatingSystem.IsMacOS() ? "/usr/bin/open" : "xdg-open")
-                { UseShellExecute = false, ArgumentList = { path } };
-        System.Diagnostics.Process.Start(start)?.Dispose();
+        files.OpenLocalFile(path);
     }
 
     private sealed class Request(string path)
@@ -283,11 +280,11 @@ public sealed class MediaMusic(Action<Action> dispatch, Action ended, Action<str
         var generation = Samples.Reset(source.WaveFormat.SampleRate);
         try
         {
-            using var device = new WaveOutEvent { DeviceNumber = -1, DesiredLatency = 160 };
+            using var device = output!.Open(out var position);
             device.PlaybackStopped += (_, e) => request.Commands.DeviceStopped(e.Exception);
             var tap = new VolumeTap(this, source, generation, reader, request);
             device.Init(tap, false);
-            Samples.SetClock(generation, () => device.GetPosition() / Math.Max(1, device.OutputWaveFormat.BlockAlign));
+            Samples.SetClock(generation, position);
             Interlocked.Exchange(ref request.Duration, reader.TotalTime.Ticks);
             bool started = false;
             while (true)

@@ -236,7 +236,7 @@ public sealed partial class WorkspaceHost
                         if (JavaUpdates.ComparisonVersion(runtime.Version) is not { } current ||
                             !JavaRuntimeCatalog.Distributions.ContainsKey(vendor) && !runtime.Vendor.Contains("Debian", StringComparison.OrdinalIgnoreCase))
                             return ("未确认", "版本或发行版信息不足，请重新搜索", false, false);
-                        if (OperatingSystem.IsWindows())
+                        if (MainWindow.JavaInstaller != null)
                         {
                             var type = packages[runtime.Path].ToLowerInvariant();
                             string arch = runtime.Arch switch { "amd64" or "x86_64" => "x64", "aarch64" => "arm64", _ => runtime.Arch };
@@ -254,7 +254,7 @@ public sealed partial class WorkspaceHost
                                 _ => ("未确认", "版本或发行版信息不足，请重新搜索", false, false)
                             };
                         }
-                        var latest = await JavaUpdates.Latest(runtime, vendor, next.Token);
+                        var latest = await JavaUpdates.Latest(runtime, vendor, next.Token, vm.Services.JavaPackages);
                         if (latest == null || latest.Major != current.Major)
                             return ("无匹配包", "没有匹配的安装包", false, false);
                         if (latest <= current) return ("已是最新", "已是最新版本", false, true);

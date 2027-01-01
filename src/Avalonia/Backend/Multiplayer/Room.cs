@@ -1,108 +1,33 @@
 // SPDX-License-Identifier: MPL-2.0
-using System.Formats.Tar;
-using System.IO.Compression;
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
+using PCLCS;
 using PCLCS.Applications;
-using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Backend;
 
 public enum ComponentHealth { Unsupported, Missing, Invalid, Verified }
 
-/// <summary>The desktop adapter supplies the package. Core owns IPC, the helper and room state.</summary>
-public static partial class DesktopTerracotta
+/// <summary>The session owns jobs. A missing provider must never enqueue a download or start a process.</summary>
+public sealed class DesktopTerracotta(IRoomPlatform? provider)
 {
-    public static PCLCS.Platform.ILauncherPlatform? Platform { private get; set; }
-    private const string LinuxVersion = "0.4.2";
-    public static string Version => DesktopTarget.Current.Windows ? PCL.TerracottaComponent.Version : LinuxVersion;
     public const string ProjectUrl = PCL.TerracottaComponent.ProjectUrl;
-    private const string Name = "terracotta-" + LinuxVersion + "-linux-x86_64";
-    private const long Length = 11861032;
-    private const string ArchiveSha = "675C4FD6C74D49ED8165151BA2BE5B6582E0AF20FB6D912074543C2484B1E10A";
-    private const string FileSha = "DC8EED0338A1888743AB38468D88B9DD8A60D60C29DF072ADBA7C8D2EDAF7937";
-    private static string DirectoryPath => Path.Combine(DesktopPaths.Data, "Terracotta");
-    private static string Binary => Path.Combine(DirectoryPath, Name);
-    public static bool Supported => DesktopTarget.Current.SupportsTerracotta &&
-        (!DesktopTarget.Current.Windows || RuntimeInformation.OSArchitecture == Architecture.X64);
-    public static bool Windows => Supported && DesktopTarget.Current.Windows;
-    public static bool Cached => Supported && (Windows ? PCL.TerracottaComponent.HasCachedComponent(DirectoryPath) : File.Exists(Binary));
-    public static string SelectedVersion => Windows ? PCL.TerracottaComponent.Selected(DirectoryPath).Version : Version;
+    public bool Supported => provider != null;
+    public bool Windows => provider is IRoomUpdates;
+    public bool Cached => provider?.Cached == true;
+    public string Version => provider?.Version ?? "";
+    public string SelectedVersion => (provider as IRoomUpdates)?.SelectedVersion ?? Version;
+    private IRoomUpdates Updates => provider as IRoomUpdates ?? throw new PlatformNotSupportedException();
+    private IRoomPlatform Required => provider ?? throw new PlatformNotSupportedException();
 
-    public static Task<ComponentHealth> VerifyAsync(CancellationToken token) =>
-        !Supported ? Task.FromResult(ComponentHealth.Unsupported) : Windows ? WindowsComponent.VerifyAsync(token) : VerifyAsync(Binary, token);
+    public Task<ComponentHealth> VerifyAsync(CancellationToken token) =>
+        provider?.VerifyAsync(token) ?? Task.FromResult(ComponentHealth.Unsupported);
 
-    internal static async Task<ComponentHealth> VerifyAsync(string path, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        var file = new FileInfo(path);
-        if (file.Directory?.LinkTarget != null || file.LinkTarget != null) return ComponentHealth.Invalid;
-        if (!file.Exists) return ComponentHealth.Missing;
-        if (file.Length != Length || OperatingSystem.IsLinux() &&
-            (file.UnixFileMode & UnixFileMode.UserExecute) == 0) return ComponentHealth.Invalid;
-        using var stream = File.OpenRead(path);
-        var bytes = await SHA256.HashDataAsync(stream, token).ConfigureAwait(false);
-        DesktopTransfer.Read(stream.Position);
-        return Convert.ToHexString(bytes) == FileSha ? ComponentHealth.Verified : ComponentHealth.Invalid;
-    }
-
-    public static Task InstallAsync(CancellationToken token) => InstallAsync(token, null);
-
-    private static async Task InstallAsync(CancellationToken token, IProgress<Transfer>? progress)
-    {
-        token.ThrowIfCancellationRequested();
-        if (Windows)
-        {
-            await WindowsComponent.EnsureAsync(progress, token).ConfigureAwait(false);
-            return;
-        }
-        if (!Supported || !OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("此平台暂未提供对应架构的联机组件。");
-        if (Directory.CreateDirectory(DirectoryPath).LinkTarget != null || new FileInfo(Binary).LinkTarget != null)
-            throw new IOException("陶瓦组件路径包含链接，请检查组件目录。");
-        using var http = new HttpClient { MaxResponseContentBufferSize = 10165199, Timeout = TimeSpan.FromMinutes(4) };
-        byte[] bytes;
-        using (DesktopTransfer.BeginDownload())
-            bytes = await http.GetByteArrayAsync($"{ProjectUrl}/releases/download/v{Version}/{Name}-pkg.tar.gz", token);
-        DesktopTransfer.Downloaded(bytes.Length);
-        if (Convert.ToHexString(SHA256.HashData(bytes)) != ArchiveSha) throw new IOException("陶瓦安装包校验失败。");
-        using var archive = new TarReader(new GZipStream(new MemoryStream(bytes), CompressionMode.Decompress));
-        var entry = archive.GetNextEntry();
-        if (entry?.Name != Name || entry.Length != Length || entry.DataStream == null)
-            throw new IOException("陶瓦安装包不完整。");
-        using var content = new MemoryStream();
-        await entry.DataStream.CopyToAsync(content, token);
-        var data = content.ToArray();
-        if (Convert.ToHexString(SHA256.HashData(data)) != FileSha) throw new IOException("陶瓦程序校验失败。");
-        string temp = Binary + "." + Guid.NewGuid().ToString("N");
-        bool created = false;
-        try
-        {
-            await using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                created = true;
-                await file.WriteAsync(data, token);
-                DesktopTransfer.Written(data.Length);
-            }
-            File.SetUnixFileMode(temp, UnixFileMode.UserExecute | UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            token.ThrowIfCancellationRequested();
-            File.Move(temp, Binary, true);
-            created = false;
-        }
-        finally { if (created) File.Delete(temp); }
-    }
-
-    public static Task<TerracottaConnection> StartAsync(CancellationToken token) => StartAsync(token, null);
-
-    private static async Task<TerracottaConnection> StartAsync(CancellationToken token, IProgress<Transfer>? progress)
-    {
-        var runtime = Path.Combine(DesktopPaths.Runtime, "Terracotta");
-        if (Windows)
-            return await WindowsComponent.ConnectAsync((executable, version, ct) =>
-                TerracottaConnection.StartAsync(runtime, executable, version, ct, Platform), progress, token).ConfigureAwait(false);
-        if (await VerifyAsync(token).ConfigureAwait(false) != ComponentHealth.Verified)
-            throw new IOException("请先在组件更新页安装或修复陶瓦联机组件。");
-        return await TerracottaConnection.StartAsync(runtime, Binary, Version, token).ConfigureAwait(false);
-    }
+    public Task<RoomUpdate> CheckUpdatesAsync(CancellationToken token) => Updates.CheckUpdatesAsync(token);
+    public Task UseBundledAsync(CancellationToken token) => Updates.UseBundledAsync(token);
+    public Task UninstallAsync(CancellationToken token) => Updates.UninstallAsync(token);
+    private Task InstallAsync(CancellationToken token, IProgress<Transfer>? progress) => Required.InstallAsync(token, progress);
+    public Task<TerracottaConnection> StartAsync(CancellationToken token) => StartAsync(token, null);
+    private Task<TerracottaConnection> StartAsync(CancellationToken token, IProgress<Transfer>? progress) =>
+        Required.StartAsync(token, progress);
 
     public static bool ValidCode(string? code) => code?.Trim() is { Length: > 0 and <= 512 } value && !value.Any(char.IsControl);
 
@@ -120,4 +45,45 @@ public static partial class DesktopTerracotta
         5 => "房间未能完成协议协商。请双方核对陶瓦版本后重试。",
         _ => "陶瓦联机会话遇到异常。"
     };
+
+    public DesktopJobRequest ComponentJob(MultiplayerSession session, RoomUpdate? update = null, bool enable = false)
+    {
+        if (!Supported) throw new PlatformNotSupportedException();
+        if (update != null) return Updates.UpdateJob(session, update);
+        if (!enable && Windows) return Updates.EnsureJob(session);
+        if (!enable) return InstallJob(session, SelectedVersion, Cached ? TerracottaOperation.Repair : TerracottaOperation.Install,
+            (progress, ct) => InstallAsync(ct, progress));
+
+        return new(LauncherText.Get("启用陶瓦联机"), async (progress, token) =>
+        {
+            progress.Report(Transfer.Phase(LauncherText.Get("正在校验组件文件…")));
+            var result = await session.EnableAsync(ct => StartAsync(ct, progress), token).ConfigureAwait(false);
+            CheckResult(session, result, token);
+        });
+    }
+
+    // Retried jobs re-enter Core's admission gate. Never retain the page or a retired cancellation handle.
+    internal static DesktopJobRequest InstallJob(MultiplayerSession session, string version, TerracottaOperation operation,
+        Func<IProgress<Transfer>, CancellationToken, Task> install, Action? validate = null) =>
+        new(LauncherText.Format("安装陶瓦联机 {0}", version), async (progress, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            validate?.Invoke();
+            progress.Report(Transfer.Phase(LauncherText.Get("正在校验组件文件…")));
+            bool committed = false;
+            var result = await session.ChangeComponentAsync(operation, async ct =>
+            {
+                await install(progress, ct).ConfigureAwait(false);
+                committed = true;
+            }, leaveRoom: false, token: token, validate: validate).ConfigureAwait(false);
+            if (!committed) CheckResult(session, result, token);
+        });
+
+    private static void CheckResult(MultiplayerSession session, TerracottaResult result, CancellationToken token)
+    {
+        if (result == TerracottaResult.Succeeded) return;
+        token.ThrowIfCancellationRequested();
+        throw new IOException(result == TerracottaResult.Rejected ? LauncherText.Get("请先退出房间") :
+            LauncherText.Get(session.ReadSnapshot().Failure?.Message ?? "操作已取消，可以重试。"));
+    }
 }

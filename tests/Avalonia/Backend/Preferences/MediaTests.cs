@@ -54,6 +54,7 @@ public sealed class MediaTests
             Assert.True(MediaVideo.IsVideo("sample.MKV"));
             Assert.False(MediaVideo.IsVideo("sample.mkv.png"));
             Assert.False(MediaVideo.IsVideo(null));
+            Assert.False(new DesktopServices().Video.Available);
         }
         finally { temp.Delete(recursive: true); }
     }

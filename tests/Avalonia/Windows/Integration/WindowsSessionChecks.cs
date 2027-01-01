@@ -16,6 +16,12 @@ internal static partial class Program
     private static async Task CheckProfileSessionAsync(MainWindow window, Workbench vm)
     {
         if (!OperatingSystem.IsWindows()) return;
+        const string scriptHost = @"C:\LF 测试\PCLLF.Desktop.Windows.exe";
+        var ticket = "LF1-D-" + new string('A', 64);
+        var script = new PCLLF.Host.Windows.WindowsLaunchScript().Render(scriptHost, ticket);
+        Check(script.Contains($"\"{scriptHost}\" --launch-script {ticket}\r\n") &&
+            script.Contains("DisableDelayedExpansion") && !script.Contains("%*") &&
+            !script.Contains("accessToken") && !script.Contains("java.exe"), "batch contains only apphost and ticket");
         var config = PCLLF.Desktop.Platform.DesktopPaths.Config;
         var start = LauncherRestartCommand.Create(Environment.ProcessPath, typeof(Program).Assembly.Location);
         Check(!start.UseShellExecute && start.ArgumentList[^1] == "--wait" &&

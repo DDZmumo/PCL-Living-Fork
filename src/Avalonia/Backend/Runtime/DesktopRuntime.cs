@@ -14,7 +14,9 @@ public sealed class DesktopRuntime
     private readonly IJavaDiscoveryService java;
     private readonly IGameLaunchService launcher;
 
-    public DesktopServices Services { get; }
+    public LaunchScriptExport? LaunchScripts { get; }
+    public DesktopTerracotta Rooms { get; }
+    public DesktopHostServices Services { get; }
     public Preferences Settings { get; }
     public WorkspaceData Data { get; }
     public DesktopLogs? Logs { get; }
@@ -33,7 +35,7 @@ public sealed class DesktopRuntime
         !session.Tasks.HasActiveWork && !session.Tasks.HasBlockingCommit &&
         Multiplayer.ReadSnapshot().CanChangeComponent;
 
-    public static DesktopRuntime Load(DesktopServices? services = null)
+    public static DesktopRuntime Load(DesktopHostServices? services = null)
     {
         var data = WorkspaceData.Load();
         DesktopPaths.ConfigureCache(data.CacheFolder);
@@ -44,9 +46,11 @@ public sealed class DesktopRuntime
 
     public DesktopRuntime(Preferences settings, WorkspaceData data, LauncherSession? shared = null,
         IInstanceService? catalog = null, IJavaDiscoveryService? discovery = null, DesktopLogs? logs = null,
-        DesktopServices? services = null)
+        DesktopHostServices? services = null)
     {
         Services = services ?? new();
+        Rooms = new(Services.Rooms);
+        LaunchScripts = Services.LaunchScripts == null ? null : new(Services.LaunchScripts, Services);
         Settings = settings;
         Data = data;
         session = shared ?? new LauncherSession();

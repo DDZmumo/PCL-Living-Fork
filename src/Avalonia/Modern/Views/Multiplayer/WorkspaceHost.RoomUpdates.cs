@@ -46,13 +46,13 @@ public sealed partial class WorkspaceHost
             page.ThrowIfCancellationRequested();
             await InstallRoomComponent();
         }, true);
-        var bundled = AsyncBtn(LauncherText.Format("改回 {0}", DesktopTerracotta.Version),
-            () => Change(TerracottaOperation.UseBundled, DesktopTerracotta.UseBundledAsync));
+        var bundled = AsyncBtn(LauncherText.Format("改回 {0}", vm.Rooms.Version),
+            () => Change(TerracottaOperation.UseBundled, vm.Rooms.UseBundledAsync));
         var uninstall = AsyncBtn("卸载组件", async () =>
         {
             if (!await vm.Confirm("卸载陶瓦组件", "卸载组件会退出当前联机房间。")) return;
             page.ThrowIfCancellationRequested();
-            await Change(TerracottaOperation.Uninstall, DesktopTerracotta.UninstallAsync);
+            await Change(TerracottaOperation.Uninstall, vm.Rooms.UninstallAsync);
         });
         var actions = Buttons(repair, verify, bundled, uninstall, Nav("返回联机大厅", Route.Link));
         var check = AsyncBtn("检查更新", () => inspect(true), true);
@@ -66,14 +66,14 @@ public sealed partial class WorkspaceHost
         unavailable.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("DangerInk"));
         var caution = Surface(Text(LauncherText.Format(
             "这个版本尚未由启动器适配。安装包会按上游提供的 SHA-256 校验；如果安装后无法正常启动，会自动改回 {0}。",
-            DesktopTerracotta.Version), 12.5), "GlassSelected", 10);
+            vm.Rooms.Version), 12.5), "GlassSelected", 10);
         caution.Padding = new Thickness(12, 9);
         var install = AsyncBtn("安装并使用", async () =>
         {
-            if (roomUpdate is not { } release || !release.CanInstall(DesktopTerracotta.SelectedVersion)) return;
+            if (roomUpdate is not { } release || !release.CanInstall(vm.Rooms.SelectedVersion)) return;
             if (!await vm.Confirm(LauncherText.Format("安装陶瓦联机 {0}", release.Version),
                 LauncherText.Format("陶瓦联机 {0} 尚未由启动器适配。安装包会按上游提供的 SHA-256 校验，但新版本的功能或接口可能有变化。", release.Version) +
-                LauncherText.Format("\n\n安装后会停用当前的陶瓦联机；如果新版本无法正常启动，会自动改回 {0}。", DesktopTerracotta.Version))) return;
+                LauncherText.Format("\n\n安装后会停用当前的陶瓦联机；如果新版本无法正常启动，会自动改回 {0}。", vm.Rooms.Version))) return;
             page.ThrowIfCancellationRequested();
             await InstallRoomComponent(release);
         }, true);
@@ -123,14 +123,14 @@ public sealed partial class WorkspaceHost
             {
                 if (lookup)
                 {
-                    var current = await DesktopTerracotta.CheckUpdatesAsync(request.Token);
+                    var current = await vm.Rooms.CheckUpdatesAsync(request.Token);
                     request.Token.ThrowIfCancellationRequested();
                     roomUpdate = current;
                     roomChecked = DateTime.Now;
                 }
                 else
                 {
-                    var verified = await Task.Run(() => DesktopTerracotta.VerifyAsync(request.Token), request.Token);
+                    var verified = await Task.Run(() => vm.Rooms.VerifyAsync(request.Token), request.Token);
                     request.Token.ThrowIfCancellationRequested();
                     health = verified;
                 }
@@ -161,11 +161,11 @@ public sealed partial class WorkspaceHost
 
         void Refresh(TerracottaSnapshot snapshot)
         {
-            string selected = DesktopTerracotta.SelectedVersion;
+            string selected = vm.Rooms.SelectedVersion;
             bool idle = inspection == null && snapshot.IsIdle;
             bool canChange = idle && snapshot.CanChangeComponent && !vm.Working;
             version.Text = "v" + selected;
-            origin.Text = LauncherText.Get(selected == DesktopTerracotta.Version ? "启动器适配版本" : "手动安装的版本");
+            origin.Text = LauncherText.Get(selected == vm.Rooms.Version ? "启动器适配版本" : "手动安装的版本");
             status.Text = LauncherText.Get(health switch
             {
                 ComponentHealth.Verified => "组件文件完好，SHA-256 校验通过",
@@ -179,7 +179,7 @@ public sealed partial class WorkspaceHost
             };
             repair.Content = LauncherText.Get(health == ComponentHealth.Missing ? "下载组件" : "修复组件");
             repair.IsVisible = health is ComponentHealth.Invalid or ComponentHealth.Missing;
-            bundled.IsVisible = selected != DesktopTerracotta.Version;
+            bundled.IsVisible = selected != vm.Rooms.Version;
             uninstall.IsVisible = health is ComponentHealth.Verified or ComponentHealth.Invalid;
             uninstall.IsEnabled = idle && !vm.Working;
             repair.IsEnabled = bundled.IsEnabled = install.IsEnabled = canChange;

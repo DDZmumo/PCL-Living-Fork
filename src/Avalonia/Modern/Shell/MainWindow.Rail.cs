@@ -9,8 +9,7 @@ public sealed partial class MainWindow
 {
     private const double FoldedRail = 64, RailTravel = 104;
     private double railAllowance, railProgress;
-    private static readonly bool CanPlaceWindow = !OperatingSystem.IsLinux() ||
-        !Environment.GetCommandLineArgs().Contains("--wayland");
+    private bool CanPlaceWindow => Services.Capabilities.CanPlaceWindow;
 
     private void SetRailWidth(double progress)
     {

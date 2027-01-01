@@ -27,19 +27,18 @@ public sealed class LaunchScriptExportTests : IDisposable
     }
 
     [Fact]
-    public void BatchUsesOnlyTheAppHostAndFingerprint()
+    public void CommandUsesOnlyTheAppHostAndFingerprint()
     {
         const string host = @"C:\LF 测试\PCLLF.Desktop.Windows.exe";
         var key = LaunchScriptExport.Ticket(LaunchAccess.Demo, new string('A', 64));
-        string text = LaunchScriptExport.Render(host, key);
-        Assert.Contains($"\"{host}\" --launch-script {key}\r\n", text);
-        Assert.Contains("DisableDelayedExpansion", text);
+        string text = LaunchScriptExport.CommandLine(host, key);
+        Assert.Equal($"\"{host}\" --launch-script {key}", text);
         Assert.DoesNotContain("%*", text);
         Assert.DoesNotContain("accessToken", text);
         Assert.DoesNotContain("java.exe", text);
         foreach (var bad in new[] { "x%PATH%", "x&echo", "x\r\n", "x!", "x^", "x\"", ".." })
-            Assert.ThrowsAny<IOException>(() => LaunchScriptExport.Render(host.Replace("LF 测试", bad), key));
-        Assert.ThrowsAny<IOException>(() => LaunchScriptExport.Render(host, key + " &echo"));
+            Assert.ThrowsAny<IOException>(() => LaunchScriptExport.CommandLine(host.Replace("LF 测试", bad), key));
+        Assert.ThrowsAny<IOException>(() => LaunchScriptExport.CommandLine(host, key + " &echo"));
     }
 
     [Fact]
