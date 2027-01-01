@@ -9,6 +9,10 @@ public sealed partial class WorldPreviewSession
 {
     private readonly ByteLru<(TileKey Key, double Opacity, bool Slime), WorldTilePixels> tiles = new(16L << 20);
     private readonly VoxelChunkWindow columns = new(24L << 20);
+    // The scene compiler keys materials and textures by identity. Keep a stable
+    // palette across chunk eviction and overlay changes, bounded to at most the
+    // shader's 16,384 textures (341 BGRA texels plus object and name storage).
+    private readonly ByteLru<string, VoxelMaterial> mapPalette = new(32L << 20);
     private sealed record TraceSnapshot(WorldView View, IVoxelVolume Volume, FrameView Camera,
         int OriginX, int OriginZ, double Ground);
     private TraceSnapshot? lastTrace;
@@ -239,16 +243,19 @@ public sealed partial class WorldPreviewSession
             $"区块 {chunkX}, {chunkZ} · " + (IsSlimeChunk(seed, chunkX, chunkZ) ? "史莱姆区块" : "普通区块"));
     }
 
-    private sealed class MapMaterials : IVoxelMaterials
+    private sealed class MapMaterials(ByteLru<string, VoxelMaterial> palette) : IVoxelMaterials
     {
-        private readonly FlatVoxelMaterials flat = new();
+        private FlatVoxelMaterials? missing;
         private readonly HashSet<string> names = [];
         public VoxelMaterial? Resolve(WorldBlock block)
         {
             if (block.Air) return null;
             if (block.Name.Length > 256 || names.Add(block.Name) && names.Count > 4096)
                 throw new InvalidDataException("区块材质数量或方块名称长度超过预览上限。");
-            return flat.Resolve(new(block.Name));
+            if (palette.TryGet(block.Name, out var material)) return material;
+            material = (missing ??= new()).Resolve(new(block.Name))!;
+            palette.Put(block.Name, material, 2048);
+            return material;
         }
     }
 
@@ -259,7 +266,7 @@ public sealed partial class WorldPreviewSession
         double depth = view.Height / Math.Sin(view.Pitch);
         int radius = Math.Clamp((int)Math.Ceiling(Math.Sqrt(view.Width * view.Width + depth * depth) * view.Scale / 32) + 1, 2, 6);
         // Bound a single orbit to 13 × 13 nearby chunks, even at the widest zoom.
-        var materials = new MapMaterials();
+        var materials = new MapMaterials(mapPalette);
         int? ground = null;
         int skipped = 0;
         foreach (var key in VoxelChunkWindow.Spiral(center, radius))

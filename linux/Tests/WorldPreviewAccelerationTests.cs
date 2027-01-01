@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using fNbt;
 using PCLLF.Desktop.Backend;
@@ -41,6 +42,78 @@ public sealed class WorldPreviewAccelerationTests : IDisposable
                 VoxelRayRenderer.Shared.Render(volume, view, scale, quality, background, token);
         }
         public void Dispose() => Disposed++;
+    }
+
+    private sealed class UploadRecorder : IAcceleratedVoxelRenderer, IVoxelDrawTarget
+    {
+        private readonly VoxelSceneCompiler compiler;
+        public UploadRecorder() => compiler = new(this);
+        public string Name => "Recorder";
+        public int[] Uploads { get; } = new int[8];
+        public void Upload(int slot, ReadOnlySpan<int> values) => Uploads[slot]++;
+        public void Draw(int width, int height, ReadOnlySpan<int> parameters) { }
+        public void Dispose() { }
+        public VoxelFrame Render(IVoxelVolume volume, FrameView view, double scale, VoxelQuality quality,
+            IVoxelBackground? background, CancellationToken token)
+        {
+            compiler.Draw(volume, view, view.Width, view.Height, quality, background, token);
+            return VoxelRayRenderer.Shared.Render(volume, view, scale, quality, background, token);
+        }
+    }
+
+    [Fact]
+    public async Task PanningAndReloadingOverlayColumnsReuseMaterialAndTextureUploads()
+    {
+        new NbtFile(new NbtCompound("") { new NbtCompound("Data")
+        {
+            new NbtLong("RandomSeed", 42), new NbtInt("DataVersion", 3105)
+        }}).SaveToFile(Path.Combine(scratch.FullName, "level.dat"), NbtCompression.GZip);
+        // Separate batches well beyond this camera's two-chunk loading radius.
+        var region = new byte[6 * 4096];
+        for (int n = 0; n < 4; n++)
+        {
+            int x = n * 8, sector = n + 2;
+            var chunk = new NbtFile(new NbtCompound("")
+            {
+                new NbtInt("xPos", x), new NbtInt("zPos", 0), new NbtInt("yPos", -4),
+                new NbtList("sections", [new NbtCompound
+                {
+                    new NbtByte("Y", 4), new NbtCompound("block_states")
+                    {
+                        new NbtList("palette", [new NbtCompound { new NbtString("Name", "minecraft:stone") }])
+                    }
+                }]),
+                new NbtInt("DataVersion", 3105), new NbtString("Status", "minecraft:full")
+            }).SaveToBuffer(NbtCompression.ZLib);
+            region[4 * x + 2] = (byte)sector;
+            region[4 * x + 3] = 1;
+            BinaryPrimitives.WriteInt32BigEndian(region.AsSpan(sector * 4096), chunk.Length + 1);
+            region[sector * 4096 + 4] = 2;
+            chunk.CopyTo(region, sector * 4096 + 5);
+        }
+        File.WriteAllBytes(Path.Combine(scratch.CreateSubdirectory("region").FullName, "r.0.0.mca"), region);
+        using var source = WorldPreviewSession.OpenSave(scratch.FullName, default);
+        var recorder = new UploadRecorder();
+        source.ConfigureVoxelRenderer(() => recorder);
+        async Task Render(int n, bool overlay)
+        {
+            var camera = new WorldView(n * 128 + 8, 8, .08, 64, 48, ThreeD: true) { SeedOverlay = overlay };
+            var result = await source.RenderAsync(camera, default);
+            Assert.Equal("Recorder", result.Renderer);
+            Assert.False(result.Empty);
+            Assert.Equal("minecraft:stone", source.Probe(camera, .5, .5, default)?.Block);
+        }
+        for (int i = 0; i < 4; i++) await Render(i, false);
+        Assert.Equal(4, recorder.Uploads[0]); // distinct volume uploads
+        Assert.Equal(1, recorder.Uploads[2]); // one material table
+        Assert.Equal(1, recorder.Uploads[3]); // one texture table
+        if (!source.CanOverlaySeed) return;
+        await Render(0, true);
+        int materials = recorder.Uploads[2], textures = recorder.Uploads[3];
+        for (int i = 0; i < 6; i++) await Render(0, i % 2 == 1);
+        Assert.Equal(11, recorder.Uploads[0]);
+        Assert.Equal(materials, recorder.Uploads[2]);
+        Assert.Equal(textures, recorder.Uploads[3]);
     }
 
     [Theory]

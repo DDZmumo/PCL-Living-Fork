@@ -296,7 +296,9 @@ public sealed partial class WorkspaceHost
             {
                 // Keep the last bitmap and camera. An open can finish preparing
                 // its source, but a hidden window must not start a new draw.
-                if (request != null && !loading)
+                // Only a request interrupted by this pause may be resumed.
+                // The cancel button can have fired in this same UI turn.
+                if (request is { IsCancellationRequested: false } && !loading)
                 {
                     deferred = true;
                     request.Cancel();
@@ -559,7 +561,7 @@ public sealed partial class WorkspaceHost
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                if (!paused && !token.IsCancellationRequested && request == current)
+                if (!deferred && !token.IsCancellationRequested && request == current)
                 {
                     retry.IsVisible = true;
                     ShowMessage("已取消预览。");

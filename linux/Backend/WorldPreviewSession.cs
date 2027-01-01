@@ -419,6 +419,7 @@ public sealed partial class WorldPreviewSession : IDisposable
             Palette = [];
             tiles.Clear();
             columns.Clear();
+            mapPalette.Clear();
             TrimScratch(0);
         }
         finally { rendering.Release(); }

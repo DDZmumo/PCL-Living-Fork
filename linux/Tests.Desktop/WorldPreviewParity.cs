@@ -207,6 +207,27 @@ internal static partial class Program
                         await Frame(kind);
                         Check(!hardware || Volatile.Read(ref currentDevice) is { IsDisposed: false } after && after != before,
                             "restore recreates a device for the pending frame");
+
+                        // Cancel while zoom is debounced, then minimize in the
+                        // same UI turn, before the canceled request drains.
+                        var settled = Part<Image>("Image").Source;
+                        var canceledDevice = Volatile.Read(ref currentDevice);
+                        Press(Key.OemMinus);
+                        Click(Part<Button>("Cancel"));
+                        window.WindowState = WindowState.Minimized;
+                        await Until(() => PCLCS.LauncherActivity.For(window).Sleeping &&
+                            (canceledDevice == null || canceledDevice.IsDisposed), "release manually canceled preview");
+                        await Task.Delay(160);
+                        window.WindowState = WindowState.Normal;
+                        await Until(() => !PCLCS.LauncherActivity.For(window).Sleeping, "restore canceled preview");
+                        await Task.Delay(180);
+                        Check(Find<Button>("Retry") != null && Find<Button>("Cancel") == null &&
+                            Find<TextBlock>("Message")?.Text == "已取消预览。" && Part<Image>("Image").Source == settled &&
+                            Volatile.Read(ref currentDevice) == canceledDevice, "restore restarted a manually canceled preview");
+                        Click(Part<Button>("Retry"));
+                        await Frame(kind);
+                        Check(Part<Image>("Image").Source != settled, "manual retry renders the canceled camera");
+                        Console.WriteLine("PASS pause resumes interrupted requests and preserves explicit cancellation until retry");
                     }
                 }
                 // The save's initial .4 blocks/pixel is below the Auto 3D threshold.
@@ -484,7 +505,8 @@ internal static partial class Program
             SetTestViewport(window, 1360, 840);
             vm.OpenGroup(Group.For(Route.Worlds).Row);
             await Layout();
-            Click(Visible<Button>().Single(b => b.Classes.Contains("tab") && Equals(ToolTip.GetTip(b), "种子探索器")));
+            Click(Visible<Button>().Single(b => b.Classes.Contains("tab") &&
+                AutomationProperties.GetName(b) == PCLCS.LauncherText.Get("种子探索器")));
             await Frame("Seed");
             var tab = SelectedTab();
             CheckOwner(Route.Worlds, tab, expected);
