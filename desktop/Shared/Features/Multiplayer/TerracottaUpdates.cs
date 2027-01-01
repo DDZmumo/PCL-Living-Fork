@@ -69,7 +69,8 @@ internal static class TerracottaUpdates
         {
             string source = TerracottaComponent.ReleasePrefix + $"{tag}/{expected}";
             string? digest = Text(found, "digest");
-            long size = found.TryGetProperty("size", out JsonElement sizeValue) && sizeValue.TryGetInt64(out long value) ? value : 0;
+            long size = found.TryGetProperty("size", out JsonElement sizeValue) && sizeValue.ValueKind == JsonValueKind.Number &&
+                sizeValue.TryGetInt64(out long value) ? value : 0;
             string hash = digest is { Length: 71 } && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? digest[7..].ToUpperInvariant() : "";
             if (Text(found, "browser_download_url") != source) unavailable = "安装包不在陶瓦联机项目的发布地址下，已拒绝。";
             else if (size is <= 0 or > TerracottaComponent.MaximumArchiveSize) unavailable = "安装包大小异常，已拒绝。";

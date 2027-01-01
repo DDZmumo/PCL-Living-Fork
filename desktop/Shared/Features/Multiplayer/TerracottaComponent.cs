@@ -30,7 +30,7 @@ internal sealed record TerracottaRelease(string Version, string Architecture, lo
 
 internal enum TerracottaHealth { Missing, Intact, Damaged }
 
-internal static class TerracottaComponent
+internal static partial class TerracottaComponent
 {
     /// <summary>The release this launcher was built and tested against; always available as the fallback.</summary>
     internal const string Version = "0.4.2";
@@ -81,13 +81,16 @@ internal static class TerracottaComponent
         string receipt = Path.Combine(directory, ReceiptName);
         try
         {
-            if (!File.Exists(receipt) || new FileInfo(receipt).Length > 8192) return bundled;
+            if (!File.Exists(receipt) || new DirectoryInfo(directory).LinkTarget != null ||
+                new FileInfo(receipt) is { LinkTarget: not null } or { Length: > 8192 }) return bundled;
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(receipt));
             JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return bundled;
             string? version = Read(root, "version"), architecture = Read(root, "architecture"), source = Read(root, "source");
             string? archiveHash = Read(root, "archiveHash"), executableHash = Read(root, "executableHash"), runtimeHash = Read(root, "runtimeHash");
             if (!IsValidVersion(version) || version == Version || architecture != bundled.Architecture ||
-                !root.TryGetProperty("size", out JsonElement sizeValue) || !sizeValue.TryGetInt64(out long size) || size is <= 0 or > MaximumArchiveSize ||
+                !root.TryGetProperty("size", out JsonElement sizeValue) || sizeValue.ValueKind != JsonValueKind.Number ||
+                !sizeValue.TryGetInt64(out long size) || size is <= 0 or > MaximumArchiveSize ||
                 !IsSha256(archiveHash) || !IsSha256(executableHash) || !IsSha256(runtimeHash) ||
                 source != ReleasePrefix + $"v{version}/terracotta-{version}-windows-{architecture}-pkg.tar.gz")
                 return bundled;
@@ -107,15 +110,20 @@ internal static class TerracottaComponent
     internal static bool HasCachedComponent(string directory)
     {
         if (!IsSupportedPlatform) return false;
-        TerracottaRelease release = Selected(directory);
-        string installed = InstallDirectory(directory, release);
-        return File.Exists(Path.Combine(installed, release.ExecutableName)) &&
-            File.Exists(Path.Combine(installed, RuntimeName));
+        try
+        {
+            TerracottaRelease release = Selected(directory);
+            string installed = InstallDirectory(directory, release);
+            return File.Exists(Path.Combine(installed, release.ExecutableName)) &&
+                File.Exists(Path.Combine(installed, RuntimeName));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>Checks the selected release's installed files against their recorded SHA-256.</summary>
     internal static async Task<TerracottaHealth> VerifyAsync(string directory, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         TerracottaRelease release = Selected(directory);
         string installed = InstallDirectory(directory, release);
         string executable = Path.Combine(installed, release.ExecutableName), runtime = Path.Combine(installed, RuntimeName);
@@ -125,19 +133,28 @@ internal static class TerracottaComponent
             ? TerracottaHealth.Intact : TerracottaHealth.Damaged;
     }
 
-    private static string InstallDirectory(string directory, TerracottaRelease release) => Path.Combine(directory, release.Version + "-" + release.Architecture);
+    private static string InstallDirectory(string directory, TerracottaRelease release)
+    {
+        string installed = Path.Combine(directory, release.Version + "-" + release.Architecture);
+        if (new DirectoryInfo(directory).LinkTarget != null || new DirectoryInfo(installed).LinkTarget != null)
+            throw new IOException("陶瓦组件路径包含链接，请检查组件目录。");
+        return installed;
+    }
 
-    // The WPF loader provides the verified executable. Keep installation and fallback local to
-    // this adapter so Core can use the same protocol with other component providers.
-    internal static async Task<TerracottaConnection> ConnectAsync(string directory, CancellationToken token,
-        Func<ModLoader.LoaderCombo<int>, CancellationToken, Task>? queueDownload = null)
+    internal sealed record PackageFiles(string Archive, string StagedExecutable, string StagedRuntime,
+        string Executable, string Runtime, TerracottaRelease Release);
+    internal delegate Task<TerracottaRelease> PackageInstaller(PackageFiles files, CancellationToken token);
+
+    // The host provides its task queue and process group. Release selection, verified installation,
+    // startup fallback and the on-disk layout are common to all Windows hosts.
+    internal static async Task<TerracottaConnection> ConnectWithAsync(string directory, CancellationToken token,
+        PackageInstaller install, Func<string, string, CancellationToken, Task<TerracottaConnection>> start)
     {
         var release = Selected(directory);
         try
         {
-            var installed = await EnsureReleaseAsync(directory, release, token, queueDownload).ConfigureAwait(false);
-            return await TerracottaConnection.StartAsync(directory, installed.Executable, release.Version, token,
-                LauncherApplicationServices.Session.Platform).ConfigureAwait(false);
+            var installed = await EnsureReleaseAsync(directory, release, token, install).ConfigureAwait(false);
+            return await start(installed.Executable, release.Version, token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is not OperationCanceledException && !token.IsCancellationRequested && !release.IsBundled)
         {
@@ -148,43 +165,52 @@ internal static class TerracottaComponent
     }
 
     /// <summary>Returns the selected release's executable, downloading and verifying it first when it is missing or damaged.</summary>
-    internal static async Task<string> EnsureAsync(string directory, CancellationToken token,
-        Func<ModLoader.LoaderCombo<int>, CancellationToken, Task>? queueDownload = null) =>
-        (await EnsureReleaseAsync(directory, Selected(directory), token, queueDownload).ConfigureAwait(false)).Executable;
+    internal static async Task<string> EnsureWithAsync(string directory, CancellationToken token,
+        PackageInstaller install) =>
+        (await EnsureReleaseAsync(directory, Selected(directory), token, install).ConfigureAwait(false)).Executable;
 
     /// <summary>
     /// Downloads, verifies and installs a newer release, records its file hashes and selects it. The archive must match
     /// the SHA-256 the upstream release lists for it; the bundled release stays installed beside it as the fallback.
     /// </summary>
-    internal static async Task<TerracottaRelease> InstallReleaseAsync(string directory, TerracottaRelease release, CancellationToken token,
-        Func<ModLoader.LoaderCombo<int>, CancellationToken, Task>? queueDownload = null)
+    internal static async Task<TerracottaRelease> InstallReleaseWithAsync(string directory, TerracottaRelease release, CancellationToken token,
+        PackageInstaller install)
     {
         if (release.IsBundled || !IsValidVersion(release.Version) || release.Architecture != PlatformArchitecture ||
             !IsSha256(release.ArchiveHash) || release.Size is <= 0 or > MaximumArchiveSize || release.Sources.Count != 1 ||
             release.Sources[0] != ReleasePrefix + $"v{release.Version}/{release.ArchiveName}")
             throw new InvalidDataException("陶瓦联机更新的安装包信息无效。");
-        (_, TerracottaRelease installed) = await EnsureReleaseAsync(directory, release with { ExecutableHash = null, RuntimeHash = null }, token, queueDownload)
+        (_, TerracottaRelease installed) = await EnsureReleaseAsync(directory, release with { ExecutableHash = null, RuntimeHash = null }, token, install)
             .ConfigureAwait(false);
-        string receipt = Path.Combine(directory, ReceiptName), staged = receipt + ".tmp";
-        await File.WriteAllTextAsync(staged, JsonSerializer.Serialize(new
+        string receipt = Path.Combine(directory, ReceiptName), staged = receipt + "." + Guid.NewGuid().ToString("N");
+        try
         {
-            version = installed.Version, architecture = installed.Architecture, size = installed.Size, source = installed.Sources[0],
-            archiveHash = installed.ArchiveHash, executableHash = installed.ExecutableHash, runtimeHash = installed.RuntimeHash
-        }), token).ConfigureAwait(false);
-        File.Move(staged, receipt, overwrite: true);
+            await using (var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, true))
+                await JsonSerializer.SerializeAsync(output, new
+                {
+                    version = installed.Version, architecture = installed.Architecture, size = installed.Size, source = installed.Sources[0],
+                    archiveHash = installed.ArchiveHash, executableHash = installed.ExecutableHash, runtimeHash = installed.RuntimeHash
+                }, cancellationToken: token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            File.Move(staged, receipt, overwrite: true);
+        }
+        finally { File.Delete(staged); }
         return installed;
     }
 
     /// <summary>Selects the bundled release again. The newer release's files stay on disk unless <paramref name="removeSelected"/> is set.</summary>
     internal static async Task UseBundledAsync(string directory, bool removeSelected, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         TerracottaRelease selected = Selected(directory);
+        if (new DirectoryInfo(directory).LinkTarget != null)
+            throw new IOException("陶瓦组件路径包含链接，请检查组件目录。");
         File.Delete(Path.Combine(directory, ReceiptName));
         if (removeSelected && !selected.IsBundled) await DeleteFilesAsync(directory, selected, token).ConfigureAwait(false);
     }
 
     private static async Task<(string Executable, TerracottaRelease Release)> EnsureReleaseAsync(string directory, TerracottaRelease release, CancellationToken token,
-        Func<ModLoader.LoaderCombo<int>, CancellationToken, Task>? queueDownload)
+        PackageInstaller install)
     {
         string installed = InstallDirectory(directory, release);
         string executable = Path.Combine(installed, release.ExecutableName);
@@ -201,38 +227,14 @@ internal static class TerracottaComponent
         string archive = Path.Combine(stage, release.ArchiveName);
         string stagedExecutable = Path.Combine(stage, release.ExecutableName);
         string stagedRuntime = Path.Combine(stage, RuntimeName);
-        var payload = new ModNet.NetFile(release.Sources.ToArray(), archive,
-            new MeloongCore.FileChecker { ActualSize = release.Size, Hash = release.ArchiveHash.ToLowerInvariant() }) {
-            MaximumSizeBytes = release.Size, AllowCredentialHeaders = false
-        };
-        var download = new ModNet.LoaderDownload($"下载陶瓦联机 {release.Version} 安装包", [payload]) { ProgressWeight = 9, Block = true };
-        ModLoader.LoaderCombo<int> task = null!;
-        TerracottaRelease verified = release;
-        var install = new ModLoader.LoaderTask<int, int>("校验并安装陶瓦联机组件", work =>
-            verified = InstallAsync(archive, stagedExecutable, stagedRuntime, executable, runtime, release, task, work.CreateCancellationToken())
-                .GetAwaiter().GetResult()) { ProgressWeight = 1, Block = true, InterruptOnCancel = false };
-        task = new ModLoader.LoaderCombo<int>($"下载并安装陶瓦联机 {release.Version}", [download, install]) {
-            OnStateChanged = ModDownloadLib.LoaderStateChangedHintOnly
-        };
+        var files = new PackageFiles(archive, stagedExecutable, stagedRuntime, executable, runtime, release);
         try
         {
-            if (queueDownload is null) task.Start(1);
-            else await queueDownload(task, token).ConfigureAwait(false);
-            using CancellationTokenRegistration registration = token.Register(task.Cancel);
-            await Task.Run(() => task.WaitForExit(StartIfNeeded: false)).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            if (verified.ExecutableHash is null || verified.RuntimeHash is null)
-                throw new IOException("陶瓦联机组件没有安装完成。");
+            var verified = await install(files, token).ConfigureAwait(false);
             return (executable, verified);
         }
         finally
         {
-            if (task.State is ModBase.LoadState.Waiting or ModBase.LoadState.Loading) task.Cancel();
-            // Combo cancellation is immediate, while its children receive cancellation on a worker.
-            while (download.State is ModBase.LoadState.Waiting or ModBase.LoadState.Loading)
-                await Task.Delay(25).ConfigureAwait(false);
-            await MmcDownloads.DrainAsync(download).ConfigureAwait(false);
-            while (install.HasActiveWorkload == true) await Task.Delay(25).ConfigureAwait(false);
             try
             {
                 File.Delete(archive);
@@ -249,11 +251,12 @@ internal static class TerracottaComponent
 
     // Verifies the archive, extracts exactly the two expected files and checks them against the release's hashes; a
     // release installed for the first time has none yet and gets the hashes of what was extracted.
-    private static async Task<TerracottaRelease> InstallAsync(string archive, string stagedExecutable, string stagedRuntime,
-        string executable, string runtime, TerracottaRelease release, ModLoader.LoaderCombo<int> task, CancellationToken token)
+    internal static async Task<TerracottaRelease> InstallAsync(PackageFiles files, CancellationToken token,
+        object? commitGate = null, Func<bool>? active = null)
     {
+        var (archive, stagedExecutable, stagedRuntime, executable, runtime, release) = files;
         token.ThrowIfCancellationRequested();
-        if (task.State != ModBase.LoadState.Loading) throw new OperationCanceledException();
+        if (active?.Invoke() == false) throw new OperationCanceledException();
         if (new FileInfo(archive).Length != release.Size)
             throw new InvalidDataException("陶瓦联机安装包大小不符。");
         byte[] bytes = await File.ReadAllBytesAsync(archive, token).ConfigureAwait(false);
@@ -265,10 +268,10 @@ internal static class TerracottaComponent
         if (release.ExecutableHash is { } expectedExecutable && executableHash != expectedExecutable ||
             release.RuntimeHash is { } expectedRuntime && runtimeHash != expectedRuntime)
             throw new InvalidDataException("陶瓦联机组件的文件校验失败。");
-        lock (task.LockState)
+        lock (commitGate ?? files)
         {
             token.ThrowIfCancellationRequested();
-            if (task.State != ModBase.LoadState.Loading) throw new OperationCanceledException();
+            if (active?.Invoke() == false) throw new OperationCanceledException();
             File.Move(stagedRuntime, runtime, overwrite: true);
             File.Move(stagedExecutable, executable, overwrite: true);
         }
@@ -314,7 +317,8 @@ internal static class TerracottaComponent
                 var name when name == release.ExecutableName => executable,
                 _ => throw new InvalidDataException("陶瓦联机安装包包含非预期文件。")
             };
-            if (entry.EntryType != TarEntryType.RegularFile || entry.DataStream is not { } data)
+            if (entry.EntryType != TarEntryType.RegularFile || entry.DataStream is not { } data ||
+                entry.Length is <= 0 or > MaximumArchiveSize * 4)
                 throw new InvalidDataException("陶瓦联机安装包格式无效。");
             await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
             await data.CopyToAsync(output, token).ConfigureAwait(false);
@@ -324,7 +328,7 @@ internal static class TerracottaComponent
     }
 
     private static async Task<bool> FileMatchesAsync(string file, string hash, CancellationToken token) =>
-        File.Exists(file) && await HashAsync(file, token).ConfigureAwait(false) == hash;
+        File.Exists(file) && new FileInfo(file).LinkTarget == null && await HashAsync(file, token).ConfigureAwait(false) == hash;
 
     private static async Task<string> HashAsync(string file, CancellationToken token)
     {

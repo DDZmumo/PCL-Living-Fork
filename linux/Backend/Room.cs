@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using PCLCS.Applications;
 using PCLLF.Desktop.Platform;
@@ -9,22 +10,27 @@ namespace PCLLF.Desktop.Backend;
 
 public enum ComponentHealth { Unsupported, Missing, Invalid, Verified }
 
-/// <summary>The desktop adapter owns only the pinned package. Core owns IPC, the helper and room state.</summary>
-public static class DesktopTerracotta
+/// <summary>The desktop adapter supplies the package. Core owns IPC, the helper and room state.</summary>
+public static partial class DesktopTerracotta
 {
-    public const string Version = "0.4.2";
-    public const string ProjectUrl = "https://github.com/burningtnt/Terracotta";
-    private const string Name = "terracotta-" + Version + "-linux-x86_64";
+    public static PCLCS.Platform.ILauncherPlatform? Platform { private get; set; }
+    private const string LinuxVersion = "0.4.2";
+    public static string Version => DesktopTarget.Current.Windows ? PCL.TerracottaComponent.Version : LinuxVersion;
+    public const string ProjectUrl = PCL.TerracottaComponent.ProjectUrl;
+    private const string Name = "terracotta-" + LinuxVersion + "-linux-x86_64";
     private const long Length = 11861032;
     private const string ArchiveSha = "675C4FD6C74D49ED8165151BA2BE5B6582E0AF20FB6D912074543C2484B1E10A";
     private const string FileSha = "DC8EED0338A1888743AB38468D88B9DD8A60D60C29DF072ADBA7C8D2EDAF7937";
     private static string DirectoryPath => Path.Combine(DesktopPaths.Data, "Terracotta");
     private static string Binary => Path.Combine(DirectoryPath, Name);
-    public static bool Supported => DesktopTarget.Current.SupportsTerracotta;
-    public static bool Cached => Supported && File.Exists(Binary);
+    public static bool Supported => DesktopTarget.Current.SupportsTerracotta &&
+        (!DesktopTarget.Current.Windows || RuntimeInformation.OSArchitecture == Architecture.X64);
+    public static bool Windows => Supported && DesktopTarget.Current.Windows;
+    public static bool Cached => Supported && (Windows ? PCL.TerracottaComponent.HasCachedComponent(DirectoryPath) : File.Exists(Binary));
+    public static string SelectedVersion => Windows ? PCL.TerracottaComponent.Selected(DirectoryPath).Version : Version;
 
     public static Task<ComponentHealth> VerifyAsync(CancellationToken token) =>
-        Supported ? VerifyAsync(Binary, token) : Task.FromResult(ComponentHealth.Unsupported);
+        !Supported ? Task.FromResult(ComponentHealth.Unsupported) : Windows ? WindowsComponent.VerifyAsync(token) : VerifyAsync(Binary, token);
 
     internal static async Task<ComponentHealth> VerifyAsync(string path, CancellationToken token)
     {
@@ -40,9 +46,16 @@ public static class DesktopTerracotta
         return Convert.ToHexString(bytes) == FileSha ? ComponentHealth.Verified : ComponentHealth.Invalid;
     }
 
-    public static async Task InstallAsync(CancellationToken token)
+    public static Task InstallAsync(CancellationToken token) => InstallAsync(token, null);
+
+    private static async Task InstallAsync(CancellationToken token, IProgress<Transfer>? progress)
     {
         token.ThrowIfCancellationRequested();
+        if (Windows)
+        {
+            await WindowsComponent.EnsureAsync(progress, token).ConfigureAwait(false);
+            return;
+        }
         if (!Supported || !OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("此平台暂未提供对应架构的联机组件。");
         if (Directory.CreateDirectory(DirectoryPath).LinkTarget != null || new FileInfo(Binary).LinkTarget != null)
             throw new IOException("陶瓦组件路径包含链接，请检查组件目录。");
@@ -78,12 +91,17 @@ public static class DesktopTerracotta
         finally { if (created) File.Delete(temp); }
     }
 
-    public static async Task<TerracottaConnection> StartAsync(CancellationToken token)
+    public static Task<TerracottaConnection> StartAsync(CancellationToken token) => StartAsync(token, null);
+
+    private static async Task<TerracottaConnection> StartAsync(CancellationToken token, IProgress<Transfer>? progress)
     {
+        var runtime = Path.Combine(DesktopPaths.Runtime, "Terracotta");
+        if (Windows)
+            return await WindowsComponent.ConnectAsync((executable, version, ct) =>
+                TerracottaConnection.StartAsync(runtime, executable, version, ct, Platform), progress, token).ConfigureAwait(false);
         if (await VerifyAsync(token).ConfigureAwait(false) != ComponentHealth.Verified)
             throw new IOException("请先在组件更新页安装或修复陶瓦联机组件。");
-        return await TerracottaConnection.StartAsync(Path.Combine(DesktopPaths.Runtime, "Terracotta"),
-            Binary, Version, token).ConfigureAwait(false);
+        return await TerracottaConnection.StartAsync(runtime, Binary, Version, token).ConfigureAwait(false);
     }
 
     public static bool ValidCode(string? code) => code?.Trim() is { Length: > 0 and <= 512 } value && !value.Any(char.IsControl);

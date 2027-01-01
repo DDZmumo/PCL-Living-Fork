@@ -23,6 +23,9 @@ public sealed partial class WorkspaceHost
             TerracottaOperation.Join => "正在加入房间…",
             TerracottaOperation.Leave => "正在返回大厅…",
             TerracottaOperation.Disable => "正在停止联机服务…",
+            TerracottaOperation.Repair => "正在修复陶瓦联机组件…",
+            TerracottaOperation.UseBundled => LauncherText.Format("正在改回陶瓦联机 {0}…", DesktopTerracotta.Version),
+            TerracottaOperation.Uninstall => "正在卸载陶瓦联机组件…",
             _ => "正在下载并校验陶瓦联机组件…"
         });
         return snapshot.Room?.State switch

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="PCLLF.Linux.Tests" />
+    <Compile Include="../../desktop/Shared/Features/Multiplayer/TerracottaComponent.cs;../../desktop/Shared/Features/Multiplayer/TerracottaUpdates.cs" Link="Multiplayer/%(Filename)%(Extension)" />
     <EmbeddedResource Include="LiteLoader.json" LogicalName="PCLLF.LiteLoader.json" />
     <EmbeddedResource Include="../../Plain Craft Launcher 2/Resources/Help.zip" LogicalName="PCLLF.Help.zip" />
     <!-- Same offline notices and corresponding source files as the modern WPF host. -->

@@ -11,7 +11,8 @@ public sealed class DesktopTests
 {
     [Theory]
     [InlineData(DesktopFamily.Linux, Architecture.X64, "linux", "natives-linux", "java", true)]
-    [InlineData(DesktopFamily.Windows, Architecture.X64, "windows", "natives-windows", "java.exe", false)]
+    [InlineData(DesktopFamily.Windows, Architecture.X64, "windows", "natives-windows", "java.exe", true)]
+    [InlineData(DesktopFamily.Windows, Architecture.Arm64, "windows", "natives-windows-arm64", "java.exe", false)]
     [InlineData(DesktopFamily.MacOS, Architecture.Arm64, "osx", "natives-macos-arm64", "java", false)]
     [InlineData(DesktopFamily.MacOS, Architecture.X64, "osx", "natives-macos", "java", false)]
     public void PlatformIdentity(DesktopFamily family, Architecture cpu, string os, string suffix, string executable, bool lobby)

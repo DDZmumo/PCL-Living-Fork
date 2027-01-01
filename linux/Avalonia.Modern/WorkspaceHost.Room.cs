@@ -46,31 +46,22 @@ public sealed partial class WorkspaceHost
         refresh(session.ReadSnapshot());
     }
 
-    private async Task<bool> InstallRoomComponent()
+    private DesktopJobItem? roomJob;
+
+    private async Task<bool> InstallRoomComponent(RoomUpdate? update = null, bool enable = false)
     {
         var session = vm.Multiplayer;
         if (vm.Working || !session.ReadSnapshot().CanChangeComponent)
             throw new IOException("请先等待当前任务结束并退出联机房间。");
-        var operation = DesktopTerracotta.Cached ? TerracottaOperation.Repair : TerracottaOperation.Install;
-        var job = vm.JobQueue.Enqueue(new("安装陶瓦联机", async (progress, token) =>
-        {
-            progress.Report(new(0, 0, "正在下载并校验陶瓦联机组件…"));
-            bool committed = false;
-            var result = await session.ChangeComponentAsync(operation, async installation =>
-            {
-                await DesktopTerracotta.InstallAsync(installation);
-                committed = true;
-            }, token: token);
-            if (committed || result == TerracottaResult.Succeeded) return;
-            token.ThrowIfCancellationRequested();
-            throw new IOException(session.ReadSnapshot().Failure?.Message ?? "组件正在使用，请稍后重试。");
-        }, Retryable: false));
-        await job.Completion;
+        var job = roomJob = vm.JobQueue.Enqueue(DesktopTerracotta.ComponentJob(session, update, enable));
+        try { await job.Completion; }
+        finally { if (roomJob == job) roomJob = null; }
         return job.State == DesktopJobState.Succeeded;
     }
 
     private void RoomComponentPage()
     {
+        if (DesktopTerracotta.Windows) { WindowsRoomComponentPage(); return; }
         var ct = Token;
         var status = Hint("");
         var healthDot = new Border { Width = 8, Height = 8, CornerRadius = new(4), Background = Brushes.SlateGray };
@@ -91,7 +82,7 @@ public sealed partial class WorkspaceHost
         }, true);
         var actions = new WrapPanel { Children = { install, verify, Btn("项目主页", () => Visit(DesktopTerracotta.ProjectUrl)) } };
         foreach (var child in actions.Children) child.Margin = new Thickness(0, 0, 7, 5);
-        Add(Card(Pair(Caption("陶瓦联机", "启动器适配版本 · Linux x86_64"), Chip(DesktopTerracotta.Version, 13, true)),
+        Add(Card(Pair(Caption("陶瓦联机", DesktopTerracotta.Supported ? "启动器适配版本 · Linux x86_64" : DesktopTarget.Current.Session), Chip(DesktopTerracotta.Version, 13, true)),
             healthLine, progress, actions, notice,
             Hint("安装时从 Terracotta 项目发布页下载固定版本，并核验安装包和可执行文件的 SHA-256。")));
         void RefreshComponent(TerracottaSnapshot snapshot)
@@ -177,6 +168,11 @@ public sealed partial class WorkspaceHost
         var enable = AsyncBtn(offerDownload ? "下载并启用" : "启用陶瓦联机", async () =>
         {
             if (vm.Working || !session.ReadSnapshot().IsIdle) return;
+            if (DesktopTerracotta.Windows)
+            {
+                await InstallRoomComponent(enable: true);
+                return;
+            }
             if (!DesktopTerracotta.Cached)
             {
                 if (!offerDownload && !await vm.Confirm("下载并启用", "本地陶瓦联机组件已移除。是否重新下载并启用？")) return;
@@ -184,6 +180,10 @@ public sealed partial class WorkspaceHost
             }
             if (!ct.IsCancellationRequested) await session.EnableAsync(DesktopTerracotta.StartAsync, vm.Lifetime.Token);
         }, true);
+        var cancel = Btn("取消", () =>
+        {
+            if (roomJob is { CanCancel: true } job) vm.JobQueue.Cancel(job);
+        });
         var create = AsyncBtn("创建房间", () => session.CreateAsync(vm.Player, vm.Lifetime.Token), true);
         var code = Edit("粘贴房主分享的 U/ 房间码");
         code.MaxLength = 512;
@@ -246,7 +246,7 @@ public sealed partial class WorkspaceHost
             return vm.StartAsync(server: address);
         }, true);
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        foreach (var action in new[] { enable, create, join, quick, leave, stop })
+        foreach (var action in new[] { enable, cancel, create, join, quick, leave, stop })
         {
             action.Margin = new Thickness(3, 4);
             actions.Children.Add(action);
@@ -337,10 +337,11 @@ public sealed partial class WorkspaceHost
                 motion.To(1, !Data.Motion);
             }
             detail.Text = RoomDetail(snapshot, joining);
-            error.Text = snapshot.Failure?.Message ?? (online && share == null
+            error.Text = snapshot.Failure is { } problem ? LauncherText.Get(problem.Message) : (online && share == null
                 ? host ? "尚未收到有效房间码，请稍后重试。" : "陶瓦没有返回可用的本机转发地址，请重新加入房间。" : null);
             error.IsVisible = !string.IsNullOrEmpty(error.Text);
-            enable.IsVisible = setup && DesktopTerracotta.Supported;
+            cancel.IsVisible = setup && !idle && roomJob is { CanCancel: true };
+            enable.IsVisible = setup && DesktopTerracotta.Supported && !cancel.IsVisible;
             if (setup) offerDownload = !DesktopTerracotta.Cached;
             enable.Content = LauncherText.Get(offerDownload ? "下载并启用" : "启用陶瓦联机");
             enable.IsEnabled = idle && !vm.Working;
