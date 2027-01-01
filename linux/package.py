@@ -55,7 +55,7 @@ def verify_dependencies(deps):
             pending.extend(edges.get(current, set()) - seen)
 
 
-def verify(path, rid):
+def verify(path, rid, *, windows_self_contained=False):
     _, entry, *specific = HOSTS[rid]
     files = {f.name for f in path.rglob("*") if f.is_file()}
     required = {*COMMON, *specific, entry + ".dll", entry + ".deps.json", entry + ".runtimeconfig.json",
@@ -64,6 +64,8 @@ def verify(path, rid):
         required.update((entry, "libcoreclr.so"))
     if rid == "win-x64":
         required.add(entry + ".exe")
+        if windows_self_contained:
+            required.update(("coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "System.Private.CoreLib.dll"))
     forbidden = {"PresentationFramework.dll", "PresentationCore.dll", "PCLLF.WPF.Core.dll"}
     for other, (_, host, *native) in HOSTS.items():
         if other != rid:
@@ -77,7 +79,8 @@ def verify(path, rid):
         raise ValueError(f"{rid} has a different runtime target")
     verify_dependencies(deps)
     runtime = json.loads((path / (entry + ".runtimeconfig.json")).read_text(encoding="utf-8-sig"))["runtimeOptions"]
-    if runtime["tfm"] != "net10.0" or ("includedFrameworks" in runtime) != (rid == "linux-x64"):
+    bundled = rid == "linux-x64" or (rid == "win-x64" and windows_self_contained)
+    if runtime["tfm"] != "net10.0" or ("includedFrameworks" in runtime) != bundled:
         raise ValueError(f"{rid} has an unexpected runtime mode")
     return {name: sha(path / name) for name in COMMON}
 
@@ -95,9 +98,10 @@ def payload(path):
     yield ROOT / "docs/PHASE4-PROGRESS.md", "PCLLF/docs/PHASE4-PROGRESS.md"
 
 
-def archive(path, rid, temp):
+def archive(path, rid, temp, *, windows_self_contained=False):
     if rid == "win-x64":
-        dest = temp / f"PCLLF-{rid}-preview.zip"
+        suffix = "-standalone" if windows_self_contained else ""
+        dest = temp / f"PCLLF-{rid}-preview{suffix}.zip"
         with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as z:
             for src, name in payload(path):
                 z.write(src, name)
@@ -119,7 +123,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--published", type=Path, help="Validate existing <root>/<rid>/PCLLF directories")
     parser.add_argument("--rid", choices=HOSTS, action="append", help="Default: all three desktop hosts")
+    parser.add_argument("--windows-self-contained", action="store_true",
+                        help="Bundle the .NET runtime for the standalone Windows x64 preview")
     args = parser.parse_args()
+    if args.windows_self_contained and args.rid != ["win-x64"]:
+        parser.error("--windows-self-contained requires --rid win-x64 by itself")
     OUT.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUT) as staging:
         temp = Path(staging)
@@ -127,23 +135,25 @@ def main():
         for rid in dict.fromkeys(args.rid or HOSTS):
             directory = (args.published or temp) / rid / "PCLLF"
             if not args.published:
-                options = ["--self-contained", "true" if rid == "linux-x64" else "false"]
+                options = ["--self-contained", "true" if rid == "linux-x64" or args.windows_self_contained else "false"]
                 if rid == "osx-arm64":
                     options.append("-p:UseAppHost=false")
                 subprocess.run(["dotnet", "publish", str(ROOT / HOSTS[rid][0]), "-r", rid, "-c", "Release",
                                 *options, "-p:PublishTrimmed=false", "-p:DebugType=None", "-o", str(directory)],
                                check=True)
-            observed = verify(directory, rid)
+            observed = verify(directory, rid, windows_self_contained=args.windows_self_contained)
             if common is not None and observed != common:
                 raise ValueError(f"Different shared assemblies in {rid}: {observed.items() - common.items()}")
             common = observed
             paths[rid] = directory
             print(rid, "verified", common[COMMON[0]], flush=True)
-        archives = [archive(path, rid, temp) for rid, path in paths.items()]
+        archives = [archive(path, rid, temp, windows_self_contained=args.windows_self_contained) for rid, path in paths.items()]
         checksums = "".join(f"{sha(a)}  {a.name}\n" for a in archives)
         for a in archives:
             a.replace(OUT / a.name)
         sums = "SHA256SUMS" if len(paths) == len(HOSTS) else "SHA256SUMS-" + "-".join(paths)
+        if args.windows_self_contained:
+            sums += "-standalone"
         (OUT / sums).write_text(checksums, encoding="ascii", newline="\n")
         print(checksums, end="")
 
