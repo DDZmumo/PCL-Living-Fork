@@ -7,7 +7,7 @@ public enum Route
     Launch, Java, Sync, DownloadSettings, BackupSettings, Appearance, System, Language, Experiments, Updates,
     Agent, Schematics, Worlds, Tools, Help, Logs, Links, About,
     Instances, Overview, GameOptions, GameJava, GameModify, Mods, Saves, Packs, Shaders, Screenshots, Backups, Keybindings, GamePersonal, GameAccount, InstanceSchematics, PackUpdate, Export, Clone,
-    Accounts, Skins, Login, Detail
+    Accounts, Skins, Login, Detail, JavaDownload
 }
 
 public sealed record Destination(Route Page, string Label);
@@ -34,7 +34,8 @@ public sealed record Group(string Title, int Row, params Destination[] Pages)
         new("账号", 0, new(Route.Accounts,"切换账号"),new(Route.Login,"添加账号"),new(Route.Skins,"皮肤库"))
     ];
 
-    public static Group For(Route page) => All.First(g => g.Pages.Any(p => p.Page == page));
+    public static Group For(Route page) => All.First(g => g.Pages.Any(p =>
+        p.Page == (page == Route.JavaDownload ? Route.Java : page)));
 }
 
 
@@ -52,7 +53,7 @@ internal sealed class ShellNavigation
         Route.Login or Route.Skins => Route.Accounts,
         _ => route
     };
-    public static bool HasBack(Route route) => Parent(route) is Route.Overview or Route.Instances or Route.Detail or Route.Tasks;
+    public static bool HasBack(Route route) => Parent(route) is Route.Overview or Route.Instances or Route.Detail or Route.Tasks or Route.JavaDownload;
     public Route ForRail(int row) => row switch
     {
         1 => download, 2 => Route.Favorites, 3 => Route.Link, 4 => Route.Launch, 5 => Route.Help, _ => Route.Home

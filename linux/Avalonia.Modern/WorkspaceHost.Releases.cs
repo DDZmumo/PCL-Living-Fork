@@ -320,6 +320,7 @@ public sealed partial class WorkspaceHost
         var button = Btn(item.Name, () => choose(item));
         button.Classes.Clear();
         button.Classes.Add("row");
+        button.Classes.Add("bandContent");
         button.MinHeight = 112;
         button.Padding = new Thickness(20, 14);
         button.Content = Leading(Block(item.Channel, 44), labels, 16);
@@ -337,7 +338,7 @@ public sealed partial class WorkspaceHost
         button.LostFocus += (_, _) => UpdateAction();
         ToolTip.SetTip(button, info.Text);
         Avalonia.Automation.AutomationProperties.SetName(button, (item.Installable ? "安装 " : "查看 ") + item.Name);
-        return new GlassPanel { Child = button, Padding = default, CornerRadius = new(8) };
+        return new GlassPanel { Child = ResourceBand(button), Padding = default, CornerRadius = new(8) };
     }
 
     private Control Browse(Release[] versions, Action<string> install)

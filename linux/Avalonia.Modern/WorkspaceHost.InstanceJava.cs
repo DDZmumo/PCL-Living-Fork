@@ -106,6 +106,7 @@ public sealed partial class WorkspaceHost
         var rangeBox = Lines(0, Heading("版本区间", "例如 [17, 22) 表示 Java 17 至 21。"), range);
         var picker = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
         AutomationProperties.SetName(picker, LauncherText.Get("指定 Java"));
+        AutomationProperties.SetAutomationId(picker, "Instance.Java.Picker");
         var available = new List<JavaRuntime>();
         var preview = Text("", 13);
         var badge = Surface(Text("i", 12, true), "Field", 9);
@@ -119,12 +120,12 @@ public sealed partial class WorkspaceHost
         notice.BorderThickness = new Thickness(.7);
         AutomationProperties.SetLiveSetting(preview, AutomationLiveSetting.Polite);
         var revealNotice = JavaReveal(notice, 4);
-        Button search = null!, open = null!, forget = null!;
+        Button search = null!, open = null!, forget = null!, import = null!;
         search = Symbol(ReloadIcon, "搜索本机 Java", () => _ = Guard(Search));
         search.Width = search.Height = 36;
         var pickLine = Pair(picker, search);
         pickLine.ColumnSpacing = 14;
-        var import = AsyncBtn("导入已有 Java", Import);
+        import = AsyncBtn("导入已有 Java", Import);
         open = Btn("打开所选 Java 文件夹", () =>
         {
             if (Current() && !string.IsNullOrWhiteSpace(settings.Java))
@@ -195,7 +196,7 @@ public sealed partial class WorkspaceHost
         }
         void Preview()
         {
-            if (probing || searching) { Message("正在查找 Java……"); return; }
+            if (probing || searching || vm.JavaScanning) { Message("正在查找 Java……"); return; }
             var resolved = settings.ResolveJava(game, vm.JavaPath, vm.Runtimes);
             var selected = available.FirstOrDefault(j => JavaPaths.Equals(j.Path, resolved));
             if (mode == 3)
@@ -237,8 +238,13 @@ public sealed partial class WorkspaceHost
                 }
                 picker.ItemsSource = labels;
                 picker.SelectedIndex = index;
-                picker.IsEnabled = search.IsEnabled = !searching;
-                forget.IsEnabled = open.IsEnabled = !searching && picker.SelectedIndex >= 0;
+                bool busy = searching || vm.JavaScanning || probing;
+                picker.PlaceholderText = LauncherText.Get(busy ? "正在查找 Java……" :
+                    labels.Count == 0 ? "尚未找到 Java" : "请选择要使用的 Java。");
+                ToolTip.SetTip(picker, index >= 0 ? settings.Java : null);
+                picker.IsEnabled = search.IsEnabled = import.IsEnabled = !busy;
+                forget.IsEnabled = !busy && index >= 0;
+                open.IsEnabled = forget.IsEnabled && index < available.Count;
                 if (mode != 1 || range.Text == settings.JavaRange) Preview();
             }
             finally { syncing = false; }
@@ -300,7 +306,7 @@ public sealed partial class WorkspaceHost
             var request = ++revision;
             probing = searching = false;
             RefreshList();
-            if (await Pick("选择 bin/" + DesktopTarget.Current.JavaFile, DesktopTarget.Current.JavaFile) is not { } path ||
+            if (await PickJava() is not { } path ||
                 request != revision || !Current()) return;
             await Choose(path);
         }
@@ -314,8 +320,7 @@ public sealed partial class WorkspaceHost
             Preview();
             try
             {
-                if (OperatingSystem.IsWindows() && (path.StartsWith(@"\\") || path.StartsWith("//")))
-                    throw new IOException("请选择本机 Java。");
+                path = JavaDiscovery.NormalizeExecutable(path);
                 if (folder || GameSettings.InInstanceFolder(game, path))
                 {
                     await Task.Run(() => GameSettings.CheckInstanceJava(game, path), token);
@@ -369,7 +374,7 @@ public sealed partial class WorkspaceHost
         };
         void OnCatalogChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (e.PropertyName is not (nameof(Workbench.Runtimes) or nameof(Workbench.JavaPath))) return;
+            if (e.PropertyName is not (nameof(Workbench.Runtimes) or nameof(Workbench.JavaPath) or nameof(Workbench.JavaScanning))) return;
             Dispatcher.UIThread.Post(() => { if (!probing && !searching && Current()) RefreshList(); });
         }
         var owner = vm;

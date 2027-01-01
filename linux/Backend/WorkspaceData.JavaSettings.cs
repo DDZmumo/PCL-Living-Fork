@@ -24,6 +24,8 @@ public static class JavaSettingsDownloads
         var uri = archive.DownloadUri;
         if (uri is not { Scheme: "https", UserInfo.Length: 0, IsDefaultPort: true })
             throw new InvalidDataException("Java 安装包地址无效。");
+        progress.Report(Transfer.Phase("正在下载 Java…"));
+        using var request = DesktopTransfer.BeginDownload();
         using var response = await Client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if (response.RequestMessage?.RequestUri?.Scheme != "https") throw new IOException("Java 安装包地址无效。");
@@ -52,11 +54,13 @@ public static class JavaSettingsDownloads
                 {
                     int count = await input.ReadAsync(buffer.AsMemory(), token).AsTask().WaitAsync(TimeSpan.FromSeconds(45), token).ConfigureAwait(false);
                     if (count == 0) break;
+                    DesktopTransfer.Downloaded(count);
                     total += count;
                     if (total > limit || expected > 0 && total > expected) throw new InvalidDataException("安装包超出大小限制。");
                     hash.AppendData(buffer, 0, count);
                     await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
-                    progress.Report(new(total, (int)expected, "正在下载 Java…"));
+                    DesktopTransfer.Written(count);
+                    progress.Report(new(total, (int)expected, "正在下载 Java…") { Stage = "正在下载 Java…" });
                 }
                 if (total == 0 || expected > 0 && total != expected ||
                     !Convert.ToHexString(hash.GetHashAndReset()).Equals(digest, StringComparison.OrdinalIgnoreCase))

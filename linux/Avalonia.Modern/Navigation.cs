@@ -122,9 +122,9 @@ public partial class Workbench
     }
     [RelayCommand] void HideLog() => LogVisible = false;
 
-    partial void OnCheckModsChanged(bool value) { Data.CheckMods = value; Save(); }
-    partial void OnAutoFillChanged(bool value) { Data.AutoFill = value; Save(); }
-    partial void OnShowLogChanged(bool value) { Data.ShowLog = value; Save(); }
+    partial void OnCheckModsChanged(bool value) { Data.CheckMods = value; if (!importingWpf) Save(); }
+    partial void OnAutoFillChanged(bool value) { Data.AutoFill = value; if (!importingWpf) Save(); }
+    partial void OnShowLogChanged(bool value) { Data.ShowLog = value; if (!importingWpf) Save(); }
 
     public void Notify(string text) => Notify(text, GlassToastKind.Info);
 

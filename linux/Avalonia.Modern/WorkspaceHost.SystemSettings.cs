@@ -51,6 +51,17 @@ public sealed partial class WorkspaceHost
                 Row(AsyncBtn("导出设置", Export), AsyncBtn("导入设置", Import))),
             Setting("启动器目录", DesktopPaths.Data, Row(Btn("配置", () => Open(DesktopPaths.Config)),
                 Btn("数据", () => Open(DesktopPaths.Data))))));
+        if (OperatingSystem.IsWindows())
+        {
+            var read = AsyncBtn("读取本机", async () => { await vm.ImportWpfAsync(null, false, token); });
+            var browse = AsyncBtn("选择文件", async () =>
+            {
+                if (await Pick("选择 PCL/Setup.ini 或 WPF 启动器", "Setup.ini", "*.exe") is { } path)
+                    await vm.ImportWpfAsync(path, false, token);
+            });
+            Add(SectionBox("WPF 设置", Setting("从 PCL-LF 导入",
+                "读取本机注册表和同目录设置。原启动器在其他目录时，可选择它的程序或 PCL/Setup.ini。", Row(read, browse))));
+        }
         string os = System.Runtime.InteropServices.RuntimeInformation.OSDescription;
         var platform = SingleLine(os);
         platform.MaxWidth = 220;

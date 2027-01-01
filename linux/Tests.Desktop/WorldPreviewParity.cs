@@ -128,6 +128,15 @@ internal static partial class Program
                 Part<Image>("Image").Source is Bitmap { PixelSize.Width: > 0, PixelSize.Height: > 0 },
                 $"{kind} missing frame: {Find<TextBlock>("Message")?.Text}");
         }
+        async Task OpenRow(string command)
+        {
+            // Row actions are enabled only on hover or keyboard focus.
+            var row = Match()!;
+            Check(row.IsFocused || row.Focus(NavigationMethod.Tab), $"focus row for {command}");
+            await Layout();
+            Click(Visible<Button>().Single(b => AutomationProperties.GetName(b) == command ||
+                b.Content as string == PCLCS.LauncherText.Get(command)));
+        }
         Rect Box(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
         Rect Bounds(string id) => Box(Part<Control>(id));
         void Separate(Rect area, params string[] ids)
@@ -256,6 +265,90 @@ internal static partial class Program
             await ToggleLayers();
             Check(toggle.IsChecked == false && !layers.IsEffectivelyEnabled && label.Text == all, "restore all schematic layers");
         }
+        async Task CheckFallback()
+        {
+            await Until(() => Find<TextBlock>("BlockName.minecraft:stone") != null, "realize fallback material rows");
+            Check(Find<TextBlock>("MissingNotice")?.Text?.Contains(PCLCS.LauncherText.Get("预览使用近似色显示。"),
+                    StringComparison.Ordinal) == true &&
+                Find<Image>("BlockIcon.minecraft:stone") == null && Find<Image>("BlockIcon.minecraft:sand") == null,
+                "missing textures must show the fallback notice without invented icons");
+        }
+        async Task CheckTextures()
+        {
+            var files = new SchematicTextures(game);
+            try
+            {
+                await vm.ChangeFolderAsync(files.Root);
+                var instance = vm.Selected ?? throw new InvalidOperationException("Missing texture test game");
+                files.Install(game, instance);
+                foreach (bool packed in new[] { false, true })
+                {
+                    // The same pack is present on disk in both runs. Only options.txt changes.
+                    if (packed) files.EnablePack();
+                    var name = packed ? "pack" : "jar";
+                    SetTestViewport(window, 1360, 840);
+                    vm.Go(Route.InstanceSchematics);
+                    await Until(() => Match() != null, $"find {name} schematic");
+                    var tab = SelectedTab();
+                    vm.Data.Motion = true;
+                    await OpenRow("3D 预览");
+                    await Until(() => Find<Image>("Image") is { Source: Bitmap, Opacity: > 0 and < 1 },
+                        "schematic eases in with the first rendered camera frames");
+                    var intro = Part<Image>("Image").Source;
+                    if (packed) Press(Key.R);
+                    await Frame("Schematic");
+                    Check(!ReferenceEquals(intro, Part<Image>("Image").Source) && Part<Image>("Image").Opacity == 1,
+                        "schematic settles after entrance or an early camera reset");
+                    vm.Data.Motion = false;
+                    CheckOwner(Route.InstanceSchematics, tab, instance);
+                    files.CheckReleased(); // The loaded model must no longer depend on open archives.
+                    var image = Part<Image>("Image");
+                    async Task<Image[]> Inspect(string suffix)
+                    {
+                        bool compact = Bounds("Schematic").Width < 620;
+                        if (compact) Click(Part<Button>("Materials"));
+                        await Layout();
+                        await Until(() => Find<TextBlock>("BlockName.minecraft:sand") != null, $"realize {name} statistics");
+                        Check(Find<TextBlock>("MissingNotice") == null &&
+                            Part<TextBlock>("BlockName.minecraft:stone").Text == (packed ? "Pack stone" : "Fixture stone") &&
+                            Part<TextBlock>("BlockName.minecraft:sand").Text == "Fixture sand" &&
+                            Part<TextBlock>("BlockCount.minecraft:stone").Text == "9" &&
+                            Part<TextBlock>("BlockCount.minecraft:sand").Text == "1", $"{name} block names, fallback and counts");
+                        var stone = Part<Image>("BlockIcon.minecraft:stone");
+                        var sand = Part<Image>("BlockIcon.minecraft:sand");
+                        await Until(() => stone.Source is Bitmap && sand.Source is Bitmap, $"load {name} block icons");
+                        SchematicTextures.CheckPixels(image, stone, sand, packed);
+                        Snapshot(window, $"windows-world-preview-schematic-{name}{suffix}");
+                        if (compact) Click(Part<Button>("ClosePanel"));
+                        return [stone, sand];
+                    }
+                    var icons = await Inspect("");
+                    if (packed && Bounds("Schematic").Width >= 620)
+                    {
+                        SetTestViewport(window, 810, 620);
+                        await Until(() => Bounds("Schematic").Width < 620, "collapse textured statistics");
+                        await Frame("Schematic");
+                        Check(icons.All(icon => !icon.IsAttachedToVisualTree() && icon.Source == null),
+                            "release old material icons when changing statistics layout");
+                        icons = await Inspect("-compact");
+                    }
+                    await CloseDuringZoom(name, () => Click(Part<Button>("Back")));
+                    CheckOwner(Route.InstanceSchematics, tab, instance);
+                    Check(icons.All(icon => !icon.IsAttachedToVisualTree() && icon.Source == null) && Match() != null,
+                        $"release {name} material icons and restore library");
+                    files.CheckReleased();
+                    vm.Home();
+                }
+                Console.WriteLine("PASS local JAR and enabled ZIP, three-face icons, material colors, names and release");
+            }
+            finally
+            {
+                vm.Home();
+                vm.Data.Folders.Remove(files.Root);
+                vm.Data.Selections.Remove(files.Root);
+                vm.Data.Games.Remove(files.Version);
+            }
+        }
         async Task Capture(Route route, Button tab, string kind)
         {
             var sizes = new HashSet<Size>();
@@ -312,6 +405,7 @@ internal static partial class Program
                 if (bounds.Width >= 620)
                 {
                     Inside("SidePanel");
+                    await CheckFallback();
                     Check(Bounds("Viewport").Right < Bounds("SidePanel").Left && Find<Button>("Materials") == null &&
                         Part<ItemsControl>("Statistics").ItemCount == 2, "docked statistics for both schematic materials");
                 }
@@ -322,6 +416,7 @@ internal static partial class Program
                     await Layout();
                     Inside("SidePanel");
                     Inside("ClosePanel");
+                    await CheckFallback();
                     Check(Part<ItemsControl>("Statistics").ItemCount == 1, "two-column compact statistics");
                     Snapshot(window, $"windows-world-preview-materials{suffix}");
                     Press(Key.Escape);
@@ -399,12 +494,7 @@ internal static partial class Program
                 Match()!.IsChecked = true;
                 async Task Open()
                 {
-                    // Row actions are enabled only on hover or keyboard focus.
-                    var row = Match()!;
-                    Check(row.IsFocused || row.Focus(NavigationMethod.Tab), $"focus {kind} row");
-                    await Layout();
-                    Click(Visible<Button>().Single(b => AutomationProperties.GetName(b) == command ||
-                        b.Content as string == PCLCS.LauncherText.Get(command)));
+                    await OpenRow(command);
                     Check(!search.IsEffectivelyVisible && !Visible<Control>().Any(c => c.Classes.Contains("resourceSelection")),
                         $"{kind} did not hide list and selection dock");
                 }
@@ -458,6 +548,7 @@ internal static partial class Program
                 await vm.ChangeFolderAsync(empty);
                 Check(vm.Root == empty && vm.Selected == null && vm.Versions.Count == 0, "empty preview game folder");
                 await DirectExplorer(null);
+                await CheckTextures();
             }
             finally
             {

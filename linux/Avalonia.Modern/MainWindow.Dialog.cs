@@ -41,25 +41,94 @@ public sealed partial class MainWindow
         card.Margin = new Thickness(24, 20);
         card.VerticalAlignment = stretch ? VerticalAlignment.Stretch : VerticalAlignment.Center;
         card.HorizontalAlignment = HorizontalAlignment.Stretch;
-        var priorEffect = WindowBody.Effect;
+        var model = DataContext as Workbench;
+        var scene = Wallpaper.Scene(model);
+        var priorEffect = Stage.Effect;
+        var priorBackground = DialogLayer.Background;
+        var scrim = new Border
+        {
+            Background = Brushes.Black, CornerRadius = new CornerRadius(12), IsHitTestVisible = false,
+            ZIndex = int.MaxValue, Classes = { "dialogScrim" }
+        };
+        GlassPanel? videoFrost = null;
+        BlurEffect? blur = null;
+        double progress = 0;
+        void AlignCard(object? sender, EventArgs args)
+        {
+            if (Stage.Bounds.Width <= 0 || Stage.TranslatePoint(default, this) is not { } origin) return;
+            // Keep the panel centered on the body, not the icon rail. On a narrow
+            // display spend the outer gutter before compressing the form.
+            double inset = Math.Clamp((Stage.Bounds.Width - Math.Min(preferredWidth, 570)) / 2, 4, 24);
+            var margin = new Thickness(origin.X + inset, origin.Y + 20,
+                Math.Max(0, ClientSize.Width - origin.X - Stage.Bounds.Width) + inset,
+                Math.Max(0, ClientSize.Height - origin.Y - Stage.Bounds.Height) + 20);
+            if (card.Margin != margin) card.Margin = margin;
+        }
+        void UpdateVeil()
+        {
+            scrim.Opacity = .18 * progress;
+            if (blur != null) blur.Radius = 6 * progress;
+            if (videoFrost != null) videoFrost.Opacity = .55 * progress;
+        }
+        void ApplyMaterial()
+        {
+            card.ApplyMaterial(model, scene);
+            // GlassModalEffects keeps the rail sharp. Reuse the prepared video
+            // frost instead of blurring a live page on every wallpaper frame.
+            if (scene is { Mode: not 2, HasVideo: false })
+            {
+                blur ??= new BlurEffect();
+                Stage.Effect = blur;
+            }
+            else if (blur != null)
+            {
+                Stage.Effect = priorEffect;
+                blur = null;
+            }
+            if (scene is { Mode: not 2, HasVideo: true })
+            {
+                if (videoFrost == null)
+                {
+                    videoFrost = new GlassPanel
+                    {
+                        Untinted = true, Edge = false, IsHitTestVisible = false, ZIndex = int.MaxValue - 1
+                    };
+                    Stage.Children.Add(videoFrost);
+                }
+            }
+            else if (videoFrost != null)
+            {
+                Stage.Children.Remove(videoFrost);
+                videoFrost = null;
+            }
+            UpdateVeil();
+        }
         var bodyEnabled = WindowBody.IsEnabled;
         var toolsEnabled = WindowTools.IsEnabled;
         CancellationTokenRegistration registration = default;
-        bool reduced = Classes.Contains("reducedMotion") || DataContext is Workbench { Data.Motion: false };
+        bool reduced = Classes.Contains("reducedMotion") || model is not { Data.Motion: true, Data.VisualMode: not 2 };
         var pose = new Pose(card);
         bool? closingResult = null;
         var motion = new Motion(card, 0, .44, .76, value =>
         {
             pose.Apply(value, 20 * (1 - value), .96 + .04 * value);
+            progress = Motion.Unit(value);
+            UpdateVeil();
+            card.SampleBackdrop();
             if (value == 0 && closingResult.HasValue) Finish();
         });
         void Finish()
         {
             if (result.Task.IsCompleted) return;
             registration.Dispose();
+            if (scene != null) scene.SettingsChanged -= ApplyMaterial;
+            Stage.LayoutUpdated -= AlignCard;
             DialogLayer.IsVisible = false;
             DialogLayer.Children.Remove(card);
-            WindowBody.Effect = priorEffect;
+            DialogLayer.Background = priorBackground;
+            Stage.Children.Remove(scrim);
+            if (videoFrost != null) Stage.Children.Remove(videoFrost);
+            if (blur != null) Stage.Effect = priorEffect;
             WindowBody.IsEnabled = bodyEnabled;
             WindowTools.IsEnabled = toolsEnabled;
             dismissDialog = null;
@@ -101,7 +170,14 @@ public sealed partial class MainWindow
         registration = cancellation.Register(() => Dispatcher.UIThread.Post(() => CloseDialog(false)));
         GlassToolTips.Dismiss(this);
         WindowBody.IsEnabled = WindowTools.IsEnabled = false;
-        if (!reduced) WindowBody.Effect = new BlurEffect { Radius = 8 };
+        // The transparent input shield still spans the window. Only the main
+        // body is dimmed, leaving the rail, outer gap and window tools untouched.
+        DialogLayer.Background = Brushes.Transparent;
+        Stage.Children.Add(scrim);
+        Stage.LayoutUpdated += AlignCard;
+        AlignCard(null, EventArgs.Empty);
+        if (scene != null) scene.SettingsChanged += ApplyMaterial;
+        ApplyMaterial();
         void FocusDialog()
         {
             if (closingResult.HasValue || !IsActive || cancellation.IsCancellationRequested) return;

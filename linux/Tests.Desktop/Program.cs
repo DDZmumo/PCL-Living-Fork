@@ -108,7 +108,9 @@ internal static partial class Program
             await CheckShell(window, vm);
             await CheckCustomHome(window, vm);
             await CheckAppearance(window, vm);
+            await CheckGlassParity(window, vm);
             await CheckSettings(window, vm, jdk);
+            await CheckJavaParity(window, vm);
             await CheckGlassChoices(window, vm);
             await CheckInputParity(window, vm);
             await CheckTooltipParity(window, vm);
@@ -116,6 +118,7 @@ internal static partial class Program
             await CheckMessageDialog(window, vm);
             await CheckPanelParity(window, vm);
             await CheckToastParity(window, vm);
+            await CheckTaskParity(window, vm);
             var java = Path.Combine(jdk, "bin", "java.exe");
             vm.JavaPath = java;
             await vm.CheckJavaAsync();
@@ -188,6 +191,7 @@ internal static partial class Program
             await CheckWorldPreviewParity(window, vm);
             await CheckLists(window, vm);
             await CheckGallery(window);
+            await CheckWpfSettings(window, vm, profile);
             result = 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); }

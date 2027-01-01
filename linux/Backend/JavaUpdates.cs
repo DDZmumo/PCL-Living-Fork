@@ -17,9 +17,22 @@ public static class JavaUpdates
 
     public static Version? ParseVersion(string value)
     {
-        var prefix = Regex.Match(value, @"\A(?:\d+:)?(\d+(?:[._]\d+){1,3})").Groups[1].Value.Replace('_', '.');
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 128) return null;
+        var match = Regex.Match(value, @"\A(?:[0-9]+:)?([0-9]+(?:[._][0-9]+){0,3})(?:[._][0-9]+)*(?:[-+~][0-9A-Za-z._+~-]+)?\z",
+            RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+        if (!match.Success) return null;
+        var prefix = match.Groups[1].Value.Replace('_', '.');
+        if (!prefix.Contains('.')) prefix += ".0";
         if (!Version.TryParse(prefix, out var version)) return null;
         return new(version.Major, version.Minor, Math.Max(version.Build, 0), Math.Max(version.Revision, 0));
+    }
+
+    // The JDK 8 release file uses 1.8.0_XXX while package indexes use 8.0.XXX.
+    public static Version? ComparisonVersion(string value)
+    {
+        var version = ParseVersion(value);
+        return version is { Major: 1, Minor: >= 5 and <= 8 }
+            ? new Version(version.Minor, version.Build, version.Revision, 0) : version;
     }
 
     public static async Task<Version?> Latest(JavaRuntime java, string vendor, CancellationToken ct)
@@ -38,7 +51,7 @@ public static class JavaUpdates
                 var result = await tool.StandardOutput.ReadToEndAsync(ct);
                 await tool.WaitForExitAsync(ct);
                 var version = Regex.Match(result, @"(?m)^\s*Candidate:\s*(\S+)").Groups[1].Value;
-                return tool.ExitCode == 0 ? ParseVersion(version) : null;
+                return tool.ExitCode == 0 ? ComparisonVersion(version) : null;
             }
             catch (OperationCanceledException) { if (!tool.HasExited) tool.Kill(); throw; }
         }
@@ -51,7 +64,7 @@ public static class JavaUpdates
         return packages?.OfType<JObject>().Where(row => (string?)row["distribution"] == vendor &&
             (string?)row["operating_system"] == os && target.MatchesArchitecture((string?)row["architecture"]) &&
             (string?)row["package_type"] == type && (string?)row["release_status"] == "ga")
-            .Select(row => ParseVersion((string?)row["java_version"] ?? ""))
+            .Select(row => ComparisonVersion((string?)row["java_version"] ?? ""))
             .Where(ver => ver?.Major == java.Major).Max();
     }
 }

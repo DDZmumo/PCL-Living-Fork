@@ -18,7 +18,9 @@ public sealed partial class WorkspaceHost
         {
             double width = Math.Max(1, viewport.Bounds.Width), height = Math.Max(1, viewport.Bounds.Height);
             if (width < 2 || height < 2) return (640, 400);
-            double ratio = Math.Min((voxels ? 680 : 960) / width, (voxels ? 440 : 600) / height);
+            double ratio = session?.IsSchematic == true
+                ? Math.Min(TopLevel.GetTopLevel(host)?.RenderScaling ?? 1, Math.Min(1400 / width, 1000 / height))
+                : Math.Min((voxels ? 680 : 960) / width, (voxels ? 440 : 600) / height);
             return (Math.Max(1, (int)Math.Round(width * ratio)), Math.Max(1, (int)Math.Round(height * ratio)));
         }
 
@@ -88,21 +90,38 @@ public sealed partial class WorkspaceHost
 
         private void BindViewport()
         {
+            BindProjectionKeys();
             Point? pressed = null;
             bool rotate = false;
-            viewport.SizeChanged += (_, _) =>
+            void Resize()
             {
                 if (loading || session == null || token.IsCancellationRequested) return;
                 var size = Resolution(view.ThreeD || session.IsSchematic);
                 if (view.Width == size.Width && view.Height == size.Height) return;
-                double scale = session.ClampScale(view.Scale * view.Width / size.Width, view.ThreeD);
+                double scale = session.IsSchematic
+                    ? session.ClampScale(view.Scale * session.Initial(size.Width, size.Height).Scale /
+                        session.Initial(view.Width, view.Height).Scale, true)
+                    : session.ClampScale(view.Scale * view.Width / size.Width, view.ThreeD);
                 view = view with { Width = size.Width, Height = size.Height, Scale = scale };
                 Schedule(debounce: true);
+            }
+            viewport.SizeChanged += (_, _) => Resize();
+            TopLevel? root = null;
+            void ScaleChanged(object? sender, EventArgs e) => Resize();
+            viewport.AttachedToVisualTree += (_, _) =>
+            {
+                root = TopLevel.GetTopLevel(viewport);
+                if (root != null) root.ScalingChanged += ScaleChanged;
+            };
+            viewport.DetachedFromVisualTree += (_, _) =>
+            {
+                if (root != null) root.ScalingChanged -= ScaleChanged;
+                root = null;
             };
             viewport.PointerWheelChanged += (_, e) =>
             {
                 if (pressed.HasValue || e.Delta.Y == 0) return;
-                Zoom(Math.Pow(1.32, -Math.Clamp(e.Delta.Y, -3, 3)), e.GetPosition(viewport));
+                Zoom(Math.Pow(session?.IsSchematic == true ? 1.15 : 1.32, -Math.Clamp(e.Delta.Y, -3, 3)), e.GetPosition(viewport));
                 e.Handled = true;
             };
             viewport.PointerPressed += (_, e) =>
@@ -114,7 +133,9 @@ public sealed partial class WorkspaceHost
                 rotate = view.ThreeD && (orbit ? buttons.IsLeftButtonPressed :
                     buttons.IsRightButtonPressed || shift && buttons.IsLeftButtonPressed);
                 if (!rotate && !(orbit ? buttons.IsRightButtonPressed : buttons.IsLeftButtonPressed)) return;
+                if (enteringProjection) Schedule();
                 pressed = e.GetPosition(viewport);
+                if (!rotate && session.IsSchematic) viewport.Cursor = new Cursor(StandardCursorType.SizeAll);
                 viewport.Focus();
                 e.Pointer.Capture(viewport);
                 e.Handled = true;
@@ -130,7 +151,8 @@ public sealed partial class WorkspaceHost
                 var delta = e.GetPosition(viewport) - origin;
                 if (rotate)
                 {
-                    view = view.Look(view.Yaw + delta.X * .45, delta.Y * .35);
+                    view = view.IsPerspective ? view.Look(view.Yaw + delta.X * .5, delta.Y * .4)
+                        : view.Look(view.Yaw + delta.X * .45, delta.Y * .35);
                     pressed = e.GetPosition(viewport);
                     // Sample the latest angle when the previous frame finishes. Cancelling
                     // on every pointer move starves the renderer during a continuous drag.
@@ -152,6 +174,7 @@ public sealed partial class WorkspaceHost
             };
             viewport.PointerCaptureLost += (_, _) =>
             {
+                viewport.Cursor = null;
                 if (pressed.HasValue)
                 {
                     drag.X = drag.Y = 0;
@@ -163,7 +186,7 @@ public sealed partial class WorkspaceHost
             viewport.KeyDown += (_, e) =>
             {
                 if (loading || session == null || token.IsCancellationRequested || e.KeyModifiers.HasFlag(KeyModifiers.Alt)) return;
-                if (view.FreeFlight || session.IsSchematic)
+                if (view.FreeFlight)
                 {
                     double move = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 12 : 3;
                     double side = e.Key switch { Key.D => move, Key.A => -move, _ => 0 };
@@ -171,8 +194,7 @@ public sealed partial class WorkspaceHost
                     double up = e.Key switch { Key.E => move, Key.Q => -move, _ => 0 };
                     if (side != 0 || forward != 0 || up != 0)
                     {
-                        view = view.FreeFlight ? view.Fly(side, forward, up) :
-                            view.Pan(side * 5, -forward * 5) with { ElevationOffset = Math.Clamp(view.ElevationOffset + up, -348, 348) };
+                        view = view.Fly(side, forward, up);
                         Schedule(debounce: true);
                         e.Handled = true;
                         return;

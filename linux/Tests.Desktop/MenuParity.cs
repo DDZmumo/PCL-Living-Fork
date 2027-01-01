@@ -2,9 +2,11 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PCLLF.Modern;
 
@@ -12,6 +14,17 @@ namespace PCLLF.Desktop.Tests;
 
 internal static partial class Program
 {
+    private static bool PopupInWorkArea(Control content)
+    {
+        if (TopLevel.GetTopLevel(content) is not PopupRoot { IsVisible: true } root ||
+            root.Screens?.ScreenFromWindow(root) is not { } screen || content.Bounds.Width <= 0) return false;
+        var area = screen.WorkingArea;
+        var start = content.PointToScreen(default);
+        var end = content.PointToScreen(new Point(content.Bounds.Width, content.Bounds.Height));
+        return start.X >= area.X - 2 && start.Y >= area.Y - 2 &&
+            end.X <= area.Right + 2 && end.Y <= area.Bottom + 2;
+    }
+
     private static async Task CheckMenuParity(Window window, Workbench vm)
     {
         var savedFocus = window.FocusManager?.GetFocusedElement() as InputElement;
@@ -31,7 +44,8 @@ internal static partial class Program
         };
         for (int i = 0; i < 20; i++) menu.Items.Add(new MenuItem { Header = i + new string('宽', 100) });
         var target = new Button { Content = "更多操作", ContextMenu = menu };
-        var owner = new ScrollViewer { Content = new StackPanel { Children = { target, new Border { Height = 720 } } } };
+        var combo = new ComboBox { Width = 180, ItemsSource = new[] { "Java 21", new string('宽', 120) } };
+        var owner = new ScrollViewer { Content = new StackPanel { Children = { target, combo, new Border { Height = 720 } } } };
         var host = new Window
         {
             Width = 520, Height = 350, Content = owner, Title = "菜单", Classes = { "reducedMotion" },
@@ -92,7 +106,49 @@ internal static partial class Program
             Check(Part<Border>(selected, "ChoicePill").IsVisible && !Part<Grid>(selected, "MenuCheck").IsVisible &&
                 Part<Border>(choices, "MenuPane").CornerRadius.TopLeft == 10 && selected.MinHeight == 34,
                 "persistent compact choice indicator");
-            choices.Close();
+
+            // Exercise a real native move even on a single display. Prefer a second
+            // monitor with a different DPI when the desktop actually has one.
+            var origin = host.Position;
+            var initial = host.RenderScaling;
+            var screen = host.Screens.ScreenFromWindow(host)!;
+            var other = host.Screens.All.Where(s => s.Bounds != screen.Bounds)
+                .OrderByDescending(s => Math.Abs(s.Scaling - initial)).FirstOrDefault();
+            var destination = other ?? screen;
+            var work = destination.WorkingArea;
+            var size = PixelSize.FromSize(host.ClientSize, destination.Scaling);
+            host.Position = new PixelPoint(work.X + Math.Max(0, work.Width - size.Width - 30),
+                work.Y + Math.Max(0, work.Height - size.Height - 80));
+            await Until(() => host.Screens.ScreenFromWindow(host)?.Bounds == destination.Bounds &&
+                PopupInWorkArea(choices) && TopLevel.GetTopLevel(choices) is PopupRoot popup &&
+                host.Screens.ScreenFromWindow(popup)?.Bounds == destination.Bounds, "move menu and owner onto the same work area");
+            await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+            var moved = host.RenderScaling;
+            Check(Part<Border>(selected, "ChoicePill").IsVisible, "moving the menu keeps its selection");
+            target.IsVisible = false;
+            await Until(() => !choices.IsOpen, "hide menu when its placement target disappears");
+            target.IsVisible = true;
+            host.UpdateLayout();
+            combo.IsDropDownOpen = true;
+            var drop = Part<Popup>(combo, "PART_Popup");
+            var shadow = (GlassComboPopup)drop.Child!;
+            var plate = (Border)shadow.Child!;
+            await Until(() => drop.IsOpen && PopupInWorkArea(plate), "open bounded combo near a monitor edge");
+            host.Position = origin;
+            await Until(() => host.Screens.ScreenFromWindow(host)?.Bounds == screen.Bounds && PopupInWorkArea(plate) &&
+                TopLevel.GetTopLevel(plate) is PopupRoot popup && host.Screens.ScreenFromWindow(popup)?.Bounds == screen.Bounds,
+                "return combo popup to original screen");
+            // WM_MOVE can arrive before either root has applied WM_DPICHANGED.
+            // Wait for both native scales and the resulting measure, not only the positions.
+            await Until(() =>
+            {
+                var scale = TopLevel.GetTopLevel(plate)?.RenderScaling ?? 0;
+                return Math.Abs(host.RenderScaling - initial) < .001 && Math.Abs(scale - initial) < .001 &&
+                    shadow.Bounds.Width * scale <= host.ClientSize.Width * host.RenderScaling + 2 &&
+                    plate.Bounds.Width * scale + 2 >= combo.Bounds.Width * host.RenderScaling && PopupInWorkArea(plate);
+            }, "combo uses owner dimensions in pixels after the DPI transition");
+            combo.IsDropDownOpen = false;
+            Console.WriteLine($"PASS popup movement {initial:P0} -> {moved:P0} -> {host.RenderScaling:P0}, displays {host.Screens.ScreenCount}");
 
             var edit = new MenuItem { Header = "粘贴" };
             var editMenu = new MenuFlyout { Items = { edit } };

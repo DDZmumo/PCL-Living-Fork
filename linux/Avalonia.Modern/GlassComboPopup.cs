@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -12,12 +13,13 @@ namespace PCLLF.Modern;
 
 // A ComboBox popup can have its own native root. Start its entrance when the
 // popup actually attaches, without delaying dismissal, focus return or Escape.
-public sealed class GlassComboPopup : Decorator
+public sealed class GlassComboPopup : GlassPopupSurface
 {
     private readonly List<ScrollViewer> hosts = [];
     private ComboBox? owner;
     private TopLevel? ownerRoot;
     private Entrance? entrance;
+    private IDisposable? widthOverride;
 
     public GlassComboPopup() =>
         AddHandler(PointerWheelChangedEvent, OptionsWheel, RoutingStrategies.Tunnel);
@@ -29,6 +31,7 @@ public sealed class GlassComboPopup : Decorator
         if (owner != null)
         {
             owner.PropertyChanged += OwnerChanged;
+            owner.SizeChanged += QueueRefresh;
             foreach (var host in owner.GetVisualAncestors().OfType<ScrollViewer>())
             {
                 hosts.Add(host);
@@ -39,8 +42,8 @@ public sealed class GlassComboPopup : Decorator
             {
                 // Constrain the shadow host too. Otherwise a long Java path can
                 // measure the native popup to the width of the entire monitor.
-                MaxWidth = ownerRoot.ClientSize.Width;
-                ownerRoot.SizeChanged += OwnerResized;
+                OnPopupMetricsChanged(TopLevel.GetTopLevel(this)?.RenderScaling ?? ownerRoot.RenderScaling, Size.Infinity);
+                ownerRoot.SizeChanged += QueueRefresh;
                 if (hosts.Count != 0)
                     ownerRoot.AddHandler(PointerWheelChangedEvent, CapturedWheel, RoutingStrategies.Tunnel);
             }
@@ -60,7 +63,19 @@ public sealed class GlassComboPopup : Decorator
         (ownerRoot?.Classes.Contains("reducedMotion") == true ||
          owner.DataContext is Workbench { Data.Motion: false } or Workbench { Data.VisualMode: 2 });
 
-    private void OwnerResized(object? sender, SizeChangedEventArgs e) => MaxWidth = e.NewSize.Width;
+    protected override void OnPopupMetricsChanged(double scale, Size available)
+    {
+        if (ownerRoot == null || ownerRoot.ClientSize.Width <= 0 || owner == null || Child is not Border plate) return;
+        double ratio = ownerRoot.RenderScaling / scale;
+        MaxWidth = Math.Min(available.Width, ownerRoot.ClientSize.Width * ratio);
+        // The template binds MinWidth to the combo in owner DIPs. Override that binding
+        // only when its physical width differs or the shadow would run off-screen.
+        double min = Math.Min(owner.Bounds.Width * ratio, Math.Max(0, MaxWidth - Padding.Left - Padding.Right));
+        if (widthOverride != null && Math.Abs(plate.MinWidth - min) < .01) return;
+        widthOverride?.Dispose();
+        widthOverride = Math.Abs(min - owner.Bounds.Width) < .01 ? null :
+            plate.SetValue(MinWidthProperty, min, BindingPriority.Animation);
+    }
 
     private void OwnerChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
@@ -107,11 +122,17 @@ public sealed class GlassComboPopup : Decorator
     {
         if (ownerRoot != null)
         {
-            ownerRoot.SizeChanged -= OwnerResized;
+            ownerRoot.SizeChanged -= QueueRefresh;
             ownerRoot.RemoveHandler(PointerWheelChangedEvent, CapturedWheel);
             ownerRoot = null;
         }
-        if (owner != null) owner.PropertyChanged -= OwnerChanged;
+        if (owner != null)
+        {
+            owner.PropertyChanged -= OwnerChanged;
+            owner.SizeChanged -= QueueRefresh;
+        }
+        widthOverride?.Dispose();
+        widthOverride = null;
         foreach (var host in hosts) host.ScrollChanged -= HostScrolled;
         hosts.Clear();
         entrance?.Finish();
@@ -160,6 +181,7 @@ public sealed class GlassComboPopup : Decorator
             {
                 target.Opacity = 1;
                 target.RenderTransform = null;
+                host?.InvalidateVisual();
             }
             // The compositor may keep an outstanding callback after close.
             host = null;

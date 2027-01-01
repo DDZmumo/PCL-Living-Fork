@@ -8,7 +8,16 @@ namespace PCLLF.Modern;
 public sealed partial class MainWindow
 {
     private const double FoldedRail = 64, RailTravel = 104;
-    private double railAllowance;
+    private double railAllowance, railProgress;
+    private static readonly bool CanPlaceWindow = !OperatingSystem.IsLinux() ||
+        !Environment.GetCommandLineArgs().Contains("--wayland");
+
+    private void SetRailWidth(double progress)
+    {
+        railProgress = progress;
+        double width = Math.Clamp(FoldedRail + RailTravel * progress, 60, FoldedRail + RailTravel);
+        Rail.Width = Math.Round(width * RenderScaling) / RenderScaling;
+    }
 
     // The native window grows once per reveal. Its auto column holds the right-aligned
     // rail against the body while the spring changes only the painted rail's width.
@@ -23,7 +32,7 @@ public sealed partial class MainWindow
         if (!IsVisible || WindowState != WindowState.Normal || railAllowance > 0) return;
         // Native Wayland does not let clients place top-level windows. The auto column
         // still expands inside the existing window there and at the monitor's left edge.
-        if (OperatingSystem.IsLinux() && Environment.GetCommandLineArgs().Contains("--wayland")) return;
+        if (!CanPlaceWindow) return;
         var display = Screens.ScreenFromWindow(this) ?? Screens.Primary;
         if (display == null || display.WorkingArea.Width <= 0) return;
         var origin = Position;
@@ -72,7 +81,8 @@ public sealed partial class MainWindow
             // Native restore bounds arrive after the state notification.
             Dispatcher.UIThread.Post(() =>
             {
-                if (!IsVisible || WindowState == WindowState.Minimized) return;
+                if (displayClosed || !IsVisible || WindowState == WindowState.Minimized) return;
+                FitWorkingArea();
                 if (WindowState == WindowState.Normal && vm.Expanded) ReserveRail();
                 WindowBody.ColumnDefinitions[0].MinWidth = FoldedRail + NormalRailAllowance;
                 rail.To(vm.Expanded ? 1 : 0, true);

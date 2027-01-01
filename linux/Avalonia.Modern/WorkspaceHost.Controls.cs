@@ -16,14 +16,12 @@ public sealed partial class WorkspaceHost
 
     private static Border Divider() => Surface(new Border { Height = 1 }, "GlassSeparator", 0, false);
 
-    private static Border Badge(string title)
+    private static GlassPanel Badge(string title) => new()
     {
-        var label = Surface(Text(title, 15, true), "TitleShade", 8, false);
-        label.Padding = new Thickness(10, 0);
-        label.Height = 27;
-        label.HorizontalAlignment = HorizontalAlignment.Left;
-        return label;
-    }
+        Backdrop = GlassBackdrop.Section, Edge = false, CornerRadius = new(8),
+        Padding = new Thickness(10, 0), Height = 27, HorizontalAlignment = HorizontalAlignment.Left,
+        Child = Text(title, 15, true)
+    };
 
     private static StackPanel SectionBox(string name, params Control[] rows)
     {

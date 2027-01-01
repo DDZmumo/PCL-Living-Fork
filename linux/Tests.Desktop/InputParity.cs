@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using PCLLF.Modern;
@@ -35,7 +38,7 @@ internal static partial class Program
         };
         var host = new Window
         {
-            Title = "输入和选择", Width = 380, Height = 290, Content = page, Classes = { "reducedMotion" },
+            Title = "输入和选择", Width = 380, Height = 290, Content = page,
             RequestedThemeVariant = vm.Dark ? ThemeVariant.Dark : ThemeVariant.Light,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
@@ -78,7 +81,7 @@ internal static partial class Program
 
             var dot = Part<Ellipse>(slider, "ThumbDot");
             var rail = Part<Button>(slider, "PART_IncreaseButton");
-            Check(dot.Transitions == null && slider.Focus(NavigationMethod.Tab), "reduced motion slider and keyboard focus");
+            Check(dot.Transitions == null && slider.Focus(NavigationMethod.Tab), "immediate slider feedback and keyboard focus");
             KeyDown(slider, Key.Right);
             Check(slider.Value == 4, "one slider tick");
             Point Position(double fraction) => slider.TranslatePoint(
@@ -94,13 +97,18 @@ internal static partial class Program
                 KeyModifiers.None, MouseButton.Left));
             Check(slider.Value == 10 && dot.RenderTransform?.Value.M11 >= 1, "rail drag continues and releases");
 
+            host.Classes.Add("reducedMotion");
             var popup = Part<Popup>(choice, "PART_Popup");
+            var arrow = (RotateTransform)Part<GlassComboChevron>(choice, "Chevron").RenderTransform!;
+            var tint = Part<Border>(choice, "ComboTint");
             var shadow = (GlassComboPopup)popup.Child!;
             var surface = (Border)shadow.Child!;
             var options = (ScrollViewer)surface.Child!;
             choice.Focus(NavigationMethod.Tab);
             KeyDown(choice, Key.Space);
             await Until(() => popup.IsOpen && options.ScrollBarMaximum.Y > 100, "open native options from keyboard");
+            Check(arrow.Angle == 180 && arrow.Transitions == null && tint.Opacity == .1,
+                "reduced motion shows the open arrow and tint immediately");
             Check(surface.Opacity == 1 && surface.RenderTransform == null && surface.MaxHeight == 300 &&
                 surface.Bounds.Width + 1 >= choice.Bounds.Width, "popup size and instant opening");
             host.Width = 300;
@@ -120,10 +128,25 @@ internal static partial class Program
 
             host.Classes.Remove("reducedMotion");
             choice.IsDropDownOpen = true;
+            var turn = arrow.Transitions?.SingleOrDefault() as DoubleTransition;
+            Check(turn is { Easing: CubicEaseOut } && turn.Duration == TimeSpan.FromMilliseconds(220) &&
+                tint.Opacity == .1, "WPF open timing and immediate dropdown tint");
+            await Until(() => arrow.Angle is > 0 and < 180, "observe an intermediate chevron angle");
+            var beforeClose = arrow.Angle;
+            choice.IsDropDownOpen = false;
+            Check(ReferenceEquals(arrow.Transitions?.SingleOrDefault(), turn) &&
+                turn!.Duration == TimeSpan.FromMilliseconds(200) && Math.Abs(arrow.Angle - beforeClose) < 1,
+                "reverse from the current angle with WPF close timing");
+            host.Classes.Add("reducedMotion");
+            Check(arrow.Angle == 0 && arrow.Transitions == null, "reduced motion stops an active chevron turn");
+            host.Classes.Remove("reducedMotion");
+            choice.IsDropDownOpen = true;
             choice.IsEnabled = false;
             await Until(() => !popup.IsOpen && !shadow.IsAttachedToVisualTree(), "disable during popup entrance");
             Check(surface.Opacity == 1 && surface.RenderTransform == null && !choice.Focus(),
                 "dismissal cancels animation and restores the reusable surface");
+            ((StackPanel)page.Content!).Children.Remove(choice);
+            Check(arrow.Transitions == null, "detaching the field stops the chevron");
             Console.WriteLine("PASS input, editable combo, keyboard, popup resize/wheel/dismissal and rail drag");
         }
         finally

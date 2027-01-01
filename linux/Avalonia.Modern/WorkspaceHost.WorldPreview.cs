@@ -28,8 +28,11 @@ public sealed partial class WorkspaceHost
     private Task ShowWorldAsync(string folder) =>
         ShowPreview("Save", "世界地图", token => WorldPreviewSession.OpenSave(folder, token));
 
-    private Task ShowSchematicAsync(string file) =>
-        ShowPreview("Schematic", "投影预览", token => WorldPreviewSession.OpenSchematic(file, token));
+    private Task ShowSchematicAsync(string file)
+    {
+        var game = vm.Selected;
+        return ShowPreview("Schematic", "投影预览", token => SchematicResources.Open(file, game, token));
+    }
 
     private void SeedExplorerPage() => _ = ShowPreview("Seed", "种子探索器", null);
 
@@ -242,14 +245,7 @@ public sealed partial class WorkspaceHost
             sidePanel.IsVisible = false;
             sidePanel.Padding = new Thickness(10, 8);
             sidePanel.HorizontalAlignment = HorizontalAlignment.Right;
-            var shift = new TranslateTransform();
-            sidePanel.RenderTransform = shift;
-            panelMotion = new Motion(sidePanel, 0, .22, 1, t =>
-            {
-                sidePanel.Opacity = Motion.Unit(t);
-                shift.X = 8 * (1 - t);
-                if (!sideOpen && t <= 0) sidePanel.IsVisible = false;
-            });
+            panelMotion = CreateSidePanelMotion(kind == "Schematic");
             panelMotion.To(0, true);
             middle = new Grid { ColumnDefinitions = new("*,0"), Children = { scene, sidePanel } };
             middle.SizeChanged += (_, _) => FitPanel();
@@ -375,7 +371,7 @@ public sealed partial class WorkspaceHost
             invalidatePlates?.Invoke();
         }
 
-        private void Present(WorldFrame frame)
+        private void Present(WorldFrame frame, double opacity = 1)
         {
             bool firstFrame = image.Source == null;
             var pinned = GCHandle.Alloc(frame.Pixels, GCHandleType.Pinned);
@@ -395,7 +391,8 @@ public sealed partial class WorkspaceHost
             }
             finally { pinned.Free(); }
             if (firstFrame && session?.IsSchematic == true) RevealSchematicOverlays();
-            if (firstFrame && host.ResourceMotion)
+            if (session?.IsSchematic == true) image.Opacity = opacity;
+            else if (firstFrame && host.ResourceMotion)
             {
                 // Leave the pan transform and all subsequent interactive frames alone.
                 image.Opacity = 0;
@@ -407,7 +404,8 @@ public sealed partial class WorkspaceHost
                 ToolTip.SetTip(detail, frame.Detail);
                 UpdateMapStatus(frame.Empty);
             }
-            ShowMessage(frame.Empty ? "当前位置没有可见方块，请尝试复位、切换维度或调整高度。" : "");
+            ShowMessage(!frame.Empty ? "" : session is { IsSchematic: true } projection ?
+                EmptySchematicMessage(projection) : "当前位置没有可见方块，请尝试复位、切换维度或调整高度。");
         }
 
         // Drain the previous request before reusing a source or releasing native handles.
@@ -476,6 +474,9 @@ public sealed partial class WorkspaceHost
                     ShowMessage("");
                     return;
                 }
+                if (source.CanAnimateSchematic && image.Source == null && host.ResourceMotion)
+                    await AnimateProjection(source, camera, ct);
+                ct.ThrowIfCancellationRequested();
                 var frame = await Task.Run(() => source.RenderAsync(camera, ct), ct);
                 ct.ThrowIfCancellationRequested();
                 Present(frame);

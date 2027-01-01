@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using PCLCS;
 using PCLLF.Desktop.Backend;
@@ -19,81 +20,6 @@ public sealed partial class WorkspaceHost
 {
     private readonly Dictionary<string, bool> expandedCopies = new();
     private string? copiesSelection;
-
-    // An occluded window can keep its next compositor callback queued indefinitely.
-    // Retire the callback on detach so that queue never retains an obsolete catalog.
-    private sealed class InstanceFrame
-    {
-        internal Action<TimeSpan>? Pending;
-        internal void Invoke(TimeSpan time) => Pending?.Invoke(time);
-    }
-
-    // The WPF grid starts one frame clock per reveal. Only the already realized, visible
-    // families participate. Recycling a container while scrolling must not start a new wave.
-    private void RevealInstances(Grid layout, ScrollViewer viewport, CancellationToken lifetime)
-    {
-        if (!Data.Motion || Data.VisualMode == 2 || lifetime.IsCancellationRequested || !string.IsNullOrWhiteSpace(instanceFilter)) return;
-        void Ready(object? sender, EventArgs args)
-        {
-            layout.LayoutUpdated -= Ready;
-            if (lifetime.IsCancellationRequested || !Data.Motion || Data.VisualMode == 2 || !layout.IsEffectivelyVisible ||
-                !string.IsNullOrWhiteSpace(instanceFilter) || TopLevel.GetTopLevel(layout) is not { IsVisible: true } root)
-                return;
-            var active = new List<(Control Card, Entrance Motion)>();
-            foreach (var lane in layout.Children.OfType<ViewportList<Instance[]>>())
-            foreach (var container in lane.GetRealizedContainers())
-            {
-                if (container is not Border { Child: { } card }) continue;
-                int index = lane.IndexFromContainer(container);
-                if (index < 0) continue;
-                if (!card.IsEffectivelyVisible || card.Bounds.Height <= 0 ||
-                    card.TranslatePoint(default, viewport) is not { } point ||
-                    point.Y >= viewport.Bounds.Height || point.Y + card.Bounds.Height <= 0) continue;
-                double delay = layout.Children.Count == 1 ? index * .026 : Grid.GetColumn(lane) * .055 + index * .014;
-                if (entrances.TryGetValue(card, out var previous)) previous.Restore();
-                var entrance = new Entrance(card, Math.Min(.21, delay));
-                entrances.Remove(card);
-                entrances.Add(card, entrance);
-                active.Add((card, entrance));
-            }
-            if (active.Count == 0) return;
-            TimeSpan? last = null;
-            double elapsed = 0;
-            var frame = new InstanceFrame();
-            void End()
-            {
-                frame.Pending = null;
-                layout.DetachedFromVisualTree -= Detached;
-                root.PropertyChanged -= VisibilityChanged;
-                foreach (var (_, entrance) in active) entrance.Restore();
-                active.Clear();
-            }
-            void Detached(object? source, VisualTreeAttachmentEventArgs args) => End();
-            void VisibilityChanged(object? source, AvaloniaPropertyChangedEventArgs args)
-            {
-                if (args.Property == Visual.IsVisibleProperty && !root.IsVisible) End();
-            }
-            void Frame(TimeSpan now)
-            {
-                if (last.HasValue) elapsed += Math.Clamp((now - last.Value).TotalSeconds, 0, .025);
-                last = now;
-                bool finish = lifetime.IsCancellationRequested || !Data.Motion || Data.VisualMode == 2 || !root.IsVisible ||
-                    !layout.IsEffectivelyVisible || TopLevel.GetTopLevel(layout) != root;
-                for (int i = active.Count - 1; i >= 0; i--)
-                {
-                    var (card, entrance) = active[i];
-                    if (!entrance.Advance(finish || card.IsKeyboardFocusWithin ? 1 : elapsed)) active.RemoveAt(i);
-                }
-                if (active.Count > 0) root.RequestAnimationFrame(frame.Invoke);
-                else End();
-            }
-            frame.Pending = Frame;
-            layout.DetachedFromVisualTree += Detached;
-            root.PropertyChanged += VisibilityChanged;
-            root.RequestAnimationFrame(frame.Invoke);
-        }
-        layout.LayoutUpdated += Ready;
-    }
 
     private async Task TrashInstance(Instance game)
     {
@@ -156,7 +82,7 @@ public sealed partial class WorkspaceHost
         return image;
     }
 
-    private Control InstanceRow(CloneBranch item, bool expanded, Action toggle, Action refresh)
+    private Control InstanceRow(CloneBranch item, bool expanded, Action<bool> toggle, Action refresh)
     {
         var game = item.Game;
         var options = Data.For(game);
@@ -231,6 +157,7 @@ public sealed partial class WorkspaceHost
         var button = Btn(game.Id, () => vm.PickGame(game, false));
         button.Classes.Clear();
         button.Classes.Add("row");
+        button.Classes.Add("bandContent");
         button.MinHeight = tiles ? 100 : 56;
         button.Padding = tiles ? new Thickness(14, 10, 10, 7) : new Thickness(12, 5, 10, 5);
         button.Content = content;
@@ -247,37 +174,55 @@ public sealed partial class WorkspaceHost
         plate.IsHitTestVisible = highlight.IsHitTestVisible = false;
         highlight.Opacity = 0;
         var row = new Grid { Children = { plate, highlight, button, actions }, VerticalAlignment = VerticalAlignment.Top };
-        var hover = new Motion(row, 0, .21, 1, p => highlight.Opacity = Motion.Unit(p));
-        void Hover() => hover.To(row.IsPointerOver || row.IsKeyboardFocusWithin ? 1 : 0, !Data.Motion || Data.VisualMode == 2);
-        row.PointerEntered += (_, _) => Hover();
-        row.PointerExited += (_, _) => Hover();
-        row.GotFocus += (_, _) => Hover();
-        row.LostFocus += (_, _) => Hover();
+        row.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == InputElement.IsPointerOverProperty || e.Property == InputElement.IsKeyboardFocusWithinProperty)
+                highlight.Opacity = row.IsPointerOver || row.IsKeyboardFocusWithin ? 1 : 0;
+        };
         Button? copies = null;
         TextBlock? copiesText = null;
         if (item.Copies > 0)
         {
             copiesText = SingleLine("副本", 12);
-            var caption = LauncherText.Format(expanded ? "收起测试副本（{0}）" : "展开测试副本（{0}）", item.Copies);
-            copies = Btn(caption, toggle);
-            copies.Classes.Clear();
-            copies.Classes.Add("segment");
-            copies.Padding = new Thickness(7, 2);
-            copies.Height = 26;
-            copies.HorizontalAlignment = HorizontalAlignment.Right;
-            copies.CornerRadius = new CornerRadius(6);
-            copies.Bind(Button.BackgroundProperty, new DynamicResourceExtension("Picked"));
             var copyIcon = Glyph("M5,5 H15 V15 H5 Z M2,11 V2 H11");
-            copyIcon.Width = copyIcon.Height = 12;
-            var arrow = Glyph(expanded ? "M2 7 L6 3 10 7" : "M2 3 L6 7 10 3");
-            arrow.Width = 9;
+            copyIcon.Width = copyIcon.Height = 13;
+            copyIcon.StrokeThickness = 1.4;
+            var arrow = Glyph("M1,1 L5,5 9,1");
+            arrow.Width = 10;
             arrow.Height = 6;
+            var turn = new RotateTransform();
+            arrow.RenderTransform = turn;
             arrow.Margin = copyIcon.Margin = default;
             var copyLabel = Row(copyIcon, copiesText, SingleLine(item.Copies.ToString(), 12), arrow);
             copyLabel.Spacing = 4;
-            copies.Content = copyLabel;
-            ToolTip.SetTip(copies, caption);
-            Avalonia.Automation.AutomationProperties.SetName(copies, caption);
+            var chip = new Border { Child = copyLabel, CornerRadius = new(6) };
+            IDisposable? tone = null;
+            chip.MinHeight = 22;
+            chip.Padding = new Thickness(6, 2);
+            copies = new Button();
+            copies.Click += (_, _) =>
+            {
+                expanded = !expanded;
+                UpdateToggle();
+                toggle(expanded);
+            };
+            copies.Classes.Add("segment");
+            copies.Height = 30;
+            copies.HorizontalAlignment = HorizontalAlignment.Right;
+            copies.CornerRadius = new CornerRadius(6);
+            copies.Content = chip;
+            copies.Classes.Add("instanceCopies");
+            void UpdateToggle()
+            {
+                var caption = LauncherText.Format(expanded ? "收起测试副本（{0}）" : "展开测试副本（{0}）", item.Copies);
+                turn.Angle = expanded ? 180 : 0;
+                // Recycled rows can still be detached when the disclosure is prepared.
+                tone?.Dispose();
+                tone = chip.Bind(Border.BackgroundProperty, new DynamicResourceExtension(expanded ? "GlassSelected" : "GlassTrack"));
+                ToolTip.SetTip(copies, caption);
+                Avalonia.Automation.AutomationProperties.SetName(copies, caption);
+            }
+            UpdateToggle();
             row.Children.Add(copies);
         }
         void Arrange(double width)
@@ -328,30 +273,35 @@ public sealed partial class WorkspaceHost
 
     private Control InstanceGroup(CloneCategory group, Grid layout, bool expanded, Action<bool> changed, Action reveal)
     {
-        var arrow = Glyph("M7,4 L15,12 7,20");
-        arrow.Width = arrow.Height = 9;
+        var arrow = Glyph("M1,1 L5,5 9,1");
+        arrow.Width = 10;
+        arrow.Height = 5.5;
+        arrow.StrokeThickness = 1.6;
         arrow.Margin = default;
-        var rotation = new RotateTransform(expanded ? 90 : 0);
+        var rotation = new RotateTransform();
         arrow.RenderTransform = rotation;
-        var circle = Surface(arrow, "Picked", 13, false);
-        circle.Width = circle.Height = 26;
+        var circle = Surface(new Border(), "GlassTrack", 13, false);
+        var indicator = new Grid { Width = 26, Height = 26, Children = { circle, arrow } };
         var separator = Divider();
         separator.Margin = new Thickness(0, 0, 0, 8);
         var inner = Stack(separator, layout);
         inner.Spacing = 0;
         inner.VerticalAlignment = VerticalAlignment.Top;
-        var clip = new Border { Child = inner, ClipToBounds = true, IsVisible = expanded };
-        var slide = new Motion(clip, expanded ? 1 : 0, .22, 1, v => rotation.Angle = 90 * v);
-        var header = Btn(group.Title, () =>
+        var clip = new InstanceFold(this, expanded, (angle, rule) =>
+        {
+            rotation.Angle = 90 * (angle - 1);
+            separator.Opacity = rule;
+        }) { Children = { inner } };
+        clip.Classes.Add("instanceGroupBody");
+        var header = new Button();
+        header.Click += (_, _) =>
         {
             expanded = !expanded;
             changed(expanded);
-            Reveal(clip, expanded);
-            slide.To(expanded ? 1 : 0, !Data.Motion || Data.VisualMode == 2);
-            if (expanded) reveal();
-        });
-        header.Classes.Clear();
+            clip.Show(expanded, reveal);
+        };
         header.Classes.Add("row");
+        header.Classes.Add("instanceGroup");
         header.Height = 44;
         header.Padding = default;
         var count = Chip(group.Count.ToString(), 12, true);
@@ -359,9 +309,22 @@ public sealed partial class WorkspaceHost
         count.MinHeight = 22;
         count.CornerRadius = new CornerRadius(6);
         count.IsVisible = group.Title != "收藏夹";
-        var controls = Row(count, circle);
-        controls.Spacing = 12;
-        header.Content = Pair(SingleLine(group.Title, 15, true), controls);
+        var label = Pair(SingleLine(group.Title, 15, true), count);
+        var controls = Pair(label, indicator);
+        controls.ColumnSpacing = 12;
+        header.Content = controls;
+        void Feedback()
+        {
+            bool active = header.IsPointerOver || header.IsKeyboardFocusWithin;
+            label.Opacity = active ? 1 : .92;
+            circle.Opacity = header.IsPressed ? .75 : active ? 1 : .55;
+        }
+        header.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == InputElement.IsPointerOverProperty || e.Property == InputElement.IsKeyboardFocusWithinProperty ||
+                e.Property == Button.IsPressedProperty) Feedback();
+        };
+        Feedback();
         Avalonia.Automation.AutomationProperties.SetName(header, $"{group.Title} ({group.Count})");
         var panel = Stack(header, clip);
         panel.Spacing = 0;
@@ -486,9 +449,52 @@ public sealed partial class WorkspaceHost
                 int Columns(double width) => Data.InstanceGrid
                     ? Math.Clamp((int)((width + 10) / 288), 1, Math.Min(4, group.Roots.Count)) : 1;
                 int columns = Columns(viewport.Bounds.Width - 30);
-                var layout = new Grid { ColumnSpacing = 10 };
+                var layout = new InstanceColumns { ColumnSpacing = 10 };
+                Control Render(Instance[] item)
+                {
+                    var branch = branches[item[0].Folder];
+                    bool expanded = Expanded(branch);
+                    InstanceFold? fold = null;
+                    InstanceColumns? children = null;
+                    void EnsureChildren()
+                    {
+                        if (children != null) return;
+                        children = new InstanceColumns { Children = { Lane(branch.Children) } };
+                        fold!.Children.Add(children);
+                    }
+                    var source = InstanceRow(branch, expanded, open =>
+                    {
+                        if (lifetime.IsCancellationRequested) return;
+                        expansion[Key(branch)] = open;
+                        EnsureChildren();
+                        fold!.Show(open, () => RevealInstances(children!, viewport, lifetime));
+                    }, Fill);
+                    if (branch.Copies == 0) return source;
+                    // The family is one virtualized item. Its own copies use a second bounded
+                    // viewport, so toggling never replaces the source, its focus or its siblings.
+                    fold = new InstanceFold(this, expanded);
+                    fold.Classes.Add("instanceCopiesBody");
+                    if (expanded) EnsureChildren();
+                    return new StackPanel { Children = { source, fold } };
+                }
+                ViewportList<Instance[]> Lane(IReadOnlyList<CloneBranch> roots)
+                {
+                    var first = roots[0];
+                    return new ViewportList<Instance[]>(item =>
+                    {
+                        var card = Render(item);
+                        if (first.Depth != 0 || !ReferenceEquals(item[0], first.Game))
+                            card.Margin = new Thickness(0, tiles && first.Depth == 0 ? 10 : 4, 0, 0);
+                        return card;
+                    })
+                    {
+                        VerticalAlignment = VerticalAlignment.Top,
+                        ItemsSource = roots.Select(b => new[] { b.Game }).ToArray()
+                    };
+                }
                 void Reflow()
                 {
+                    layout.Stop?.Invoke();
                     layout.Children.Clear();
                     layout.ColumnDefinitions.Clear();
                     // Keep columns independent: expanding a family moves only the rows below its source.
@@ -497,23 +503,7 @@ public sealed partial class WorkspaceHost
                     for (int i = 0; i < group.Roots.Count; i++) lanes[i % columns].Add(group.Roots[i]);
                     foreach (var roots in lanes)
                     {
-                        ViewportList<Instance[]> lane = null!;
-                        lane = new ViewportList<Instance[]>(Render) { VerticalAlignment = VerticalAlignment.Top };
-                        void Populate() => lane.ItemsSource = roots.SelectMany(b => b.Flatten(Expanded))
-                            .Select(b => new[] { b.Game }).ToArray();
-                        Control Render(Instance[] item)
-                        {
-                            var branch = branches[item[0].Folder];
-                            var card = InstanceRow(branch, Expanded(branch), () =>
-                            {
-                                expansion[Key(branch)] = !Expanded(branch);
-                                Populate();
-                            }, Fill);
-                            if (branch != roots[0])
-                                card.Margin = new Thickness(0, tiles && branch.Depth == 0 ? 10 : 4, 0, 0);
-                            return card;
-                        }
-                        Populate();
+                        var lane = Lane(roots);
                         Grid.SetColumn(lane, layout.Children.Count);
                         layout.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
                         layout.Children.Add(lane);
@@ -532,8 +522,10 @@ public sealed partial class WorkspaceHost
                 {
                     int next = Columns(e.NewSize.Width);
                     if (next == columns || lifetime.IsCancellationRequested) return;
+                    bool entering = layout.Stop != null;
                     columns = next;
                     Reflow();
+                    if (entering) RevealInstances(layout, viewport, lifetime);
                 };
                 bool initial = groups.Count == 1 || group.Title is not ("错误的版本" or "不常用版本" or "愚人节版本")
                     || group.Roots.Any(b => b.ContainsSelection);

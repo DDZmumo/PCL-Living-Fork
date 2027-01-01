@@ -50,6 +50,7 @@ internal static partial class Program
             Check(lifetime.Windows.SequenceEqual(windows), label + " opened a native window");
             var card = window.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("messageCard"));
             Check(card.Parent is Grid { Name: "DialogLayer" } && !host.IsEffectivelyEnabled, label + " must isolate page input");
+            CheckDialogMaterial(window, card, vm.Data.VisualMode != 2);
             return card;
         }
         async Task Closed(Border card)

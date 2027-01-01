@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Diagnostics;
-using System.Runtime.Versioning;
-using Microsoft.Win32;
 
 namespace PCLLF.Desktop.Platform;
 
@@ -12,7 +10,7 @@ public static class RegisteredJava
     public static async Task<IReadOnlyList<string>> Homes(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (OperatingSystem.IsWindows()) return WindowsHomes(token);
+        if (OperatingSystem.IsWindows()) return PCLCS.Platform.RegisteredJavaRuntimes.Read(token).ToArray();
         const string javaHome = "/usr/libexec/java_home";
         if (!OperatingSystem.IsMacOS() || !File.Exists(javaHome)) return [];
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -44,31 +42,5 @@ public static class RegisteredJava
         {
             return [];
         }
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static IReadOnlyList<string> WindowsHomes(CancellationToken token)
-    {
-        var homes = new List<string>();
-        foreach (var hive in new[] { Registry.LocalMachine, Registry.CurrentUser })
-        foreach (var group in new[] { "JDK", "JRE", "Java Development Kit", "Java Runtime Environment" })
-        {
-            try
-            {
-                using var root = hive.OpenSubKey(@"SOFTWARE\JavaSoft\" + group);
-                if (root == null) continue;
-                foreach (var version in root.GetSubKeyNames())
-                {
-                    token.ThrowIfCancellationRequested();
-                    using var key = root.OpenSubKey(version);
-                    if (key?.GetValue("JavaHome") is string home) homes.Add(home.Trim('"'));
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-            {
-                // An unavailable key does not make the other registrations unusable.
-            }
-        }
-        return homes;
     }
 }

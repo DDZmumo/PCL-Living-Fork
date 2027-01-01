@@ -2,6 +2,8 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -37,6 +39,30 @@ internal static partial class Program
         Console.WriteLine($"Mods {window.Bounds.Size}, initial layout {elapsed} ms, {list.BoundRows}/{list.ItemCount} rows");
         Check(list.ItemCount == 1000 && list.BoundRows is > 0 and < 60, "bounded first layout");
         Snapshot(window, "windows-mods");
+        var hover = list.GetRealizedContainers().SelectMany(x => x.GetVisualDescendants().OfType<Border>())
+            .First(b => b.Classes.Contains("resourceHoverBand") && b.TranslatePoint(default, window) is { Y: > 280 and < 600 });
+        var row = (Grid)hover.Parent!;
+        var body = row.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("bandContent"));
+        var target = body.TranslatePoint(new Point(105, 18), window)!.Value;
+        using (var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true))
+        {
+            void PointAt(bool over) => row.RaiseEvent(new PointerEventArgs(over ? InputElement.PointerEnteredEvent :
+                InputElement.PointerExitedEvent, row, pointer, window, target, 1, new PointerPointProperties(), KeyModifiers.None));
+            PointAt(true);
+            await Until(() => hover.Opacity == 1, "resource hover settled");
+            Check(hover.Background is LinearGradientBrush { GradientStops.Count: 4 } brush &&
+                brush.GradientStops[0].Color.A == 0 && brush.GradientStops[3].Color.A == 0 &&
+                brush.GradientStops[1].Offset == .14 && brush.GradientStops[2].Offset == .86,
+                "use a single full-width hover band with feathered ends");
+            Check(ToolTip.GetTip(body) is not string tip || tip.Contains('\n'), "no duplicate filename tooltip");
+            Check(body.GetVisualDescendants().OfType<Border>().First(c => c.Name == "Highlight").Opacity == 0,
+                "resource content adds no second highlight");
+            window.UpdateLayout();
+            Snapshot(window, "windows-resource-hover");
+            PointAt(false);
+            await Until(() => hover.Opacity == 0, "resource hover clears on exit");
+        }
+        Console.WriteLine("PASS single feathered hover strip, tooltip and pointer exit");
         var search = scroller.GetVisualDescendants().OfType<TextBox>().First();
         timer.Restart();
         search.Text = "sample-0";

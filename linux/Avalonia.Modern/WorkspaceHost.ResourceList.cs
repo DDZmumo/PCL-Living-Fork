@@ -416,9 +416,9 @@ public sealed partial class WorkspaceHost
         internal int Offset => page * size;
         internal WrapPanel Panel { get; }
 
-        internal ResourcePager(WorkspaceHost host, Action refresh)
+        internal ResourcePager(WorkspaceHost host, Action refresh, bool independent = false)
         {
-            size = Sizes.Contains(host.Data.LocalResourcePageSize) ? host.Data.LocalResourcePageSize : 30;
+            size = independent ? 15 : Sizes.Contains(host.Data.LocalResourcePageSize) ? host.Data.LocalResourcePageSize : 30;
             var picker = new ComboBox { Width = 106, FontSize = 13, Padding = new Thickness(10, 0, 29, 0),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 ItemsSource = Sizes.Select(n => n == 0 ? LauncherText.Get("全部") : $"{n} 条/页").ToArray(),
@@ -428,9 +428,13 @@ public sealed partial class WorkspaceHost
             {
                 if (picker.SelectedIndex < 0 || Sizes[picker.SelectedIndex] == size) return;
                 int first = Offset;
-                host.Data.LocalResourcePageSize = size = Sizes[picker.SelectedIndex];
+                size = Sizes[picker.SelectedIndex];
                 page = size == 0 ? 0 : first / size;
-                host.vm.Save();
+                if (!independent)
+                {
+                    host.Data.LocalResourcePageSize = size;
+                    host.vm.Save();
+                }
                 refresh();
             };
             Button Step(string icon, string name, Action navigate)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using PCLCS;
+using PCLCS.Applications;
 
 namespace PCLLF.Desktop.Backend;
 
@@ -31,7 +32,9 @@ public sealed class DesktopJobItem
     public string? Error { get; internal set; }
     public DateTime? Ended { get; internal set; }
     public Transfer? Latest => Producer.Latest;
+    public IReadOnlyList<TaskStage> Stages => Producer.Stages;
     public DesktopTransfer Bytes => Producer.Bytes;
+    public bool Retired { get; private set; }
     public bool Cancelling => State == DesktopJobState.Running && Producer.CancellationRequested;
     public bool CanCancel => State == DesktopJobState.Waiting || State == DesktopJobState.Running && !Cancelling;
     public bool CanRetry => Ended.HasValue && Request != null;
@@ -44,6 +47,8 @@ public sealed class DesktopJobItem
 
     internal void Retire()
     {
+        if (Retired) return;
+        Retired = true;
         Request = null;
         if (State == DesktopJobState.Failed) Producer.DismissFailure();
     }
@@ -84,6 +89,14 @@ public sealed class DesktopJobQueue(Func<string, DesktopJob> create, Cancellatio
 
     public DesktopJobItem? Retry(DesktopJobItem previous) =>
         history.Contains(previous) && previous.CanRetry ? Enqueue(previous.Request!, previous) : null;
+
+    public bool Dismiss(DesktopJobItem item)
+    {
+        if (item.State != DesktopJobState.Failed || !item.Ended.HasValue || !history.Remove(item)) return false;
+        item.Retire();
+        Publish();
+        return true;
+    }
 
     public bool Cancel(DesktopJobItem item)
     {

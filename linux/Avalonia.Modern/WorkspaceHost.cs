@@ -271,7 +271,7 @@ public sealed partial class WorkspaceHost : UserControl
         Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 14, Margin = new Thickness(0, 0, 0, 6)
     };
 
-    internal static Border MessageCard(string title, Control body, Panel actions, bool stretch = false)
+    internal static GlassDialogCard MessageCard(string title, Control body, Panel actions, bool stretch = false)
     {
         var label = Text(title, 21, true);
         label.Margin = new Thickness(2, 0, 2, 15);
@@ -289,11 +289,7 @@ public sealed partial class WorkspaceHost : UserControl
             command.Margin = new Thickness(8, 5, 0, 0);
         }
         layout.Children.AddRange([label, scroll, actions]);
-        var card = Sheet(layout);
-        card.Classes.Add("messageCard");
-        card.CornerRadius = new CornerRadius(22);
-        card.Padding = new Thickness(30, 25, 30, 23);
-        return card;
+        return new GlassDialogCard(layout);
     }
 
     private void RenderPage()
@@ -303,6 +299,7 @@ public sealed partial class WorkspaceHost : UserControl
         scrollHome = null;
         if (backToTop != null) backToTop.IsVisible = false;
         if (vm.Page != Route.Help) helpTrail.Clear();
+        if (vm.Page is not (Route.Java or Route.JavaDownload or Route.Tasks)) javaReturn = null;
         if (vm.Page != Route.Detail) captureProjectNote = null;
         if (!vm.IsHome) livingView?.Dismiss();
         document?.Cancel();
@@ -323,10 +320,11 @@ public sealed partial class WorkspaceHost : UserControl
         if (vm.IsHome) { Switch(null); return; }
         var group = vm.CurrentGroup;
         if (ShellNavigation.IsAccount(vm.Page)) { ShowAccountWorkspace(group); return; }
-        var current = vm.Page == Route.Detail ? vm.DetailOrigin : vm.Page;
+        var current = vm.Page switch { Route.Detail => vm.DetailOrigin, Route.JavaDownload => Route.Java, _ => vm.Page };
         var heading = vm.Page switch {
             Route.Help when InHelpDetail => helpTrail.Peek().Title,
             Route.Detail => vm.Detail?.Title ?? "资源详情",
+            Route.JavaDownload => "下载 Java",
             Route.Instances => "版本选择",
             >= Route.Overview and <= Route.Clone => "版本设置 - " + vm.Selected?.Id,
             _ => group.Title
@@ -365,26 +363,34 @@ public sealed partial class WorkspaceHost : UserControl
         // WPF reserves an 88 DIP heading from the frame edge. The host already
         // includes the 24 DIP top inset. Only the page, not its title, is centered.
         var pane = new Grid { RowDefinitions = new("64,*") };
-        var back = Symbol("M14,5 L7,12 14,19", "返回", () => { if (!BackFromWorldPreview() && !BackFromHelp()) vm.Back(); });
-        back.Width = back.Height = 36;
-        back.Margin = new Thickness(0, 0, 4, 0);
         var title = Text(heading, 24, true);
         title.Classes.Add("pageTitle");
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         title.MaxLines = 1;
-        var shade = new Border { CornerRadius = new(10), IsHitTestVisible = false,
-            Effect = Data.VisualMode == 2 ? null : new BlurEffect { Radius = 6 } };
-        shade.Bind(Border.BackgroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("TitleShade"));
         title.Height = 32;
-        title.Margin = new Thickness(12, 0);
-        var backing = new Grid { Margin = new Thickness(-12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-            Children = { shade, title } };
-        back.IsVisible = InHelpDetail || ShellNavigation.HasBack(vm.Page);
+        // Feather only the wallpaper sample. The text and the back button
+        // remain sharp and contribute the same dimensions to the header.
+        bool plain = Data.VisualMode == 2;
+        GlassPanel Frost(bool arrow) => new()
+        {
+            Backdrop = GlassBackdrop.Heading, Edge = false, IsHitTestVisible = false,
+            CornerRadius = new CornerRadius(arrow ? plain ? 18 : 26 : plain ? 9 : 14),
+            Margin = arrow ? new Thickness(plain ? 0 : -8) :
+                plain ? new Thickness(-7, 0) : new Thickness(-14, -6, -16, -6),
+            Effect = plain ? null : new BlurEffect { Radius = 10 }
+        };
+        var backing = new Grid { VerticalAlignment = VerticalAlignment.Center,
+            Children = { Frost(false), title } };
         var headerRow = new Grid { Tag = heading, Height = 36, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 16, 32, 0), ColumnDefinitions = new("Auto,*"), HorizontalAlignment = HorizontalAlignment.Left };
         Grid.SetColumn(backing, 1);
         headerRow.Children.Add(backing);
-        headerRow.Children.Add(back);
+        if (InHelpDetail || ShellNavigation.HasBack(vm.Page))
+        {
+            var back = Symbol("M14,5 L7,12 14,19", "返回", () => { if (!BackFromWorldPreview() && !BackFromHelp()) vm.Back(); });
+            back.Width = back.Height = 36;
+            headerRow.Children.Add(new Grid { Margin = new Thickness(0, 0, 4, 0), Children = { Frost(true), back } });
+        }
         pane.Children.Add(headerRow);
         body = Stack();
         body.Classes.Add("workspaceColumn");
@@ -416,7 +422,7 @@ public sealed partial class WorkspaceHost : UserControl
                 if (e.NewSize.Width > 12) column.Width = Math.Min(800, e.NewSize.Width - 12);
             };
         }
-        else if (vm.Page is Route.Java or Route.GameJava)
+        else if (vm.Page is Route.Java or Route.GameJava or Route.JavaDownload)
         {
             body.Margin = new Thickness(0, 6, 0, 13);
             body.Spacing = 14;
@@ -450,6 +456,7 @@ public sealed partial class WorkspaceHost : UserControl
                 case Route.Favorites: FavoritesPage(); break;
                 case Route.Detail: DetailPage(scrollTo); break;
                 case Route.Tasks: TasksPage(); break;
+                case Route.JavaDownload: Add(JavaDownloadSettings(vm.Selected?.Java ?? 17)); break;
                 case Route.Link or Route.Join or Route.Component: RoomPage(); break;
                 case >= Route.Overview and <= Route.Clone: InstancePage(); break;
                 case >= Route.Launch and <= Route.Updates: SettingsPage(); break;

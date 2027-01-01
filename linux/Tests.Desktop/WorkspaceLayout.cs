@@ -109,7 +109,7 @@ internal static partial class Program
                 Near(content.Left, bounds.Left + left, "content left");
                 if (page is Route.GameOptions or Route.Launch or Route.GameAccount or Route.Packs or Route.Saves or Route.Overview)
                 {
-                    var card = column.GetVisualDescendants().OfType<GlassPanel>().First(c => c.IsEffectivelyVisible);
+                    var card = column.GetVisualDescendants().OfType<GlassPanel>().First(c => c.IsEffectivelyVisible && c.Backdrop == GlassBackdrop.Body);
                     Near(Box(card).Top, page switch
                     {
                         Route.GameOptions or Route.Launch => 145.6,
@@ -120,7 +120,7 @@ internal static partial class Program
                 }
                 if (page == Route.GameOptions)
                 {
-                    var cards = column.GetVisualDescendants().OfType<GlassPanel>().Where(c => c.IsEffectivelyVisible).ToArray();
+                    var cards = column.GetVisualDescendants().OfType<GlassPanel>().Where(c => c.IsEffectivelyVisible && c.Backdrop == GlassBackdrop.Body).ToArray();
                     if (viewport.Width >= 980)
                     {
                         Near(Box(cards[1]).Top, 289, "startup options card", 2);

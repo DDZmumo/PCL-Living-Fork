@@ -236,8 +236,6 @@ public sealed partial class WorkspaceHost
             {
                 if (e.Source == body) check.IsChecked = check.IsChecked != true;
             };
-            var highlight = Surface(new Border(), "Picked", 8, false);
-            highlight.IsHitTestVisible = false;
 
             void Relations() => host.ShowLocalModRelations(game, path);
             Task Locate()
@@ -296,7 +294,7 @@ public sealed partial class WorkspaceHost
                 button.Width = actionPitch - 1;
                 button.Height = 30;
                 button.Margin = new Thickness(.5, 0);
-                if (button.Content is Control glyph) glyph.Width = glyph.Height = 15;
+                if (button.Content is Avalonia.Controls.Shapes.Path glyph) FitGlyph(glyph, 15);
                 return button;
             }
             var more = ActionButton(Filled("M0,2 A2,2 0 1 0 4,2 A2,2 0 1 0 0,2 M7,2 A2,2 0 1 0 11,2 A2,2 0 1 0 7,2 M14,2 A2,2 0 1 0 18,2 A2,2 0 1 0 14,2"),
@@ -342,25 +340,10 @@ public sealed partial class WorkspaceHost
                 }
             }
             labels.SizeChanged += (_, _) => { FitChips(); Mask(); };
-            var hoverBand = Surface(new Border(), "Hover", 8, false);
-            hoverBand.IsHitTestVisible = false;
-            hoverBand.Opacity = 0;
-            var hover = new Motion(row, 0, .21, .95, t => hoverBand.Opacity = Motion.Unit(t) * .75);
-            var selection = new Motion(row, 0, .23, .92, t => highlight.Opacity = Motion.Unit(t));
-            bool? selectedBefore = null;
-            bool shortcuts = false;
-            var shift = new TranslateTransform();
-            quick.RenderTransform = shift;
-            var reveal = new Motion(row, 0, .21, .93, t =>
-            {
-                quick.Opacity = Motion.Unit(t);
-                shift.X = 6 * (1 - t);
-                if (t <= 0 && !shortcuts) { quick.IsVisible = false; Mask(); }
-            });
-            reveal.To(0, true);
+            host.AddHoverBand(row);
             var divider = ResourceDivider();
             divider.IsVisible = path != visible.LastOrDefault();
-            row.Children.AddRange([highlight, hoverBand, line, divider]);
+            row.Children.AddRange([line, divider]);
             row.AddHandler(InputElement.PointerPressedEvent, (_, e) => range = e.KeyModifiers.HasFlag(KeyModifiers.Shift),
                 RoutingStrategies.Tunnel);
             check.AddHandler(InputElement.PointerPressedEvent, (_, e) => BeginRange(path, e), RoutingStrategies.Tunnel);
@@ -386,7 +369,6 @@ public sealed partial class WorkspaceHost
             void Hover(bool show)
             {
                 if (menu.IsOpen) return;
-                hover.To(show ? 1 : 0, !host.ResourceMotion || !show && hoverBand.Opacity == 0);
                 if (show && quickLock == null)
                 {
                     quickLock = ActionButton(Filled(UnlockIcon), "锁定更新", () => _ = host.Guard(() => Lock([path], !Locked(path))));
@@ -401,14 +383,7 @@ public sealed partial class WorkspaceHost
                 // Reserve the selector and artwork plus 100 DIP of the mod title.
                 bool compact = row.Bounds.Width < 84 + 100 + quick.Children.Count * actionPitch;
                 more.IsVisible = show && compact;
-                if (shortcuts != (show && !compact))
-                {
-                    shortcuts = show && !compact;
-                    if (shortcuts) quick.IsVisible = true;
-                    quick.IsHitTestVisible = shortcuts;
-                    quick.IsEnabled = shortcuts;
-                    reveal.To(shortcuts ? 1 : 0, !host.ResourceMotion || compact);
-                }
+                quick.IsVisible = show && !compact;
                 Mask();
             }
             Hover(false);
@@ -427,12 +402,6 @@ public sealed partial class WorkspaceHost
             {
                 updating = true;
                 check.IsChecked = selected.Contains(path);
-                bool chosen = check.IsChecked == true;
-                if (chosen != selectedBefore)
-                {
-                    selection.To(chosen ? 1 : 0, selectedBefore == null || !host.ResourceMotion);
-                    selectedBefore = chosen;
-                }
                 updating = false;
                 var mod = info.GetValueOrDefault(path);
                 var candidate = CanUpdate(path) ? updates[path].Version : null;
@@ -488,14 +457,13 @@ public sealed partial class WorkspaceHost
                 FitChips();
                 string status = string.Join(" · ", new[] { stateLabel, updateState }.Where(t => t != null));
                 AutomationProperties.SetItemStatus(body, status);
-                string ids = mod == null ? "" : string.Join(", ", mod.Ids);
-                ToolTip.SetTip(body, string.Join("\n", new[] { title.Text, status, ids, mod?.Loader, mod?.Version, mod?.Description, file, mod?.Problem }
-                    .Where(text => !string.IsNullOrEmpty(text)).Distinct()));
+                string? detail = subtitle.IsVisible ? subtitle.Text : mod?.Problem;
+                ToolTip.SetTip(body, string.IsNullOrWhiteSpace(detail) || detail == title.Text ? null :
+                    title.Text + "\n" + detail);
             }
             row.AttachedToVisualTree += (_, _) =>
             {
                 realized[path] = Refresh;
-                selectedBefore = null;
                 Refresh();
                 EnterRow(row);
             };
@@ -504,9 +472,7 @@ public sealed partial class WorkspaceHost
                 if (entering.Remove(row, out var item)) item.Pose.Apply(1, 0);
                 if (realized.GetValueOrDefault(path) == (Action)Refresh) realized.Remove(path);
                 if (menu.IsOpen) menu.Close();
-                shortcuts = false;
-                hover.To(0, true);
-                reveal.To(0, true);
+                quick.IsVisible = more.IsVisible = false;
             };
             Refresh();
             return row;

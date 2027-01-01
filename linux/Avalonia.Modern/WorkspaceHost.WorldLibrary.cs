@@ -388,7 +388,7 @@ public sealed partial class WorkspaceHost
             check.IsChecked = chosen.Contains(file);
             var button = ResourceBody(row.Name, icon, bio);
             ToolTip.SetTip(button, row.Name + "\n" + file);
-            var band = ResourceBand(Leading(check, button, 0), check, actions, bio);
+            var band = ResourceBand(Leading(check, button, 0), actions, bio);
             var line = Pair(band, expand);
             line.ColumnSpacing = 4;
             var divider = ResourceDivider();

@@ -43,11 +43,14 @@ internal sealed class WallpaperBitmap(Bitmap sharp, Bitmap? frost, Size size, Wa
         size = swap ? new Size(info.Height, info.Width) : new Size(info.Width, info.Height);
         var scale = WallpaperQuality.DecodeScale(info.Width, info.Height, edge);
         var decodeSize = codec.GetScaledDimensions((float)scale);
-        using var decoded = SKBitmap.Decode(codec, Info(decodeSize.Width, decodeSize.Height))
+        var decoded = SKBitmap.Decode(codec, Info(decodeSize.Width, decodeSize.Height))
             ?? throw new InvalidDataException("背景图片数据不完整。");
-        token.ThrowIfCancellationRequested();
         int w = Math.Max(1, (int)Math.Round(size.Width * scale));
         int h = Math.Max(1, (int)Math.Round(size.Height * scale));
+        if (!token.IsCancellationRequested && origin == SKEncodedOrigin.TopLeft &&
+            decoded.Width == w && decoded.Height == h) return decoded;
+        using var original = decoded;
+        token.ThrowIfCancellationRequested();
         var result = new SKBitmap(Info(w, h));
         try
         {

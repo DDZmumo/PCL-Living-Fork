@@ -13,6 +13,7 @@ public partial class Workbench
     private static readonly Dictionary<Route, string> VisibilityKeys = new()
     {
         [Route.Launch] = "UiHiddenSetupLaunch", [Route.Java] = "UiHiddenSetupJava",
+        [Route.JavaDownload] = "UiHiddenSetupJava",
         [Route.Sync] = "UiHiddenSetupPersonal", [Route.DownloadSettings] = "UiHiddenSetupDownload",
         [Route.BackupSettings] = "UiHiddenSetupBackup", [Route.Appearance] = "UiHiddenSetupUi",
         [Route.System] = "UiHiddenSetupSystem", [Route.Language] = "UiHiddenSetupLanguage",

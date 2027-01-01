@@ -18,12 +18,9 @@
       <Setter Property="Template">
         <ControlTemplate>
           <Grid>
-            <Border Name="PART_BorderElement" Classes="glassInputMotion"
+            <Border Name="PART_BorderElement"
                     Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
-              <Border.Transitions>
-                <Transitions><BrushTransition Property="Background" Duration="0:0:0.1"/></Transitions>
-              </Border.Transitions>
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <ContentPresenter Content="{TemplateBinding InnerLeftContent}"
                                   VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
@@ -64,13 +61,9 @@
               </Grid>
             </Border>
             <!-- Overlay rather than replacing the border: caret and text stay still on focus. -->
-            <Border Name="FocusLine" Classes="glassInputMotion" Height="2" Margin="6,0" CornerRadius="1"
+            <Border Name="FocusLine" Height="2" Margin="6,0" CornerRadius="1"
                     VerticalAlignment="Bottom" Background="{DynamicResource GlassAccent}"
-                    Opacity="0" IsHitTestVisible="False">
-              <Border.Transitions>
-                <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.12" Easing="CubicEaseOut"/></Transitions>
-              </Border.Transitions>
-            </Border>
+                    Opacity="0" IsHitTestVisible="False"/>
           </Grid>
         </ControlTemplate>
       </Setter>
@@ -90,12 +83,8 @@
             <Border Name="ComboSurface" Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
                     CornerRadius="{TemplateBinding CornerRadius}"/>
-            <Border Name="ComboTint" Classes="glassInputMotion" Background="{DynamicResource Ink}" Opacity="0"
-                    CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False">
-              <Border.Transitions>
-                <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.1"/></Transitions>
-              </Border.Transitions>
-            </Border>
+            <Border Name="ComboTint" Background="{DynamicResource Ink}" Opacity="0"
+                    CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False"/>
             <ContentPresenter Name="ContentPresenter" Margin="{TemplateBinding Padding}"
                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                               HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -112,16 +101,11 @@
                      PlaceholderForeground="{TemplateBinding PlaceholderForeground}" FontSize="{TemplateBinding FontSize}"
                      MinHeight="0" Margin="12,0,36,0" VerticalContentAlignment="Center" Padding="0"
                      IsTabStop="False" Cursor="IBeam"/>
-            <Path Name="Chevron" Classes="glassInputMotion" Data="M1,1 L6,6 11,1" Width="11" Height="6" Stretch="Uniform"
+            <local:GlassComboChevron Name="Chevron" Open="{TemplateBinding IsDropDownOpen}"
+                  Data="M1,1 L6,6 11,1" Width="11" Height="6" Stretch="Uniform"
                   Stroke="{DynamicResource Muted}" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round"
                   VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,14,0" IsHitTestVisible="False"
-                  RenderTransformOrigin="50%,50%" RenderTransform="rotate(0deg)">
-              <Path.Transitions>
-                <Transitions>
-                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut"/>
-                </Transitions>
-              </Path.Transitions>
-            </Path>
+                  RenderTransformOrigin="50%,50%"/>
             <Border Name="ComboKeyboardFocus" IsVisible="False" IsHitTestVisible="False"
                     Margin="2" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource Ink}"/>
             <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
@@ -245,14 +229,6 @@
   <Style Selector="ComboBox:pressed /template/ Border#ComboTint, ComboBox:dropdownopen /template/ Border#ComboTint">
     <Setter Property="Opacity" Value="0.1"/>
   </Style>
-  <Style Selector="ComboBox:dropdownopen /template/ Path#Chevron">
-    <Setter Property="RenderTransform" Value="rotate(180deg)"/>
-    <Setter Property="Transitions">
-      <Transitions>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut"/>
-      </Transitions>
-    </Setter>
-  </Style>
   <Style Selector="ComboBoxItem">
     <Setter Property="Theme" Value="{StaticResource GlassComboBoxItemTheme}"/>
   </Style>
@@ -280,7 +256,7 @@
     <Setter Property="Cursor" Value="Arrow"/>
     <Setter Property="Opacity" Value="0.4"/>
   </Style>
-  <Style Selector=":is(Window).reducedMotion ComboBox /template/ :is(Control).glassInputMotion, :is(Window).reducedMotion TextBox /template/ :is(Control).glassInputMotion">
-    <Setter Property="Transitions" Value="{x:Null}"/>
+  <Style Selector=":is(Window).reducedMotion ComboBox /template/ local|GlassComboChevron">
+    <Setter Property="ReduceMotion" Value="True"/>
   </Style>
 </Styles>

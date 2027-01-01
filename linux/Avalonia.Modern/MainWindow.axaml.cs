@@ -211,23 +211,6 @@ public sealed partial class MainWindow : Window
         Close();
     }
 
-    private void FitWorkingArea()
-    {
-        var display = Screens.ScreenFromWindow(this) ?? Screens.Primary;
-        if (display == null || WindowState != WindowState.Normal) return;
-        var area = display.WorkingArea;
-        if (area.Width <= 0 || area.Height <= 0) return;
-        var size = area.Size.ToSize(RenderScaling);
-        MinWidth = Math.Min(760, Math.Floor(size.Width));
-        MinHeight = Math.Min(540, Math.Floor(size.Height));
-        if (Width <= size.Width && Height <= size.Height) return;
-        Width = Math.Min(Width, Math.Floor(size.Width));
-        Height = Math.Min(Height, Math.Floor(size.Height));
-        var max = PixelSize.FromSize(new Size(Width, Height), RenderScaling);
-        Position = new PixelPoint(Math.Clamp(Position.X, area.X, Math.Max(area.X, area.Right - max.Width)),
-            Math.Clamp(Position.Y, area.Y, Math.Max(area.Y, area.Bottom - max.Height)));
-    }
-
     private void ConfigureMotion(Workbench vm)
     {
         var shell = new Pose(WindowBody);
@@ -243,7 +226,7 @@ public sealed partial class MainWindow : Window
             }
         });
         windowTransition.To(0, true);
-        ScalingChanged += (_, _) => { if (IsVisible) FitWorkingArea(); };
+        ConfigureDisplays();
         Opened += (_, _) =>
         {
             if (closing) return;
@@ -260,7 +243,7 @@ public sealed partial class MainWindow : Window
             .Select(t => new Pose(t)).ToList();
         var rail = new Motion(this, vm.Expanded ? 1 : 0, .4, .78, t =>
         {
-            Rail.Width = Math.Round(Math.Clamp(FoldedRail + RailTravel * t, 60, FoldedRail + RailTravel) * RenderScaling) / RenderScaling;
+            SetRailWidth(t);
             if (!vm.Expanded && t == 0) ReleaseRail();
             ApplyAccountCard(t, vm.Expanded);
             chevron.Angle = t * 180;
@@ -427,7 +410,12 @@ public sealed partial class MainWindow : Window
         if (e.Handled || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if (e.ClickCount == 2)
             WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-        else BeginMoveDrag(e);
+        else
+        {
+            changingBounds = true;
+            try { BeginMoveDrag(e); }
+            finally { changingBounds = false; QueueWorkAreaCheck(); }
+        }
     }
 
     private void Minimize(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -446,7 +434,9 @@ public sealed partial class MainWindow : Window
     {
         if (Edge(e.GetPosition(this)) is not { } side || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         e.Handled = true;
-        BeginResizeDrag(side, e);
+        changingBounds = true;
+        try { BeginResizeDrag(side, e); }
+        finally { changingBounds = false; QueueWorkAreaCheck(); }
     }
 }
 

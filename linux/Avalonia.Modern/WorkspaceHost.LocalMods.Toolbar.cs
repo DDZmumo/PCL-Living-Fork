@@ -27,7 +27,7 @@ public sealed partial class WorkspaceHost
         {
             var mark = Glyph(Filled(geometry));
             mark.Margin = default;
-            mark.Width = mark.Height = size;
+            FitGlyph(mark, size);
             return mark;
         }
 

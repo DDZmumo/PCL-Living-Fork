@@ -55,7 +55,7 @@ internal static class GlassToolTips
     private sealed class TipState(TopLevel root)
     {
         private Control? current;
-        private Point? lastPointer;
+        private PixelPoint? lastPointer;
         private bool follows, pending;
         private long lastScroll;
         private WeakReference<ScrollViewer>? scrolling;
@@ -64,7 +64,9 @@ internal static class GlassToolTips
 
         internal void Move(Point point)
         {
-            lastPointer = point;
+            // A queued render or scroll-resume can cross a window move or a DPI
+            // change. Keep the physical cursor location rather than stale client DIPs.
+            lastPointer = root.PointToScreen(point);
             if (!follows || pending || current == null) return;
             pending = true;
             Dispatcher.UIThread.Post(() =>
@@ -76,18 +78,23 @@ internal static class GlassToolTips
 
         private static void Place(CustomPopupPlacement popup)
         {
-            popup.AnchorRectangle = new Rect(popup.AnchorRectangle.Position, default(Size));
-            popup.Anchor = PopupAnchor.TopLeft;
+            // Pick the display at the cursor, not at the left edge of a wide row.
+            // Flipping the anchor and gravity preserves the 12/18 DIP gap on either side.
+            var pointer = new Point(popup.Offset.X - 12, popup.Offset.Y - 18);
+            if (TopLevel.GetTopLevel(popup.Target) is not { } top ||
+                popup.Target.TranslatePoint(pointer, top) is not { } position) return;
+            popup.AnchorRectangle = new Rect(position.X - 12, position.Y - 18, 24, 36);
+            popup.Offset = default;
+            popup.Anchor = PopupAnchor.BottomRight;
             popup.Gravity = PopupGravity.BottomRight;
-            popup.ConstraintAdjustment = PopupPositionerConstraintAdjustment.FlipX |
-                PopupPositionerConstraintAdjustment.FlipY | PopupPositionerConstraintAdjustment.SlideX |
-                PopupPositionerConstraintAdjustment.SlideY;
+            popup.ConstraintAdjustment = PopupPositionerConstraintAdjustment.All;
         }
 
         private bool Position(Control owner)
         {
-            if (lastPointer is not { } pointer || root.TranslatePoint(pointer, owner) is not { } local ||
-                !new Rect(owner.Bounds.Size).Contains(local)) return false;
+            if (lastPointer is not { } pointer || TopLevel.GetTopLevel(owner) != root) return false;
+            var local = owner.PointToClient(pointer);
+            if (!new Rect(owner.Bounds.Size).Contains(local)) return false;
             owner.SetCurrentValue(ToolTip.HorizontalOffsetProperty, local.X + 12);
             owner.SetCurrentValue(ToolTip.VerticalOffsetProperty, local.Y + 18);
             return true;
@@ -115,6 +122,9 @@ internal static class GlassToolTips
             if (Position(owner))
             {
                 follows = true;
+                root.ScalingChanged += Leave;
+                if (root is WindowBase frame) frame.PositionChanged += Leave;
+                if (root.Screens is { } displays) displays.Changed += Leave;
                 Track(owner.SetValue(ToolTip.CustomPopupPlacementCallbackProperty, Place, BindingPriority.Animation));
                 Track(owner.SetValue(ToolTip.PlacementProperty, PlacementMode.Custom, BindingPriority.Animation));
             }
@@ -148,11 +158,15 @@ internal static class GlassToolTips
             root.PointerExited -= Leave;
             if (root is Window window) window.Deactivated -= Leave;
             if (owner is ComboBox combo) combo.DropDownOpened -= Leave;
-            foreach (var value in placement) value.Dispose();
+            // Restore the placement mode before clearing the callback it requires.
+            for (int i = placement.Count - 1; i >= 0; i--) placement[i].Dispose();
             placement.Clear();
             if (follows)
             {
                 follows = false;
+                root.ScalingChanged -= Leave;
+                if (root is WindowBase frame) frame.PositionChanged -= Leave;
+                if (root.Screens is { } displays) displays.Changed -= Leave;
                 owner.ClearValue(ToolTip.HorizontalOffsetProperty);
                 owner.ClearValue(ToolTip.VerticalOffsetProperty);
             }
@@ -195,7 +209,8 @@ internal static class GlassToolTips
             if (Environment.TickCount64 - lastScroll < QuietMs) return;
             resume!.Stop();
             if (current != null || !root.IsVisible || root is Window { IsActive: false } ||
-                lastPointer is not { } pointer || scrolling?.TryGetTarget(out var view) != true) return;
+                lastPointer is not { } pixel || scrolling?.TryGetTarget(out var view) != true) return;
+            var pointer = root.PointToClient(pixel);
             if (root.InputHitTest(pointer, enabledElementsOnly: false) is not Visual hit || !view.IsVisualAncestorOf(hit)) return;
             var owner = hit.GetSelfAndVisualAncestors().OfType<Control>().FirstOrDefault(c => ToolTip.GetTip(c) != null);
             if (owner != null && owner.IsPointerOver && ToolTip.GetServiceEnabled(owner) &&

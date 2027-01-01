@@ -89,7 +89,7 @@ public sealed partial class ExportCatalog
         var partial = Child(Path.GetDirectoryName(destination)!, $".pack-{Guid.NewGuid():N}.partial");
         var compression = options.Fast ? CompressionLevel.Fastest : CompressionLevel.Optimal;
         var buffer = new byte[81920];
-        progress.Report(new(0, count, "生成压缩包") { RemainingFiles = count, CountsFiles = true });
+        progress.Report(new(0, count, "生成压缩包") { RemainingFiles = count, CountsFiles = true, Stage = "生成压缩包" });
         bool ownsPartial = false;
         try
         {
@@ -142,12 +142,13 @@ public sealed partial class ExportCatalog
                         if (input.Length != file.Length) throw Changed(file);
                         ValidateFile(root, file);
                         if (++done % Math.Max(1, count / 200) == 0 && done < count)
-                            progress.Report(new(done, count, "打包 " + Path.GetFileName(file.Relative)) { RemainingFiles = count - done, CountsFiles = true });
+                            progress.Report(new(done, count, "打包 " + Path.GetFileName(file.Relative))
+                                { RemainingFiles = count - done, CountsFiles = true, Stage = "生成压缩包" });
                     }
                 }
                 Measure();
             }
-            progress.Report(new(count, count, "完成压缩") { RemainingFiles = 0, CountsFiles = true });
+            progress.Report(new(count, count, "完成压缩") { RemainingFiles = 0, CountsFiles = true, Stage = "生成压缩包" });
             ct.ThrowIfCancellationRequested();
             File.Move(partial, destination);
             ownsPartial = false;

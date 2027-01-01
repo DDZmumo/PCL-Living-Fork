@@ -21,13 +21,14 @@
     <Grid x:Name="WindowBody" ColumnDefinitions="Auto,*" Margin="0,10,10,10" ColumnSpacing="12">
       <Grid RowDefinitions="*,Auto" RowSpacing="12" Width="64" x:Name="Rail" HorizontalAlignment="Right" ClipToBounds="True">
 
-        <Border Classes="glass" Padding="8,0" ClipToBounds="True">
+        <Border Classes="glass" Background="Transparent" ClipToBounds="True">
           <Grid RowDefinitions="62,*,52">
-            <Grid Background="Transparent" PointerPressed="Drag" ColumnDefinitions="46,*">
+            <local:GlassPanel x:Name="NavigationFrost" Grid.RowSpan="3" Backdrop="Rail" Edge="False" IsHitTestVisible="False"/>
+            <Grid Background="Transparent" PointerPressed="Drag" ColumnDefinitions="46,*" Margin="8,0">
               <local:BrandMark Width="32" Height="32" IsHitTestVisible="False"/>
               <TextBlock Grid.Column="1" Classes="railLabel" Opacity="0" Text="PCL-LF" FontWeight="SemiBold" FontSize="15.5" VerticalAlignment="Center"/>
             </Grid>
-            <ScrollViewer Grid.Row="1" Margin="0,12,0,0" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <ScrollViewer Grid.Row="1" Margin="8,12,8,0" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <Grid VerticalAlignment="Top">
             <Border x:Name="RailIndicator" IsHitTestVisible="False" Height="42" VerticalAlignment="Top"
                     CornerRadius="8" Background="{DynamicResource Picked}">
@@ -73,7 +74,7 @@
             </StackPanel>
             </Grid>
             </ScrollViewer>
-            <Button x:Name="RailToggleButton" Grid.Row="2" Classes="nav" Command="{Binding ExpandCommand}" ToolTip.Tip="{local:Tr 展开或收起导航}" AutomationProperties.Name="{local:Tr 切换导航}">
+            <Button x:Name="RailToggleButton" Grid.Row="2" Margin="8,0" Classes="nav" Command="{Binding ExpandCommand}" ToolTip.Tip="{local:Tr 展开或收起导航}" AutomationProperties.Name="{local:Tr 切换导航}">
               <StackPanel Orientation="Horizontal">
                 <Grid Width="46">
                   <Path Classes="line" x:Name="RailChevron" Data="M14,7 L9,12 14,17"/>
@@ -83,8 +84,9 @@
             </Button>
           </Grid>
         </Border>
-        <Border Grid.Row="1" x:Name="AccountCardSurface" Classes="glass" Height="64" ClipToBounds="True">
+        <Border Grid.Row="1" x:Name="AccountCardSurface" Classes="glass" Background="Transparent" Height="64" ClipToBounds="True">
           <Grid>
+            <local:GlassPanel x:Name="AccountFrost" Backdrop="Rail" Edge="False" IsHitTestVisible="False"/>
             <Grid x:Name="AccountCardBackdrop" IsHitTestVisible="False" IsVisible="False">
               <Image x:Name="AccountCardImage" Stretch="UniformToFill" Margin="-8" RenderOptions.BitmapInterpolationMode="HighQuality"/>
               <Border>
@@ -127,7 +129,7 @@
         <Grid x:Name="Stage">
           <Grid Background="Transparent" PointerPressed="Drag">
             <local:Wallpaper CustomPath="{Binding BackgroundPath}"/>
-            <local:Wallpaper CustomPath="{Binding BackgroundPath}" Night="True" Classes.shown="{Binding Dark}">
+            <local:Wallpaper CustomPath="{Binding BackgroundPath}" Night="True">
               <local:Wallpaper.Styles>
                 <Style Selector="local|Wallpaper"><Setter Property="Opacity" Value="0"/></Style>
                 <Style Selector="local|Wallpaper.shown"><Setter Property="Opacity" Value="1"/></Style>
@@ -135,7 +137,6 @@
               <local:Wallpaper.Transitions><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.32"/></Transitions></local:Wallpaper.Transitions>
             </local:Wallpaper>
           </Grid>
-          <Border Background="#40201C1F" IsVisible="{Binding Dark}" IsHitTestVisible="False"/>
           <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,10" IsHitTestVisible="False">
             <Viewbox MaxWidth="63" StretchDirection="DownOnly" HorizontalAlignment="Right">
               <TextBlock Text="DevEdition" FontSize="13" FontWeight="SemiBold"/>
@@ -159,8 +160,7 @@
           </Grid>
           <Border x:Name="HomeCard" Width="280" HorizontalAlignment="Left" Margin="25,25,0,25" CornerRadius="12" ClipToBounds="True">
             <Grid>
-              <local:GlassPanel SourcePath="{Binding BackgroundPath}" Untinted="True" IsHitTestVisible="False"/>
-              <Border CornerRadius="12" Background="{DynamicResource HomeShade}" Opacity="{Binding PanelOpacity}"/>
+              <local:GlassPanel x:Name="HomeFrost" Subtle="True" Edge="False" IsHitTestVisible="False"/>
               <Border Classes="glass" Background="Transparent" Padding="12,0">
                 <Grid RowDefinitions="70,*,52">
                   <Grid>
@@ -309,7 +309,7 @@
           <StackPanel x:Name="FloatingTools" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                       Margin="0,0,14,50" Spacing="12"/>
           <Border x:Name="LogLayer" IsVisible="False" Background="#68050915" Padding="48,50,48,36">
-            <Border Classes="glass" Background="{DynamicResource Sheet}" Padding="20">
+            <local:GlassPanel Padding="21">
               <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
                 <TextBlock Classes="title" Text="{local:Tr 启动日志}"/>
                 <TextBox Grid.Row="1" x:Name="LiveLog" Text="{Binding Log, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
@@ -320,7 +320,7 @@
                   <Button Grid.Column="2" Classes="primary" Content="{local:Tr 收起日志}" Command="{Binding HideLogCommand}"/>
                 </Grid>
               </Grid>
-            </Border>
+            </local:GlassPanel>
           </Border>
           <StackPanel x:Name="ToastPanel" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                       Margin="0,0,34,24" MaxWidth="380" AutomationProperties.LiveSetting="Polite"/>
@@ -328,21 +328,24 @@
         </Grid>
       </Border>
     </Grid>
-    <Border x:Name="WindowTools" Classes="glass" Background="{DynamicResource WindowControlShade}" HorizontalAlignment="Right" VerticalAlignment="Top" Height="48" Width="128" Padding="5">
-      <StackPanel Orientation="Horizontal" Spacing="4">
-        <Button Classes="icon" Width="36" Height="36" Command="{Binding ThemeCommand}" ToolTip.Tip="{local:Tr 切换日夜外观}" AutomationProperties.Name="{local:Tr 切换外观}">
-          <Grid>
-            <Path Classes="line" Width="24" Height="24" RenderTransform="scale(0.8)" Data="{StaticResource Sun}" IsVisible="{Binding Dark}"/>
-            <Path Classes="line" RenderTransform="scale(0.86)" Data="{StaticResource Moon}" IsVisible="{Binding !Dark}"/>
-          </Grid>
-        </Button>
-        <Button Classes="icon" Width="36" Height="36" Click="Minimize" ToolTip.Tip="{local:Tr 最小化}" AutomationProperties.Name="{local:Tr 最小化}">
-          <Path Classes="line" Data="M5,12 H19"/>
-        </Button>
-        <Button Classes="icon close" Width="36" Height="36" Click="ExitWindow" ToolTip.Tip="{local:Tr 关闭}" AutomationProperties.Name="{local:Tr 关闭}">
-          <Path Classes="line" Data="M5,5 L19,19 M19,5 L5,19"/>
-        </Button>
-      </StackPanel>
+    <Border x:Name="WindowTools" Classes="glass" Background="Transparent" HorizontalAlignment="Right" VerticalAlignment="Top" Height="48" Width="128">
+      <Grid>
+        <local:GlassPanel x:Name="CaptionFrost" Backdrop="Caption" Edge="False" IsHitTestVisible="False"/>
+        <StackPanel Orientation="Horizontal" Spacing="4" Margin="5">
+          <Button Classes="icon" Width="36" Height="36" Command="{Binding ThemeCommand}" ToolTip.Tip="{local:Tr 切换日夜外观}" AutomationProperties.Name="{local:Tr 切换外观}">
+            <Grid>
+              <Path Classes="line" Width="24" Height="24" RenderTransform="scale(0.8)" Data="{StaticResource Sun}" IsVisible="{Binding Dark}"/>
+              <Path Classes="line" RenderTransform="scale(0.86)" Data="{StaticResource Moon}" IsVisible="{Binding !Dark}"/>
+            </Grid>
+          </Button>
+          <Button Classes="icon" Width="36" Height="36" Click="Minimize" ToolTip.Tip="{local:Tr 最小化}" AutomationProperties.Name="{local:Tr 最小化}">
+            <Path Classes="line" Data="M5,12 H19"/>
+          </Button>
+          <Button Classes="icon close" Width="36" Height="36" Click="ExitWindow" ToolTip.Tip="{local:Tr 关闭}" AutomationProperties.Name="{local:Tr 关闭}">
+            <Path Classes="line" Data="M5,5 L19,19 M19,5 L5,19"/>
+          </Button>
+        </StackPanel>
+      </Grid>
     </Border>
     <Grid x:Name="DialogLayer" IsVisible="False" Background="#60000000"
           KeyboardNavigation.TabNavigation="Cycle"/>

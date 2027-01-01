@@ -28,6 +28,12 @@
           <SolidColorBrush x:Key="GlassFieldFocused" Color="#5A101010"/>
           <SolidColorBrush x:Key="GlassSelected" Color="#28FFFFFF"/>
           <SolidColorBrush x:Key="GlassTrack" Color="#40FFFFFF"/>
+          <LinearGradientBrush x:Key="ResourceHoverBand" StartPoint="0%,0%" EndPoint="100%,0%">
+            <GradientStop Color="#00FFFFFF" Offset="0"/>
+            <GradientStop Color="#12FFFFFF" Offset="0.14"/>
+            <GradientStop Color="#12FFFFFF" Offset="0.86"/>
+            <GradientStop Color="#00FFFFFF" Offset="1"/>
+          </LinearGradientBrush>
           <SolidColorBrush x:Key="GlassFocusEdge" Color="#64FFFFFF"/>
           <SolidColorBrush x:Key="GlassPopup" Color="#FA2B2B2B"/>
           <SolidColorBrush x:Key="GlassSeparator" Color="#16FFFFFF"/>
@@ -74,6 +80,12 @@
           <SolidColorBrush x:Key="GlassFieldFocused" Color="#D7FFFFFF"/>
           <SolidColorBrush x:Key="GlassSelected" Color="#16000000"/>
           <SolidColorBrush x:Key="GlassTrack" Color="#2E000000"/>
+          <LinearGradientBrush x:Key="ResourceHoverBand" StartPoint="0%,0%" EndPoint="100%,0%">
+            <GradientStop Color="#00000000" Offset="0"/>
+            <GradientStop Color="#0E000000" Offset="0.14"/>
+            <GradientStop Color="#0E000000" Offset="0.86"/>
+            <GradientStop Color="#00000000" Offset="1"/>
+          </LinearGradientBrush>
           <SolidColorBrush x:Key="GlassFocusEdge" Color="#5A000000"/>
           <SolidColorBrush x:Key="GlassPopup" Color="#FAF7F7F8"/>
           <SolidColorBrush x:Key="GlassSeparator" Color="#12000000"/>

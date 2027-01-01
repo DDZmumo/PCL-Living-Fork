@@ -317,6 +317,20 @@ public sealed partial class WorkspaceHost
         return icon;
     }
 
+    // Avalonia's Path scales non-square geometry to the leading edge of a square
+    // layout slot. Give it the actual aspect ratio so the presenter centres the ink.
+    private static void FitGlyph(Avalonia.Controls.Shapes.Path icon, double size)
+    {
+        var bounds = icon.Data!.Bounds;
+        double extent = Math.Max(bounds.Width, bounds.Height);
+        double stroke = icon.StrokeThickness;
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        if (extent <= 0) return;
+        icon.Width = stroke + (size - stroke) * bounds.Width / extent;
+        icon.Height = stroke + (size - stroke) * bounds.Height / extent;
+    }
+
     private Button Symbol(string path, string hint, Action click)
     {
         var b = Btn(hint, click);
@@ -324,6 +338,7 @@ public sealed partial class WorkspaceHost
         b.Classes.Add("icon");
         var icon = Glyph(path);
         icon.Margin = default;
+        FitGlyph(icon, 16);
         b.Content = icon;
         ToolTip.SetTip(b, hint);
         Avalonia.Automation.AutomationProperties.SetName(b, hint);

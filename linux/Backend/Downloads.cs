@@ -13,6 +13,9 @@ public sealed record Transfer(int Done, int Total, string Label)
     // Some producers report percentages or phases. Only file batches know their remaining count.
     public int? RemainingFiles { get; init; }
     public bool CountsFiles { get; init; }
+    // Producers opt in with a stable phase name. Label alone may be a different file on each report.
+    public string? Stage { get; init; }
+    internal static Transfer Phase(string label) => new(0, 0, label) { Stage = label };
 }
 public sealed record Fetch(string Url, string Target, string Hash, long? Size = null);
 
@@ -90,10 +93,12 @@ public static class Downloads
         return Convert.ToHexString(bytes).Equals(file.Hash, StringComparison.OrdinalIgnoreCase);
     }
 
-    public static Task GetAsync(Fetch file, CancellationToken token) =>
-        RetryTransfer(() => DownloadOnce(file, token), token);
+    public static Task GetAsync(Fetch file, CancellationToken token) => GetAsync(file, token, new(1));
 
-    private static async Task<bool> DownloadOnce(Fetch file, CancellationToken token)
+    private static Task GetAsync(Fetch file, CancellationToken token, DesktopTransfer.DownloadPool pool) =>
+        RetryTransfer(() => DownloadOnce(file, token, pool), token);
+
+    private static async Task<bool> DownloadOnce(Fetch file, CancellationToken token, DesktopTransfer.DownloadPool pool)
     {
         var uri = Trusted(file.Url);
         _ = Algorithm(file.Hash);
@@ -105,12 +110,13 @@ public static class Downloads
         bool created = false;
         try
         {
-            using var limit = DownloadBandwidth.Shared.BeginTransfer(token, TimeSpan.FromMinutes(8));
-            using var response = await Client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, limit.Token);
-            response.EnsureSuccessStatusCode();
-            using (var stream = await response.Content.ReadAsStreamAsync(limit.Token))
-            using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
+            using (pool.Begin())
+            using (var limit = DownloadBandwidth.Shared.BeginTransfer(token, TimeSpan.FromMinutes(8)))
+            using (var response = await Client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, limit.Token))
             {
+                response.EnsureSuccessStatusCode();
+                using var stream = await response.Content.ReadAsStreamAsync(limit.Token);
+                using var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
                 created = true;
                 var buffer = new byte[65536];
                 long left = Math.Min(file.Size ?? (1L << 30), 1L << 30);
@@ -133,7 +139,11 @@ public static class Downloads
         finally { if (created) File.Delete(temp); }
     }
 
-    public static async Task Batch(IEnumerable<Fetch> files, int workers, IProgress<Transfer> progress, CancellationToken token)
+    public static Task Batch(IEnumerable<Fetch> files, int workers, IProgress<Transfer> progress, CancellationToken token) =>
+        Batch(files, workers, progress, token, "校验和下载文件");
+
+    internal static async Task Batch(IEnumerable<Fetch> files, int workers, IProgress<Transfer> progress, CancellationToken token,
+        string stage)
     {
         var comparer = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var targets = new Dictionary<string, Fetch>(comparer);
@@ -148,18 +158,20 @@ public static class Downloads
         }
         var queue = targets.Values.ToArray();
         if (queue.Length > 0)
-            progress.Report(new(0, queue.Length, "正在校验和下载文件") { RemainingFiles = queue.Length, CountsFiles = true });
+            progress.Report(new(0, queue.Length, "正在校验和下载文件") { RemainingFiles = queue.Length, CountsFiles = true, Stage = stage });
+        int parallelism = Math.Clamp(workers, 1, 12);
+        var pool = new DesktopTransfer.DownloadPool(parallelism);
         int done = 0;
         var reporting = new object();
-        await Parallel.ForEachAsync(queue, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(workers, 1, 12),
+        await Parallel.ForEachAsync(queue, new ParallelOptions { MaxDegreeOfParallelism = parallelism,
             CancellationToken = token }, async (f, ct) => {
-                await GetAsync(f, ct);
+                await GetAsync(f, ct, pool);
                 lock (reporting)
                 {
                     int count = ++done;
                     if (count == queue.Length || count % Math.Max(1, queue.Length / 200) == 0)
                         progress.Report(new(count, queue.Length, Path.GetFileName(f.Target))
-                            { RemainingFiles = queue.Length - count, CountsFiles = true });
+                            { RemainingFiles = queue.Length - count, CountsFiles = true, Stage = stage });
                 }
             });
     }
@@ -289,7 +301,7 @@ public static class Downloads
             throw new InvalidDataException("请选择与游戏版本匹配的 Fabric API，并安装到新的隔离 Fabric 实例。");
         var folder = repair ? Child(root, "versions/" + Leaf(name)) : NewTarget(root, name);
         var repairTarget = repair ? RepairTarget.Capture(folder, name, version, fabric, token) : null;
-        progress.Report(new(0, 0, "正在校验 Minecraft 版本信息"));
+        progress.Report(Transfer.Phase("正在校验 Minecraft 版本信息"));
         var release = selected ?? (await BrowseVersions(token)).FirstOrDefault(v => v.Id == version) ??
             throw new InvalidDataException("官方目录中没有这个正式版。");
         if (!release.Installable || release.Id != version || !InstanceService.IsModern(version))
@@ -297,7 +309,7 @@ public static class Downloads
         var json = await ReadVersion(release.Url, release.Hash, token);
         if ((string?)json["id"] != version || json["arguments"]?["jvm"] is not JArray || json["arguments"]?["game"] is not JArray)
             throw new InvalidDataException("无法安装此版本的启动配置。");
-        progress.Report(new(0, 0, fabric == null ? "正在解析游戏依赖" : "正在获取 Fabric 组件"));
+        progress.Report(Transfer.Phase(fabric == null ? "正在解析游戏依赖" : "正在获取 Fabric 组件"));
         if (fabric != null) await AddFabric(json, version, fabric, token);
         json["pcllfIsolated"] = isolated || pack != null;
         var tasks = new List<Fetch>();
@@ -312,7 +324,7 @@ public static class Downloads
             tasks.Add(FromManifest(log, Child(root, "assets/log_configs/" + (string)log["id"]!)));
         var index = json["assetIndex"]!;
         var indexPath = Child(root, "assets/indexes/" + (string)index["id"]! + ".json");
-        progress.Report(new(0, 0, "正在读取资源索引"));
+        progress.Report(Transfer.Phase("正在读取资源索引"));
         await GetAsync(FromManifest(index, indexPath), token);
         var assets = (JObject)JObject.Parse(await File.ReadAllTextAsync(indexPath, token))["objects"]!;
         foreach (var pair in assets)
@@ -333,7 +345,7 @@ public static class Downloads
         {
             if (fabricApi != null)
             {
-                progress.Report(new(0, 0, "正在下载并检查 Fabric API"));
+                progress.Report(Transfer.Phase("正在下载并检查 Fabric API"));
                 var component = new Fetch(fabricApi.Url, Child(stage, "mods/" + Leaf(fabricApi.Name)), fabricApi.Hash, fabricApi.Size);
                 await GetAsync(component, token);
                 owner.Validate();
@@ -344,16 +356,18 @@ public static class Downloads
             if (missing) tasks.Add(client);
             else if (!await Valid(client, repairTarget!.Client, token))
                 throw new IOException($"客户端校验不符，已保留原文件，请移走后重试：{repairTarget.Client}");
-            await Batch(tasks, workers, progress, token);
+            await Batch(tasks, workers, progress, token, "校验和下载游戏文件");
             token.ThrowIfCancellationRequested();
             owner.Validate();
             if (repairTarget != null)
             {
+                progress.Report(Transfer.Phase("正在核对补全结果"));
                 repairTarget.Finish(missing ? client.Target : null, token);
                 return;
             }
             if (pack != null) await Modpacks.Populate(pack, stage, name, workers, progress, token);
             token.ThrowIfCancellationRequested();
+            progress.Report(Transfer.Phase("正在写入实例配置"));
             await File.WriteAllTextAsync(Child(stage, name + ".json"), json.ToString(), token);
             Directory.CreateDirectory(Child(root, "versions"));
             if (NewTarget(root, name) != folder) throw new IOException("安装目录已变化。");

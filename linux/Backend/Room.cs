@@ -47,7 +47,9 @@ public static class DesktopTerracotta
         if (Directory.CreateDirectory(DirectoryPath).LinkTarget != null || new FileInfo(Binary).LinkTarget != null)
             throw new IOException("陶瓦组件路径包含链接，请检查组件目录。");
         using var http = new HttpClient { MaxResponseContentBufferSize = 10165199, Timeout = TimeSpan.FromMinutes(4) };
-        var bytes = await http.GetByteArrayAsync($"{ProjectUrl}/releases/download/v{Version}/{Name}-pkg.tar.gz", token);
+        byte[] bytes;
+        using (DesktopTransfer.BeginDownload())
+            bytes = await http.GetByteArrayAsync($"{ProjectUrl}/releases/download/v{Version}/{Name}-pkg.tar.gz", token);
         DesktopTransfer.Downloaded(bytes.Length);
         if (Convert.ToHexString(SHA256.HashData(bytes)) != ArchiveSha) throw new IOException("陶瓦安装包校验失败。");
         using var archive = new TarReader(new GZipStream(new MemoryStream(bytes), CompressionMode.Decompress));

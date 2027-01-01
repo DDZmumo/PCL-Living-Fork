@@ -26,7 +26,7 @@ public sealed partial class WorkspaceHost
         // Keep focus on the row when a synchronous selection changes.
         var button = new Button
         {
-            Classes = { "row" }, Height = 44, Padding = new Thickness(16, 2, 6, 2),
+            Classes = { "row", "bandContent" }, Height = 44, Padding = new Thickness(16, 2, 6, 2),
             Content = Leading(art, caption)
         };
         AutomationProperties.SetName(button, name);
@@ -35,25 +35,33 @@ public sealed partial class WorkspaceHost
 
     // Match the compact WPF resource rows. The tools share the label's column, so
     // entering the row never moves the thumbnail or remeasures a long title.
-    private Grid ResourceBand(Control content, CheckBox? check = null, StackPanel? tools = null, Control? labels = null)
+    private void AddHoverBand(Grid row)
     {
-        var hover = Surface(new Border(), "Hover", 8, false);
-        hover.IsHitTestVisible = false;
-        var row = new Grid { Background = Brushes.Transparent, Children = { hover, content } };
-        var shift = new TranslateTransform();
-        if (tools != null)
-        {
-            tools.HorizontalAlignment = HorizontalAlignment.Right;
-            tools.VerticalAlignment = VerticalAlignment.Center;
-            tools.RenderTransform = shift;
-            row.Children.Add(tools);
-        }
+        var band = Surface(new Border(), "ResourceHoverBand", 0, false);
+        band.Classes.Add("resourceHoverBand");
+        band.IsHitTestVisible = false;
+        band.Opacity = 0;
+        Grid.SetColumnSpan(band, Math.Max(1, row.ColumnDefinitions.Count));
+        row.Children.Insert(0, band);
+        var hover = new Motion(row, 0, .18, 1, t => band.Opacity = Motion.Unit(t));
+        row.PointerEntered += (_, _) => hover.To(1, !ResourceMotion);
+        row.PointerExited += (_, _) => hover.To(0, !ResourceMotion);
+        row.DetachedFromVisualTree += (_, _) => hover.To(0, true);
+    }
+
+    private Grid ResourceBand(Control content, StackPanel? tools = null, Control? labels = null)
+    {
+        var row = new Grid { Background = Brushes.Transparent, Children = { content } };
+        AddHoverBand(row);
+        if (tools == null) return row;
+        tools.HorizontalAlignment = HorizontalAlignment.Right;
+        tools.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(tools);
         LinearGradientBrush? mask = null;
-        double amount = 0;
         void Mask()
         {
-            if (labels == null || tools == null) return;
-            if (amount <= 0 || tools.Bounds.Width <= 0 || tools.TranslatePoint(default, labels) is not { } point)
+            if (labels == null) return;
+            if (!tools.IsVisible || tools.Bounds.Width <= 0 || tools.TranslatePoint(default, labels) is not { } point)
             {
                 labels.OpacityMask = null;
                 return;
@@ -63,48 +71,24 @@ public sealed partial class WorkspaceHost
             {
                 GradientStops = { new GradientStop(Colors.Black, 0), new GradientStop(Colors.Transparent, 1) }
             };
-            mask.GradientStops[1].Color = Color.FromArgb((byte)(255 * (1 - amount)), 0, 0, 0);
             mask.StartPoint = new RelativePoint(end - 12, 0, RelativeUnit.Absolute);
             mask.EndPoint = new RelativePoint(end, 0, RelativeUnit.Absolute);
             labels.OpacityMask = mask;
         }
-        if (tools != null && labels != null)
+        if (labels != null)
         {
             tools.SizeChanged += (_, _) => Mask();
             labels.SizeChanged += (_, _) => Mask();
         }
-        var focus = new Motion(row, 0, .18, 1, value =>
+        void Activate()
         {
-            amount = Motion.Unit(value);
-            hover.Opacity = amount * .72;
-            if (tools == null) return;
-            tools.Opacity = amount;
-            shift.X = 7 * (1 - amount);
+            tools.IsVisible = row.IsPointerOver || row.IsKeyboardFocusWithin;
             Mask();
-        });
-        bool active = false;
-        void Activate(bool snap = false)
-        {
-            bool next = row.IsPointerOver || row.IsKeyboardFocusWithin;
-            if (!snap && next == active) return;
-            active = next;
-            if (tools != null) tools.IsHitTestVisible = tools.IsEnabled = active;
-            focus.To(active ? 1 : 0, snap || !ResourceMotion);
         }
         row.PointerEntered += (_, _) => Activate();
         row.PointerExited += (_, _) => Activate();
         row.PropertyChanged += (_, e) => { if (e.Property == InputElement.IsKeyboardFocusWithinProperty) Activate(); };
-        Activate(true);
-        if (check != null)
-        {
-            var picked = Surface(new Border(), "Picked", 8, false);
-            picked.IsHitTestVisible = false;
-            row.Children.Insert(0, picked);
-            var select = new Motion(row, 0, .18, 1, t => picked.Opacity = Motion.Unit(t));
-            void Paint(bool snap) => select.To(check.IsChecked == true ? 1 : 0, snap || !ResourceMotion);
-            check.IsCheckedChanged += (_, _) => Paint(false);
-            Paint(true);
-        }
+        Activate();
         return row;
     }
 
@@ -573,7 +557,7 @@ public sealed partial class WorkspaceHost
             var menu = new ContextMenu { Classes = { "folderMenu" }, ItemsSource = menuItems };
             var buttons = Row(shortcuts);
             buttons.Spacing = 0;
-            var row = host.ResourceBand(Leading(check, body, 0), check, buttons, caption);
+            var row = host.ResourceBand(Leading(check, body, 0), buttons, caption);
             row.ContextMenu = menu;
             var more = host.Symbol(Filled("M2,9 H6 V13 H2 Z M9,9 H13 V13 H9 Z M16,9 H20 V13 H16 Z"),
                 "更多操作", () => menu.Open(row));

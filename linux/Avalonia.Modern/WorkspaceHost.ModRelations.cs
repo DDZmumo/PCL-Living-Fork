@@ -192,7 +192,7 @@ public sealed partial class WorkspaceHost
                     {
                         var node = Btn(item.Name, () => lookup(item.DependencyId));
                         node.Classes.Remove("slim");
-                        node.Bind(Button.BackgroundProperty, new DynamicResourceExtension("Sheet"));
+                        node.Bind(Button.BackgroundProperty, new DynamicResourceExtension("GlassField"));
                         var mark = Glyph("M8,4 L16,12 8,20");
                         mark.Width = mark.Height = 11;
                         mark.Margin = default;

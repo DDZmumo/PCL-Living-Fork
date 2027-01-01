@@ -78,6 +78,15 @@ internal static partial class Program
             Check(stage.PointToScreen(default) == body && Right(stage) == right, "rapid rail reversal shifted the body");
 
             vm.Data.Motion = false;
+            vm.Expanded = true;
+            await Layout();
+            window.Hide();
+            vm.Expanded = false;
+            window.Show();
+            await Layout();
+            Check(window.Position == origin && PixelSize.FromSize(window.ClientSize, dpi) == initial &&
+                stage.PointToScreen(default) == body, "hidden fold returns the rail allowance exactly once on restore");
+
             window.Position = new PixelPoint(area.X, origin.Y);
             await Layout();
             vm.Expanded = true;
@@ -133,6 +142,7 @@ internal static partial class Program
             Check(vm.LauncherSize() == (size.Width, size.Height), "match game resolution in physical pixels");
             CheckHomeWidth();
             await CheckRailPlacement(window, vm);
+            await CheckMonitorTransfer(window, vm);
             vm.Data.Motion = false;
             vm.Expanded = true;
             vm.Data.RecentWorlds = true;

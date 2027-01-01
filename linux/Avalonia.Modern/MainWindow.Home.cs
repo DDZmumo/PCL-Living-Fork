@@ -77,7 +77,9 @@ public sealed partial class MainWindow
         {
             if (e.PreviousSize.Height != e.NewSize.Height) RefreshRail(true);
         };
-        Opened += (_, _) => { RefreshRail(true); ArrangeHome(); };
+        void RefreshLayout() { RefreshRail(true); ArrangeHome(); }
+        DisplayLayoutChanged += RefreshLayout;
+        Opened += (_, _) => RefreshLayout();
         RefreshRail(true);
     }
 

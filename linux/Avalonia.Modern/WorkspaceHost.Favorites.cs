@@ -274,7 +274,7 @@ public sealed partial class WorkspaceHost
                 var line = Pair(ProjectRow(item, ct, favoriteFilter.Version == "", favoriteFilter.Loader == "", true,
                     unverified: state == ResourceFavoriteCompatibilityState.Unverified), edit);
                 line.ColumnSpacing = 0;
-                cards.Children.Add(ResourceBand(Leading(check, line, 0), check));
+                cards.Children.Add(ResourceBand(Leading(check, line, 0)));
                 if (item.Note.Length > 0) cards.Children.Add(FavoriteNote(item.Note, toggles));
             }
             notes.IsVisible = toggles.Count > 0;

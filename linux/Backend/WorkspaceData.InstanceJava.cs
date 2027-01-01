@@ -43,7 +43,7 @@ public sealed partial class GameSettings
 
     private static Version VersionOf(JavaRuntime runtime)
     {
-        var version = runtime.ProbedVersion ?? JavaUpdates.ParseVersion(runtime.Version) ?? new Version(runtime.Major, 0);
+        var version = runtime.ProbedVersion ?? JavaUpdates.ComparisonVersion(runtime.Version) ?? new Version(runtime.Major, 0);
         return new(version.Major, version.Minor, Math.Max(0, version.Build), Math.Max(0, version.Revision));
     }
 

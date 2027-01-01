@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
@@ -10,7 +9,7 @@ using SkiaSharp;
 
 namespace PCLLF.Modern;
 
-internal sealed class MediaWallpaper
+internal sealed class MediaWallpaper : IDisposable
 {
     private readonly MainWindow window;
     private readonly Workbench vm;
@@ -32,21 +31,14 @@ internal sealed class MediaWallpaper
         this.window = window;
         this.vm = vm;
         this.onFrame = onFrame;
-        vm.PropertyChanged += Changed;
         window.PropertyChanged += StateChanged;
-        window.Closed += (_, _) =>
-        {
-            closed = true;
-            vm.PropertyChanged -= Changed;
-            window.PropertyChanged -= StateChanged;
-            Stop();
-        };
-        Refresh();
     }
 
-    private void Changed(object? sender, PropertyChangedEventArgs e)
+    public void Dispose()
     {
-        if (e.PropertyName == nameof(vm.BackgroundPath)) Refresh();
+        closed = true;
+        window.PropertyChanged -= StateChanged;
+        Stop();
     }
 
     private void StateChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -64,24 +56,24 @@ internal sealed class MediaWallpaper
     {
         current?.Stop.Cancel();
         current = null;
-        if (sharp != null) onFrame(null, null);
         sharp?.Dispose();
         frost?.Dispose();
         sharp = frost = null;
     }
 
-    public void Refresh()
+    public bool Refresh()
     {
         Stop();
-        if (closed || vm.BackgroundPath is not { } path || !IsVideo(path)) return;
+        if (closed || vm.BackgroundPath is not { } path || !IsVideo(path)) return false;
         if (!MediaVideo.Available)
         {
             vm.Notify("此平台暂不支持视频壁纸，已显示默认背景。请选择静态图片。");
-            return;
+            return false;
         }
         current = new Session();
         UpdateVisibility();
         _ = PlayAsync(current, path, vm.Data.VisualMode);
+        return true;
     }
 
     private async Task PlayAsync(Session session, string path, int mode)
@@ -95,11 +87,11 @@ internal sealed class MediaWallpaper
                 var (edge, fps, preview) = mode switch { 0 => (1920, 60, 320), 2 => (960, 1, 0), _ => (1280, 30, 224) };
                 using var blur = preview == 0 ? null : SKImageFilter.CreateBlur(preview / 85f, preview / 85f, SKShaderTileMode.Clamp);
                 using var paint = blur == null ? null : new SKPaint { ImageFilter = blur };
+                using var scratch = new FrostBuffers();
                 MediaVideoWorker.Run(path, edge, fps, session.Visible, (address, w, h) =>
                 {
                     using var source = new SKPixmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque), address, w * 4);
-                    using var reduced = paint == null ? null : Blur(source, preview, paint);
-                    using var sample = reduced?.PeekPixels();
+                    using var sample = paint == null ? null : scratch.Blur(source, preview, paint);
                     // A borrowed map is valid until the worker receives its next request.
                     // Synchronous handoff bounds pending frames to one, even under sustained input.
                     Dispatcher.UIThread.Invoke(() =>
@@ -117,6 +109,7 @@ internal sealed class MediaWallpaper
         {
             if (current != session || token.IsCancellationRequested) return;
             Stop();
+            onFrame(null, null);
             var reason = error is TimeoutException ? "视频解码超时" : "无法解码这段视频";
             vm.Notify(reason + "，已恢复默认背景。请尝试 H.264 编码的 MP4 或静态图片。");
         }
@@ -128,18 +121,36 @@ internal sealed class MediaWallpaper
         }
     }
 
-    private static SKBitmap Blur(SKPixmap source, int edge, SKPaint paint)
+    // One pair of low-resolution worker buffers per decoder. The synchronous
+    // UI upload finishes before the next frame is allowed to overwrite them.
+    private sealed class FrostBuffers : IDisposable
     {
-        double scale = Math.Min(1, (double)edge / Math.Max(source.Width, source.Height));
-        var info = new SKImageInfo(Math.Max(1, (int)(source.Width * scale)), Math.Max(1, (int)(source.Height * scale)),
-            SKColorType.Bgra8888, SKAlphaType.Opaque);
-        using var reduced = new SKBitmap(info);
-        using var reducedPixels = reduced.PeekPixels();
-        if (!source.ScalePixels(reducedPixels, new SKSamplingOptions(SKFilterMode.Linear))) throw new IOException("无法缩放视频帧。");
-        var result = new SKBitmap(info);
-        using var canvas = new SKCanvas(result);
-        canvas.DrawBitmap(reduced, 0, 0, paint);
-        return result;
+        private SKBitmap? reduced, result;
+        public SKPixmap Blur(SKPixmap source, int edge, SKPaint paint)
+        {
+            double scale = Math.Min(1, (double)edge / Math.Max(source.Width, source.Height));
+            var info = new SKImageInfo(Math.Max(1, (int)(source.Width * scale)), Math.Max(1, (int)(source.Height * scale)),
+                SKColorType.Bgra8888, SKAlphaType.Opaque);
+            if (reduced == null || result == null || reduced.Width != info.Width || reduced.Height != info.Height)
+            {
+                Dispose();
+                reduced = new SKBitmap(info);
+                result = new SKBitmap(info);
+            }
+            using var pixels = reduced.PeekPixels();
+            if (!source.ScalePixels(pixels, new SKSamplingOptions(SKFilterMode.Linear))) throw new IOException("无法缩放视频帧。");
+            reduced.NotifyPixelsChanged();
+            using var canvas = new SKCanvas(result);
+            canvas.DrawBitmap(reduced, 0, 0, paint);
+            return result.PeekPixels();
+        }
+
+        public void Dispose()
+        {
+            reduced?.Dispose();
+            result?.Dispose();
+            reduced = result = null;
+        }
     }
 
     private static void Upload(SKPixmap image, ref WriteableBitmap? target)

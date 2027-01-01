@@ -14,7 +14,6 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using PCLCS;
 using PCLLF.Desktop.Backend;
-using PCLLF.WorldPreview.Core;
 using SchematicKit;
 
 namespace PCLLF.Modern;
@@ -25,6 +24,31 @@ public sealed partial class WorkspaceHost
     {
         private Grid? schematicOverlays;
         private bool? statisticsWide;
+
+        private Motion CreateSidePanelMotion(bool schematic)
+        {
+            var shift = new TranslateTransform();
+            var scale = new ScaleTransform();
+            if (schematic)
+            {
+                // GlassSchematicPreview anchors its popover to the statistics command.
+                sidePanel.RenderTransformOrigin = new RelativePoint(1, 0, RelativeUnit.Relative);
+                sidePanel.RenderTransform = new TransformGroup { Children = { scale, shift } };
+            }
+            else sidePanel.RenderTransform = shift;
+            return new Motion(sidePanel, 0, .22, 1, value =>
+            {
+                double progress = Motion.Unit(value);
+                sidePanel.Opacity = progress;
+                if (schematic)
+                {
+                    scale.ScaleX = scale.ScaleY = .97 + .03 * progress;
+                    shift.Y = -8 * (1 - progress);
+                }
+                else shift.X = 8 * (1 - progress);
+                if (!sideOpen && progress <= .001) sidePanel.IsVisible = false;
+            });
+        }
 
         // A projection has an orbit camera, a clipping plane and a block inventory.
         // Keep the map's coordinates, compass and dimension picker out of this view.
@@ -86,6 +110,16 @@ public sealed partial class WorkspaceHost
             {
                 var button = Identify(host.Btn(label, () => { toggle(); Schedule(); }), id);
                 ToolTip.SetTip(button, LauncherText.Get(hint));
+                AutomationProperties.SetName(button, LauncherText.Get(label));
+                if (host.ResourceMotion)
+                    button.Transitions = new Transitions
+                    {
+                        new DoubleTransition
+                        {
+                            Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(160),
+                            Easing = new CubicEaseOut()
+                        }
+                    };
                 StageButton(button);
                 return button;
             }
@@ -105,6 +139,7 @@ public sealed partial class WorkspaceHost
             {
                 button.Content = LauncherText.Get(enabled ? on : off);
                 button.Opacity = enabled ? 1 : .58;
+                AutomationProperties.SetItemStatus(button, LauncherText.Get(enabled ? "已启用" : "已关闭"));
             }
         }
 
@@ -193,6 +228,7 @@ public sealed partial class WorkspaceHost
                 Classes = { "switch" }, IsChecked = false, IsEnabled = range.Min < range.Max
             }, "LayerSwitch");
             AutomationProperties.SetName(toggle, LauncherText.Get("分层查看"));
+            ToolTip.SetTip(toggle, LauncherText.Get(toggle.IsEnabled ? "分层查看" : "这个投影只有一层。"));
             var caption = SingleLine("分层", 13);
             caption.Margin = new Thickness(8, 0, 14, 0);
             var start = Row(toggle, caption);
@@ -204,6 +240,7 @@ public sealed partial class WorkspaceHost
                 VerticalAlignment = VerticalAlignment.Center
             }, "Layers");
             AutomationProperties.SetName(slider, LauncherText.Get("投影最高可见层"));
+            AutomationProperties.SetHelpText(slider, LauncherText.Format("高度范围为 {0} 至 {1}。", range.Min, range.Max));
             host.SettingDragHint(slider, () => $"Y = {(int)slider.Value}");
             var level = Identify(SingleLine("全部层", 13, true), "LayerLabel");
             level.MinWidth = 58;
@@ -291,6 +328,7 @@ public sealed partial class WorkspaceHost
                     return row;
                 }) { ItemsSource = source.Palette.Chunk(2).ToArray() };
             }
+            if (SchematicMissingNotice(source) is { } warning) header.Children.Add(warning);
             AutomationProperties.SetName(Identify(rows, "Statistics"), LauncherText.Get("方块统计"));
             var scroll = Scroll(rows);
             Grid.SetRow(scroll, 1);
@@ -310,22 +348,10 @@ public sealed partial class WorkspaceHost
                 sidePanel.Child = new Border { Child = layout, Padding = inset };
             }
 
-            Control RowFor(SchematicMaterial item)
-            {
-                var name = SingleLine(BiomeKey.Short(item.Name), 13);
-                ToolTip.SetTip(name, item.Name);
-                var count = Hint(item.Count.ToString("N0"));
-                var icon = new BlockSwatch(source.MaterialColor(item.Name)) { Width = 24, Height = 24 };
-                var row = Pair(Leading(icon, name, 8), count);
-                row.Margin = new Thickness(4, 1, 5, 1);
-                row.ColumnSpacing = 8;
-                row.MinHeight = 28;
-                return row;
-            }
+            Control RowFor(SchematicMaterial item) => SchematicBlockRow(source, item);
         }
 
-        // The CPU renderer uses solid materials. Show the same palette on three
-        // shaded faces, without decoding an image or rendering another scene per row.
+        // Match the renderer's fallback colour for blocks without usable textures.
         private sealed class BlockSwatch : Control
         {
             private static readonly Geometry Top = Geometry.Parse("M2,7 L12,2 L22,7 L12,12 Z");
@@ -352,8 +378,11 @@ public sealed partial class WorkspaceHost
             }
         }
 
+        // A Sponge header may count every cell, including air, in TotalBlocks.
+        // The displayed total should agree with the inventory. Keep volume separate.
         private static long SchematicTotal(WorldPreviewSession source) =>
-            source.SchematicMetadata?.TotalBlocks ?? source.Palette.Sum(item => (long)item.Count);
+            source.SchematicMetadata is { Format: not SchematicFormat.Sponge, TotalBlocks: long total }
+                ? total : source.Palette.Sum(item => (long)item.Count);
 
         private static Border SchematicFigure(string value, string caption, bool details = false)
         {

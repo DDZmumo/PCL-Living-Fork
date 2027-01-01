@@ -65,6 +65,8 @@ public sealed partial class WorkspaceData
     // Same scope as the preview profile. Never persist the Microsoft access token.
     public bool HintBuy { get; set; }
     public List<string> JavaPriority { get; set; } = [];
+    // Imported records are hints, never permission to run a program.
+    public List<string> JavaSuggestions { get; set; } = [];
     public string DownloadFolder { get; set; } = "";
     public string WindowTitle { get; set; } = "";
     public string Information { get; set; } = "PCL";
@@ -132,6 +134,7 @@ public sealed partial class WorkspaceData
         data.storage = file;
         data.ProjectNotes ??= [];
         data.JavaPriority ??= [];
+        data.JavaSuggestions ??= [];
         data.AccountPictures ??= [];
         data.LoginSites ??= [];
         return data;
