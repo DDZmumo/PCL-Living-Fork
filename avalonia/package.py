@@ -66,6 +66,9 @@ def verify(path, rid, *, windows_self_contained=False):
         required.add(entry + ".exe")
         if windows_self_contained:
             required.update(("coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "System.Private.CoreLib.dll"))
+            for notice in ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"):
+                if not (path / "Licenses" / "dotnet-runtime" / notice).is_file():
+                    raise ValueError(f"Standalone .NET runtime notice missing: {notice}")
     forbidden = {"PresentationFramework.dll", "PresentationCore.dll", "PCLLF.WPF.Core.dll"}
     for other, (_, host, *native) in HOSTS.items():
         if other != rid:

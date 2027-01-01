@@ -498,9 +498,10 @@ public sealed partial class WorkspaceHost
         Grid.SetRow(viewer, 1); Grid.SetRow(footer, 2);
         documentHost.Children.Add(top); documentHost.Children.Add(footer);
         body.Children.Add(pane);
-        documentHost.SizeChanged += (_, _) =>
+        documentHost.SizeChanged += (_, e) =>
         {
-            double w = documentHost.Bounds.Width;
+            // A leaving page may still be arranged after the active host changed.
+            double w = e.NewSize.Width;
             tabs.Width = Math.Clamp(w - (w < 460 ? 60 : 136), 210, 380);
             clear.Content = w < 460 ? clearIcon : clearLabel;
             clear.Padding = w < 460 ? new Thickness(8, 0) : new Thickness(12, 4);

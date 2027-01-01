@@ -10,13 +10,22 @@
 | --- | --- | --- | --- | --- |
 | A1 · 入口、会话、Java、启动 | Desktop.Windows、DesktopRuntime、GameLaunchService、InstalledGameService、GameProcessRunner | 受限 | Tests.Desktop、SessionTests、SharedRuntimeTests | Windows 测试 JVM、原版和加载器试玩见本页的启动验证。Kali 试玩见 demo-menu.png |
 | A2 · GlassControls、GlassPresentation、ModAnimation | Avalonia.Shared 的 ControlParts、ViewportList 和 Motion，保留 Modern 的 WorkbenchStyles 和 GlassPanel | 受限 | Tests.Desktop/Gallery、Lists、InputParity、TooltipParity、MenuParity、MessageDialog、ToastParity | 深浅色、弹层、键盘和滚动已覆盖一批常用路径。远程图片按需加载、回收后焦点仍需专项验证 |
-| A3 · GlassLauncherView、GlassShellIntegration、动态路由 | MainWindow、ShellNavigation、WorkspaceHost | 受限 | Tests.Desktop/Shell、WorkspaceLayout、AccountLayout、workbench_x11.py | 标题、悬浮竖栏、主页已有，跨屏拖动、主页扩展待验收 |
-| A3 · 种子探索器、存档实景与投影预览 | WorkspaceHost.WorldPreview、MapHud、WorldDrawer、SchematicPanel、WorldPreviewSession | 受限 | Tests.Desktop/WorldPreviewParity、Tests/WorldPreviewTests | 工作区内查看和返回，投影采用有限分辨率的 CPU 渲染。完整材质和大场景性能仍需对照 |
+| A3 · GlassLauncherView、GlassShellIntegration、动态路由 | MainWindow、ShellNavigation、WorkspaceHost | 受限 | Tests.Desktop/Shell、WorkspaceLayout、AccountLayout、workbench_x11.py | 已测 125% 与 150% 屏幕间移动、切页和欢迎引导。自定义主页的全部历史内容仍需核对 |
+| A3 · 种子探索器、存档实景与投影预览 | WorkspaceHost.WorldPreview、MapHud、WorldDrawer、SchematicPanel、WorldPreviewSession | 受限 | Tests.Desktop/WorldPreviewParity、Tests/WorldPreviewTests | 在工作区内预览并返回。Windows 使用 D3D11 离屏渲染并支持 CPU 回退。仍需更多设备和大型真实场景样本 |
 | A3 · 账号、Java、实例、启动诊断 | WorkspaceHost.Accounts、Settings、Instances、Library | 受限 | BackendTests、SessionTests | 登录取消、真实授权、实例副本层级待核对 |
-| A3 · 资源、安装、任务、克隆与导出 | WorkspaceHost.Downloads、Projects、Library、Clone、Export、DesktopJob | 受限 | SessionTests、CloneTests、ExportCatalogTests、ExportHostedTests、Tests.Desktop | 已区分私人备份和选择内容导出。MMC/Prism 可检查和启动已发布环境，切换运行环境和写入管理数据待验收。导出暂不附带启动器 |
+| A3 · 资源、安装、任务、克隆与导出 | WorkspaceHost.Downloads、Projects、Library、Clone、Export、DesktopJob | 受限 | SessionTests、CloneTests、ExportCatalogTests、ExportHostedTests、Tests.Desktop | 已区分私人备份和选择内容导出。MMC/Prism 已有组件预览、设置、环境切换与回退测试。随包启动器及真实整合包升级仍待完成 |
 | A3 · C# 生成的 GlassHelpPage、GlassLogsPage、GlassLinksPage、GlassAboutPage | WorkspaceHost.Help、HelpDetail、Logs、Links、About，复用 LogExportBackend 和内置数据 | 受限 | InformationTests、workbench_x11.py、demo_x11.py | cd3a6a58 的 help-detail、demo-logs、links-filtered、about-notices。部分示例操作未接入 |
-| A3 · 个人设置、联机和 Agent | WorkspaceHost.Settings、Room、Living，复用 Agent.Core | 受限 | workbench_x11.py 的外观与 Living 组 | 按第四阶段矩阵保留已有记录，未做 Windows 完整业务对照 |
+| A3 · 个人设置、联机和 Agent | WorkspaceHost.Settings、Room、Living，复用 Agent.Core | 受限 | workbench_x11.py 的外观与 Living 组 | Windows 已测试本地陶瓦流程、Agent 逐次授权及帮助路由。真实跨网联机和在线模型未验收 |
 | A4 至 A7 · 现代主页兼容、特效与媒体、独立发布、升级与回退 | 待独立验收 | 未完成 | 保留原 WPF 回归 | 保留两套 WPF 及其切换，不要求迁移经典版 |
+
+## Windows 现代版交接
+
+现代界面工程位于 [avalonia](../avalonia/README.md)。Windows 入口在 [Desktop.Windows](../avalonia/Desktop.Windows/Program.cs)，Linux、macOS 和 Windows 使用同一份现代界面源码。独立预览沿用自己的配置目录，不改变经典 WPF 和现代 WPF 发布入口。
+
+- [游戏日志](../avalonia/Avalonia.Modern/GameLogWindow.axaml)使用非从属窗口，自动打开、手动查看、启动错误和异常退出复用该窗口。与 WPF 共用[输出解析与筛选规则](../desktop/Shared/Main/Application/LaunchLogModel.cs)、Windows 资源采样器与运行栈导出。见[实窗测试](../avalonia/Tests.Desktop/GameLogWindowChecks.cs)。
+- 账号、设置、菜单和提示统一使用随包字体，游戏输出保持等宽。常规、中等、粗体来自未修改的 HarmonyOS Sans SC，见[字体校验](../avalonia/Tests.Desktop/LauncherFontChecks.cs)。账号卡片共享[排列算法](../desktop/Shared/Main/Glass/AccountCarousel.cs)，启动引导共享[步骤定义](../desktop/Shared/Main/Glass/ModernGuide.cs)。
+- 在 Windows x64 上执行 [ModernOnly CI](../.github/workflows/avalonia.yml) 中的命令。测试 Java 17 的路径放在 `PCLLF_TEST_JAVA`，托管实例的可信 Java 21 路径放在 `PCLLF_MMC_TEST_JAVA`，均指向 java.exe。实窗套件另需 JAVA_HOME 指向 JDK 21。默认不访问在线目录，设置 `PCLLF_CATALOG_TEST=1` 后才测试在线目录。
+- 继续核对 A3 的随包启动器导出、整合包限制、真实登录及跨网联机。A4 至 A7 还需覆盖历史主页、媒体与运行中资源回收、升级和回退。不在该分支实现另一个 WPF 切换宿主，独立对照包在 [#270](https://github.com/DDZmumo/PCL-Living-Fork/pull/270) 跟进。对接时将其新增的 WindowsWorkbenchLink.cs、WorkbenchSwitch.cs 和 windows_preview.py 放在 avalonia 下，同时保留 WindowsSession 和本机诊断接线。
 
 ## 合入前的保护项
 

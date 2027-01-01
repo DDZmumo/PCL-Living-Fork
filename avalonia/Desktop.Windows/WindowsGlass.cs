@@ -42,6 +42,7 @@ internal sealed class WindowsGlass : IDisposable
     private GlassWin10AccentHost? accent;
     private nint monitor;
     private bool paused, disposed, busy, queued;
+    private int visibilityGeneration;
     private double lastScaling;
     internal nint Handle => composition?.Handle ?? accent?.Handle ?? 0;
     internal bool Shown => Handle != 0 && GlassCompositionHost.IsWindowVisible(Handle);
@@ -168,6 +169,7 @@ internal sealed class WindowsGlass : IDisposable
     private void WindowChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
     {
         if (args.Property != Visual.IsVisibleProperty && args.Property != Window.WindowStateProperty) return;
+        var generation = ++visibilityGeneration;
         Sync();
         // Native show/restore may finish after the managed state change. Recheck
         // even when the restored size is identical and no layout event follows.
@@ -175,6 +177,15 @@ internal sealed class WindowsGlass : IDisposable
         {
             QueueSync();
             recovery.Request(GlassBackdropRefreshReason.ExplicitRefresh);
+            // DWM can finish hiding the companion HWND after both the managed
+            // restore and its next layout pass. Reconcile once after the native
+            // transition, still respecting a newer minimize and desktop cloaking.
+            DispatcherTimer.RunOnce(() =>
+            {
+                if (generation != visibilityGeneration || !Visible() || OwnerMinimized || Shown ||
+                    window.GlassMode != DesktopGlassMode.Native) return;
+                Sync();
+            }, TimeSpan.FromMilliseconds(480));
         }
     }
     private void SyncCore(bool force)

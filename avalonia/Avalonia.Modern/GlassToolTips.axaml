@@ -30,7 +30,7 @@
                                 FontWeight="{TemplateBinding FontWeight}" TextTrimming="None">
                 <ContentPresenter.DataTemplates>
                   <DataTemplate DataType="x:String">
-                    <TextBlock Text="{Binding}" FontSize="12" FontWeight="Normal"
+                    <TextBlock Text="{Binding}" FontSize="12" LineHeight="16" FontWeight="Normal"
                                TextWrapping="Wrap" TextTrimming="None" MaxLines="0"
                                Foreground="{DynamicResource TipInk}"/>
                   </DataTemplate>

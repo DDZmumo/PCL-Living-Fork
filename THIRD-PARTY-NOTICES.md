@@ -12,7 +12,7 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 
 | 组件 | 版本／范围 | 适用许可 |
 | --- | --- | --- |
-| [HarmonyOS Sans SC](https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001/) | 现代 Avalonia 版内嵌未修改的 Regular、Medium、Bold。Copyright 2021 Huawei Device Co., Ltd. | [HarmonyOS Sans Fonts License Agreement](licenses/HarmonyOS-Sans.txt) |
+| [HarmonyOS Sans SC](https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001/) | 1.0 · Copyright 2021 Huawei Device Co., Ltd. | HarmonyOS Sans Fonts License Agreement；[HarmonyOS-Sans.txt](licenses/HarmonyOS-Sans.txt) |
 | [Prism Launcher 图标](https://github.com/PrismLauncher/PrismLauncher#license) | Prism Launcher Contributors 提供的原始标志，未作修改 | CC-BY-SA-4.0；[SOURCES.md](desktop/Shared/Main/Images/Links/SOURCES.md) |
 | [友情链接图标](desktop/Shared/Main/Images/Links/SOURCES.md) | 除 Prism Launcher 外的其他官网或仓库原始图标 | NOASSERTION；[SOURCES.md](desktop/Shared/Main/Images/Links/SOURCES.md) |
 | [authlib-injector](https://github.com/yushijinhun/authlib-injector/tree/5437f5b465ee3f5be0a1e5e1ae3c50978114f6fb) | 1.2.8 (build 56) | AGPL-3.0-or-later WITH AUTHLIB-INJECTOR exception；[authlib-injector-AGPL-3.0-exception.txt](licenses/texts/authlib-injector-AGPL-3.0-exception.txt) |

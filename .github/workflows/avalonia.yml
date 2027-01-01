@@ -6,6 +6,13 @@ on:
     paths:
       - "avalonia/**"
       - "desktop/Shared/**"
+      - "modern/Core/**"
+      - "modern/ThirdParty/**"
+      - "modern/Main/Images/**"
+      - "Plain Craft Launcher 2/Resources/**"
+      - "SchematicKit/Assets/**"
+      - "native/world_d3d11/**"
+      - "licenses/**"
       - "PCLCS/**"
       - "PCLLF.*/**"
       - "SchematicKit.Core/**"

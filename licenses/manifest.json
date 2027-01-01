@@ -6,6 +6,14 @@
   "originalLicenseText": "LICENSE",
   "components": [
     {
+      "id": "HarmonyOS Sans SC",
+      "license": "HarmonyOS Sans Fonts License Agreement",
+      "scope": "Copyright 2021 Huawei Device Co., Ltd. 现代 Avalonia 版内嵌未修改的 Regular、Medium、Bold 字体。",
+      "version": "1.0 · Copyright 2021 Huawei Device Co., Ltd.",
+      "source": "https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001/",
+      "texts": ["licenses/HarmonyOS-Sans.txt"]
+    },
+    {
       "id": "Prism Launcher 图标",
       "license": "CC-BY-SA-4.0",
       "scope": "Prism Launcher Contributors 提供的原始标志，未作修改",
