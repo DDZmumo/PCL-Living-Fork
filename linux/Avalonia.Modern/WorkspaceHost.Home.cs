@@ -163,7 +163,7 @@ public sealed partial class WorkspaceHost
 
     private async Task RunHomeAction(HomeItem item)
     {
-        if (!vm.IsHome || vm.Living || vm.LogVisible) return;
+        if (!vm.IsHome || vm.Living) return;
         var token = Token;
         string data = item.Get("EventData");
         switch (item.Get("EventType"))

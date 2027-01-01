@@ -20,7 +20,6 @@ public sealed partial class WorkspaceHost
         // open a link, fetch remote images, run markup or invoke a launcher action.
         private static readonly MarkdownPipeline MarkdownRules = new MarkdownPipelineBuilder()
             .UsePipeTables().UseGridTables().UseTaskLists().UseAutoLinks().UseEmphasisExtras().Build();
-        private static readonly FontFamily Mono = new("DejaVu Sans Mono,monospace");
 
         private static SelectableTextBlock Paragraph(string value, double size = 14) =>
             new() { Text = value, TextWrapping = TextWrapping.Wrap, FontSize = size, LineHeight = size * 1.55 };
@@ -51,7 +50,6 @@ public sealed partial class WorkspaceHost
                         copyCode.FontSize = 12;
                         copyCode.Height = 26;
                         var codeText = Paragraph(source, 13);
-                        codeText.FontFamily = Mono;
                         var panel = Surface(Stack(Pair(Hint(language ?? "代码"), copyCode), codeText));
                         panel.Padding = new Thickness(11, 7, 11, 10);
                         body.Children.Add(panel);
@@ -137,7 +135,6 @@ public sealed partial class WorkspaceHost
                             _ => part.ToString() ?? ""
                         };
                         var run = new Run(text);
-                        if (part is Mi.CodeInline) run.FontFamily = Mono;
                         if (bold) run.FontWeight = FontWeight.SemiBold;
                         if (italic) run.FontStyle = FontStyle.Italic;
                         if (strike) run.TextDecorations = TextDecorations.Strikethrough;

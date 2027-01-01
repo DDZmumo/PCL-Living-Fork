@@ -11,15 +11,25 @@ public partial class Workbench : ObservableObject
 {
     public Func<(int Width, int Height)> LauncherSize { get; set; } = () => (1080, 660);
     public event Action<bool, int>? VisibilityRequested;
-    public event Action? GameLogRequested;
+    internal event Action<bool>? GameLogRequested;
+    internal event Action? GameLogRetired;
+    internal GameLogBuffer GameLog => lines;
+    internal string LaunchInstanceName { get; private set; } = "";
+    internal bool LogVisible { get; set; }
+    internal bool StartedGame { get; private set; }
+    internal DateTimeOffset? RunningSince { get; private set; }
+
+    internal void ConfirmedStopFromLog(GameLogBuffer source)
+    {
+        if (ReferenceEquals(lines, source) && ProcessActive && launch is { IsCancellationRequested: false } active)
+            active.Cancel();
+    }
     internal Func<PCLCS.Applications.DependencyReport, CancellationToken, Task<PCLCS.Applications.DependencyAction>>?
         ReviewLaunchMods { get; set; }
     private readonly DesktopRuntime runtime;
     internal PCLCS.ILogExportBackend? Diagnostics => runtime.Logs?.Export;
     private readonly IDesktopService desktop;
     private GameLogBuffer lines = new();
-    private bool separateLogOpen;
-    private bool logRefreshPosted;
     private CancellationTokenSource? launch;
 
     public string Root => runtime.Root;
@@ -97,34 +107,7 @@ public partial class Workbench : ObservableObject
         Append(message);
     }
 
-    private void Append(string message) => lines.Append(message);
-
-    partial void OnLogVisibleChanged(bool value) => WatchLog();
-    internal void SetLogWindow(bool open)
-    {
-        separateLogOpen = open;
-        WatchLog();
-    }
-
-    private void WatchLog()
-    {
-        bool visible = LogVisible || separateLogOpen;
-        lines.Observe(visible ? ScheduleLogRefresh : null);
-        if (visible) OnPropertyChanged(nameof(Log));
-    }
-
-    private void ScheduleLogRefresh() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-    {
-        if (logRefreshPosted || Lifetime.IsCancellationRequested || !LogVisible && !separateLogOpen) return;
-        logRefreshPosted = true;
-        Avalonia.Threading.DispatcherTimer.RunOnce(() =>
-        {
-            logRefreshPosted = false;
-            if (Lifetime.IsCancellationRequested || !LogVisible && !separateLogOpen) return;
-            _ = lines.Snapshot();
-            OnPropertyChanged(nameof(Log));
-        }, TimeSpan.FromMilliseconds(100), Avalonia.Threading.DispatcherPriority.Background);
-    });
+    private void Append(string message) => lines.Append($"[{DateTime.Now:HH:mm:ss}] {message}");
 
     public async Task InitializeAsync(Action<bool, bool, bool>? progress = null)
     {
@@ -396,24 +379,27 @@ public partial class Workbench : ObservableObject
         Running = Launching = true;
         // Old pipe readers can drain after cancellation. Never let a late
         // callback from the previous process pollute the next launch.
-        lines.Observe(null);
+        GameLogRetired?.Invoke();
         lines = new();
-        WatchLog();
-        if (ShowLog) GameLogRequested?.Invoke();
+        LaunchInstanceName = game.Id;
+        StartedGame = false;
+        RunningSince = null;
+        if (ShowLog) GameLogRequested?.Invoke(false);
         using var stop = new CancellationTokenSource();
         using var onShutdown = Lifetime.Token.Register(static state => ((CancellationTokenSource)state!).Cancel(), stop);
         stopOnShutdown = onShutdown;
         launch = stop;
         var timer = System.Diagnostics.Stopwatch.StartNew();
-        bool hiddenForGame = false, openMods = false;
+        bool hiddenForGame = false, openMods = false, failed = false;
         Report("准备启动…");
         void Ready()
         {
             if (!Launching || launch != stop || stop.IsCancellationRequested) return;
             LaunchStep = 5;
+            RunningSince = DateTimeOffset.UtcNow;
             Launching = false;
             Status = PCLCS.LauncherText.Get("游戏运行中");
-            if (!ShowLog && !LogVisible && visibility != 4)
+            if (visibility != 4)
             {
                 if (visibility == 0)
                 {
@@ -509,7 +495,7 @@ public partial class Workbench : ObservableObject
                 code = await Launch();
             }
             Report(code == 0 ? "游戏已退出。" : $"游戏异常退出（{code}），请查看日志。", code != 0);
-            if (code != 0) LogVisible = true;
+            failed = code != 0;
         }
         catch (OpenModManagementException e)
         {
@@ -517,14 +503,17 @@ public partial class Workbench : ObservableObject
             openMods = true;
         }
         catch (OperationCanceledException) { Report("已停止游戏。", false); Notify(Launching ? "已取消启动。" : "已停止游戏。"); }
-        catch (Exception e) { Report(e.Message); LogVisible = true; }
+        catch (Exception e) { Report(e.Message); failed = true; }
         finally
         {
             readyTimeout.Cancel();
             requestedExitWithGame = false;
             stopOnShutdown = default;
+            StartedGame = ProcessActive || RunningSince != null;
             Running = Launching = ProcessActive = false; launch = null; UpdateRecent();
-            if (hiddenForGame) VisibilityRequested?.Invoke(false, LogVisible ? 2 : visibility);
+            if (hiddenForGame || failed && visibility == 3)
+                VisibilityRequested?.Invoke(false, failed || LogVisible ? 2 : visibility);
+            if (failed && !Lifetime.IsCancellationRequested) GameLogRequested?.Invoke(true);
             if (openMods && !Lifetime.IsCancellationRequested && ReferenceEquals(game, Selected))
                 Go(game.ManagedId == null ? Route.Mods : Route.Overview);
         }

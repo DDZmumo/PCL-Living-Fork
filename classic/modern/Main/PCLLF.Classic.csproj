@@ -52,6 +52,8 @@
     <Compile Include="../../../desktop/Shared/Main/Application/JavaRuntimeDownloads.cs" Link="Application/JavaRuntimeDownloads.cs" />
     <Compile Include="../../../desktop/Shared/Main/Application/JavaRuntimeChoices.cs" Link="Application/JavaRuntimeChoices.cs" />
     <Compile Include="../../../desktop/Shared/Main/Application/MinecraftLaunchLogWindow.cs" Link="Application/MinecraftLaunchLogWindow.cs" />
+    <Compile Include="../../../desktop/Shared/Main/Application/LaunchLogModel.cs" Link="Application/LaunchLogModel.cs" />
+    <Compile Include="../../../desktop/Shared/Main/Application/WindowsGameResourceSampler.cs" Link="Application/WindowsGameResourceSampler.cs" />
     <Compile Include="../../../desktop/Shared/Main/Application/LaunchLogLines.cs" Link="Application/LaunchLogLines.cs" />
     <Compile Include="../../../desktop/Shared/Main/Application/LaunchLogSelection.cs" Link="Application/LaunchLogSelection.cs" />
     <Compile Include="../../../desktop/Shared/Main/Application/GameResourceMonitor.cs" Link="Application/GameResourceMonitor.cs" />

@@ -5,6 +5,12 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 正式发行请按对应标签/提交取得源码。
 
 
+HarmonyOS Sans SC
+Copyright 2021 Huawei Device Co., Ltd.
+The modern Avalonia interface uses unmodified HarmonyOS Sans SC Regular, Medium and Bold.
+HarmonyOS Sans Fonts License Agreement (HarmonyOS-Sans.txt)
+https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001/
+
 Prism Launcher 图标
 CC-BY-SA-4.0
 Prism Launcher Contributors 提供的原始标志，未作修改

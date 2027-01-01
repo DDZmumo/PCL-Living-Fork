@@ -219,6 +219,7 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
         using var output = new DesktopGameOutput(log, status, options.Account?.Token, options.External?.Token,
             options.External?.ClientId, options.External?.Server, options.External?.MetadataBase64, packet);
         Task rename = Task.CompletedTask;
+        bool maximizeWindow = options.MaximizeWindow && !options.Fullscreen;
         void Changed(GameProcessSnapshot snapshot)
         {
             if (lifetime == null || snapshot.SessionId != lifetime.SessionId) return;
@@ -256,16 +257,17 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
                 { log.Report("系统未能更改游戏优先级，保持当前值。" + e.Message); }
             }
             if (snapshot.Change == GameProcessChange.Created &&
-                (options.MaximizeWindow || !string.IsNullOrWhiteSpace(options.WindowTitle)))
+                (maximizeWindow || !string.IsNullOrWhiteSpace(options.WindowTitle)))
                 rename = GameWindow.SetTitle(pid, options.WindowTitle.Replace("{version}", instance.Version)
                     .Replace("{name}", instance.Id).Replace("{user}", player), log, titleStop.Token, java.Path,
                     () => session.Games.Any(g => g.SessionId == lifetime.SessionId && g.ProcessId == pid && !g.ProcessesExited),
-                    maximize: options.MaximizeWindow && !options.Fullscreen);
+                    maximize: maximizeWindow);
         }
         Action<GameProcessSnapshot>? journal = null;
         void Bind(LaunchLifetime reserved)
         {
             lifetime = reserved;
+            (log as GameLogBuffer)?.BindGame(reserved);
             journal = logs?.ObserveRun(session, reserved.SessionId, reserved.Target.Game, instance.Version, java.Path, token);
             session.GameChanged += Changed;
         }
@@ -273,7 +275,8 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
         {
             GameProcessResult result;
             if (start == null)
-                result = await LaunchManagedAsync(instance, player, java, options, output, log, Bind, token).ConfigureAwait(false);
+                result = await LaunchManagedAsync(instance, player, java, options, output, log, Bind, token,
+                    value => maximizeWindow = value).ConfigureAwait(false);
             else
             {
                 Bind(lifetime!);

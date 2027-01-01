@@ -11,7 +11,7 @@ public sealed partial class MainWindow
     // Windows supplies the clipped compositor. Other hosts only need the
     // wallpaper path and never load a native Windows dependency.
     internal static Func<MainWindow, IDisposable?>? CreateDesktopGlass { get; set; }
-    internal static Action<MainWindow>? RestoreNativeWindow { get; set; }
+    internal static Action<Window>? RestoreNativeWindow { get; set; }
     internal IDisposable? DesktopGlass { get; private set; }
     internal DesktopGlassMode GlassMode { get; private set; }
     internal event Action? GlassTransformChanged;

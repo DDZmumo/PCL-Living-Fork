@@ -189,7 +189,9 @@ public sealed partial class WorkspaceHost
         update.IsVisible = !vm.IsPageHidden(Route.Updates) && !PackGuard.ModeEnabled();
         var repo = AboutCommand(AboutContent.Repository.Caption, AboutArrow, () => OpenInformationSite(AboutContent.Repository.Address));
         update.Margin = repo.Margin = new Thickness(0, 0, 8, 4);
-        var info = Lines(0, Leading(brand, name, 14), description,
+        var fontNotice = Text("界面字体 · HarmonyOS Sans SC", 13);
+        fontNotice.Margin = new Thickness(0, 0, 0, 12);
+        var info = Lines(0, Leading(brand, name, 14), description, fontNotice,
             new WrapPanel { Margin = new Thickness(0, 0, -8, -4), Children = { update, repo } });
         var artwork = Skyline();
         var middle = new Grid { ColumnDefinitions = new("3*,2*"), Margin = new Thickness(0, 14) };
@@ -285,6 +287,9 @@ public sealed partial class WorkspaceHost
             offline.Children.Add(Read([AboutContent.ThirdPartyNotices]));
             return offline;
         }, deferred: true));
+        list.Children.Add(Divider());
+        list.Children.Add(Disclosure("HarmonyOS Sans SC · Copyright 2021 Huawei Device Co., Ltd.",
+            () => Read(["HarmonyOS-Sans.txt"]), deferred: true));
         foreach (var license in AboutContent.Licenses)
         {
             var block = AboutText([license.Name, license.Copyright], license.Actions, license.IncludesSource);

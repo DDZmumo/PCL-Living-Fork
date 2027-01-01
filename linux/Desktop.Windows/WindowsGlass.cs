@@ -27,11 +27,11 @@ internal sealed class WindowsGlass : IDisposable
     // The managed property can already be Normal when Win32 has just finished
     // minimizing the HWND. A second property assignment would then be a no-op.
     // Only an explicit game return/close veto requests this, never a glass refresh.
-    internal static void RestoreOwner(MainWindow window)
+    internal static void RestoreOwner(Window window)
     {
         if (!window.IsVisible || window.TryGetPlatformHandle() is not { Handle: not 0 } handle) return;
         if (GlassCompositionHost.IsIconic(handle.Handle)) _ = ShowWindow(handle.Handle, 9); // SW_RESTORE
-        (window.DesktopGlass as WindowsGlass)?.QueueSync();
+        if (window is MainWindow { DesktopGlass: WindowsGlass glass }) glass.QueueSync();
     }
 
     private readonly WallpaperScene scene;

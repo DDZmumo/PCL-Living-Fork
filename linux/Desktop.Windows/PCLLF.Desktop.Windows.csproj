@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="PCLLF.Desktop.Tests" />
+    <Compile Include="../../desktop/Shared/Main/Application/WindowsGameResourceSampler.cs" Link="Diagnostics/WindowsGameResourceSampler.cs" />
     <!-- Link only the shared D3D11 device. The offscreen
          entry point returns pixels and never creates a WPF/D3D9 surface. -->
     <Compile Include="../../PCLLF.WorldPreview.Wpf/Gpu/D3D11Native.cs" Link="Graphics/D3D11Native.cs" />

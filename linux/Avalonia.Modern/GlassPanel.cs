@@ -14,7 +14,12 @@ public enum GlassBackdrop { Body, Rail, Caption, Heading, Section }
 public sealed class GlassPanel : Decorator
 {
     private WallpaperScene? scene;
-    private MainWindow? window;
+    private Window? window;
+    private Visual? WallpaperStage => window switch {
+        MainWindow launcher => launcher.WallpaperStage,
+        GameLogWindow output => output.WallpaperStage,
+        _ => window
+    };
     private Matrix stageToPanel = Matrix.Identity;
     private readonly List<Visual> anchors = [];
     private Size stageSize;
@@ -34,7 +39,7 @@ public sealed class GlassPanel : Decorator
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        window = TopLevel.GetTopLevel(this) as MainWindow;
+        window = TopLevel.GetTopLevel(this) as Window;
         // Item templates often have a local DataContext. Bind to the window
         // even if the item, or the entire page, was created before Bind().
         if (window != null) window.DataContextChanged += OwnerChanged;
@@ -69,7 +74,7 @@ public sealed class GlassPanel : Decorator
             // Watch the path to the shared backdrop only while glass is active.
             for (Visual? current = this; current != null && current != window; current = current.GetVisualParent())
             {
-                if (current == window?.WallpaperStage && Backdrop != GlassBackdrop.Rail) break;
+                if (current == WallpaperStage && Backdrop != GlassBackdrop.Rail) break;
                 anchors.Add(current);
                 current.PropertyChanged += AnchorChanged;
                 if (current.RenderTransform is Transform motion) motion.Changed += TransformChanged;
@@ -141,7 +146,7 @@ public sealed class GlassPanel : Decorator
         if (!tracking || window == null || !IsEffectivelyVisible) return false;
         // The navigation rail is outside the body. Both pieces share one
         // window-aligned sample, independent of the body's clip and origin.
-        Visual stage = Backdrop == GlassBackdrop.Rail ? window : window.WallpaperStage;
+        Visual stage = Backdrop == GlassBackdrop.Rail ? window : WallpaperStage ?? window;
         if (stage.TransformToVisual(this) is not { } mapping) return false;
         var size = stage.Bounds.Size;
         if (size == stageSize && mapping == stageToPanel) return false;
@@ -167,7 +172,7 @@ public sealed class GlassPanel : Decorator
         {
             using var clip = context.PushClip(Shape(rect));
             var desktop = Backdrop is GlassBackdrop.Rail or GlassBackdrop.Caption
-                ? window?.GlassMode ?? DesktopGlassMode.Wallpaper : DesktopGlassMode.Wallpaper;
+                ? (window as MainWindow)?.GlassMode ?? DesktopGlassMode.Wallpaper : DesktopGlassMode.Wallpaper;
             if (desktop == DesktopGlassMode.Solid) context.FillRectangle(solid, rect);
             if (scene.Mode != 2 && desktop != DesktopGlassMode.Solid &&
                 !(desktop == DesktopGlassMode.Native && Backdrop == GlassBackdrop.Rail))

@@ -30,11 +30,18 @@ internal static class Program
         {
             MainWindow.CreateDesktopGlass = WindowsGlass.Attach;
             MainWindow.RestoreNativeWindow = WindowsGlass.RestoreOwner;
+
             MainWindow.TrimLauncherWorkingSet = WindowsGlass.TrimLauncher;
             MainWindow.JavaInstaller = new PCLCS.WindowsJavaInstallerPlatform();
             MainWindow.CreateVoxelRenderer = WindowsVoxelRenderer.Create;
             if (OperatingSystem.IsWindows())
-                PCLLF.Desktop.Backend.DesktopTerracotta.Platform = new PCLCS.Platform.WindowsLauncherPlatform();
+            {
+                var platform = new PCLCS.Platform.WindowsLauncherPlatform();
+                PCLLF.Desktop.Backend.DesktopTerracotta.Platform = platform;
+                GameLogWindow.SampleResources = (source, receive) =>
+                    new PCL.GameResourceMonitor(platform, source, sample =>
+                        receive(sample.Cpu, sample.Gpu, sample.Memory, sample.MemoryShare));
+            }
         });
     }
 }

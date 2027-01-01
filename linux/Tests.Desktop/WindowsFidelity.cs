@@ -30,7 +30,7 @@ internal static partial class Program
         vm.Data.VisualMode = 1;
         vm.Data.Wallpaper = "";
         vm.ApplyGamePreferences();
-        vm.LogVisible = false;
+        ((MainWindow)window).OutputWindow?.Retire();
         var pages = new (string Key, Route Page)[]
         {
             ("home",Route.Home), ("instance",Route.GameOptions), ("overview",Route.Overview),

@@ -15,7 +15,7 @@
       <Setter Property="Padding" Value="11,7,11,8"/>
       <Setter Property="CornerRadius" Value="10"/>
       <Setter Property="MaxWidth" Value="360"/>
-      <Setter Property="FontFamily" Value="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI, PingFang SC, Noto Sans CJK SC, Droid Sans Fallback"/>
+      <Setter Property="FontFamily" Value="{DynamicResource LauncherUIFont}"/>
       <Setter Property="FontWeight" Value="Normal"/>
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="Template">

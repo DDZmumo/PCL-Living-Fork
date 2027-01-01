@@ -399,7 +399,7 @@ public sealed partial class WorkspaceHost
         copy.Classes.Remove("slim");
         copy.Background = Brushes.Transparent;
         copy.FontSize = 11;
-        copy.FontFamily = new FontFamily("DejaVu Sans Mono,monospace");
+        copy.FontFamily = App.InterfaceFont;
         copy.Padding = new Thickness(4, 0);
         copy.Height = 26;
         copy.Opacity = .85;
@@ -617,7 +617,7 @@ public sealed partial class WorkspaceHost
         var input = Edit("UUID", profile.PlayerId);
         input.TextWrapping = TextWrapping.Wrap;
         input.FontSize = 12;
-        input.FontFamily = new FontFamily("DejaVu Sans Mono,monospace");
+        input.FontFamily = App.InterfaceFont;
         input.MaxLength = 36;
         input.MinHeight = 58;
         var original = card.Content.Children.ToArray();

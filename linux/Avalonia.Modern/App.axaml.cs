@@ -8,10 +8,17 @@ namespace PCLLF.Modern;
 
 public sealed partial class App : Application
 {
+    // The avares URI is first so a partial system installation cannot mask the
+    // bundled faces. System families remain available for missing glyphs.
+    internal static Avalonia.Media.FontFamily InterfaceFont { get; } = new(
+        "avares://PCLLF.Avalonia.Modern/Assets/Fonts#HarmonyOS Sans SC, Microsoft YaHei UI, Segoe UI, PingFang SC, Noto Sans CJK SC, Noto Sans, Droid Sans Fallback");
+
     public override void Initialize()
     {
         GlassToolTips.Initialize();
         AvaloniaXamlLoader.Load(this);
+        Resources["LauncherUIFont"] = InterfaceFont;
+        Resources["ContentControlThemeFontFamily"] = InterfaceFont;
     }
 
     public override void OnFrameworkInitializationCompleted()

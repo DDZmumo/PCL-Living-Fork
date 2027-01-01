@@ -100,6 +100,8 @@ public sealed partial class WorkspaceData
     public bool CheckMods { get; set; } = true;
     public bool AutoFill { get; set; }
     public bool ShowLog { get; set; }
+    public bool LaunchLogWrap { get; set; }
+    public bool LaunchLogAutoScroll { get; set; } = true;
     public bool Expanded { get; set; }
     public bool Fullscreen { get; set; }
     public bool ConfirmStop { get; set; } = true;

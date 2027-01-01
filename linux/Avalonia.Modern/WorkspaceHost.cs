@@ -378,7 +378,7 @@ public sealed partial class WorkspaceHost : UserControl
         var pane = new Grid { RowDefinitions = new("64,*") };
         var title = Text(heading, 24, true);
         title.Classes.Add("pageTitle");
-        title.FontFamily = new FontFamily("Segoe UI Variable Display, Microsoft YaHei UI, Segoe UI, PingFang SC, Noto Sans CJK SC");
+        title.FontFamily = App.InterfaceFont;
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         title.MaxLines = 1;
         title.Height = 32;

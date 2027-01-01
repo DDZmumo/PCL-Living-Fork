@@ -28,12 +28,12 @@ internal enum LaunchLogGameState { Starting, Running, Exited, NotStarted }
 internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunchLogWindow
 {
     // Characters and lines kept on screen; beyond either, the oldest third goes.
-    private const int DisplayLimit = 384 * 1024;
-    private const int LineLimit = 6000;
+    private const int DisplayLimit = LaunchLogDisplay.DisplayLimit;
+    private const int LineLimit = LaunchLogDisplay.LineLimit;
     private const string WrapSetting = "LaunchLogWrap";
     private const string AutoScrollSetting = "LaunchLogAutoScroll";
     private readonly MinecraftLaunchLog _log = new(recordForExport: true);
-    private readonly DispatcherTimer _timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(160) };
+    private readonly DispatcherTimer _timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(LaunchLogDisplay.UpdateMilliseconds) };
     // Every line kept (bounded) and, in the list, those the filter lets through.
     private readonly List<LaunchLogLine> _all = new();
     private ObservableCollection<LaunchLogLine> _lines = new();
@@ -104,7 +104,7 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
             PlayEntrance();
             // A non-owned window stays available when the launcher hides or minimizes after launch.
             _launcher.Closed += OnLauncherClosed;
-            _monitor ??= new GameResourceMonitor(() => _log.GameProcessIds,
+            _monitor ??= new GameResourceMonitor(LauncherApplicationServices.Session.Platform, () => _log.GameProcessIds,
                 sample => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OnSample(sample)));
             StateChanged += (_, _) => UpdateSampling();
             IsVisibleChanged += (_, _) => UpdateSampling();
@@ -378,15 +378,9 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
 
     // ---------- Filter ----------
 
-    private static readonly LaunchLogKind[] Kinds = [LaunchLogKind.Info, LaunchLogKind.Warn, LaunchLogKind.Error, LaunchLogKind.Debug, LaunchLogKind.Launcher];
-
-    private static int KindIndex(LaunchLogKind kind) => kind switch {
-        LaunchLogKind.Warn => 1, LaunchLogKind.Error => 2, LaunchLogKind.Debug => 3, LaunchLogKind.Launcher => 4, _ => 0
-    };
-
-    private static string KindName(LaunchLogKind kind) => kind switch {
-        LaunchLogKind.Warn => "警告", LaunchLogKind.Error => "错误", LaunchLogKind.Debug => "调试", LaunchLogKind.Launcher => "启动器", _ => "信息"
-    };
+    private static readonly LaunchLogKind[] Kinds = LaunchLogDisplay.Kinds;
+    private static int KindIndex(LaunchLogKind kind) => LaunchLogDisplay.KindIndex(kind);
+    private static string KindName(LaunchLogKind kind) => LaunchLogDisplay.KindName(kind);
 
     private int KindCount(LaunchLogKind kind) => _kindCounts[KindIndex(kind)];
 

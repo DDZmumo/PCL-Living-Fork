@@ -44,6 +44,48 @@ public sealed class GameLogBufferTests
     }
 
     [Fact]
+    public async Task DetachedLogReusesRecorderSanitizationAndCannotDetachANewerReader()
+    {
+        var root = Directory.CreateTempSubdirectory("lf-game-log-");
+        var buffer = new GameLogBuffer();
+        buffer.Report("retained before opening");
+        var display = buffer.OpenDisplay();
+        try
+        {
+            Assert.Same(display, buffer.OpenDisplay());
+            buffer.Report("Authorization: Bearer secret-test-only-0123456");
+            buffer.Report("fixture-tail");
+            var rendered = display.ReadBatch();
+            Assert.Contains("retained before opening", rendered);
+            Assert.DoesNotContain("secret-test-only", rendered);
+            Assert.Contains("fixture-tail", rendered);
+            var file = Path.Combine(root.FullName, "run.zip");
+            var result = await display.ExportStackAsync(file);
+            Assert.True(result.Success, result.Message);
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(file))
+            using (var reader = new StreamReader(zip.GetEntry("运行输出.log")!.Open()))
+            {
+                var output = await reader.ReadToEndAsync();
+                Assert.DoesNotContain("secret-test-only", output);
+                Assert.Contains("fixture-tail", output);
+            }
+            var previous = display;
+            buffer.CloseDisplay(previous);
+            display = buffer.OpenDisplay();
+            Assert.NotSame(previous, display);
+            buffer.CloseDisplay(previous);
+            buffer.Report("after reopen");
+            Assert.Contains("after reopen", display.ReadBatch());
+            Assert.False(previous.HasOutput);
+        }
+        finally
+        {
+            buffer.CloseDisplay(display);
+            root.Delete(true);
+        }
+    }
+
+    [Fact]
     public void HiddenLogDoesNotQueueRendersAndVisibleReadersCoalesce()
     {
         var log = new GameLogBuffer();

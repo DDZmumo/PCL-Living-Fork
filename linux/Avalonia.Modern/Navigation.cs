@@ -24,7 +24,6 @@ public partial class Workbench
     public bool CanConfigure => !Launching && Selected is { HasDataDirectory: true };
     [ObservableProperty] private bool living;
     [ObservableProperty] private bool revealHidden;
-    [ObservableProperty] private bool logVisible;
     [ObservableProperty] private bool checkMods;
     [ObservableProperty] private bool autoFill;
     [ObservableProperty] private bool showLog;
@@ -62,7 +61,6 @@ public partial class Workbench
     public void Go(Route target)
     {
         target = VisibleDestination(target);
-        LogVisible = false;
         if (target == Page) return;
         if (Page == Route.Login) CancelDeviceLogin?.Invoke();
         if (!ShellNavigation.IsAccount(target)) PickingAccount = null;
@@ -111,16 +109,14 @@ public partial class Workbench
         else Go(Route.Accounts);
     }
     [RelayCommand] void Options() => OptionsOpen = !OptionsOpen;
-    [RelayCommand] void Logs() => GameLogRequested?.Invoke();
+    [RelayCommand] void Logs() => GameLogRequested?.Invoke(true);
     [RelayCommand] void Tasks() => Go(Route.Tasks);
     [RelayCommand] void Expand() { Expanded = !Expanded; Save(); }
     [RelayCommand] void Theme() { Dark = !Dark; ApplyTheme(); Save(); }
     [RelayCommand] public void Back()
     {
-        if (LogVisible) LogVisible = false;
-        else if (!IsHome) Go(navigation.Previous);
+        if (!IsHome) Go(navigation.Previous);
     }
-    [RelayCommand] void HideLog() => LogVisible = false;
 
     partial void OnCheckModsChanged(bool value) { Data.CheckMods = value; if (!importingWpf) Save(); }
     partial void OnAutoFillChanged(bool value) { Data.AutoFill = value; if (!importingWpf) Save(); }

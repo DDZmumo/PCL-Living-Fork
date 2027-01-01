@@ -74,8 +74,8 @@ public sealed partial class WorkspaceHost
             AutomationProperties.SetName(View, $"{title.Text} {sample.Active} / {sample.Limit}");
             string active = sample.Active.ToString(CultureInfo.InvariantCulture);
             string limit = "/" + sample.Limit.ToString(CultureInfo.InvariantCulture);
-            var face = new Typeface("Segoe UI Variable Display, Bahnschrift, Segoe UI, DejaVu Sans",
-                FontStyle.Normal, FontWeight.Bold, FontStretch.SemiCondensed);
+            var face = new Typeface(App.InterfaceFont,
+                FontStyle.Normal, FontWeight.Bold, FontStretch.Normal);
             var text = new FormattedText(active + limit, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                 face, 150, Brushes.Black);
             text.SetFontSize(96, active.Length, limit.Length);

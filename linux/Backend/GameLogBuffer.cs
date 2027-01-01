@@ -11,6 +11,41 @@ public sealed class GameLogBuffer : IProgress<string>
     private string? rendered;
     private Action? invalidate;
     private bool pending;
+    private PCLCS.MinecraftLaunchLog? display;
+    private WeakReference<PCLCS.Applications.LaunchLifetime>? lifetime;
+
+    internal void BindGame(PCLCS.Applications.LaunchLifetime owner)
+    {
+        lock (entries)
+        {
+            lifetime = new(owner);
+            if (display != null) owner.AttachLog(display);
+        }
+    }
+
+    // Hidden launches only keep their small diagnostic tail. An open window
+    // gets the same bounded display queue and opt-in stack recorder as WPF.
+    public PCLCS.MinecraftLaunchLog OpenDisplay()
+    {
+        lock (entries)
+        {
+            if (display != null) return display;
+            display = new(recordForExport: true);
+            if (lifetime != null && lifetime.TryGetTarget(out var owner)) owner.AttachLog(display);
+            foreach (var line in entries) display.Write(line);
+            return display;
+        }
+    }
+
+    public void CloseDisplay(PCLCS.MinecraftLaunchLog log)
+    {
+        lock (entries)
+        {
+            if (!ReferenceEquals(log, display)) return;
+            display = null;
+        }
+        log.Close();
+    }
 
     public void Observe(Action? callback)
     {
@@ -34,6 +69,7 @@ public sealed class GameLogBuffer : IProgress<string>
         Action? request = null;
         lock (entries)
         {
+            display?.Write(value);
             if (entries.Count == MaxLines) entries.Dequeue();
             entries.Enqueue(value.Length > MaxLineLength ? value[..MaxLineLength] : value);
             rendered = null;

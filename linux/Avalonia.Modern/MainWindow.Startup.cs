@@ -32,7 +32,7 @@ public sealed partial class MainWindow
         var tide = new LaunchTide { Startup = true, Opacity = .2 };
         tide.Bind(LaunchTide.FillProperty, new DynamicResourceExtension("Action"));
         var digits = new TextBlock { FontSize = 34, FontWeight = FontWeight.Bold,
-            FontFamily = new FontFamily("Segoe UI Variable Display, Bahnschrift, Segoe UI"),
+            FontFamily = App.InterfaceFont,
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         var rotate = new LayoutTransformControl { LayoutTransform = new RotateTransform(-90), Child = digits,
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
@@ -56,7 +56,7 @@ public sealed partial class MainWindow
         emblem.Children.Add(new BrandMark { Width = 96, Height = 96, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center });
         var title = new TextBlock { Text = "PCL Living Fork", FontSize = 26, FontWeight = FontWeight.SemiBold,
-            FontFamily = new FontFamily("Segoe UI Variable Display, Microsoft YaHei UI, Segoe UI"),
+            FontFamily = App.InterfaceFont,
             Margin = new Thickness(0, 22, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Center };
         var status = new TextBlock { FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, Opacity = .9 };

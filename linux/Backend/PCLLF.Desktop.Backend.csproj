@@ -6,6 +6,7 @@
     <EmbeddedResource Include="../../Plain Craft Launcher 2/Resources/Help.zip" LogicalName="PCLLF.Help.zip" />
     <!-- Same offline notices and corresponding source files as the modern WPF host. -->
     <EmbeddedResource Include="../../modern/ThirdParty/Markdig/LICENSE.txt" LogicalName="PCLLF.Licenses.Markdig.txt" WithCulture="false" />
+    <EmbeddedResource Include="../../licenses/HarmonyOS-Sans.txt" LogicalName="PCLLF.Licenses.HarmonyOS-Sans.txt" WithCulture="false" />
     <EmbeddedResource Include="../../licenses/THIRD-PARTY-NOTICES.txt" LogicalName="PCLLF.Licenses.ThirdParty.txt" WithCulture="false" />
     <EmbeddedResource Include="../../modern/ThirdParty/MeloongCore-Wpf/LICENSE.txt" LogicalName="PCLLF.Licenses.MeloongCore.txt" WithCulture="false" />
     <EmbeddedResource Include="../../modern/ThirdParty/dotnet-runtime-bundle/LICENSE.TXT" LogicalName="PCLLF.Licenses.dotnet-runtime.txt" WithCulture="false" />

@@ -73,6 +73,7 @@ internal static partial class Program
             Check(Box(copy).Right <= Box(edit).Left && Box(Named("上一个")).Right <= Box(face).Left + 1 &&
                 Box(face).Right <= Box(Named("下一个")).Left + 1, "account card, arrows or UUID commands overlap");
             Inside(Part<Button>("Account.Provider.Offline"), host);
+            CheckWindowLabels(window);
             Snapshot(window, "windows-accounts-" + label);
         }
         void CheckGalleryLayout(string label)

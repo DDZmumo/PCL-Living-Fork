@@ -131,7 +131,7 @@
     <Setter Property="Theme" Value="{StaticResource GlassActionMenu}"/>
   </Style>
   <Style Selector="ContextMenu, MenuFlyoutPresenter, FlyoutPresenter">
-    <Setter Property="FontFamily" Value="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI, PingFang SC, Noto Sans, Noto Sans CJK SC, Droid Sans Fallback"/>
+    <Setter Property="FontFamily" Value="{DynamicResource LauncherUIFont}"/>
     <Setter Property="FontWeight" Value="Normal"/>
   </Style>
   <Style Selector="FlyoutPresenter">

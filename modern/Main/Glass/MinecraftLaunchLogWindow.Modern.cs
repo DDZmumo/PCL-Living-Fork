@@ -392,8 +392,7 @@ internal sealed partial class MinecraftLaunchLogWindow
             LaunchLogKind chosen = kind;
             // From "all", a kind is picked on its own; after that each press adds or removes it.
             chip.MouseLeftButtonUp += (_, args) => {
-                LaunchLogKind next = _shownKinds == LaunchLogKind.All ? chosen : _shownKinds ^ chosen;
-                SetShownKinds(next == LaunchLogKind.None ? LaunchLogKind.All : next);
+                SetShownKinds(LaunchLogDisplay.Toggle(_shownKinds, chosen));
                 args.Handled = true;
             };
             _kindChips[kind] = (chip, count);

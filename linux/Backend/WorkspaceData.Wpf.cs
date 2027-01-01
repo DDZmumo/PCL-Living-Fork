@@ -147,6 +147,8 @@ public sealed partial class WorkspaceData
         Flag("LaunchModDependencyCheck", b => CheckMods = b);
         Flag("LaunchModDependencyAutoFill", b => AutoFill = b);
         Flag("LaunchShowLog", b => ShowLog = b);
+        Flag("LaunchLogWrap", b => LaunchLogWrap = b);
+        Flag("LaunchLogAutoScroll", b => LaunchLogAutoScroll = b);
         Flag("LaunchTiming", b => Timing = b);
         Flag("LaunchAdvanceDisableJLW", b => DisableJavaWrapper = b);
         Flag("LaunchAdvanceDisableKeybindPatch", b => DisableKeybindPatch = b);

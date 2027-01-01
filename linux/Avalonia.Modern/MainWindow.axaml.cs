@@ -52,25 +52,7 @@ public sealed partial class MainWindow : Window
         vm.ConfirmDemo = () => WorkspaceHost.ConfirmDemoAsync(this);
         vm.ReviewLaunchMods = ReviewLaunchMods;
         vm.ReviewManagedLaunch = ReviewManagedLaunch;
-        Window? output = null;
-        vm.GameLogRequested += () =>
-        {
-            if (output != null) { output.Activate(); return; }
-            var content = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
-                VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Top, FontSize = 13 };
-            Avalonia.Controls.ScrollViewer.SetVerticalScrollBarVisibility(content, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
-            content.Bind(TextBox.TextProperty, new Avalonia.Data.ReflectionBinding(nameof(vm.Log)) { Mode = Avalonia.Data.BindingMode.OneWay });
-            content.TextChanged += (_, _) =>
-            {
-                if (content.SelectionStart == content.SelectionEnd) content.CaretIndex = content.Text?.Length ?? 0;
-            };
-            output = new Window { Title = "启动日志 · PCL Living Fork", Width = 730, Height = 450,
-                MinWidth = 360, MinHeight = 200, Content = content, DataContext = vm,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            output.Closed += (_, _) => { output = null; vm.SetLogWindow(false); };
-            output.Show(this);
-            vm.SetLogWindow(true);
-        };
+        BindGameLog(vm);
         vm.LauncherSize = () =>
         {
             var pixels = PixelSize.FromSize(new Size(Math.Max(MinWidth, ClientSize.Width - NormalRailAllowance),
@@ -78,10 +60,6 @@ public sealed partial class MainWindow : Window
             return (pixels.Width, pixels.Height);
         };
         vm.VisibilityRequested += ApplyGameVisibility;
-        LiveLog.TextChanged += (_, _) => {
-            if (vm.LogVisible && LiveLog.SelectionStart == LiveLog.SelectionEnd)
-                LiveLog.CaretIndex = LiveLog.Text?.Length ?? 0;
-        };
         var held = new HashSet<Key>();
         Deactivated += (_, _) => held.Clear();
         Activated += (_, _) => {
@@ -114,13 +92,12 @@ public sealed partial class MainWindow : Window
                 return;
             }
             if (e.Handled || e.Key is not (Key.Escape or Key.F5 or Key.F11 or Key.F12 or Key.Enter)) return;
-            if (e.Key == Key.Enter && (!vm.IsHome || vm.Living || vm.LogVisible || vm.Running ||
+            if (e.Key == Key.Enter && (!vm.IsHome || vm.Living || vm.Running ||
                 e.Source is TextBox or Button or ComboBox || e.KeyModifiers != KeyModifiers.None)) return;
             e.Handled = true;
             if (!held.Add(e.Key)) return;
             switch (e.Key)
             {
-                case Key.Escape when vm.LogVisible: vm.LogVisible = false; break;
                 case Key.Escape when vm.IsHome && vm.Launching: await vm.StopAsync(); break;
                 case Key.Escape when vm.IsHome && vm.OptionsOpen: vm.OptionsOpen = false; break;
                 case Key.Escape: NavigateBack(vm, true); break;
@@ -145,7 +122,7 @@ public sealed partial class MainWindow : Window
 
     private void NavigateBack(Workbench vm, bool escape)
     {
-        if (!vm.LogVisible && Host.ConsumeBack(escape)) return;
+        if (Host.ConsumeBack(escape)) return;
         bool account = ShellNavigation.IsAccount(vm.Page);
         vm.Back();
         if (account && IsActive) AccountSwitch.Focus(NavigationMethod.Unspecified);
@@ -181,20 +158,24 @@ public sealed partial class MainWindow : Window
     {
         if (!IsVisible) Show();
         int request = ++restoreRequest;
-        if (WindowState == WindowState.Minimized)
+        RestoreForActivation(this, () => request == restoreRequest && !closing);
+    }
+
+    internal static void RestoreForActivation(Window target, Func<bool> stillRequested)
+    {
+        if (target.WindowState == WindowState.Minimized)
         {
-            WindowState = WindowState.Normal;
-            // An immediate return can race asynchronous native minimization.
-            // Check both states after it settles, unless a later request wins.
+            target.WindowState = WindowState.Normal;
+            // Native minimization can finish after the property has returned to Normal.
             DispatcherTimer.RunOnce(() =>
             {
-                if (request != restoreRequest || !IsVisible || closing) return;
-                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-                RestoreNativeWindow?.Invoke(this);
+                if (!stillRequested() || !target.IsVisible) return;
+                if (target.WindowState == WindowState.Minimized) target.WindowState = WindowState.Normal;
+                RestoreNativeWindow?.Invoke(target);
             }, TimeSpan.FromMilliseconds(250));
         }
-        RestoreNativeWindow?.Invoke(this);
-        Activate();
+        RestoreNativeWindow?.Invoke(target);
+        target.Activate();
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)
@@ -366,13 +347,6 @@ public sealed partial class MainWindow : Window
         });
         var notices = new GlassToastHost(ToastPanel, Stage, vm);
         Closed += (_, _) => notices.Dispose();
-        var logs = new Pose(LogLayer);
-        var log = new Motion(this, 0, .4, .86, t =>
-        {
-            LogLayer.IsVisible = t > .001 || vm.LogVisible;
-            LogLayer.IsHitTestVisible = vm.LogVisible;
-            logs.Apply(t, 22 * (1 - t), .97 + .03 * t);
-        });
         vm.PropertyChanged += (_, e) =>
         {
             bool snap = !vm.Data.Motion;
@@ -402,7 +376,6 @@ public sealed partial class MainWindow : Window
                     goto case nameof(vm.OptionsOpen);
                 case nameof(vm.OptionsOpen): options.To(vm.OptionsOpen && !vm.Running ? 1 : 0, snap); break;
                 case nameof(vm.ToastVisible) when !vm.ToastVisible: notices.Clear(); break;
-                case nameof(vm.LogVisible): log.To(vm.LogVisible ? 1 : 0, snap); break;
             }
         };
         // Hide() while launching can interrupt any of the current frame callbacks.
@@ -414,7 +387,6 @@ public sealed partial class MainWindow : Window
             available.To(vm.Running ? 0 : 1, true);
             options.To(vm.OptionsOpen && !vm.Running ? 1 : 0, true);
             home.To(vm.IsHome ? 1 : 0, true);
-            log.To(vm.LogVisible ? 1 : 0, true);
             Water.Refresh();
         };
     }
@@ -451,14 +423,7 @@ public sealed partial class MainWindow : Window
     }
     private void ExitWindow(object? sender, RoutedEventArgs e) => Close();
 
-    private WindowEdge? Edge(Point p)
-    {
-        if (WindowState != WindowState.Normal) return null;
-        bool left = p.X < 5, right = p.X > Bounds.Width - 5;
-        if (p.Y < 5) return left ? WindowEdge.NorthWest : right ? WindowEdge.NorthEast : WindowEdge.North;
-        if (p.Y > Bounds.Height - 5) return left ? WindowEdge.SouthWest : right ? WindowEdge.SouthEast : WindowEdge.South;
-        return left ? WindowEdge.West : right ? WindowEdge.East : null;
-    }
+    private WindowEdge? Edge(Point p) => ResizeEdge(this, p);
 
     private void Resize(object? sender, PointerPressedEventArgs e)
     {

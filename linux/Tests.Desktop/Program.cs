@@ -112,10 +112,12 @@ internal static partial class Program
             Console.WriteLine($"Win32 main window and selection {Elapsed.ElapsedMilliseconds} ms, scaling {window.RenderScaling:P0}");
             Check(vm.Selected is { Id: "1.21.1", Problem: null } && vm.Root == Path.Combine(profile, "game"), "empty profile selection");
             await Task.Delay(800);
+            CheckEmbeddedFonts(window);
             Snapshot(window, "windows-home");
             await CheckShell(window, vm);
             await CheckCustomHome(window, vm);
             await CheckModernGuide((MainWindow)window, vm);
+            await CheckAgentHelp(window, vm);
             await CheckAppearance(window, vm);
             await CheckGlassParity(window, vm);
             await CheckSettings(window, vm, jdk);
@@ -158,7 +160,7 @@ internal static partial class Program
             await ChooseTrial(false);
             await declined;
             Check(!vm.Running && !File.Exists(Path.Combine(profile, "logs", "LastGameRun.json")), "cancel before starting JVM");
-            foreach (var (mode, outcome) in new[] { ("normal", "Normal"), ("background", "Normal"), ("early", "Abnormal"), ("crash", "Crashed"), ("cancel", "Abnormal"), ("offline", "Normal") })
+            foreach (var (mode, outcome) in new[] { ("normal", "Normal"), ("logging", "Normal"), ("background", "Normal"), ("early", "Abnormal"), ("crash", "Crashed"), ("cancel", "Abnormal"), ("offline", "Normal") })
             {
                 if (mode == "offline")
                     CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
@@ -167,11 +169,21 @@ internal static partial class Program
                 // A stale automatic choice can still exist on disk. Simulate a
                 // replaced installation without executing an untrusted program.
                 vm.JavaPath = mode == "normal" ? Path.Combine(vm.Root, "mode") : java;
+                vm.ShowLog = mode == "logging";
                 bool ready = false;
                 void Visibility(bool started, int _) => ready |= started;
                 vm.VisibilityRequested += Visibility;
                 var task = vm.StartAsync();
                 if (mode != "offline") await ChooseTrial(true);
+                if (mode == "logging")
+                {
+                    try { await CheckGameLogWindow((MainWindow)window, vm, task); }
+                    finally
+                    {
+                        File.WriteAllText(Path.Combine(vm.Root, "release-log-test"), "ok");
+                        await task.WaitAsync(TimeSpan.FromSeconds(30));
+                    }
+                }
                 if (mode == "background")
                 {
                     var shell = (MainWindow)window;
@@ -206,11 +218,20 @@ internal static partial class Program
                 using var state = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(profile, "logs", "LastGameRun.json")));
                 var record = state.RootElement;
                 Check(record.GetProperty("Outcome").GetString() == outcome, mode + ": " + vm.Status + " " + vm.Log + " " + record);
-                Check(ready == (mode is "normal" or "offline" or "crash" or "background") && window.IsVisible && !vm.Running && !vm.Launching, "ready/restore " + mode);
+                Check(ready == (mode is "normal" or "offline" or "crash" or "background" or "logging") && window.IsVisible && !vm.Running && !vm.Launching, "ready/restore " + mode);
                 if (mode == "background") await Until(() => Wallpaper.Scene(vm)?.ResidentWallpapers > 0 &&
                     ((MainWindow)window).DesktopGlass != null, "restore scene after real game exit");
                 if (mode == "crash") Check(vm.LogVisible && record.GetProperty("ExitCode").GetInt32() == 42, "crash details");
-                vm.LogVisible = false;
+                if (mode is "early" or "crash" or "logging")
+                {
+                    await Until(() => ((MainWindow)window).OutputWindow is { IsVisible: true, RetainedCount: > 0 },
+                        "detached log after " + mode);
+                    Check(vm.IsHome && window.IsEnabled && !window.GetVisualDescendants().OfType<Control>().Any(c => c.Name == "LogLayer"),
+                        "launch failure cannot cover the home page");
+                }
+                else Check(((MainWindow)window).OutputWindow == null, "unexpected automatic log for " + mode);
+                ((MainWindow)window).OutputWindow?.Close();
+                await Until(() => !vm.LogVisible && ((MainWindow)window).OutputWindow == null, "log close releases its reader");
                 Console.WriteLine($"PASS {mode} -> {outcome}, JVM Unicode arguments, preview restored");
             }
             CultureInfo.CurrentCulture = culture;

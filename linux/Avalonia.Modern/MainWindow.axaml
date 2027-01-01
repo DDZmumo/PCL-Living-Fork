@@ -3,8 +3,7 @@
         Title="PCL Living Fork" Icon="avares://PCLLF.Avalonia.Modern/Assets/PCLLF.png" Width="1005" Height="634"
         WindowDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent"
         MinWidth="760" MinHeight="540" WindowStartupLocation="CenterScreen"
-        FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI, PingFang SC, Noto Sans, Noto Sans CJK SC, Droid Sans Fallback"
-        Foreground="{DynamicResource Ink}" FontSize="14" TextOptions.TextRenderingMode="Antialias" TextOptions.TextHintingMode="Light">
+        FontFamily="{DynamicResource LauncherUIFont}" Foreground="{DynamicResource Ink}" FontSize="14" TextOptions.TextRenderingMode="Antialias" TextOptions.TextHintingMode="Light">
   <Window.Resources>
     <StreamGeometry x:Key="LoginLock">M7,10 V7 A5,5 0 0 1 17,7 V10 M6,10 H18 Q20,10 20,12 V20 Q20,22 18,22 H6 Q4,22 4,20 V12 Q4,10 6,10 Z M12,15 V17</StreamGeometry>
   </Window.Resources>
@@ -113,7 +112,7 @@
                   <TextBlock x:Name="AccountNameText" Text="{Binding Player}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                   <TextBlock x:Name="AccountMethodText" Text="{Binding AccountMethod}" FontSize="11.5" Opacity="0.85" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
-                <TextBlock x:Name="AccountUuidText" FontSize="10" FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, monospace" Opacity="0"
+                <TextBlock x:Name="AccountUuidText" FontSize="10" Opacity="0"
                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <Path x:Name="AccountMethodLock" Width="14" Height="16" Margin="0,18,25,0" HorizontalAlignment="Right" VerticalAlignment="Top"
                       Stroke="{Binding Foreground, ElementName=AccountNameText}" Stretch="Uniform" StrokeThickness="1.6" Data="{StaticResource LoginLock}"
@@ -173,7 +172,7 @@
                   <Grid x:Name="LaunchSlot" Grid.Row="1" ClipToBounds="True" IsEnabled="{Binding !Launching}">
                     <StackPanel x:Name="PrimaryCard" VerticalAlignment="Center" RenderTransformOrigin="50%,100%">
                       <Border x:Name="PrimaryIcon" HorizontalAlignment="Center" Width="64" Height="64"/>
-                      <TextBlock Text="{Binding GameName}" FontFamily="Segoe UI Variable Display, Microsoft YaHei UI, Segoe UI, PingFang SC, Noto Sans CJK SC" ToolTip.Tip="{Binding GameName}" MaxWidth="245" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" Margin="0,14,0,0"/>
+                      <TextBlock Text="{Binding GameName}" ToolTip.Tip="{Binding GameName}" MaxWidth="245" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" Margin="0,14,0,0"/>
                       <TextBlock IsVisible="{Binding !Launching}" Text="{Binding GameDetail}" MaxWidth="245" ToolTip.Tip="{Binding GameDetail}" Classes="muted" TextAlignment="Center" Margin="0,4,0,0"/>
                       <Button x:Name="LaunchButton" Classes="primary launch" Command="{Binding PlayCommand}" IsEnabled="{Binding !Scanning}" IsVisible="{Binding !Running}" Margin="0,22,0,0" ToolTip.Tip="{Binding AccountMethod}" AutomationProperties.Name="{Binding LaunchLabel}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
@@ -254,8 +253,8 @@
               <Grid x:Name="LaunchProgress" IsVisible="False">
                 <local:LaunchTide x:Name="Water" Level="{Binding LaunchLevel}" Fill="{DynamicResource Action}" Opacity="0.2"/>
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
-                  <TextBlock x:Name="LaunchPercentText" Text="{Binding #Water.Figure}" FontFamily="Segoe UI Variable Display, Microsoft YaHei UI, Segoe UI" FontSize="46" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                  <TextBlock Text="{Binding Status}" Classes="muted" FontFamily="Segoe UI Variable Display, Microsoft YaHei UI, Segoe UI" FontSize="13" Margin="16,0" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="LaunchPercentText" Text="{Binding #Water.Figure}" FontSize="46" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  <TextBlock Text="{Binding Status}" Classes="muted" FontSize="13" Margin="16,0" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
                   <Button x:Name="CancelLaunchButton" HorizontalAlignment="Center" Content="{local:Tr 终止启动}" Command="{Binding StopCommand}"
                           Margin="0,16,0,0" Height="34" CornerRadius="17" Padding="18,0" FontSize="13.5" FontWeight="SemiBold"
                           BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" AutomationProperties.Name="{local:Tr 终止启动}"/>
@@ -308,20 +307,6 @@
           <local:WorkspaceHost x:Name="Host" Margin="25,25,68,25"/>
           <StackPanel x:Name="FloatingTools" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                       Margin="0,0,14,50" Spacing="12"/>
-          <Border x:Name="LogLayer" IsVisible="False" Background="#68050915" Padding="48,50,48,36">
-            <local:GlassPanel Padding="21">
-              <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
-                <TextBlock Classes="title" Text="{local:Tr 启动日志}"/>
-                <TextBox Grid.Row="1" x:Name="LiveLog" Text="{Binding Log, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
-                         AcceptsReturn="True" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
-                <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
-                  <TextBlock Classes="muted" Text="{Binding Status}" VerticalAlignment="Center"/>
-                  <Button Grid.Column="1" IsVisible="{Binding Running}" Content="{local:Tr 停止}" Command="{Binding StopCommand}"/>
-                  <Button Grid.Column="2" Classes="primary" Content="{local:Tr 收起日志}" Command="{Binding HideLogCommand}"/>
-                </Grid>
-              </Grid>
-            </local:GlassPanel>
-          </Border>
           <ContentControl x:Name="StartupSlot" IsVisible="False" HorizontalContentAlignment="Stretch"
                           VerticalContentAlignment="Stretch" Focusable="False"/>
           <StackPanel x:Name="ToastPanel" HorizontalAlignment="Right" VerticalAlignment="Bottom"

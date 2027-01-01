@@ -171,6 +171,20 @@ public sealed class LaunchLifetime {
         }
     }
 
+    // Keep log actions bound to this exact launch, even when selection changes.
+    // A followed JVM may have a different PID. Only expose a handle owned by
+    // this lifetime to thread-dump capture, never reopen a PID for that purpose.
+    public void AttachLog(MinecraftLaunchLog log) {
+        log.RunId = SessionId;
+        log.AttachGame(() => {
+            lock (Gate) return game is { ProcessesExited: false, ExitCode: null } current &&
+                entry?.Id == current.ProcessId ? entry : null;
+        }, () => RequestStop(), () => {
+            lock (Gate) return game is { ProcessesExited: false, ExitCode: null } current
+                ? new[] { current.ProcessId } : Array.Empty<int>();
+        });
+    }
+
     internal bool RequestStop() {
         Action? action;
         lock (Gate) {

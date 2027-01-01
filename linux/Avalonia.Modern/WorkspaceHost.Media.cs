@@ -307,7 +307,7 @@ public sealed partial class WorkspaceHost
             bool visible = !PCLCS.LauncherActivity.For(window).Sleeping && window.IsVisible &&
                 window.WindowState != WindowState.Minimized && host.IsAttachedToVisualTree();
             bool animate = !host.IsVisible || panel.IsVisible != expanded;
-            host.IsVisible = MediaMusic.Available && music.Tracks.Count != 0 && !model.LogVisible;
+            host.IsVisible = MediaMusic.Available && music.Tracks.Count != 0;
             const double bottom = 50;
             host.Margin = new(0, 0, 15, bottom);
             AlignTools();
@@ -329,7 +329,7 @@ public sealed partial class WorkspaceHost
             }
             if (visible && host.IsVisible && player.Playing) timer.Start();
             else timer.Stop();
-            spectrum.Update(model, visible && player.Playing && model.IsHome && !model.Living && !model.LogVisible);
+            spectrum.Update(model, visible && player.Playing && model.IsHome && !model.Living);
             if (music.Tracks.Count == 0 && shownTracks != null)
             {
                 shownTracks = null;
@@ -437,8 +437,7 @@ public sealed partial class WorkspaceHost
                         else player.Pause(!playNow);
                     }
                     break;
-                case nameof(model.ShowTaskButton):
-                case nameof(model.LogVisible): break;
+                case nameof(model.ShowTaskButton): break;
                 default: return;
             }
             Update();
