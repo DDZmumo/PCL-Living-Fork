@@ -60,6 +60,7 @@ internal static class Program {
             ("validation-loaders", LegacyValidationLoaderTests.Cases),
             ("legacy-java", () => LegacyJavaTests.Cases().Concat(LegacyGameSessionTests.Cases()).Concat(JavaInstallerChecks.Cases())),
             ("foundation", () => LegacyFoundationTests.Cases().Concat(CoreBoundaryTests.Cases()).Concat(ApplicationServiceTests.Cases())),
+            ("cli-command-line", CliCommandLineTests.Cases),
             ("mmc-profile", () => MmcProfileTests.Cases()
                 .Concat(MmcResolutionTests.Cases()).Concat(MmcCompilationTests.Cases())
                 .Concat(MmcManagementTests.Cases()).Concat(MmcInstancePathsTests.Cases())),

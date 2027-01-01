@@ -9,7 +9,7 @@ flowchart TD
     Main[Main：程序入口与现有页面] --> Presentation[Presentation：控件、动画、窗口表现]
     Main --> Wpf[PCLLF.WPF.Core：Windows / WPF 适配]
     Main --> Core[PCLLF.Core 项目：PCLCS.dll]
-    Headless[PCLLF.Headless：只读实例目录查询] --> Core
+    Headless[PCLLF.Headless：只读本地实例 CLI] --> Core
     Classic[经典 Main] --> Core
     Core --> Mmc[PCLLF.MMCC.Core]
     Main --> WorldWpf[PCLLF.WorldPreview.Wpf]
@@ -26,7 +26,7 @@ flowchart TD
 | 工程 | 框架 / 程序集 | 源码职责 |
 | --- | --- | --- |
 | [Core](../modern/Core/PCLLF.Core.csproj) | `net10.0` / `PCLCS.dll` | `PCLCS` 下的模型、规则、启动与下载引擎、设置、任务、文件事务 |
-| [Headless](../PCLLF.Headless/PCLLF.Headless.csproj) | `net10.0` / `PCLLF.Headless.dll` | 仅引用 Core。接收目录参数，输出实例目录快照，见[三端验证](PHASE1-PROGRESS.md) |
+| [Headless](../PCLLF.Headless/PCLLF.Headless.csproj) | `net10.0` / `PCLLF.Headless.dll` | 仅引用 Core。提供只读实例列表 CLI 与兼容的 JSON 扫描入口，见[CLI 使用说明](CLI.md) |
 | [WPF 适配](../PCLLF.WPF.Core/PCLLF.WPF.Core.csproj) | `net10.0-windows` / `PCLLF.WPF.Core.dll` | `PCLLF.WPF.Core` 下的页面控制器、WPF 契约、图像解码及 Windows 服务 |
 | [Presentation](../modern/Presentation/PCLLF.Presentation.Modern.csproj) | `net10.0-windows` / `PCLLF.Presentation.dll` | `presentation` 与 `modern/Presentation/NativeWpf` 的控件、主题、动画和旧窗口流程 |
 | [Main](../modern/Main/PCL-Living-Fork.Modern.csproj) | `net10.0-windows` / `LivingPCL.dll` | WPF 入口、业务宿主装配、页面与原生事件兼容层 |
