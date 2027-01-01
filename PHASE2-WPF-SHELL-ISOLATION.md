@@ -42,7 +42,7 @@
 | Modern.Wpf | 共享服务、契约、公共 WPF 和自己的资源 | Classic 的所有工程、源文件、生成物 |
 | Classic.Wpf | 共享服务、契约、公共 WPF 和自己的资源 | Modern 的所有工程、源文件、生成物 |
 
-中立契约传递 ShellKind、RouteId、实例标识、可选子页和滚动锚点；明确不传 Window、Page、控件、事件委托、账号令牌或不可序列化的历史栈。WPF 宿主内部可定义专用接口，示意如下。第三阶段继续使用中立数据，替换 WPF 接口。
+中立契约传递 ShellKind、RouteId、实例标识、可选子页和滚动锚点；明确不传 Window、Page、控件、事件委托、账号令牌或不可序列化的历史栈。WPF 宿主内部可定义专用接口，示意如下。第三阶段的现代 Avalonia 前端沿用中立数据，自行实现宿主适配。Windows 经典界面继续使用现有 WPF 接口，两套 WPF 的隔离与切换回归继续保留。
 
 ```csharp
 public interface IWpfShellFactory

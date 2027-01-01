@@ -6,17 +6,17 @@
 
 ## 页面及服务映射
 
-| 阶段及原文件或功能 | Avalonia 控件或共享服务 | 现代 | 经典 Avalonia | 自动验证 | 画面证据与待办 |
-| --- | --- | --- | --- | --- | --- |
-| A1 · 入口、会话、Java、启动 | Desktop.Windows、DesktopRuntime、GameLaunchService、InstalledGameService、GameProcessRunner | 受限 | 未接入 | Tests.Desktop、SessionTests、SharedRuntimeTests | Windows 测试 JVM、原版和加载器试玩见本页的启动验证。Kali 试玩见 demo-menu.png |
-| A2 · GlassControls、GlassPresentation、ModAnimation | Avalonia.Shared 的 ControlParts、ViewportList 和 Motion，保留 Modern 的 WorkbenchStyles 和 GlassPanel | 受限 | 未接入 | Tests.Desktop/Gallery、Lists、InputParity、TooltipParity、MenuParity、MessageDialog、ToastParity | 深浅色、弹层、键盘和滚动已覆盖一批常用路径。远程图片按需加载、回收后焦点仍需专项验证 |
-| A3 · GlassLauncherView、GlassShellIntegration、动态路由 | MainWindow、ShellNavigation、WorkspaceHost | 受限 | 未接入 | Tests.Desktop/Shell、WorkspaceLayout、AccountLayout、workbench_x11.py | 标题、悬浮竖栏、主页已有，跨屏拖动、主页扩展待验收 |
-| A3 · 种子探索器、存档实景与投影预览 | WorkspaceHost.WorldPreview、MapHud、WorldDrawer、SchematicPanel、WorldPreviewSession | 受限 | 未接入 | Tests.Desktop/WorldPreviewParity、Tests/WorldPreviewTests | 工作区内查看和返回，投影采用有限分辨率的 CPU 渲染。完整材质和大场景性能仍需对照 |
-| A3 · 账号、Java、实例、启动诊断 | WorkspaceHost.Accounts、Settings、Instances、Library | 受限 | 未接入 | BackendTests、SessionTests | 登录取消、真实授权、实例副本层级待核对 |
-| A3 · 资源、安装、任务、克隆与导出 | WorkspaceHost.Downloads、Projects、Library、Clone、Export、DesktopJob | 受限 | 未接入 | SessionTests、CloneTests、ExportCatalogTests、ExportHostedTests、Tests.Desktop | 已区分私人备份和选择内容导出。MMC/Prism 可检查和启动已发布环境，切换运行环境和写入管理数据待验收。导出暂不附带启动器 |
-| A3 · C# 生成的 GlassHelpPage、GlassLogsPage、GlassLinksPage、GlassAboutPage | WorkspaceHost.Help、HelpDetail、Logs、Links、About，复用 LogExportBackend 和内置数据 | 受限 | 未接入 | InformationTests、workbench_x11.py、demo_x11.py | cd3a6a58 的 help-detail、demo-logs、links-filtered、about-notices。部分示例操作未接入 |
-| A3 · 个人设置、联机和 Agent | WorkspaceHost.Settings、Room、Living，复用 Agent.Core | 受限 | 未接入 | workbench_x11.py 的外观与 Living 组 | 按第四阶段矩阵保留已有记录，未做 Windows 完整业务对照 |
-| A4 至 A7 · 经典界面、媒体、双端切换、淘汰 WPF | 待独立验收 | 未完成 | 未接入 | 保留原 WPF 回归 | 尚无替换或删除原入口的依据 |
+| 阶段及原文件或功能 | Avalonia 控件或共享服务 | 现代 | 自动验证 | 画面证据与待办 |
+| --- | --- | --- | --- | --- |
+| A1 · 入口、会话、Java、启动 | Desktop.Windows、DesktopRuntime、GameLaunchService、InstalledGameService、GameProcessRunner | 受限 | Tests.Desktop、SessionTests、SharedRuntimeTests | Windows 测试 JVM、原版和加载器试玩见本页的启动验证。Kali 试玩见 demo-menu.png |
+| A2 · GlassControls、GlassPresentation、ModAnimation | Avalonia.Shared 的 ControlParts、ViewportList 和 Motion，保留 Modern 的 WorkbenchStyles 和 GlassPanel | 受限 | Tests.Desktop/Gallery、Lists、InputParity、TooltipParity、MenuParity、MessageDialog、ToastParity | 深浅色、弹层、键盘和滚动已覆盖一批常用路径。远程图片按需加载、回收后焦点仍需专项验证 |
+| A3 · GlassLauncherView、GlassShellIntegration、动态路由 | MainWindow、ShellNavigation、WorkspaceHost | 受限 | Tests.Desktop/Shell、WorkspaceLayout、AccountLayout、workbench_x11.py | 标题、悬浮竖栏、主页已有，跨屏拖动、主页扩展待验收 |
+| A3 · 种子探索器、存档实景与投影预览 | WorkspaceHost.WorldPreview、MapHud、WorldDrawer、SchematicPanel、WorldPreviewSession | 受限 | Tests.Desktop/WorldPreviewParity、Tests/WorldPreviewTests | 工作区内查看和返回，投影采用有限分辨率的 CPU 渲染。完整材质和大场景性能仍需对照 |
+| A3 · 账号、Java、实例、启动诊断 | WorkspaceHost.Accounts、Settings、Instances、Library | 受限 | BackendTests、SessionTests | 登录取消、真实授权、实例副本层级待核对 |
+| A3 · 资源、安装、任务、克隆与导出 | WorkspaceHost.Downloads、Projects、Library、Clone、Export、DesktopJob | 受限 | SessionTests、CloneTests、ExportCatalogTests、ExportHostedTests、Tests.Desktop | 已区分私人备份和选择内容导出。MMC/Prism 可检查和启动已发布环境，切换运行环境和写入管理数据待验收。导出暂不附带启动器 |
+| A3 · C# 生成的 GlassHelpPage、GlassLogsPage、GlassLinksPage、GlassAboutPage | WorkspaceHost.Help、HelpDetail、Logs、Links、About，复用 LogExportBackend 和内置数据 | 受限 | InformationTests、workbench_x11.py、demo_x11.py | cd3a6a58 的 help-detail、demo-logs、links-filtered、about-notices。部分示例操作未接入 |
+| A3 · 个人设置、联机和 Agent | WorkspaceHost.Settings、Room、Living，复用 Agent.Core | 受限 | workbench_x11.py 的外观与 Living 组 | 按第四阶段矩阵保留已有记录，未做 Windows 完整业务对照 |
+| A4 至 A7 · 现代主页兼容、特效与媒体、独立发布、升级与回退 | 待独立验收 | 未完成 | 保留原 WPF 回归 | 保留两套 WPF 及其切换，不要求迁移经典版 |
 
 ## 合入前的保护项
 
@@ -145,4 +145,4 @@ Windows 实测包含 125% 与 150% 两个显示器间的窗口和浮层移动，
 
 Windows 实测使用独立的预览配置、测试角色和游戏目录，试玩结果不能证明正版登录成功。后台回收使用共享的活动策略，Windows 只回收启动器自身工作集。工作集下降不能等同于私有提交量下降。切回时需要重新加载部分资源。
 
-A2、A3 仍有未核对的页面与边界条件，经典 Avalonia、完整跨平台验收和替换稳定入口属于后续阶段。WPF 入口保留。
+A2、A3 仍有未核对的页面与边界条件，完整跨平台验收见第四阶段。经典界面暂时保留 WPF，原有稳定入口继续可用。
