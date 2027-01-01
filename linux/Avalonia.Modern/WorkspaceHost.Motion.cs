@@ -265,9 +265,17 @@ public sealed partial class WorkspaceHost
     private Button SideTab(string label, Route route, bool selected, Action action)
     {
         var b = Tab(label, selected, action);
-        var text = (Control)b.Content!;
+        var text = (TextBlock)b.Content!;
+        text.FontSize = SidebarRowLayout.LabelSize;
+        b.Height = SidebarRowLayout.Height;
+        b.Padding = new Thickness(SidebarRowLayout.HorizontalInset, SidebarRowLayout.VerticalInset);
+        var icon = Glyph(Icon(route));
+        FitGlyph(icon, SidebarRowLayout.IconSize);
+        icon.Margin = new Thickness(0, 0, SidebarRowLayout.IconSpacing, 0);
         b.Content = null;
-        b.Content = Row(Glyph(Icon(route)), text);
+        b.Content = Leading(icon, text, 0);
+        ToolTip.SetTip(b, SidebarRowLayout.Hint(text.Text, LauncherText.Get(label)));
+        Avalonia.Automation.AutomationProperties.SetName(b, text.Text);
         return b;
     }
 
@@ -291,13 +299,17 @@ public sealed partial class WorkspaceHost
         var row = new Grid();
         if (tab.Classes.Contains("chosen")) row.Classes.Add("chosen");
         action.HorizontalAlignment = HorizontalAlignment.Right;
-        action.Width = action.Height = 29;
-        action.Margin = new Thickness(0, 0, 3, 0);
+        action.Width = action.Height = SidebarRowLayout.AccessorySize;
+        action.Margin = new Thickness(0, 0, SidebarRowLayout.AccessoryInset, 0);
+        if (action.Content is Avalonia.Controls.Shapes.Path glyph)
+            FitGlyph(glyph, SidebarRowLayout.AccessoryIcon);
         action.IsVisible = false;
         row.Children.Add(tab);
         row.Children.Add(action);
-        row.PointerEntered += (_, _) => action.IsVisible = true;
-        row.PointerExited += (_, _) => action.IsVisible = false;
+        void Reveal() => action.IsVisible = SidebarRowLayout.RevealAccessory(row.IsPointerOver, row.IsKeyboardFocusWithin);
+        row.PointerEntered += (_, _) => Reveal();
+        row.PointerExited += (_, _) => Reveal();
+        row.PropertyChanged += (_, e) => { if (e.Property == IsKeyboardFocusWithinProperty) Reveal(); };
         return row;
     }
 

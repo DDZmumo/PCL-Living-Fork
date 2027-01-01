@@ -73,6 +73,12 @@ internal static partial class Program
                 var content = Box(column);
                 var sidebar = Part<ScrollViewer>("sidebarScroll");
                 var title = Part<TextBlock>("sidebarTitle");
+                foreach (var tab in sidebar.GetVisualDescendants().OfType<Button>().Where(t => t.Classes.Contains("tab")))
+                {
+                    if (tab.Content is not Grid line || !line.Children.OfType<TextBlock>().Any()) continue;
+                    var label = line.Children.OfType<TextBlock>().First();
+                    Check(ToolTip.GetTip(tab) is not string hint || label.Text != hint, "sidebar repeats a visible label in its tooltip");
+                }
                 Near(Box(title).X, 124, "secondary title left");
                 Near(Box(sidebar).Top, 105.6, "sidebar viewport");
                 Near(Box(Part<TextBlock>("pageTitle")).Center.Y, 68.4, "heading baseline");

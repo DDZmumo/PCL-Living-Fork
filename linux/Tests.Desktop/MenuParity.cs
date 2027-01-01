@@ -85,6 +85,10 @@ internal static partial class Program
                 ColorOf(Part<ContentPresenter>(unavailable, "PART_HeaderPresenter").Foreground) == ColorOf(unavailable.Foreground),
                 "disabled command has its own readable ink");
             Check(copy.Focus(NavigationMethod.Tab) && Part<Border>(copy, "MenuFocus").IsVisible, "keyboard focus ring");
+            // Move focus to the actual submenu owner. A delayed focus/hover
+            // update for the preceding command can otherwise close it immediately.
+            Check(more.Focus(NavigationMethod.Directional), "focus submenu owner");
+            await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
             more.IsSubMenuOpen = true;
             await Until(() => child.IsLoaded && child.Bounds.Width > 0, "open real submenu");
             Check(child.GetVisualAncestors().OfType<Border>().Any(b => b.Name == "SubMenuPane" && b.CornerRadius.TopLeft == 12),

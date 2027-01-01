@@ -294,14 +294,15 @@ public partial class GlassLauncherView
         var button = new Button
         {
             Style = (Style)Resources["GlassButton"],
-            Height = 33,
-            MinHeight = 33,
-            Padding = new Thickness(11, 4, 11, 4),
+            Height = SidebarRowLayout.Height,
+            MinHeight = SidebarRowLayout.Height,
+            Padding = new Thickness(SidebarRowLayout.HorizontalInset, SidebarRowLayout.VerticalInset,
+                SidebarRowLayout.HorizontalInset, SidebarRowLayout.VerticalInset),
             BorderThickness = new Thickness(0),
             Background = Brushes.Transparent,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             IsEnabled = item.IsEnabled,
-            ToolTip = string.IsNullOrWhiteSpace(item.ToolTip) || item.ToolTip == item.Label ? null : item.ToolTip,
+            ToolTip = SidebarRowLayout.Hint(item.Label, item.ToolTip),
         };
         AutomationProperties.SetName(button, item.Label ?? string.Empty);
         AutomationProperties.SetHelpText(button, item.ToolTip ?? string.Empty);
@@ -310,12 +311,12 @@ public partial class GlassLauncherView
         {
             contents.Children.Add(new Image { Source = item.Image, Width = 17, Height = 17, Margin = new Thickness(0, 0, 10, 0), Stretch = Stretch.Uniform });
         }
-        else if (SidebarGlyph(item.IconData, 16) is Path path)
+        else if (SidebarGlyph(item.IconData, SidebarRowLayout.IconSize) is Path path)
         {
-            path.Margin = new Thickness(0, 0, 10, 0);
+            path.Margin = new Thickness(0, 0, SidebarRowLayout.IconSpacing, 0);
             contents.Children.Add(path);
         }
-        var label = new TextBlock { Text = item.Label ?? string.Empty, FontSize = item.IsCommand ? 13.5 : 14.5, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Style = (Style)Resources["GlassText"] };
+        var label = new TextBlock { Text = item.Label ?? string.Empty, FontSize = item.IsCommand ? SidebarRowLayout.CommandSize : SidebarRowLayout.LabelSize, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Style = (Style)Resources["GlassText"] };
         if (item.IsCommand) label.SetResourceReference(TextBlock.ForegroundProperty, "GlassSecondaryTextBrush");
         else if (item.IsSelected) label.SetResourceReference(TextBlock.ForegroundProperty, "GlassAccentBrush");
         contents.Children.Add(label);
@@ -328,12 +329,12 @@ public partial class GlassLauncherView
         if (item.Actions.Count > 0)
         {
             // Accessories (refresh, configure) appear while the row is hovered or keyboard-focused, like the original list.
-            var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 4, 0), Opacity = 0 };
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, SidebarRowLayout.AccessoryInset, 0), Opacity = 0 };
             for (int i = 0; i < item.Actions.Count; i++)
             {
                 int index = i;
                 var action = item.Actions[index];
-                var accessory = new Button { Style = (Style)Resources["GlassCircleButton"], Width = 28, Height = 28, MinHeight = 28, Padding = new Thickness(6), ToolTip = action.ToolTip, Content = SidebarGlyph(action.IconData, 14) };
+                var accessory = new Button { Style = (Style)Resources["GlassCircleButton"], Width = SidebarRowLayout.AccessorySize, Height = SidebarRowLayout.AccessorySize, MinHeight = SidebarRowLayout.AccessorySize, Padding = new Thickness(6), ToolTip = action.ToolTip, Content = SidebarGlyph(action.IconData, SidebarRowLayout.AccessoryIcon) };
                 AutomationProperties.SetName(accessory, $"{item.Label}：{action.ToolTip}");
                 accessory.Click += (_, _) => {
                     var current = row.Item.Actions[index];
@@ -343,7 +344,7 @@ public partial class GlassLauncherView
                 actions.Children.Add(accessory);
             }
             row.Children.Add(actions);
-            void Reveal() => actions.Opacity = row.IsMouseOver || row.IsKeyboardFocusWithin ? 1 : 0;
+            void Reveal() => actions.Opacity = SidebarRowLayout.RevealAccessory(row.IsMouseOver, row.IsKeyboardFocusWithin) ? 1 : 0;
             row.MouseEnter += (_, _) => Reveal();
             row.MouseLeave += (_, _) => Reveal();
             row.IsKeyboardFocusWithinChanged += (_, _) => Reveal();
