@@ -111,7 +111,8 @@ public sealed partial class WorkspaceData
     public int Memory { get; set; } = 2048;
     public int Parallelism { get; set; } = 6;
     public string Wallpaper { get; set; } = "";
-    public double Opacity { get; set; } = 0.68;
+    // Same defaults as LegacySettingsDefinitions. Stored user choices keep precedence.
+    public double Opacity { get; set; } = 0.85;
     public string? ProfileName { get; set; }
 
     public GameSettings For(Instance game)

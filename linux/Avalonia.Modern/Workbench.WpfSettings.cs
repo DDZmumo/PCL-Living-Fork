@@ -7,6 +7,7 @@ namespace PCLLF.Modern;
 public partial class Workbench
 {
     private bool importingWpf;
+    internal event Action? LauncherSizeImported;
 
     // Only offer the bridge once, including on an existing preview installation.
     // A preview never writes back to WPF or silently replaces its own preferences.
@@ -53,7 +54,9 @@ public partial class Workbench
                 return false;
             }
             var language = Data.Language;
+            var previousSize = (Data.LauncherWidth, Data.LauncherHeight);
             var applied = Data.ApplyWpfSettings(snapshot);
+            if (previousSize != (Data.LauncherWidth, Data.LauncherHeight)) LauncherSizeImported?.Invoke();
             Data.WpfImportOffered = true;
             if (applied.Dark is { } darkTheme) { Dark = darkTheme; ApplyTheme(); }
             PanelOpacity = Math.Clamp(Data.Opacity, 0, 1);

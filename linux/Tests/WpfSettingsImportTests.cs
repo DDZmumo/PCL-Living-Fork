@@ -45,6 +45,8 @@ public sealed class WpfSettingsImportTests : IDisposable
             UiLauncherColorMode:0
             UiPanelOpacity:200
             GlassUiPanelOpacity:735
+            WindowWidth:1210
+            WindowHeight:710
             LaunchRamCustom:17
             LaunchRamType:1
             LaunchAdvanceGC:4
@@ -85,6 +87,7 @@ public sealed class WpfSettingsImportTests : IDisposable
         Assert.Equal("My game", saved.Selections[game.FullName]);
         Assert.Equal("en-US", saved.Language);
         Assert.Equal(.735, saved.Opacity);
+        Assert.Equal((1210, 710), (saved.LauncherWidth, saved.LauncherHeight));
         Assert.Equal(wallpaper, saved.Wallpaper);
         Assert.False(saved.AutomaticMemory);
         Assert.Equal(4096, saved.Memory);

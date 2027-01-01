@@ -126,7 +126,7 @@ internal sealed class WallpaperScene : IDisposable
     internal event Action? PaletteChanged;
     internal WallpaperPalette Palette { get; private set; } = WallpaperPalette.Empty;
     internal int Mode => vm.Data.VisualMode;
-    internal int Blur => Mode == 2 || !Custom ? 0 : Math.Clamp(vm.Data.BackgroundBlur, 0, 40);
+    internal int Blur => Mode == 2 ? 0 : Math.Clamp(vm.Data.BackgroundBlur, 0, 40);
     private bool Custom => video != null || custom;
     internal bool HasVideo => video != null;
     internal Color ApplyPanelTint(Color color) => panelTone is { } tone
@@ -182,7 +182,11 @@ internal sealed class WallpaperScene : IDisposable
                 loading?.Cancel();
                 _ = LoadAsync(null, WallpaperQuality.ForMode(Mode), transition: true);
             }
-            else RetireInactive();
+            else
+            {
+                SetPalette((vm.Dark ? night : day)!.Palette);
+                RetireInactive();
+            }
             ApplySettings();
         }
         else if (e.PropertyName is nameof(vm.Dark) or nameof(vm.PanelOpacity)) ApplySettings();
@@ -248,7 +252,7 @@ internal sealed class WallpaperScene : IDisposable
             next = null;
             custom = path != null;
             RetireInactive();
-            if (video == null) SetPalette(custom ? day!.Palette : WallpaperPalette.Empty);
+            if (video == null) SetPalette((dark ? night : day)!.Palette);
             ApplySettings();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -303,7 +307,8 @@ internal sealed class WallpaperScene : IDisposable
         bool dark = vm.Dark;
         double density = Math.Clamp(vm.PanelOpacity, 0, 1);
         double share = Math.Clamp(vm.Data.SidebarStrength, 0, 100) / 100d;
-        panelTone = Custom && share > 0 ? Palette.Tint(vm.Data.SidebarColor, dark) : null;
+        bool wallpaper = Custom || day != null || night != null;
+        panelTone = wallpaper && share > 0 ? Palette.Tint(vm.Data.SidebarColor, dark) : null;
         panelShare = share * .34;
         Color Chrome(Color original) => panelTone is { } tone ? WallpaperPalette.Mix(original, tone, share) : original;
         var neutral = dark ? Color.FromRgb(32, 32, 32) : Color.FromRgb(248, 249, 251);
@@ -329,7 +334,7 @@ internal sealed class WallpaperScene : IDisposable
         // its own alpha, then the surface applies the panel opacity multiplier.
         // A sharp wallpaper needs a stronger base, but never blur the text.
         bool plain = Mode == 2;
-        double floor = plain || !Custom ? 0 : Palette.PanelFloor(dark, density);
+        double floor = plain || !wallpaper ? 0 : Palette.PanelFloor(dark, density);
         double body = plain ? dark ? .94 + .06 * density : .88 + .12 * density : density;
         var card = dark ? plain ? Color.FromRgb(31, 31, 34) : Color.FromRgb(60, 60, 60) : Color.FromRgb(250, 250, 251);
         double cardAlpha = plain ? dark ? 216 : 188 : 170;
@@ -346,7 +351,7 @@ internal sealed class WallpaperScene : IDisposable
 
         double low = Math.Max(0, 1 - density * 2);
         double minimum = dark ? .83 + .02 * density - .11 * low : .70 + .04 * density - .10 * low;
-        double railTint = (dark ? 245 : 247) / 255d * density * (Custom ? 1 : .48);
+        double railTint = (dark ? 245 : 247) / 255d * density * (wallpaper ? 1 : .48);
         Rail = new SolidColorBrush(Chrome(neutral), plain ? 1 : Math.Max(minimum, railTint));
         Caption = new SolidColorBrush(Chrome(secondary), plain ? 1 : Math.Max(floor, sideAlpha / 255 * .66 * body));
         SettingsChanged?.Invoke();
@@ -365,8 +370,8 @@ internal sealed class WallpaperScene : IDisposable
         if (image == null) return;
         var size = video?.Size ?? source!.Size;
         var placement = WallpaperLayout.Place(stage.Width, stage.Height, size.Width, size.Height,
-            Custom ? vm.Data.BackgroundSuit : 2, video != null);
-        using var opacity = context.PushOpacity(Custom ? Math.Clamp(vm.Data.BackgroundOpacity / 1000d, 0, 1) : 1);
+            vm.Data.BackgroundSuit, video != null);
+        using var opacity = context.PushOpacity(Math.Clamp(vm.Data.BackgroundOpacity / 1000d, 0, 1));
         if (placement.Tiled)
         {
             var tiles = new ImageBrush(image)

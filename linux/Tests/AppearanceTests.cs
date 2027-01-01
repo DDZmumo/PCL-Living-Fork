@@ -80,6 +80,20 @@ public sealed class AppearanceTests
     }
 
     [Fact]
+    public void WindowPreferencesUseIndependentWpfSizes()
+    {
+        using var files = new TemporaryWorkspace();
+        var data = WorkspaceData.Load(files.Path);
+        Assert.Equal((1005, 634), (data.LauncherWidth, data.LauncherHeight));
+        data.LauncherWidth = 1110;
+        data.LauncherHeight = 740;
+        data.Save();
+        var saved = WorkspaceData.Load(files.Path);
+        Assert.Equal((1110, 740), (saved.LauncherWidth, saved.LauncherHeight));
+        Assert.Equal((854, 480), (saved.WindowWidth, saved.WindowHeight));
+    }
+
+    [Fact]
     public void AppearancePersistsSeparatelyFromIndividualGameOverrides()
     {
         using var files = new TemporaryWorkspace();
@@ -87,6 +101,8 @@ public sealed class AppearanceTests
         Assert.Equal("wallpaper", data.SidebarColor);
         Assert.Equal(75, data.SidebarStrength);
         Assert.Equal(748, data.BackgroundOpacity);
+        Assert.Equal(.85, data.Opacity);
+        data.Opacity = .68;
         data.BackgroundSuit = 11;
         data.BackgroundOpacity = 525;
         data.BackgroundBlur = 27;
@@ -101,6 +117,7 @@ public sealed class AppearanceTests
         var saved = WorkspaceData.Load(files.Path);
         Assert.Equal(11, saved.BackgroundSuit);
         Assert.Equal(525, saved.BackgroundOpacity);
+        Assert.Equal(.68, saved.Opacity);
         Assert.Equal(27, saved.BackgroundBlur);
         Assert.Equal("#B8E3D2", saved.SidebarColor);
         Assert.Equal("#B8E3D2", Assert.Single(saved.SidebarCustomColors));

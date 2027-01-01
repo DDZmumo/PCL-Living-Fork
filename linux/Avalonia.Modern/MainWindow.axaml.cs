@@ -45,6 +45,7 @@ public sealed partial class MainWindow : Window
         MotionPolicy();
         vm.PageUpdated += MotionPolicy;
         ConfigureMotion(vm);
+        ConfigureWindowSize(vm);
         ConfigureDesktopGlass();
         ObserveBackground(vm);
         vm.Confirm = (title, message) => WorkspaceHost.ConfirmAsync(this, title, message);

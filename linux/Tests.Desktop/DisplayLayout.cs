@@ -10,6 +10,10 @@ internal static partial class Program
 {
     private static void CheckDisplayGeometry()
     {
+        Check(MainWindow.NormalLauncherSize(new Size(1214, 740), 104) == (1110, 740) &&
+            MainWindow.NormalLauncherSize(new Size(1140, 740), 30) == (1110, 740) &&
+            MainWindow.NormalLauncherSize(new Size(720, 524), 0) == (760, 540),
+            "restored window size is independent of DPI and transient rail expansion");
         var minimum = new Size(760, 540);
         var left = new PixelRect(-1600, -160, 1600, 1000);
         var moved = MainWindow.FitWorkArea(left, new PixelRect(-1800, -220, 1350, 825), 1.25, minimum, 0, false);

@@ -37,6 +37,11 @@ internal static partial class Program
         try
         {
             data.Motion = false;
+            await Until(() => Wallpaper.Scene(vm) is { ResidentWallpapers: > 0, Palette.Colors.Length: > 0 },
+                "built-in wallpaper supplies the same adaptive tint as a custom image");
+            vm.Go(Route.Appearance);
+            await Until(() => Find<ComboBox>("导航栏配色") != null &&
+                Find<Slider>("背景图片不透明度") != null, "built-in wallpaper controls");
             data.Wallpaper = path;
             data.SidebarColor = "wallpaper";
             data.SidebarStrength = 75;

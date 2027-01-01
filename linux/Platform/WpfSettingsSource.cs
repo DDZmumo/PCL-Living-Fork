@@ -41,6 +41,7 @@ public static class WpfSettingsSource
         "UiMusicVisualizerStyle"
     ];
     private static readonly string[] General = [
+        "WindowWidth", "WindowHeight",
         "LaunchArgumentTitle", "LaunchArgumentInfo", "LaunchArgumentIndieV2", "LaunchArgumentWindowWidth",
         "LaunchArgumentWindowHeight", "LaunchArgumentWindowType", "LaunchRamType", "LaunchRamCustom",
         "LaunchWorldBackupAutoEnabled", "LaunchWorldBackupRetention", "LaunchWorldBackupKeepAll",

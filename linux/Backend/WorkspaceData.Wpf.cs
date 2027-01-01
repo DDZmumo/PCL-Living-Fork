@@ -57,6 +57,8 @@ public sealed partial class WorkspaceData
 
         Text(LauncherText.Setting, s => s is LauncherText.Chinese or LauncherText.English, s => Language = s);
         Number("UiLauncherColorMode", 0, 1, n => dark = n == 1);
+        Number("WindowWidth", 760, 16384, n => LauncherWidth = n);
+        Number("WindowHeight", 540, 16384, n => LauncherHeight = n);
         Flag("UiSkipWindowAnimations", b => SkipWindowAnimations = b);
         Number("UiPanelOpacity", 0, 1000, n => Opacity = n / 1000d);
         if (values.ContainsKey(VisualProfiles.Key))

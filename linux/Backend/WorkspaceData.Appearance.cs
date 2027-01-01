@@ -3,6 +3,10 @@ namespace PCLLF.Desktop.Backend;
 
 public sealed partial class WorkspaceData
 {
+    // Dimensions of the normal launcher window, excluding the left rail overhang.
+    // These values are independent of the Minecraft window preferences.
+    public int LauncherWidth { get; set; } = 1005;
+    public int LauncherHeight { get; set; } = 634;
     public bool SkipWindowAnimations { get; set; }
     public int BackgroundSuit { get; set; }
     public int BackgroundOpacity { get; set; } = 748;

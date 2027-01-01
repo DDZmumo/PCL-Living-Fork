@@ -32,6 +32,44 @@ public sealed partial class MainWindow
         return (minimum, new PixelRect(left - extra, top, width + extra, height), extra);
     }
 
+    internal static (int Width, int Height) NormalLauncherSize(Size client, double rail) =>
+        ((int)Math.Round(Math.Clamp(client.Width - rail, 760, 16384)),
+         (int)Math.Round(Math.Clamp(client.Height, 540, 16384)));
+
+    private void ConfigureWindowSize(Workbench vm)
+    {
+        var data = vm.Data;
+        void Load()
+        {
+            if (WindowState != WindowState.Normal) return;
+            Width = (data.LauncherWidth is >= 760 and <= 16384 ? data.LauncherWidth : 1005) + NormalRailAllowance;
+            Height = data.LauncherHeight is >= 540 and <= 16384 ? data.LauncherHeight : 634;
+            lastMonitor = null;
+            QueueWorkAreaCheck();
+        }
+        Load();
+        vm.LauncherSizeImported += Load;
+        // Persist only a settled normal client size. In particular a tray hide,
+        // a cancelled close and an expanded rail must not grow the next window.
+        (int Width, int Height)? normal = null;
+        void Remember()
+        {
+            if (WindowState == WindowState.Normal && IsVisible && ClientSize.Width > 0 && ClientSize.Height > 0)
+                normal = NormalLauncherSize(ClientSize, NormalRailAllowance);
+        }
+        Resized += (_, _) => Remember();
+        Opened += (_, _) => Remember();
+        Closed += (_, _) =>
+        {
+            vm.LauncherSizeImported -= Load;
+            if (normal is not { } size || (data.LauncherWidth, data.LauncherHeight) == size) return;
+            (data.LauncherWidth, data.LauncherHeight) = size;
+            try { data.Save(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+            { System.Diagnostics.Trace.TraceWarning("Unable to save the launcher size: {0}", error.GetType().Name); }
+        };
+    }
+
     private void ConfigureDisplays()
     {
         preferredMinimum = new Size(MinWidth, MinHeight);

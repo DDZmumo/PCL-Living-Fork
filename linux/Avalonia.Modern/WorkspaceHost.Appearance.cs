@@ -50,7 +50,7 @@ public sealed partial class WorkspaceHost
                 Setting("展开导航栏", "同时显示图标和页面名称。", expanded),
                 Setting("页面切换动画", "控制页面、列表与面板的过渡。", motion)),
             WallpaperSettings());
-        if (vm.BackgroundPath != null) Add(SidebarColorSettings());
+        Add(SidebarColorSettings());
         Add(MusicSettings(), CustomHomeSettings(), VisibilitySettings());
     }
 
@@ -220,7 +220,7 @@ public sealed partial class WorkspaceHost
         var rows = new List<Control> { heading };
         if (overridden) rows.Add(Hint("当前实例使用单独设置的背景。选择「跟随全局设置」后会显示这里的壁纸。"));
         else if (selected && vm.BackgroundPath == null) rows.Add(Hint("找不到壁纸文件，已显示默认背景。请重新选择文件。"));
-        if (vm.BackgroundPath != null)
+        // Built-in wallpaper follows the same contrast and layout controls.
         {
             var fits = BackgroundFits;
             bool video = MediaWallpaper.IsVideo(vm.BackgroundPath);

@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="using:PCLLF.Modern" x:Class="PCLLF.Modern.MainWindow" x:DataType="local:Workbench"
-        Title="PCL Living Fork" Icon="avares://PCLLF.Avalonia.Modern/Assets/PCLLF.png" Width="1080" Height="660"
+        Title="PCL Living Fork" Icon="avares://PCLLF.Avalonia.Modern/Assets/PCLLF.png" Width="1005" Height="634"
         WindowDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent"
         MinWidth="760" MinHeight="540" WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI, PingFang SC, Noto Sans, Noto Sans CJK SC, Droid Sans Fallback"
@@ -141,8 +141,8 @@
             <Viewbox MaxWidth="63" StretchDirection="DownOnly" HorizontalAlignment="Right">
               <TextBlock Text="DevEdition" FontSize="13" FontWeight="SemiBold"/>
             </Viewbox>
-            <TextBlock Text="基线版本 1.8.4" FontSize="9" HorizontalAlignment="Right"/>
-            <TextBlock Text="{Binding BuildLabel}" FontSize="9" Opacity="0.84" HorizontalAlignment="Right"/>
+            <TextBlock Text="基线版本 1.8.4" FontSize="10" HorizontalAlignment="Right"/>
+            <TextBlock Text="{Binding BuildLabel}" FontSize="10" Opacity="0.84" HorizontalAlignment="Right"/>
           </StackPanel>
           <Grid x:Name="HomeRight" Margin="329,61,68,25" MaxWidth="920" RowDefinitions="Auto,*">
             <local:GlassPanel x:Name="ModeSwitcher" ZIndex="1" Width="164" Height="36" Margin="10,4,10,10" CornerRadius="18" Padding="4" HorizontalAlignment="Center">
