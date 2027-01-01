@@ -42,6 +42,7 @@ public static partial class DesktopTerracotta
     public static DesktopJobRequest ComponentJob(MultiplayerSession session, RoomUpdate? update = null, bool enable = false)
     {
         if (update != null) return WindowsComponent.UpdateJob(session, update);
+        if (!enable && Windows) return WindowsComponent.EnsureJob(session);
         if (!enable) return InstallJob(session, SelectedVersion, Cached ? TerracottaOperation.Repair : TerracottaOperation.Install,
             (progress, ct) => InstallAsync(ct, progress));
 
@@ -55,17 +56,18 @@ public static partial class DesktopTerracotta
 
     // Retried jobs re-enter Core's admission gate. Never retain the page or a retired cancellation handle.
     internal static DesktopJobRequest InstallJob(MultiplayerSession session, string version, TerracottaOperation operation,
-        Func<IProgress<Transfer>, CancellationToken, Task> install, Func<bool>? stillAvailable = null) =>
+        Func<IProgress<Transfer>, CancellationToken, Task> install, Action? validate = null) =>
         new(LauncherText.Format("安装陶瓦联机 {0}", version), async (progress, token) =>
         {
-            if (stillAvailable?.Invoke() == false) throw new IOException(LauncherText.Get("当前版本不低于上游最新版"));
+            token.ThrowIfCancellationRequested();
+            validate?.Invoke();
             progress.Report(Transfer.Phase(LauncherText.Get("正在校验组件文件…")));
             bool committed = false;
             var result = await session.ChangeComponentAsync(operation, async ct =>
             {
                 await install(progress, ct).ConfigureAwait(false);
                 committed = true;
-            }, token: token).ConfigureAwait(false);
+            }, leaveRoom: false, token: token, validate: validate).ConfigureAwait(false);
             if (!committed) CheckResult(session, result, token);
         });
 
@@ -95,6 +97,25 @@ internal sealed class WindowsRoomComponent(string directory, HttpClient http)
     internal Task EnsureAsync(IProgress<Transfer>? progress, CancellationToken token) =>
         TerracottaComponent.EnsureWithAsync(directory, token, Installer(progress));
 
+    internal DesktopJobRequest EnsureJob(MultiplayerSession session)
+    {
+        // Selected() reconstructs the list of sources each time, so record equality alone
+        // would reject a legitimate retry. A published package can also change under the same tag.
+        var target = TerracottaComponent.Selected(directory);
+        void Validate(TerracottaRelease current)
+        {
+            if (current.Version != target.Version || current.Architecture != target.Architecture ||
+                current.Size != target.Size || current.ArchiveHash != target.ArchiveHash ||
+                current.ExecutableHash != target.ExecutableHash || current.RuntimeHash != target.RuntimeHash ||
+                !current.Sources.SequenceEqual(target.Sources))
+                throw new IOException(LauncherText.Get("陶瓦联机组件已更改，请重新校验后再试。"));
+        }
+        return DesktopTerracotta.InstallJob(session, target.Version,
+            TerracottaComponent.HasCachedComponent(directory) ? TerracottaOperation.Repair : TerracottaOperation.Install,
+            (progress, ct) => TerracottaComponent.EnsureWithAsync(directory, ct, Installer(progress), Validate),
+            () => Validate(TerracottaComponent.Selected(directory)));
+    }
+
     internal Task<TerracottaConnection> ConnectAsync(Func<string, string, CancellationToken, Task<TerracottaConnection>> start,
         IProgress<Transfer>? progress, CancellationToken token) =>
         TerracottaComponent.ConnectWithAsync(directory, token, Installer(progress), start);
@@ -102,7 +123,11 @@ internal sealed class WindowsRoomComponent(string directory, HttpClient http)
     internal DesktopJobRequest UpdateJob(MultiplayerSession session, RoomUpdate update) =>
         DesktopTerracotta.InstallJob(session, update.Version, TerracottaOperation.Install,
             (progress, ct) => InstallAsync(update, progress, ct),
-            () => update.CanInstall(TerracottaComponent.Selected(directory).Version));
+            () =>
+            {
+                if (!update.CanInstall(TerracottaComponent.Selected(directory).Version))
+                    throw new IOException(LauncherText.Get("当前版本不低于上游最新版"));
+            });
 
     internal Task InstallAsync(RoomUpdate update, IProgress<Transfer>? progress, CancellationToken token)
     {

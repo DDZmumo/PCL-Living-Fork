@@ -55,16 +55,22 @@ public sealed class MultiplayerSession {
     // Hold admission until the installer drains, including cancellation and cleanup. Only explicit
     // confirmation permits uninstalling a component currently used by a room.
     public Task<TerracottaResult> ChangeComponentAsync(TerracottaOperation kind, Func<CancellationToken, Task> change,
-        bool leaveRoom = false, CancellationToken token = default) {
+        bool leaveRoom = false, CancellationToken token = default) =>
+        ChangeComponentAsync(kind, change, leaveRoom, token, validate: null);
+
+    // Keep the command reservation while validating a queued request. A stale request must not
+    // disconnect a waiting helper, and the storage check must never run under the snapshot lock.
+    public Task<TerracottaResult> ChangeComponentAsync(TerracottaOperation kind, Func<CancellationToken, Task> change,
+        bool leaveRoom, CancellationToken token, Action? validate) {
         if (kind is not (TerracottaOperation.Repair or TerracottaOperation.Install or
             TerracottaOperation.UseBundled or TerracottaOperation.Uninstall)) throw new ArgumentOutOfRangeException(nameof(kind));
         ArgumentNullException.ThrowIfNull(change);
-        return RunAsync(kind, token, change: change, leaveRoom: leaveRoom);
+        return RunAsync(kind, token, change: change, leaveRoom: leaveRoom, validate: validate);
     }
 
     private async Task<TerracottaResult> RunAsync(TerracottaOperation kind, CancellationToken token,
         Func<CancellationToken, Task<TerracottaConnection>>? start = null, string? code = null, string? player = null,
-        Func<CancellationToken, Task>? change = null, bool leaveRoom = false, long? lostRevision = null) {
+        Func<CancellationToken, Task>? change = null, bool leaveRoom = false, long? lostRevision = null, Action? validate = null) {
         TerracottaConnection? current;
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate) {
@@ -82,7 +88,7 @@ public sealed class MultiplayerSession {
             current = connection;
             operation = done;
             snapshot = snapshot with { Revision = snapshot.Revision + 1, Operation = kind, Failure = null };
-            if (kind == TerracottaOperation.Disable || change is not null) ResetRoom();
+            if (kind == TerracottaOperation.Disable || change is not null && validate is null) ResetRoom();
         }
 
         Notify();
@@ -92,6 +98,18 @@ public sealed class MultiplayerSession {
         using var request = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
         try {
             if (kind == TerracottaOperation.Disable || change is not null) {
+                if (validate is not null) {
+                    await Task.Run(validate, request.Token).ConfigureAwait(false);
+                    lock (gate) {
+                        request.Token.ThrowIfCancellationRequested();
+                        if (snapshot.Closed) throw new OperationCanceledException();
+                        if (current is not null) {
+                            ResetRoom();
+                            snapshot = snapshot with { Revision = snapshot.Revision + 1 };
+                        }
+                    }
+                    if (current is not null) Notify();
+                }
                 if (current is not null) await current.DisposeAsync().ConfigureAwait(false);
                 if (lostRevision is not null)
                     throw new IOException("与陶瓦联机组件的连接已中断，请重新启用。");

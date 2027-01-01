@@ -2,6 +2,7 @@
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -179,6 +180,166 @@ public sealed class WindowsMultiplayerTests : IDisposable
         await component.UseBundledAsync(default);
         Assert.Empty(Directory.GetFiles(Installed));
         Assert.False(File.Exists(Receipt));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task StaleRepairRetryKeepsWaitingServiceAndDoesNotDownload(bool sameVersion, bool missing)
+    {
+        var package = Archive(Executable, Runtime);
+        using var initial = new HttpClient(new LocalPackage(package));
+        await new WindowsRoomComponent(root.FullName, initial).InstallAsync(Release(package), null, default);
+        var installed = TerracottaComponent.Selected(root.FullName);
+        if (missing) File.Delete(Path.Combine(Installed, Runtime));
+        else await File.WriteAllTextAsync(Path.Combine(Installed, Runtime), "damaged");
+        using var transport = new LocalPackage(package) { BlockFirst = true };
+        using var http = new HttpClient(transport);
+        var component = new WindowsRoomComponent(root.FullName, http);
+        var session = new LauncherSession();
+        var lobby = session.Multiplayer;
+        using var waiting = new WaitingHelper();
+        try
+        {
+            var queue = new DesktopJobQueue(title => new DesktopJob(session, title), default);
+            var first = queue.Enqueue(component.EnsureJob(lobby));
+            await transport.Entered.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.Equal(missing ? TerracottaOperation.Install : TerracottaOperation.Repair, lobby.ReadSnapshot().Operation);
+            Assert.True(queue.Cancel(first));
+            await first.Completion.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.Equal(DesktopJobState.Canceled, first.State);
+            if (sameVersion)
+            {
+                var receipt = await File.ReadAllTextAsync(Receipt);
+                await File.WriteAllTextAsync(Receipt, receipt.Replace(installed.ArchiveHash, new string('A', 64)));
+                Assert.Equal(Version, TerracottaComponent.Selected(root.FullName).Version);
+            }
+            else await component.UseBundledAsync(default);
+
+            Assert.Equal(TerracottaResult.Succeeded, await lobby.EnableAsync(waiting.Start));
+            var before = lobby.ReadSnapshot();
+            var retry = Assert.IsType<DesktopJobItem>(queue.Retry(first));
+            await retry.Completion.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.Equal(DesktopJobState.Failed, retry.State);
+            Assert.Equal(0, waiting.Stops);
+            Assert.Equal(before, lobby.ReadSnapshot());
+            Assert.Single(transport.Calls);
+        }
+        finally { await lobby.ShutdownAsync(false); }
+        Assert.Equal(1, waiting.Stops);
+    }
+
+    [Fact]
+    public async Task UnchangedSelectedReleaseCanRetryARepair()
+    {
+        var package = Archive(Executable, Runtime);
+        using var initial = new HttpClient(new LocalPackage(package));
+        await new WindowsRoomComponent(root.FullName, initial).InstallAsync(Release(package), null, default);
+        await File.WriteAllTextAsync(Path.Combine(Installed, Runtime), "damaged");
+        using var transport = new LocalPackage(package) { BlockFirst = true };
+        using var http = new HttpClient(transport);
+        var component = new WindowsRoomComponent(root.FullName, http);
+        var session = new LauncherSession();
+        var queue = new DesktopJobQueue(title => new DesktopJob(session, title), default);
+        var first = queue.Enqueue(component.EnsureJob(session.Multiplayer));
+        await transport.Entered.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        Assert.True(queue.Cancel(first));
+        await first.Completion.WaitAsync(TimeSpan.FromSeconds(8));
+        var retry = Assert.IsType<DesktopJobItem>(queue.Retry(first));
+        await retry.Completion.WaitAsync(TimeSpan.FromSeconds(8));
+        Assert.Equal(DesktopJobState.Succeeded, retry.State);
+        Assert.Equal(ComponentHealth.Verified, await component.VerifyAsync(default));
+        Assert.Equal(2, transport.Calls.Count);
+        await session.Multiplayer.ShutdownAsync(false);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChangedReceiptDuringAdmissionCannotRetargetTheInstaller(bool beforeStop)
+    {
+        var package = Archive(Executable, Runtime);
+        using var transport = new LocalPackage(package);
+        using var http = new HttpClient(transport);
+        var component = new WindowsRoomComponent(root.FullName, http);
+        await component.InstallAsync(Release(package), null, default);
+        var session = new LauncherSession();
+        var lobby = session.Multiplayer;
+        using var waiting = new WaitingHelper();
+        try
+        {
+            Assert.Equal(TerracottaResult.Succeeded, await lobby.EnableAsync(waiting.Start));
+            // Simulate another process changing the receipt between preflight, reservation and install.
+            lobby.Changed += () =>
+            {
+                var state = lobby.ReadSnapshot();
+                if (state.Operation == TerracottaOperation.Repair && (state.Room != null) == beforeStop)
+                    File.Delete(Receipt);
+            };
+            var queue = new DesktopJobQueue(title => new DesktopJob(session, title), default);
+            var job = queue.Enqueue(component.EnsureJob(lobby));
+            await job.Completion.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.Equal(DesktopJobState.Failed, job.State);
+            Assert.False(File.Exists(Receipt));
+            Assert.Single(transport.Calls);
+            Assert.Equal(beforeStop ? 0 : 1, waiting.Stops);
+            Assert.Equal(beforeStop ? "waiting" : null, lobby.ReadSnapshot().Room?.State);
+            Assert.True(lobby.ReadSnapshot().CanChangeComponent);
+        }
+        finally { await lobby.ShutdownAsync(false); }
+        Assert.Equal(1, waiting.Stops);
+    }
+
+    [Fact]
+    public async Task CancelingReservedValidationKeepsWaitingServiceAndReleasesAdmission()
+    {
+        using var waiting = new WaitingHelper();
+        var lobby = new LauncherSession().Multiplayer;
+        using var cancel = new CancellationTokenSource();
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            Assert.Equal(TerracottaResult.Succeeded, await lobby.EnableAsync(waiting.Start));
+            var change = lobby.ChangeComponentAsync(TerracottaOperation.Install, _ => throw new InvalidOperationException(),
+                leaveRoom: false, token: cancel.Token, validate: () =>
+                {
+                    entered.TrySetResult();
+                    if (!release.Wait(TimeSpan.FromSeconds(8))) throw new TimeoutException();
+                });
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.Equal(TerracottaOperation.Install, lobby.ReadSnapshot().Operation);
+            Assert.Equal(TerracottaResult.Rejected, await lobby.DisableAsync());
+            cancel.Cancel();
+            release.Set();
+            Assert.Equal(TerracottaResult.Canceled, await change.WaitAsync(TimeSpan.FromSeconds(8)));
+            Assert.Equal(0, waiting.Stops);
+            Assert.Equal("waiting", lobby.ReadSnapshot().Room?.State);
+            Assert.True(lobby.ReadSnapshot().CanChangeComponent);
+            Assert.Equal(TerracottaResult.Succeeded, await lobby.DisableAsync());
+        }
+        finally
+        {
+            release.Set();
+            await lobby.ShutdownAsync(false);
+        }
+        Assert.Equal(1, waiting.Stops);
+    }
+
+    private sealed class WaitingHelper : HttpMessageHandler
+    {
+        public int Stops;
+        public Task<TerracottaConnection> Start(CancellationToken token) => Task.FromResult(
+            new TerracottaConnection(new HttpClient(this, false) { BaseAddress = new("http://127.0.0.1:12345/") }));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath == "/panic") Interlocked.Increment(ref Stops);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new TerracottaRoom("waiting", 1, null, null, null, null))
+            });
+        }
     }
 
     [Fact]

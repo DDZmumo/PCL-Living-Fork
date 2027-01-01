@@ -166,8 +166,12 @@ internal static partial class TerracottaComponent
 
     /// <summary>Returns the selected release's executable, downloading and verifying it first when it is missing or damaged.</summary>
     internal static async Task<string> EnsureWithAsync(string directory, CancellationToken token,
-        PackageInstaller install) =>
-        (await EnsureReleaseAsync(directory, Selected(directory), token, install).ConfigureAwait(false)).Executable;
+        PackageInstaller install, Action<TerracottaRelease>? validate = null)
+    {
+        var selected = Selected(directory);
+        validate?.Invoke(selected);
+        return (await EnsureReleaseAsync(directory, selected, token, install).ConfigureAwait(false)).Executable;
+    }
 
     /// <summary>
     /// Downloads, verifies and installs a newer release, records its file hashes and selects it. The archive must match
