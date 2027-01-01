@@ -40,7 +40,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
     {
         if (BackFromWorldPreview()) return true;
         if (Pages.Help.BackFromHelp()) return true;
-        if (vm.Living && vm.IsHome && livingView?.Dismiss() == true) return true;
+        if (vm.Living && vm.IsHome && Pages.Living.Dismiss()) return true;
         if ((escape || vm.Page is Route.Login or Route.Skins) && escapeAction?.Invoke() == true) return true;
         if (cancelSelection == null) return false;
         cancelSelection();
@@ -82,7 +82,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         if (vm.Page != Route.Help) Pages.Help.LeaveDetail();
         if (vm.Page is not (Route.Java or Route.JavaDownload or Route.Tasks)) javaReturn = null;
         if (vm.Page != Route.Detail) captureProjectNote = null;
-        if (!vm.IsHome) livingView?.Dismiss();
+        if (!vm.IsHome) Pages.Living.StopLiving();
         Context.Begin();
         findVersion = null;
         columns = null;

@@ -8,10 +8,11 @@ using Avalonia.Media;
 using PCLLF.Agent.Core.Runtime;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class LivingPage : WorkspacePage
 {
     private sealed record Service(string Label, string Note, string Icon, string Url, string Id, bool Anthropic = false);
     // Presets match the WPF GlassAgentSettingsPage. Selecting one never contacts it.
@@ -42,7 +43,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
                 MaxContextWindowTokens = Math.Clamp(Data.AgentContext, 8192, 2_000_000) };
     }
 
-    private static Control ModelIcon(string endpoint, double size)
+    internal static Control ModelIcon(string endpoint, double size)
     {
         if (Services.FirstOrDefault(s => s.Url == endpoint) is { } service)
             return LivingBrands.Icon(service.Icon, size);

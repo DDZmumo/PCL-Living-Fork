@@ -11,6 +11,7 @@ using PCLCS;
 using PCLLF.Desktop.Backend;
 using System.Text.RegularExpressions;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.LivingPage;
 
 namespace PCLLF.Modern;
 

@@ -11,6 +11,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.LivingPage;
 
 namespace PCLLF.Modern;
 
@@ -24,7 +25,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
     private (AccountKind Kind, string Name)? displayedIdentity;
     private const string AccountEdit = "M4,20 H8 L19,9 15,5 4,16 Z M13,7 L17,11";
     private const string AccountExit = "M14,4 H19 A1,1 0 0 1 20,5 V19 A1,1 0 0 1 19,20 H14 M10,8 L6,12 10,16 M6,12 H15";
-    private const string AccountGrid = "M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z";
+    internal const string AccountGrid = "M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z";
 
     private sealed record Identity(Profile? Local, MicrosoftSession? Session, ExternalRole? Role = null, string? Server = null)
     {

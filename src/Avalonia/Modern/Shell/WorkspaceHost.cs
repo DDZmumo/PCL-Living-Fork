@@ -25,7 +25,7 @@ public sealed class WorkspaceHost : UserControl
             var current = pages = new WorkspacePages(model);
             Content = current.Surface.Deck;
             model.PageUpdated += current.Layout.RenderPage;
-            current.Layout.RestoreLocalAgent();
+            current.Living.RestoreLocalAgent();
             current.Layout.RenderPage();
         };
     }
@@ -36,7 +36,7 @@ public sealed class WorkspaceHost : UserControl
         pages = null;
         current.Context.Model.PageUpdated -= current.Layout.RenderPage;
         current.Layout.ResetWorldPreview();
-        current.Layout.StopLiving();
+        current.Living.StopLiving();
         current.Context.Dispose();
         Content = null;
     }

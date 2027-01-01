@@ -21,7 +21,7 @@ internal static partial class Program
     {
         var host = window.GetVisualDescendants().OfType<WorkspaceHost>().Single();
         var previous = (vm.Page, vm.Living, vm.Data.Motion, vm.Data.Model, vm.Data.Endpoint, vm.Data.AgentLocalToolsEnabled,
-            vm.Confirm, host.Pages.Layout.AgentClientFactory, window.Width, window.Height);
+            vm.Confirm, host.Pages.Living.AgentClientFactory, window.Width, window.Height);
         var models = new List<OfflineAgent>();
         IEnumerable<T> Visible<T>() where T : Control => window.GetVisualDescendants().OfType<T>()
             .Where(control => control.IsEffectivelyVisible);
@@ -93,7 +93,7 @@ internal static partial class Program
                 Check(vm.Page == Route.Help && !vm.Working, "reject unsafe help prefill");
             }
 
-            host.Pages.Layout.AgentClientFactory = _ =>
+            host.Pages.Living.AgentClientFactory = _ =>
             {
                 var model = new OfflineAgent();
                 models.Add(model);
@@ -159,7 +159,8 @@ internal static partial class Program
             await Until(() => Find("发送这份结果") != null, "review before navigating away");
             vm.Go(Route.Agent);
             await Until(() => models[2].Disposed, "navigation resolves preview");
-            Check(models[2].Received?.Contains("denied") == true, "navigation revokes pending approval");
+            Check(models[2].TurnToken.IsCancellationRequested && models[2].Received == null,
+                "navigation cancels the pending turn without sending the local snapshot");
             vm.Confirm = (_, _) => Task.FromResult(true);
             await Click("清除全部对话");
             vm.Data.Model = previous.Model;
@@ -178,7 +179,7 @@ internal static partial class Program
         finally
         {
             (vm.Living, vm.Data.Motion, vm.Data.Model, vm.Data.Endpoint, vm.Data.AgentLocalToolsEnabled, vm.Confirm,
-                host.Pages.Layout.AgentClientFactory, window.Width, window.Height) = (previous.Living, previous.Motion, previous.Model,
+                host.Pages.Living.AgentClientFactory, window.Width, window.Height) = (previous.Living, previous.Motion, previous.Model,
                 previous.Endpoint, previous.AgentLocalToolsEnabled, previous.Confirm, previous.AgentClientFactory, previous.Width,
                 previous.Height);
             vm.Go(previous.Page);
@@ -189,10 +190,12 @@ internal static partial class Program
     private sealed class OfflineAgent : IChatClient
     {
         public bool Disposed { get; private set; }
+        public CancellationToken TurnToken { get; private set; }
         public string? Received { get; private set; }
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
             ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
+            TurnToken = cancellationToken;
             await Task.Yield();
             cancellationToken.ThrowIfCancellationRequested();
             var result = messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().SingleOrDefault();

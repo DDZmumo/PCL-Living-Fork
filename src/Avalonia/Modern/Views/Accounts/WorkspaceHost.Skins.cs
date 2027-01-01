@@ -16,6 +16,7 @@ using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.LivingPage;
 
 namespace PCLLF.Modern;
 

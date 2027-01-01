@@ -12,6 +12,7 @@ internal sealed class WorkspacePages
     internal HelpPage Help { get; }
     internal LaunchPages Launch { get; }
     internal LinksPage Links { get; }
+    internal LivingPage Living { get; }
     internal SettingsPages Settings { get; }
 
     internal WorkspacePages(Workbench model)
@@ -22,6 +23,7 @@ internal sealed class WorkspacePages
         Help = new(this);
         Launch = new(this);
         Links = new(this);
+        Living = new(this);
         Settings = new(this);
     }
 

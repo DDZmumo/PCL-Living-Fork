@@ -245,7 +245,7 @@ internal sealed partial class SettingsPages : WorkspacePage
     {
         switch (vm.Page)
         {
-            case Route.Agent: Pages.Layout.AgentSettings(); break;
+            case Route.Agent: Pages.Living.AgentSettings(); break;
             case Route.Tools: Pages.Layout.ToolboxPage(); break;
             case Route.Worlds: Pages.Layout.SeedExplorerPage(); break;
             case Route.Schematics:

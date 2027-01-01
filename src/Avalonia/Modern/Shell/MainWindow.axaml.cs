@@ -320,7 +320,7 @@ public sealed partial class MainWindow : Window
             HomeContent.IsVisible = !vm.Living || t < .8;
             HomeContent.IsEnabled = HomeContent.IsHitTestVisible = !vm.Living;
             homeContents.Apply(1 - Motion.Smooth(t / .8), -10 * t, 1 - .025 * t);
-            if (visible > .01) Host.Pages.Layout.RefreshLivingBackdrop();
+            if (visible > .01) Host.Pages.Living.RefreshLivingBackdrop();
         });
         var dropdown = new Pose(OptionsFlyout);
         var primary = new Pose(PrimaryCard);
@@ -357,7 +357,10 @@ public sealed partial class MainWindow : Window
             bool snap = !vm.Data.Motion;
             switch (e.PropertyName)
             {
-                case nameof(vm.Selected): PrimaryIcon.Child = Host.Pages.Layout.InstanceIcon(vm.Selected, 64); break;
+                case nameof(vm.Selected):
+                    Host.Pages.Living.StopLiving();
+                    PrimaryIcon.Child = Host.Pages.Layout.InstanceIcon(vm.Selected, 64);
+                    break;
                 case nameof(vm.IsHome):
                     home.To(vm.IsHome ? 1 : 0, snap);
                     if (vm.Launching) Water.Refresh();
@@ -366,9 +369,9 @@ public sealed partial class MainWindow : Window
                     if (vm.Living)
                     {
                         Conversation.IsVisible = true;
-                        Conversation.Content ??= Host.Pages.Layout.CreateLivingPanel();
+                        Conversation.Content ??= Host.Pages.Living.CreateLivingPanel();
                     }
-                    Host.Pages.Layout.PresentLiving(vm.Living);
+                    Host.Pages.Living.PresentLiving(vm.Living);
                     mode.To(vm.Living ? 1 : 0, snap);
                     chat.To(vm.Living ? 1 : 0, snap);
                     break;
