@@ -44,9 +44,22 @@ public static class DependencyReview {
     public static void TrimIdleMemory() => Inspector.Index.TrimIdleMemory();
     internal sealed class Context : Inspector.ContextData;
     internal sealed class Mod : Inspector.ModData;
-    internal sealed class Dependency : Inspector.DependencyData { public override ModDependencyKind KindValue { get; set; } }
-    internal sealed class Edge : Inspector.EdgeData { public override ModDependencyMatchState StateValue { get; set; } }
-    internal sealed class Issue : Inspector.IssueData { public override ModDependencyIssueKind KindValue { get; set; } }
+    // Persist the same enum names as the WPF index. The generic *Value accessors are ignored by JSON.
+    internal sealed class Dependency : Inspector.DependencyData
+    {
+        public ModDependencyKind Kind;
+        public override ModDependencyKind KindValue { get => Kind; set => Kind = value; }
+    }
+    internal sealed class Edge : Inspector.EdgeData
+    {
+        public ModDependencyMatchState State;
+        public override ModDependencyMatchState StateValue { get => State; set => State = value; }
+    }
+    internal sealed class Issue : Inspector.IssueData
+    {
+        public ModDependencyIssueKind Kind;
+        public override ModDependencyIssueKind KindValue { get => Kind; set => Kind = value; }
+    }
     internal sealed class Impact : Inspector.ImpactData;
     internal sealed class Report : Inspector.ReportData;
     internal sealed class Project : Inspector.OnlineProjectData;

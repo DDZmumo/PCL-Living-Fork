@@ -43,6 +43,40 @@ public sealed class ModRelationsTests : IDisposable
     }
 
     [Fact]
+    public void IncrementalScanPreservesBreaksAndOptionalDeclarationsAcrossUnrelatedChanges()
+    {
+        var path = Save("bridge.jar", Jar("bridge"));
+        using (var jar = ZipFile.Open(path, ZipArchiveMode.Update))
+        {
+            jar.GetEntry("fabric.mod.json")!.Delete();
+            using var writer = new StreamWriter(jar.CreateEntry("fabric.mod.json").Open());
+            writer.Write("""{"schemaVersion":1,"id":"bridge","version":"1.0","breaks":{"unrelated":"*"},"suggests":{"extra":"*"}}""");
+        }
+        var folder = Path.GetDirectoryName(path)!;
+        void Verify(bool conflict)
+        {
+            var review = DependencyReview.Inspect(folder, "fabric", game.Fabric, game.Version, "17");
+            Assert.Equal(conflict, review.NeedsDecision);
+            Assert.DoesNotContain(review.Issues, i => i.Kind == "MissingRequired");
+            if (conflict) Assert.Contains(review.Issues, i => i.Kind == "Incompatible" && i.Requirement == "unrelated");
+            var graph = ModRelations.ForLocal(game, path, default);
+            Assert.DoesNotContain(graph.Required, r => r.DependencyId is "unrelated" or "extra");
+            Assert.Equal(conflict, graph.Issues.Any(i => i.Warning));
+        }
+        Verify(false);
+        Verify(false);
+        Save("other.jar", Jar("other"));
+        Verify(false);
+        string conflict = Save("unrelated.jar", Jar("unrelated"));
+        Verify(true);
+        Verify(true);
+        File.Move(conflict, conflict + ".disabled");
+        Verify(false);
+        File.Move(conflict + ".disabled", conflict);
+        Verify(true);
+    }
+
+    [Fact]
     public void LocalGraphUsesTheResolvedArchiveAndSupportsReverseLookupWithoutChangingFiles()
     {
         var original = Jar("bundle", new JObject { ["embedded_lib"] = ">=2" }, Jar("embedded_lib"));
