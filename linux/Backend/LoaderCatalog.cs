@@ -29,6 +29,7 @@ public static partial class Downloads
             "NeoForge" => version >= new Version(1, 20, 1),
             "Forge" => version >= new Version(1, 6, 1),
             "OptiFine" => version >= new Version(1, 7, 2),
+            "OptiFabric" => version >= new Version(1, 16, 1) && version <= new Version(1, 20, 4),
             "LiteLoader" => LiteCatalogue.Value[game] != null,
             _ => false
         };
@@ -140,18 +141,27 @@ public static partial class Downloads
         return MavenLibrary.Lite + path + "/liteloader-" + path + ".jar";
     }
 
-    internal static Dictionary<string, string> KnownOptiFine()
+    private static readonly Lazy<Dictionary<string, string>> optiFineFiles = new(() =>
+        OptiFineCatalog.FilesByHash.DistinctBy(pair => pair.Value)
+            .ToDictionary(pair => pair.Value, pair => pair.Key, StringComparer.Ordinal));
+
+    private static IReadOnlyDictionary<string, string> KnownOptiFine() => optiFineFiles.Value;
+
+    public static bool AllowsOptiFine(string game, string? loader)
     {
-        using var source = typeof(McVersion).Assembly.GetManifestResourceStream(@"Minecraft\OptiFineHashes.json")
-            ?? throw new IOException("缺少 OptiFine 校验清单。");
-        using var reader = new StreamReader(source);
-        return JObject.Parse(reader.ReadToEnd()).Properties().Where(p => p.Name.Length == 40 && p.Name.All(Uri.IsHexDigit))
-            .DistinctBy(p => (string?)p.Value).ToDictionary(p => (string)p.Value!, p => p.Name, StringComparer.Ordinal);
+        if (!SupportsComponent(game, "OptiFine") || loader == "Quilt") return false;
+        if (loader == "Fabric") return SupportsComponent(game, "OptiFabric") || NeedsOptiFabricOrigins(game);
+        if (loader != "Forge") return true;
+        var version = Version.Parse(game);
+        return version < new Version(1, 13) || version > new Version(1, 14, 3);
     }
+
+    public static bool NeedsOptiFabricOrigins(string game) =>
+        Version.TryParse(game, out var v) && v >= new Version(1, 14) && v < new Version(1, 16);
 
     public static async Task<ComponentVersion[]> OptiFineVersions(string game, LoaderComponent? loader, CancellationToken token)
     {
-        if (!SupportsComponent(game, "OptiFine") || loader?.Name is "Fabric" or "Quilt") return [];
+        if (!AllowsOptiFine(game, loader?.Name)) return [];
         var upstream = game is "1.8" or "1.9" ? game + ".0" : game;
         var rows = await Json("https://bmclapi2.bangbang93.com/optifine/" + upstream, token).ConfigureAwait(false);
         return ParseOptiFine(rows, game, loader);

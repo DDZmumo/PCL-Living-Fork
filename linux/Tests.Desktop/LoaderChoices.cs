@@ -42,6 +42,28 @@ internal static partial class Program
         Check(Find<Button>("Choose.OptiFine") is { IsEffectivelyEnabled: false }, "Quilt excludes direct OptiFine installation");
         Click(Find<Button>("Remove.Quilt")!);
         await Until(() => Find<Button>("Choose.OptiFine") is { IsEffectivelyEnabled: true }, "clear incompatible loader");
+        Click(Find<Button>("Choose.Minecraft")!);
+        await Until(() => Find<TextBox>("Search.Minecraft") != null, "search installable game releases");
+        var search = Find<TextBox>("Search.Minecraft")!;
+        search.BringIntoView();
+        search.Text = "1.20.1";
+        Button? Release() => Find<ListBox>("List.Minecraft")?.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(b => AutomationProperties.GetName(b)?.StartsWith("1.20.1 ", StringComparison.Ordinal) == true);
+        await Until(() => Release() != null, "filter Minecraft 1.20.1");
+        Click(Release()!);
+        await Pick("Fabric");
+        Check(Find<Button>("Choose.OptiFabric") == null, "no bridge without OptiFine");
+        await Pick("OptiFine");
+        await Until(() => Find<Button>("Remove.OptiFabric") != null, "select a verified OptiFabric version");
+        Find<Button>("Choose.OptiFabric")!.BringIntoView();
+        await Task.Delay(440);
+        Snapshot(window, "windows-install-optifabric-selected");
+        Click(Find<Button>("Remove.OptiFabric")!);
+        await Pick("OptiFabric");
+        Click(Find<Button>("Remove.OptiFine")!);
+        await Until(() => Find<Button>("Choose.OptiFabric") == null, "clear obsolete bridge");
+        Check(Find<Button>("Remove.Fabric") != null, "clearing OptiFine keeps Fabric");
+        Console.WriteLine("PASS Fabric + OptiFine bridge recommendation, manual override and clearing");
         Check(vm.Selected == previous && before.SequenceEqual(Directory.GetDirectories(Path.Combine(vm.Root, "versions"))),
             "changing choices does not start an install");
         Console.WriteLine("PASS online version pickers, exclusive loader, compatibility, clear and no implicit install");

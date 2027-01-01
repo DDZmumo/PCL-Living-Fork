@@ -209,6 +209,9 @@ public sealed partial class WorkspaceHost
                 Classes = { "versions" }, MaxHeight = maximum,
                 ItemTemplate = new FuncDataTemplate<InstallChoice>((entry, _) =>
                 {
+                    // A realized item loses its content before Avalonia recycles
+                    // the container when the search or selected release changes.
+                    if (entry == null) return null;
                     var button = host.Btn(entry.Title, () => Choose(entry));
                     button.Classes.Clear();
                     button.Classes.Add("row");
@@ -273,6 +276,7 @@ public sealed partial class WorkspaceHost
                 return Task.CompletedTask;
             }, live: true));
             AutomationProperties.SetName(search, "搜索 " + title + " 版本");
+            AutomationProperties.SetAutomationId(search, "Install.Search." + title);
             search.TextChanged += (_, _) => Filter();
             content.Children.Add(list);
             content.Children.Add(empty);

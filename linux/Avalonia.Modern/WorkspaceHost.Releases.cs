@@ -265,7 +265,7 @@ public sealed partial class WorkspaceHost
         {
             Classes = { "versions" }, Height = 0, IsVisible = false,
             Margin = new Thickness(10, 0, 10, 8),
-            ItemTemplate = new FuncDataTemplate<Release>((entry, _) => VersionRow(entry, choose))
+            ItemTemplate = new FuncDataTemplate<Release>((entry, _) => entry == null ? null : VersionRow(entry, choose))
         };
         Avalonia.Automation.AutomationProperties.SetName(list, name + "版本列表");
         list.KeyDown += (_, e) =>

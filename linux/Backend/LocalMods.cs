@@ -14,6 +14,7 @@ public sealed record LocalModInfo(string Path, string Title, string[] Ids, strin
 {
     public string? Problem { get; init; }
     public string? Description { get; init; }
+    public OptiFabricRole OptiFabric { get; init; }
     public bool Matches(string query) => Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
         Description?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
         Ids.Any(id => id.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
@@ -93,6 +94,7 @@ public static class LocalMods
                 return new(path, string.IsNullOrWhiteSpace(first.Name) ? ids.FirstOrDefault() ?? fallback : first.Name,
                     ids, first.Version, first.Format, first.IconPath, locked, declarations.Any(m => m.IncompatibleLoader))
                 {
+                    OptiFabric = first.OptiFabric,
                     Description = first.Format == "Fabric" ? FabricDescription(game, path, first.Id, token) : null
                 };
             }

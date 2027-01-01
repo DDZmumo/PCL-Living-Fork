@@ -123,6 +123,12 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             return result;
         }
 
+        // Older indexes need to reopen only the two relevant archives.
+        private static bool NeedsOptiFabricEvidence(IEnumerable<TMod> mods, TContext context) =>
+            context.LoaderVersions.ContainsKey("fabricloader") && mods.Any(m =>
+                !m.IsNested && !m.IsMetadataOnly && m.Id is ("optifabric" or "optifine") &&
+                m.OptiFabric == OptiFabricRole.Unknown);
+
         private static TReport ScanIncremental(string root, TContext context, CancellationToken token, bool force,
             Inventory before, Document saved, out List<ArchiveSnapshot> archives) {
             var previous = !force && CanReuse(saved, root, context) ? saved.Archives : new List<ArchiveSnapshot>();
@@ -147,7 +153,8 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 bool changedState = prior is not null && ArchiveEnabled(prior.File.Path) != ArchiveEnabled(stamp.Path);
                 TReport metadata;
                 bool completeEnabledMetadata;
-                if (prior is not null && !consumed.Contains(prior) && stamp.SameContent(prior.File, changedState) && (!changedState || prior.CompleteEnabledMetadata)) {
+                if (prior is not null && !consumed.Contains(prior) && !NeedsOptiFabricEvidence(prior.Mods, context) &&
+                    stamp.SameContent(prior.File, changedState) && (!changedState || prior.CompleteEnabledMetadata)) {
                     consumed.Add(prior);
                     stamp.UnverifiedRename = prior.File.UnverifiedRename || changedState && stamp.Change != prior.File.Change;
                     if (!changedState) stamp.Change ??= prior.File.Change;

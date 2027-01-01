@@ -37,7 +37,7 @@ public sealed partial class WorkspaceHost
         private HashSet<string> duplicates = [];
         private string[] all = [], visible = [];
         private IReadOnlyDictionary<string, DateTime?> timestamps = null!;
-        private string? anchor;
+        private string? anchor, optiFabricInput;
         private Filter filter;
         private int generation;
         private bool reviewing, checkedUpdates;
@@ -136,6 +136,7 @@ public sealed partial class WorkspaceHost
             selected.Clear();
             anchor = null;
             info.Clear();
+            optiFabricInput = null;
             duplicates.Clear();
             if (!keepUpdates)
             {
@@ -172,6 +173,12 @@ public sealed partial class WorkspaceHost
                     info[mod.Path] = mod;
                     if (realized.TryGetValue(mod.Path, out var refresh)) refresh();
                 }
+            }
+            if (game.Fabric != null)
+            {
+                optiFabricInput = OptiFineCatalog.BridgedInput(info.Values
+                    .Where(mod => LocalMods.Enabled(mod.Path)).Select(mod => (mod.Path, mod.OptiFabric)));
+                if (optiFabricInput != null && realized.TryGetValue(optiFabricInput, out var updateInput)) updateInput();
             }
             duplicates = info.Values.SelectMany(mod => mod.Ids.Select(id => (id, mod.Path)))
                 .GroupBy(item => item.id).Where(group => group.Count() > 1)

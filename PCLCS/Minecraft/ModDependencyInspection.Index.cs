@@ -469,7 +469,8 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                     }
                     else Saved = ReadDocument(FileName);
                 }
-                if (Index.Valid(Saved, Root, Index.ParseScope(Context), Before) && Before.Matches(Saved, mode))
+                if (Index.Valid(Saved, Root, Index.ParseScope(Context), Before) && Before.Matches(Saved, mode) &&
+                    !NeedsOptiFabricEvidence(Saved.Tree.Mods, Context))
                 {
                     var Result = Saved.Tree;
                     Result.IndexHit = true;

@@ -61,6 +61,8 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         public int FabricSchema = -1;
         // Archive facts survive incremental scans. The bridge decision is recomputed for
         // each inventory, including removal previews and enabling a disabled file.
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public OptiFabricRole OptiFabric;
         public bool SinytraConnector, ViaConnector, ConnectorActive;
         public string? ConnectorLoaderVersion;
         public string[]? ConnectorProvides;

@@ -154,5 +154,5 @@ public sealed class MinecraftDownloadCatalog<TOptiFine, TForge, TNeoForge, TLite
         } catch (Exception error) { throw new Exception("Fabric " + (mirror ? "BMCLAPI" : "官方源") + "版本列表解析失败（" + result.ToString() + "）", error); }
     }
     public List<T> DlFabricApiList<T>(Func<string, ResourcePlatforms, bool, List<T>> versions) => versions("fabric-api", ResourcePlatforms.Modrinth, false);
-    public List<T> DlOptiFabricList<T>(Func<string, ResourcePlatforms, bool, List<T>> versions) => versions("322385", ResourcePlatforms.CurseForge, false);
+    public List<T> DlOptiFabricList<T>(Func<string, ResourcePlatforms, bool, List<T>> versions) => versions(MinecraftDownloadSources.OptiFabricProject.ToString(System.Globalization.CultureInfo.InvariantCulture), ResourcePlatforms.CurseForge, false);
 }

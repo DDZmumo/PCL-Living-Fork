@@ -164,6 +164,7 @@ public sealed partial class WorkspaceHost
             MaxHeight = 220, Background = Brushes.Transparent, BorderThickness = default,
             ItemTemplate = new FuncDataTemplate<string>((path, _) =>
             {
+                if (path == null) return null;
                 var text = SingleLine(Path.GetFileNameWithoutExtension(path) ?? "", 13);
                 ToolTip.SetTip(text, path);
                 return text;

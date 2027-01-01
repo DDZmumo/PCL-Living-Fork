@@ -393,7 +393,15 @@ public static global::System.String FilePathKey(global::System.String fullPath)
         {
             foreach (var addon in report.Mods.Where(mod => mod.HpsAddon != null)) addon.IsMetadataOnly = true;
             ApplyConnector(report);
-            foreach (var Group in report.Mods.Where(Item => ((((Item.Enabled) && (!(Item.IsNested))) && (!(Item.IsMetadataOnly))) && (Item.IncompatibleLoader))).GroupBy(Item => FilePathKey(Item.RootPath), global::System.StringComparer.OrdinalIgnoreCase))
+            // OptiFabric reads the OptiFine JAR as data. Do not register its
+            // Forge metadata as a native Fabric mod or satisfy Forge requirements.
+            string optiInput = report.Context.LoaderKnown && report.Context.LoaderVersions.ContainsKey("fabricloader") &&
+                report.Context.Side == "client" ? OptiFineCatalog.BridgedInput(report.Mods.Where(m =>
+                    m.Enabled && !m.IsNested && !m.IsMetadataOnly && SideApplies(m.Side, report.Context) &&
+                    (m.OptiFabric == OptiFabricRole.Input || !m.IncompatibleLoader)).Select(m => (m.RootPath, m.OptiFabric))) : null;
+            foreach (var Group in report.Mods.Where(item => item.Enabled && !item.IsNested && !item.IsMetadataOnly &&
+                item.IncompatibleLoader && !(item.OptiFabric == OptiFabricRole.Input && item.RootPath == optiInput))
+                .GroupBy(Item => FilePathKey(Item.RootPath), global::System.StringComparer.OrdinalIgnoreCase))
             {
                 token.ThrowIfCancellationRequested();
                 var Item = Group.First();

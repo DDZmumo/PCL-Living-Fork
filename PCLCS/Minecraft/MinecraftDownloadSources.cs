@@ -16,6 +16,7 @@ namespace PCLCS;
 // Plain Craft Launcher 2/Modules/Minecraft/ModDownload.cs (CE Plain Craft Launcher 2/LICENCE; LF LICENCE).
 // Keep LF's exact "无" choice, cancellation, settings, timings and URL transformations.
 public sealed class MinecraftDownloadSources {
+    public const int OptiFabricProject = 322385;
     public MinecraftDownloadSourceHost Host { get; }
     private bool preferMojang;
     private List<int>? allDrops;

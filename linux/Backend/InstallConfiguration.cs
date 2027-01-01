@@ -19,10 +19,14 @@ public sealed class InstallConfiguration(Release release, bool requestFabric, st
     public LoaderComponent? Component { get; private set; }
     public string? PreferredOptiFine { get; private set; }
     public string? OptiFine { get; private set; }
+    public OptiFabricRelease? OptiFabric { get; private set; }
+    public bool FabricWithOptiFine => Loader != null && OptiFine != null;
+    public bool NeedsOrigins => FabricWithOptiFine && Downloads.NeedsOptiFabricOrigins(Minecraft.Id);
+    public bool NeedsOptiFabric => FabricWithOptiFine && !NeedsOrigins;
     public bool HasLoader => WantsFabric || RequestedComponent != null;
     public bool Pending => WantsFabric && Loader == null || RequestedComponent != null && Component == null;
     public bool Ready => !Pending && (PreferredApiId == null || Api != null) &&
-        (PreferredOptiFine == null || OptiFine != null);
+        (PreferredOptiFine == null || OptiFine != null) && (!NeedsOptiFabric || OptiFabric != null);
 
     public void SelectComponent(LoaderComponent? item, bool confirm = true)
     {
@@ -39,15 +43,24 @@ public sealed class InstallConfiguration(Release release, bool requestFabric, st
 
     public void SelectOptiFine(string? file)
     {
-        if (file != null && (WantsFabric || Pending || Component?.Name == "Quilt"))
+        if (file != null && (Pending || !Downloads.AllowsOptiFine(Minecraft.Id, WantsFabric ? "Fabric" : Component?.Name)))
             throw new InvalidOperationException("已选加载器不支持直接安装 OptiFine。");
+        if (file != OptiFine) OptiFabric = null;
         PreferredOptiFine = OptiFine = file;
+    }
+
+    public void SelectOptiFabric(OptiFabricRelease? bridge)
+    {
+        if (bridge != null && (!NeedsOptiFabric || bridge.Game != Minecraft.Id))
+            throw new InvalidOperationException("请先选择兼容的 OptiFabric 版本。");
+        OptiFabric = bridge;
     }
 
     public void ChangeMinecraft(Release next)
     {
         if (!next.Installable) throw new ArgumentException("请选择可安装的 Minecraft 版本。");
         Minecraft = next;
+        OptiFabric = null;
         Component = null;
         OptiFine = null;
         Loader = null;
@@ -57,7 +70,8 @@ public sealed class InstallConfiguration(Release release, bool requestFabric, st
     public void RequestFabric(string? preferred)
     {
         SelectComponent(null);
-        SelectOptiFine(null);
+        OptiFabric = null;
+        if (!Downloads.AllowsOptiFine(Minecraft.Id, "Fabric")) OptiFine = null;
         WantsFabric = true;
         PreferredLoader = preferred;
         Loader = null;
@@ -78,8 +92,9 @@ public sealed class InstallConfiguration(Release release, bool requestFabric, st
         if (loader != null)
         {
             SelectComponent(null);
-            SelectOptiFine(null);
+            if (!Downloads.AllowsOptiFine(Minecraft.Id, "Fabric")) OptiFine = null;
         }
+        if (Loader != loader) OptiFabric = null;
         WantsFabric = loader != null;
         PreferredLoader = Loader = loader;
         if (loader == null) SelectApi(null);

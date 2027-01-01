@@ -17,7 +17,7 @@ public sealed partial class WorkspaceHost
 {
     private sealed record InstalledApi(string Display, string Digest);
     private sealed record ModifyBaseline(Release Current, DirectoryBinding Folder, InstalledApi[] Apis,
-        string? Pack, string? Notice)
+        InstalledApi? Bridge, string? Pack, string? Notice)
     {
         public string? ApiName => Apis.Length switch { 0 => null, 1 => Apis[0].Display, _ => $"已安装 {Apis.Length} 个版本" };
 
@@ -63,6 +63,7 @@ public sealed partial class WorkspaceHost
             }
 
             var installed = new List<InstalledApi>();
+            var bridges = new List<InstalledApi>();
             int unreadable = 0;
             if (game.Fabric != null)
             {
@@ -75,11 +76,14 @@ public sealed partial class WorkspaceHost
                     try
                     {
                         var info = LocalMods.ReadInfo(game, path, token);
-                        if (info.Loader != "Fabric" || !info.Ids.Any(id => id is "fabric-api" or "fabric")) continue;
+                        if (info.Loader != "Fabric") continue;
+                        bool bridge = info.Ids.Contains("optifabric");
+                        if (!bridge && !info.Ids.Any(id => id is "fabric-api" or "fabric")) continue;
                         LocalMods.Validate(game, path);
                         await using var file = LauncherWorkspace.OpenRegularFile(path);
-                        var hash = await SHA512.HashDataAsync(file, token).ConfigureAwait(false);
-                        installed.Add(new(info.Version ?? Path.GetFileName(path), Convert.ToHexString(hash)));
+                        var hash = await CryptographicOperations.HashDataAsync(
+                            bridge ? HashAlgorithmName.SHA1 : HashAlgorithmName.SHA512, file, token).ConfigureAwait(false);
+                        (bridge ? bridges : installed).Add(new(info.Version ?? Path.GetFileName(path), Convert.ToHexString(hash)));
                     }
                     catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
                     {
@@ -92,7 +96,8 @@ public sealed partial class WorkspaceHost
             if (installed.Count > 1) warnings.Add("发现多个 Fabric API 文件。更改组件时请明确选择一个版本或移除。");
             token.ThrowIfCancellationRequested();
             folder.Validate();
-            return new(current, folder, installed.ToArray(), pack, warnings.Count == 0 ? null : string.Join(" ", warnings));
+            if (bridges.Count > 1) warnings.Add("发现多个 OptiFabric 文件，请重新选择一个版本。");
+            return new(current, folder, installed.ToArray(), bridges.Count == 1 ? bridges[0] : null, pack, warnings.Count == 0 ? null : string.Join(" ", warnings));
         }
     }
 
@@ -151,7 +156,7 @@ public sealed partial class WorkspaceHost
 
     private static string ComponentIcon(string name) => name switch
     {
-        "Forge" => "Anvil", "NeoForge" => "NeoForge", "LiteLoader" => "Egg", "OptiFine" => "OptiFabric",
+        "Forge" => "Anvil", "NeoForge" => "NeoForge", "LiteLoader" => "Egg", "OptiFine" => "GrassPath", "OptiFabric" => "OptiFabric",
         "Fabric" or "Fabric API" => "Fabric", "Quilt" => "Links/quilt", _ => "Grass"
     };
 
@@ -160,8 +165,8 @@ public sealed partial class WorkspaceHost
 
     private static string? OriginalOptiFine(Instance? game)
     {
+        if (game?.OptiFineFile != null) return game.OptiFineFile;
         if (game?.OptiFine == null) return null;
-        if (game.OptiFineFile != null) return game.OptiFineFile;
         string file = "OptiFine_" + game.Version + "_HD_U_" + game.OptiFine + ".jar";
         return game.OptiFine.Contains("pre", StringComparison.OrdinalIgnoreCase) ? "preview_" + file : file;
     }
@@ -170,7 +175,7 @@ public sealed partial class WorkspaceHost
         (game?.LiteLoader == null ? null : new("LiteLoader", game.LiteLoader));
 
     private async Task<bool> ConfirmModifiedInstance(Instance game, ModifyBaseline original, string target,
-        string version, string? loader, LoaderComponent? component, string? optiFine, CatalogFile? api, CancellationToken token)
+        string version, string? loader, LoaderComponent? component, string? optiFine, OptiFabricRelease? bridge, CatalogFile? api, CancellationToken token)
     {
         var rows = Stack();
         void Change(string action, string? oldValue, string? next)
@@ -203,6 +208,8 @@ public sealed partial class WorkspaceHost
             Change(name, old?.Name == name ? old.Version : null, component?.Name == name ? component.Version : null);
         Change("Fabric", game.Fabric, loader);
         Change("OptiFine", OptiFineName(OriginalOptiFine(game)), OptiFineName(optiFine));
+        if (bridge == null || !StringComparer.OrdinalIgnoreCase.Equals(original.Bridge?.Digest, bridge.Hash))
+            Change("OptiFabric", original.Bridge?.Display, bridge?.Version);
         if (!original.Matches(api)) Change("Fabric API", original.ApiName,
             api != null && original.ApiName == api.Version ? api.Name : api?.Version);
         rows.Children.Add(Divider());

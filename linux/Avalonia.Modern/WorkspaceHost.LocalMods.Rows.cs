@@ -449,9 +449,9 @@ public sealed partial class WorkspaceHost
                 if (mod?.Version is { Length: > 0 } version) Badge(version, ink: "Muted");
                 string? updateState = locked ? LauncherText.Get("已锁定更新") : candidate != null ? LauncherText.Get("可更新") : null;
                 if (updateState != null) Badge(updateState, !locked);
-                string? stateLabel = !enabled ? LauncherText.Get("已禁用") : mod?.Incompatible == true
-                    ? LauncherText.Format("不适用于 {0}", game.LoaderName) : null;
-                if (stateLabel != null) Badge(stateLabel, ink: enabled ? "WarningInk" : "Muted");
+                string? stateLabel = !enabled ? LauncherText.Get("已禁用") : path == optiFabricInput ? "OptiFabric" :
+                    mod?.Incompatible == true ? LauncherText.Format("不适用于 {0}", game.LoaderName) : null;
+                if (stateLabel != null) Badge(stateLabel, ink: enabled && path != optiFabricInput ? "WarningInk" : "Muted");
                 if (mod?.Problem != null) Badge("读取失败", ink: "WarningInk");
                 if (markers.Item1) Badge("重复");
                 FitChips();

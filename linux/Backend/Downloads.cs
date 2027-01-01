@@ -40,7 +40,7 @@ public static partial class Downloads
                 "meta.quiltmc.org" or "launchermeta.mojang.com" or
                 "bmclapi2.bangbang93.com" or "optifine.net" or
                 "api.modrinth.com" or "cdn.modrinth.com" or "api.github.com" or "launcher.mojang.com") &&
-            !MavenLibrary.IsRepository(uri) &&
+            !MavenLibrary.IsRepository(uri) && !IsOptiFabricArchive(uri) &&
             !(uri.Host == "bmclapi2.mcsw.io" && Regex.IsMatch(uri.AbsolutePath, @"\A/download/[a-f0-9]{40}\z") &&
                 uri.Query == "" && uri.Fragment == ""))
             throw new IOException("下载地址不属于受支持的来源。");
@@ -271,12 +271,13 @@ public static partial class Downloads
     public static async Task Install(string root, string name, string version, string? fabric, int workers,
         IProgress<Transfer> progress, CancellationToken token, bool repair = false, string? pack = null, bool isolated = true,
         Release? selected = null, CatalogFile? fabricApi = null, LoaderComponent? component = null,
-        string? optiFine = null)
+        string? optiFine = null, OptiFabricRelease? optiFabric = null, bool manualOrigins = false)
     {
         token.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(root)) throw new InvalidDataException("请选择游戏目录。");
+        ValidateOptiFabricSelection(version, fabric, component, optiFine, optiFabric, manualOrigins);
         if (fabric != null && component != null || repair && (component != null || optiFine != null) ||
-            optiFine != null && (pack != null || fabric != null || component != null && !isolated))
+            optiFine != null && (pack != null || (component != null || fabric != null) && !isolated))
             throw new InvalidDataException("组件组合无效，请重新选择。");
         if (fabric != null) component = new("Fabric", fabric);
         if (component != null && (!SupportsComponent(version, component.Name) || !ValidLoader(component.Version)))
@@ -324,6 +325,12 @@ public static partial class Downloads
                 await GetAsync(api, token);
                 owner.Validate();
                 VerifyFabricApi(stage, version, fabric!, token);
+            }
+            if (optiFabric != null)
+            {
+                progress.Report(Transfer.Phase("正在下载并检查 OptiFabric"));
+                await InstallOptiFabric(stage, version, fabric!, optiFabric, token);
+                owner.Validate();
             }
             var client = GameFilePreparation.Official(json["downloads"]!["client"]!, Child(stage, name + ".jar"));
             bool missing = repairTarget == null || !File.Exists(repairTarget.Client);

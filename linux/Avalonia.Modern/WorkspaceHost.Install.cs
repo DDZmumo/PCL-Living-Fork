@@ -20,14 +20,14 @@ public sealed partial class WorkspaceHost
         var originalComponent = OriginalComponent(source);
         string? originalOptiFine = OriginalOptiFine(source);
         if (originalComponent != null && !requestLoader) selection.SelectComponent(originalComponent);
-        if (originalOptiFine != null && !selection.WantsFabric && originalComponent?.Name != "Quilt")
-            selection.SelectOptiFine(originalOptiFine);
+        bool keepBridge = original?.Bridge != null;
         bool keepApi = original?.ApiName != null;
         bool asking = false;
         bool recommendApi = original != null && source?.Fabric == null;
         int recommendation = 0;
         bool recommending = false;
         if (original != null && source?.Fabric != null) selection.SelectFabric(source.Fabric);
+        RestoreOptiFine();
         var icon = source == null ? Block(Channel.Stable, 32) : InstanceIcon(source, 32, token);
         var name = Edit("版本名称", "");
         name.MaxLength = Math.Max(70, source?.Id.Length ?? 0);
@@ -64,13 +64,24 @@ public sealed partial class WorkspaceHost
         var destination = Hint("");
         var summary = Stack(destination, path);
         summary.Spacing = 3;
-        var warning = Card(Hint("大多数 Fabric 模组依赖 Fabric API。可以在下方选择要一起安装的版本。"));
+        GlassPanel Notice(string message, string tone)
+        {
+            var label = Hint(LauncherText.Get(message));
+            label.Classes.Remove("muted");
+            label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(tone));
+            label.TextWrapping = TextWrapping.Wrap;
+            return new GlassPanel { Child = label, Padding = new Thickness(18, 10), CornerRadius = new(12) };
+        }
+        var warning = Notice("如果不安装 Fabric API，大多数 Mod 都会无法使用！", "DangerInk");
+        var bridgeHint = Notice("必须安装 OptiFabric 才能正常使用 OptiFine！", "DangerInk");
+        var originsHint = Notice("安装结束后，请在 Mod 下载中搜索 OptiFabric Origins 并下载，否则 OptiFine 会无法使用！", "WarningInk");
+        var optiHint = Notice("OptiFine 与一部分 Mod 的兼容性不佳，请谨慎安装。", "WarningInk");
         var form = Stack(nameCard);
         form.Spacing = 16;
         if (original?.Pack != null) form.Children.Add(Card(Hint(original.Pack)));
         InstallPicker minecraft = null!, fabric = null!, api = null!;
         var alternatives = new Dictionary<string, InstallPicker>();
-        InstallPicker opti = null!;
+        InstallPicker opti = null!, bridge = null!;
         var caption = original == null ? "开始下载" : "开始修改";
         Button start = null!;
         var action = Text(caption, 14, true);
@@ -81,6 +92,9 @@ public sealed partial class WorkspaceHost
         form.Children.Add(notice);
         if (original?.Notice != null) form.Children.Add(Card(Hint(original.Notice)));
         form.Children.Add(warning);
+        form.Children.Add(bridgeHint);
+        form.Children.Add(originsHint);
+        form.Children.Add(optiHint);
         void AddPicker(string title)
         {
             var picker = new InstallPicker(this, title, () => ShowComponent(title),
@@ -90,13 +104,16 @@ public sealed partial class WorkspaceHost
         }
         AddPicker("Forge");
         AddPicker("NeoForge");
-        AddPicker("LiteLoader");
         form.Children.Add(fabric.View);
         form.Children.Add(api.View);
-        AddPicker("Quilt");
         opti = new InstallPicker(this, "OptiFine", ShowOptiFine, () => ChooseOptiFine(null),
             () => ChooseOptiFine(originalOptiFine), token, modifying: modifying);
         form.Children.Add(opti.View);
+        bridge = new InstallPicker(this, "OptiFabric", () => ShowBridge(false), ClearBridge,
+            () => ShowBridge(true, restore: true), token, modifying: modifying);
+        form.Children.Add(bridge.View);
+        AddPicker("LiteLoader");
+        AddPicker("Quilt");
         form.Children.Add(modifying
             ? new GlassPanel { Padding = new Thickness(18, 10), CornerRadius = new(14), Child = summary }
             : summary);
@@ -115,7 +132,7 @@ public sealed partial class WorkspaceHost
         var previousEscape = escapeAction;
         bool Escape()
         {
-            foreach (var picker in alternatives.Values.Concat([opti, api, fabric, minecraft]))
+            foreach (var picker in alternatives.Values.Concat([bridge, opti, api, fabric, minecraft]))
             {
                 if (!picker.Open) continue;
                 picker.Dismiss();
@@ -138,8 +155,14 @@ public sealed partial class WorkspaceHost
         bool BaseChanged() => source != null && (source.Version != selection.Minecraft.Id || source.Fabric != selection.Loader ||
             originalComponent != selection.Component || originalOptiFine != selection.OptiFine);
         bool ApiPending() => keepApi && selection.Api == null && BaseChanged() && selection.Loader != null;
+        bool SameBridge() => original?.Bridge != null && (selection.OptiFabric is { } choice
+            ? StringComparer.OrdinalIgnoreCase.Equals(original.Bridge.Digest, choice.Hash)
+            : keepBridge && !BaseChanged());
         bool ComponentsChanged() => original == null || BaseChanged() ||
+            (selection.OptiFabric != null || original.Bridge != null) && !SameBridge() ||
             (selection.Api == null ? !keepApi && original.ApiName != null : !original.Matches(selection.Api));
+        bool Ready() => !ApiPending() && (selection.Ready ||
+            original != null && !ComponentsChanged() && selection.NeedsOptiFabric && SameBridge());
         bool Isolated() => source != null || selection.Api != null || selection.OptiFine != null && selection.HasLoader ||
             Data.IsolateNewGame(selection.HasLoader);
 
@@ -164,7 +187,7 @@ public sealed partial class WorkspaceHost
                     path.Text = source!.Folder;
                     ToolTip.SetTip(path, path.Text);
                     bottom.IsEnabled = false;
-                    if (changes && selection.Ready && !ApiPending())
+                    if (changes && Ready())
                         throw new IOException("修改组件需要新建实例，请使用其他名称。原实例将完整保留。");
                     notice.IsVisible = false;
                     return;
@@ -177,7 +200,7 @@ public sealed partial class WorkspaceHost
                     if (changes && PackGuard.Locked(PackFeature.Create)) throw new IOException(PackGuard.Reason(PackFeature.Create));
                 }
                 notice.IsVisible = false;
-                bottom.IsEnabled = selection.Ready && !ApiPending() && !asking && !recommending;
+                bottom.IsEnabled = Ready() && !asking && !recommending;
             }
             catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException)
             {
@@ -212,7 +235,8 @@ public sealed partial class WorkspaceHost
             var none = original == null ? "未选择" : "可以添加";
             bool supportsFabric = Downloads.SupportsComponent(version, "Fabric");
             var label = loader ?? (selection.WantsFabric ? "请选择版本" : loaderChanged ? "移除" : supportsFabric ? none : "不兼容");
-            fabric.Update(loader, label, allowLoader && supportsFabric, allowLoader && selection.WantsFabric,
+            bool compatibleFabric = selection.OptiFine == null || Downloads.AllowsOptiFine(version, "Fabric");
+            fabric.Update(loader, compatibleFabric ? label : "与 OptiFine 不兼容", allowLoader && supportsFabric && compatibleFabric, allowLoader && selection.WantsFabric,
                 allowLoader && loaderChanged && source?.Fabric != null, loaderChanged ? source!.Fabric ?? "无" : null);
             var activeApi = selection.Api?.Version ?? (keepApi && !ApiPending() ? original?.ApiName : null);
             bool apiChanged = original != null && !ApiPending() && !pending &&
@@ -238,23 +262,35 @@ public sealed partial class WorkspaceHost
                     differs && before != null && allowLoader && version == id, differs ? before ?? "无" : null);
                 Reveal(picker.View, key == "Forge" || supported || before != null || wanted, snap);
             }
-            bool canOpti = Downloads.SupportsComponent(version, "OptiFine") && !selection.WantsFabric &&
-                selection.RequestedComponent?.Name != "Quilt" && !selection.Pending;
+            bool canOpti = !selection.Pending && Downloads.AllowsOptiFine(version,
+                selection.WantsFabric ? "Fabric" : selection.RequestedComponent?.Name);
             bool changedOpti = modifying && !pending && originalOptiFine != selection.OptiFine;
             opti.Update(selection.OptiFine, OptiFineName(selection.OptiFine) ??
                 (selection.PreferredOptiFine != null ? "请重新选择" : originalOptiFine != null ? "移除" :
                     canOpti ? none : "不兼容"), allowLoader && canOpti, allowLoader && selection.PreferredOptiFine != null,
                 allowLoader && changedOpti && originalOptiFine != null && version == id && originalComponent == selection.Component,
                 changedOpti ? OptiFineName(originalOptiFine) ?? "无" : null);
+            bool old = selection.NeedsOrigins;
+            string? chosen = selection.OptiFabric?.Version ?? (SameBridge() ? original?.Bridge?.Display : null);
+            bridge.Update(chosen, chosen ?? (old ? "请手动下载 OptiFabric Origins" : "请选择版本"),
+                selection.NeedsOptiFabric && allowLoader, chosen != null && allowLoader,
+                original?.Bridge != null && !SameBridge() && selection.NeedsOptiFabric && version == id && allowLoader,
+                modifying && !SameBridge() && chosen != null ? original?.Bridge?.Display ?? "无" : null);
+            Reveal(bridge.View, selection.FabricWithOptiFine, snap);
+            Reveal(bridgeHint, selection.NeedsOptiFabric && chosen == null, snap);
+            Reveal(originsHint, old, snap);
+            Reveal(optiHint, selection.OptiFine != null && (loader != null || selection.Component?.Name is "Forge" or "NeoForge")
+                && !old, snap);
             Reveal(warning, loader != null && selection.PreferredApiId == null && !keepApi && !recommending, snap);
             destination.Text = selection.Api != null ? "安装到独立游戏目录。将校验 Fabric API 与所选组件的兼容性。"
                 : Isolated() ? "使用独立游戏目录" : "共用游戏目录、存档与模组";
             if (original != null)
                 destination.Text = changed ? "更改组件将安装为独立的新实例。存档、其他模组和设置不会自动复制。"
                     : source!.Id + "  ·  " + (source.Isolated ? "独立游戏目录" : "共享游戏目录") + "  ·  Java " + source.Java;
-            if (!selection.Ready || ApiPending())
+            if (!Ready())
                 destination.Text = selection.Pending ? LauncherText.Format("请选择 {0} 版本或取消选择。", selection.RequestedComponent?.Name ?? "Fabric") :
                     selection.PreferredOptiFine != null && selection.OptiFine == null ? "请重新选择 OptiFine 版本或取消选择。" :
+                    selection.NeedsOptiFabric && selection.OptiFabric == null ? "请先选择兼容的 OptiFabric 版本。" :
                     "请重新选择 Fabric API 版本或取消选择。";
             destination.Text = LauncherText.Get(destination.Text ?? "");
             Validate();
@@ -282,8 +318,8 @@ public sealed partial class WorkspaceHost
             selection.SelectFabric(source.Fabric);
             ResetComponents();
             if (originalComponent != null) selection.SelectComponent(originalComponent);
-            if (originalOptiFine != null && !selection.WantsFabric && originalComponent?.Name != "Quilt")
-                selection.SelectOptiFine(originalOptiFine);
+            keepBridge = original.Bridge != null;
+            RestoreOptiFine();
             recommendApi = source.Fabric == null;
             keepApi = original.ApiName != null;
             Update();
@@ -307,6 +343,7 @@ public sealed partial class WorkspaceHost
         void ResetComponents()
         {
             opti.Reset();
+            bridge.Reset();
             foreach (var picker in alternatives.Values) picker.Reset();
         }
 
@@ -345,29 +382,75 @@ public sealed partial class WorkspaceHost
         void ChooseOptiFine(string? file)
         {
             opti.Reset();
+            bridge.Reset();
             selection.SelectOptiFine(file);
+            RefreshBridge();
+        }
+
+        void RestoreOptiFine()
+        {
+            if (originalOptiFine != null && !selection.Pending && Downloads.AllowsOptiFine(id,
+                    selection.WantsFabric ? "Fabric" : originalComponent?.Name))
+                selection.SelectOptiFine(originalOptiFine);
+        }
+
+        void ClearBridge()
+        {
+            bridge.Reset();
+            keepBridge = false;
+            selection.SelectOptiFabric(null);
             Update();
+        }
+
+        void RefreshBridge()
+        {
+            Update();
+            if (selection.NeedsOptiFabric && selection.OptiFabric == null && !bridge.Loading &&
+                (!SameBridge() || ComponentsChanged()) && !PackGuard.Locked(PackFeature.Loader))
+                ShowBridge(true);
+        }
+
+        void ShowBridge(bool recommend, bool restore = false)
+        {
+            if (!selection.NeedsOptiFabric) return;
+            string version = selection.Minecraft.Id;
+            _ = bridge.Read(ct => Downloads.OptiFabricVersions(version, ct), choices =>
+            {
+                if (recommend && !asking && form.IsEnabled)
+                {
+                    var pick = (restore || keepBridge) && original?.Bridge != null
+                        ? choices.FirstOrDefault(row => StringComparer.OrdinalIgnoreCase.Equals(row.Hash, original.Bridge.Digest))
+                        : choices[0];
+                    if (pick != null) selection.SelectOptiFabric(pick);
+                }
+                var rows = choices.Select(item => new InstallChoice(item.Version, item.Version, item.FileName, "OptiFabric",
+                    () => { selection.SelectOptiFabric(item); Update(); })).ToArray();
+                Update();
+                bridge.Choices(rows, null, !recommend || selection.OptiFabric == null);
+            });
         }
 
         void ShowOptiFine()
         {
             string game = selection.Minecraft.Id;
-            var component = selection.Component;
+            var component = selection.Loader == null ? selection.Component : new LoaderComponent("Fabric", selection.Loader);
+            if (!Downloads.AllowsOptiFine(game, component?.Name)) return;
             _ = opti.Read(ct => Downloads.OptiFineVersions(game, component, ct), candidates =>
             {
                 bool resolving = selection.PreferredOptiFine != null && selection.OptiFine == null;
                 bool found = resolving && candidates.Any(c => c.Version == selection.PreferredOptiFine);
                 if (found) selection.SelectOptiFine(selection.PreferredOptiFine);
                 var rows = candidates.Select(row => new InstallChoice(row.Version, OptiFineName(row.Version)!,
-                    string.IsNullOrWhiteSpace(row.Detail) ? (row.Stable ? "稳定版" : "预览版") : row.Detail, "OptiFabric",
+                    string.IsNullOrWhiteSpace(row.Detail) ? (row.Stable ? "稳定版" : "预览版") : row.Detail, "GrassPath",
                     () => ChooseOptiFine(row.Version))).ToArray();
-                Update();
+                RefreshBridge();
                 opti.Choices(rows, resolving && !found ? "原 OptiFine 不兼容，请重新选择或移除。" : null, !found);
             });
         }
 
         void ClearFabric()
         {
+            bridge.Reset();
             fabric.Reset();
             api.Reset();
             keepApi = false;
@@ -422,7 +505,8 @@ public sealed partial class WorkspaceHost
 
         void RefreshApi()
         {
-            Update();
+            RefreshBridge();
+            if (selection.PreferredOptiFine != null && selection.OptiFine == null && !opti.Loading) ShowOptiFine();
             if ((selection.PreferredApiId != null && selection.Api == null || ApiPending()) && !api.Loading) ShowApi();
             else if (recommendApi && !api.Loading && !keepApi && selection.Api == null && !PackGuard.Locked(PackFeature.Loader))
             {
@@ -437,7 +521,7 @@ public sealed partial class WorkspaceHost
             keepApi = false;
             recommendApi = false;
             selection.SelectApi(null);
-            Update();
+            RefreshBridge();
         }
 
         void RestoreApi()
@@ -473,7 +557,7 @@ public sealed partial class WorkspaceHost
                     var message = resolving && choice == null ? "未找到相同的 Fabric API 文件，请重新选择或移除。" : null;
                     var rows = files.Select(item => new InstallChoice(item.VersionId, item.Version,
                         item.Published?.ToLocalTime().ToString("yyyy-MM-dd") ?? item.Channel, item.Channel,
-                        () => { keepApi = original?.Matches(item) == true; selection.SelectApi(item); Update(); })).ToArray();
+                        () => { keepApi = original?.Matches(item) == true; selection.SelectApi(item); RefreshBridge(); })).ToArray();
                     Update();
                     api.Choices(rows, message, choice == null);
                 });
@@ -498,15 +582,32 @@ public sealed partial class WorkspaceHost
             var chosenLoader = selection.Loader;
             var alternative = selection.Component;
             var optiFine = selection.OptiFine;
+            var selectedBridge = selection.OptiFabric;
+            bool origins = selection.NeedsOrigins;
             var component = selection.Api;
             void GuardComponents()
             {
                 if (source?.Fabric != chosenLoader || originalComponent != alternative ||
-                    originalOptiFine != optiFine || component != null || original?.ApiName != null && !keepApi)
+                    originalOptiFine != optiFine || selectedBridge != null || component != null || original?.ApiName != null && !keepApi)
                     PackGuard.ThrowIfLocked(PackFeature.Loader);
             }
             var workers = Data.Parallelism;
             bool isolated = Isolated();
+            bool Unchanged() => root == vm.Root && target == name.Text && selection.Minecraft == selected &&
+                selection.Loader == chosenLoader && selection.Component == alternative && selection.OptiFine == optiFine &&
+                selection.OptiFabric == selectedBridge && selection.Api == component && Ready();
+            if (origins && ComponentsChanged())
+            {
+                asking = true;
+                bottom.IsEnabled = false;
+                try
+                {
+                    if (!await vm.Confirm("OptiFabric Origins",
+                        "安装结束后，请在 Mod 下载中搜索 OptiFabric Origins 并下载，否则 OptiFine 会无法使用！") ||
+                        token.IsCancellationRequested || !Unchanged()) return;
+                }
+                finally { asking = false; if (!token.IsCancellationRequested) Validate(); }
+            }
             if (original != null && source != null)
             {
                 CheckSelection(source, token);
@@ -528,13 +629,11 @@ public sealed partial class WorkspaceHost
                         GuardComponents();
                     }
                     CheckRestrictions();
-                    if (!await ConfirmModifiedInstance(source, original, target, selected.Id, chosenLoader, alternative, optiFine, component, token)) return;
+                    if (!await ConfirmModifiedInstance(source, original, target, selected.Id, chosenLoader, alternative, optiFine, selectedBridge, component, token)) return;
                     CheckSelection(source, token);
                     original.Folder.Validate();
                     CheckRestrictions();
-                    if (root != vm.Root || target != name.Text || selection.Minecraft != selected ||
-                        selection.Loader != chosenLoader || selection.Component != alternative || selection.OptiFine != optiFine ||
-                        selection.Api != component || !selection.Ready || ApiPending())
+                    if (!Unchanged())
                         throw new IOException("安装选项已更改，请重新确认。");
                     Downloads.NewTarget(root, target);
                 }
@@ -553,7 +652,7 @@ public sealed partial class WorkspaceHost
                 original?.Folder.Validate();
                 return Downloads.Install(root, target, selected.Id, chosenLoader, workers, progress, ct,
                     isolated: isolated, selected: selected.Installable ? selected : null, fabricApi: component,
-                    component: alternative, optiFine: optiFine);
+                    component: alternative, optiFine: optiFine, optiFabric: selectedBridge, manualOrigins: origins);
             }, vm.AfterInstall(root, target), Access: JobAccess.Install(root, target)));
             form.IsEnabled = false;
             var detail = SingleLine("", 12);

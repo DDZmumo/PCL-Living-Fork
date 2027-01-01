@@ -65,7 +65,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 using (var stream = new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 using (var archive = new ZipArchive(stream, ZipArchiveMode.Read, false))
                     ReadArchive(archive, Path.GetFullPath(fileName), "", true, false, 0, result,
-                        new ReadBudget { ForceFresh = true, NoCache = true }, token);
+                        new ReadBudget { ForceFresh = true, NoCache = true }, token, rootFile: stream);
                 BuildReport(result, token);
             }
             catch (OperationCanceledException) { throw; }
@@ -91,7 +91,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             result.Builtins = CreateBuiltins(context);
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read, true);
             ReadArchive(archive, Path.GetFullPath(target), "", true, false, 0, result,
-                new ReadBudget { ForceFresh = true, NoCache = true }, token);
+                new ReadBudget { ForceFresh = true, NoCache = true }, token, rootFile: stream);
             return result;
         }
         public static TReport ScanRaw(global::System.String ModsFolder, TContext Context, global::System.Threading.CancellationToken Token, global::System.Boolean ForceFresh = false)
@@ -191,7 +191,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 using (var Archive = new global::System.IO.Compression.ZipArchive(Stream, global::System.IO.Compression.ZipArchiveMode.Read, false))
                 {
                     var Budget = new ReadBudget() { ForceFresh = ForceFresh };
-                    ReadArchive(Archive, global::System.IO.Path.GetFullPath(FullPath), "", Enabled, false, 0, Result, Budget, Token);
+                    ReadArchive(Archive, global::System.IO.Path.GetFullPath(FullPath), "", Enabled, false, 0, Result, Budget, Token, rootFile: Stream);
                 }
             }
             catch (global::System.OperationCanceledException )
@@ -304,7 +304,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             }
         }
 
-        private static void ReadArchive(global::System.IO.Compression.ZipArchive Archive, global::System.String RootPath, global::System.String NestedPath, global::System.Boolean Enabled, global::System.Boolean Nested, global::System.Int32 Depth, TReport Report, ReadBudget Budget, global::System.Threading.CancellationToken Token, bool fromFmlJarJar = false)
+        private static void ReadArchive(global::System.IO.Compression.ZipArchive Archive, global::System.String RootPath, global::System.String NestedPath, global::System.Boolean Enabled, global::System.Boolean Nested, global::System.Int32 Depth, TReport Report, ReadBudget Budget, global::System.Threading.CancellationToken Token, bool fromFmlJarJar = false, Stream rootFile = null)
         {
             Token.ThrowIfCancellationRequested();
             if (IsLegacyForge(Report.Context))
@@ -420,6 +420,17 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 if (!Nested && fmlJarJar && Item.Id is ("connector" or "connectormod") &&
                     ConnectorHeaders(Archive, Report.Context) is { } connector)
                     MarkConnector(Item, connector);
+                if (!Nested && Item.Id is ("optifine" or "optifabric") && Loaders.ContainsKey("fabricloader"))
+                {
+                    Item.OptiFabric = OptiFabricRole.Unrelated;
+                    if (Items.Count == 1 && Item.Id == "optifabric" && Metadata.FullName == "fabric.mod.json" &&
+                        HasClassHeader(Archive, "me/modmuss50/optifabric/mod/OptifineSetup.class") &&
+                        HasClassHeader(Archive, "me/modmuss50/optifabric/mod/OptifineInjector.class"))
+                        Item.OptiFabric = OptiFabricRole.Bridge;
+                    if (Items.Count == 1 && Item.Id == "optifine" && Metadata.FullName == "META-INF/mods.toml" &&
+                        rootFile != null && OptiFineCatalog.IsForGame(rootFile, Report.Context.MinecraftVersion))
+                        Item.OptiFabric = OptiFabricRole.Input;
+                }
                 if (!Nested && Item.Id == "hpslib" && Metadata.FullName == "META-INF/neoforge.mods.toml")
                     Item.HpsRuntime = HasHpsRuntime(Archive, Report.Context);
                 var NeoGeneration = NeoModernMetadata(Report.Context);
