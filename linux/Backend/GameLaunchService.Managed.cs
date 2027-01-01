@@ -17,7 +17,7 @@ public sealed partial class GameLaunchService
             throw new IOException(game.Problem ?? "MMC 实例身份已变化，请刷新列表后重新选择。");
         status?.Report(new(LaunchPhase.Checking));
         log.Report($"核对 MMC 已发布环境和 Java {game.Java}…");
-        var java = await discovery.ProbeAsync(javaPath, token).ConfigureAwait(false);
+        var java = await ProbeForLaunchAsync(game, javaPath, options, token).ConfigureAwait(false);
         if (!game.Accepts(java) || options.JavaRange is { } range && !GameSettings.JavaInRange(range, java))
             throw new IOException($"此 MMC 实例需要已发布的 Java {game.Java}。请先选择对应的版本。");
         if (options.External != null) await options.External.ValidateAsync(token).ConfigureAwait(false);

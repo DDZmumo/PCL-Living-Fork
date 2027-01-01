@@ -151,8 +151,10 @@ internal static partial class Program
                 if (mode == "offline")
                     CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
                 Check(!vm.Scanning && !vm.Working && vm.IsHome, "launcher busy before " + mode);
-                vm.JavaPath = java;
                 File.WriteAllText(Path.Combine(vm.Root, "mode"), mode);
+                // A stale automatic choice can still exist on disk. Simulate a
+                // replaced installation without executing an untrusted program.
+                vm.JavaPath = mode == "normal" ? Path.Combine(vm.Root, "mode") : java;
                 bool ready = false;
                 void Visibility(bool started, int _) => ready |= started;
                 vm.VisibilityRequested += Visibility;
@@ -181,6 +183,13 @@ internal static partial class Program
                 }
                 await task.WaitAsync(TimeSpan.FromSeconds(35));
                 vm.VisibilityRequested -= Visibility;
+                if (mode == "normal")
+                {
+                    Check(vm.SelectedJava != null && vm.Selected!.Accepts(vm.SelectedJava) &&
+                        vm.JavaPath == vm.SelectedJava.Path && vm.Log.Contains(PCLCS.LauncherText.Get("原先选择的 Java 已失效或不再兼容。")),
+                        "stale automatic Java selection recovers without changing the launch target");
+                    Console.WriteLine("PASS stale automatic Java selection, rediscovery and single launch");
+                }
                 Check(vm.Log.Contains("fixture-args-ok " + mode), mode + ": " + vm.Status + " " + vm.Log);
                 using var state = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(profile, "logs", "LastGameRun.json")));
                 var record = state.RootElement;

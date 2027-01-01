@@ -11,9 +11,35 @@ public interface IGameLaunchService
         CancellationToken token, LaunchOptions? options = null, IProgress<LaunchProgress>? status = null);
 }
 
+// This specific result is emitted only at the first probe, before file repair,
+// backup, user commands or game creation. Later launch failures must never retry.
+public sealed class JavaReselectionRequiredException : IOException
+{
+    internal JavaReselectionRequiredException(Exception? reason = null)
+        : base(PCLCS.LauncherText.Get("原先选择的 Java 已失效或不再兼容。"), reason) { }
+}
+
 public sealed partial class GameLaunchService(LauncherSession session, IJavaDiscoveryService discovery, DesktopLogs? logs = null) : IGameLaunchService
 {
     internal string CacheDirectory { get; init; } = DesktopPaths.Cache;
+
+    private async Task<JavaRuntime> ProbeForLaunchAsync(Instance game, string path, LaunchOptions options,
+        CancellationToken token)
+    {
+        JavaRuntime java;
+        try { java = await discovery.ProbeAsync(path, token).ConfigureAwait(false); }
+        catch (Exception ex) when (options.AllowJavaReselection && ex is IOException or InvalidDataException or
+            UnauthorizedAccessException or TimeoutException or System.ComponentModel.Win32Exception)
+        {
+            token.ThrowIfCancellationRequested();
+            throw new JavaReselectionRequiredException(ex);
+        }
+        token.ThrowIfCancellationRequested();
+        if (options.AllowJavaReselection && (!game.Accepts(java) ||
+            options.JavaRange is { } range && !GameSettings.JavaInRange(range, java)))
+            throw new JavaReselectionRequiredException();
+        return java;
+    }
 
     public async Task<int> RunAsync(Instance instance, string javaPath, string player, IProgress<string> log,
         CancellationToken token, LaunchOptions? options = null, IProgress<LaunchProgress>? status = null)
@@ -62,7 +88,7 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
             log.Report("检查 Java 和实例依赖…");
             if (options.InstanceFolderJava)
                 await Task.Run(() => GameSettings.CheckInstanceJava(instance, javaPath), stop.Token);
-            var java = await discovery.ProbeAsync(javaPath, stop.Token);
+            var java = await ProbeForLaunchAsync(instance, javaPath, options, stop.Token).ConfigureAwait(false);
             if (options.JavaRange is { } range && !GameSettings.JavaInRange(range, java))
                 throw new IOException("当前 Java 已不符合实例指定的版本范围，请重新选择。");
             ValidateTarget();

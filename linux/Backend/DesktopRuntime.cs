@@ -221,6 +221,7 @@ public sealed class DesktopRuntime
             Data.CheckMods, Data.AutoFill, access, external)
         {
             ReviewMods = reviewMods,
+            AllowJavaReselection = local.EffectiveJavaMode is 0 or 1,
             CloseOnReady = OperatingSystem.IsWindows() && Data.Visibility == 0,
             Advanced = Data.LaunchSettings(local, memory),
             JavaRange = local.EffectiveJavaMode == 1 ? local.JavaRange : null,

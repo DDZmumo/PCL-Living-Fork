@@ -216,7 +216,9 @@ public partial class Workbench
     {
         // Disconnect cancellation only once the window has really closed.
         // A vetoed close keeps the ordinary Stop action available.
-        if (MayExitWithGame) stopOnShutdown.Dispose();
+        // Closing already checked the session. Do not start killing a ready game
+        // just because another operation completed between Closing and Closed.
+        if (requestedExitWithGame && ProcessActive && !Launching) stopOnShutdown.Dispose();
         Lifetime.Cancel();
         _ = Multiplayer.ShutdownAsync(Running);
         skin?.Dispose();

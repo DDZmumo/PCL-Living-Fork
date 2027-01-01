@@ -273,6 +273,39 @@ public sealed class SessionTests : IDisposable
         public Task<IReadOnlyList<JavaRuntime>> DiscoverAsync(CancellationToken token) => throw new NotSupportedException();
     }
 
+    [Theory]
+    [InlineData(0, true, true)]
+    [InlineData(0, false, true)]
+    [InlineData(1, true, true)]
+    [InlineData(1, false, true)]
+    [InlineData(3, true, false)]
+    public async Task OnlyAnUnavailableAutomaticJavaCanRequestRediscovery(int mode, bool replaced, bool reselect)
+    {
+        var java = new JavaRuntime("cached", 17, PCLLF.Desktop.Platform.DesktopTarget.Current.JavaArch);
+        var data = new WorkspaceData();
+        var local = data.For(game);
+        local.JavaMode = mode;
+        local.JavaRange = "[17,18)";
+        if (mode == 3) local.Java = java.Path;
+        int attempts = 0;
+        var runtime = new DesktopRuntime(new(root, java.Path, true), data, session, new Catalog((_, _) => [game]),
+            new Probe(_ =>
+            {
+                attempts++;
+                if (replaced) throw new FileNotFoundException("java");
+                return Task.FromResult(java with { Major = 21 });
+            }));
+        Assert.True(await runtime.RefreshAsync(default));
+        var error = await Record.ExceptionAsync(() => runtime.LaunchAsync(java.Path, "Steve", null, null, null,
+            (854, 480), new Progress<string>(), new Progress<LaunchProgress>(), default, javaCandidates: [java]));
+        if (reselect) Assert.IsType<JavaReselectionRequiredException>(error);
+        else Assert.IsType<FileNotFoundException>(error);
+        Assert.Equal(1, attempts);
+        Assert.Empty(session.Games);
+        Assert.False(runtime.HasActiveWork);
+        Assert.False(session.Instances.IsAnyLocked);
+    }
+
     [Fact]
     public async Task LaunchAdmissionPrecedesTheJavaProbeAndCanBeCancelledFromCore()
     {

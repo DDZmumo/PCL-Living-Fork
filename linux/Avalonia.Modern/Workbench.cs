@@ -261,27 +261,34 @@ public partial class Workbench : ObservableObject
     }
 
     [RelayCommand]
-    public async Task DetectAsync()
+    public Task DetectAsync() => ScanJavaAsync(null);
+
+    private async Task ScanJavaAsync(CancellationToken? start)
     {
         var revision = ++javaRevision;
         javaScan?.Cancel();
-        using var scan = CancellationTokenSource.CreateLinkedTokenSource(Lifetime.Token);
+        using var scan = CancellationTokenSource.CreateLinkedTokenSource(Lifetime.Token, start ?? default);
         javaScan = scan;
         JavaScanning = true;
         try
         {
             var found = await runtime.DiscoverJavaAsync(scan.Token, JavaPath);
-            if (revision != javaRevision || scan.IsCancellationRequested) return;
+            if (revision != javaRevision || scan.IsCancellationRequested)
+            {
+                if (start.HasValue) throw new OperationCanceledException(scan.Token);
+                return;
+            }
             Runtimes = found;
             ResolveJava(Selected?.Java ?? 17);
+            if (start.HasValue) return;
             if (JavaPath.Length == 0 && Selected is { Problem: null } game &&
                 Data.For(game).EffectiveJavaMode is 0 or 1 && AutomaticJavaRuntime.Supported)
                 Report(PCLCS.LauncherText.Format("需要 Java {0}，启动时将自动检查并安装。", game.Java), false);
             else if (JavaPath.Length == 0) Report($"需要 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}，请在 Java 设置中指定。");
             else if (Selected is { Problem: null } && SelectedJava != null) Report("就绪 · " + AccountMethod, false);
         }
-        catch (Exception) when (revision != javaRevision || scan.IsCancellationRequested) { }
-        catch (Exception e) { Report(e.Message); }
+        catch (Exception) when (!start.HasValue && (revision != javaRevision || scan.IsCancellationRequested)) { }
+        catch (Exception e) when (!start.HasValue) { Report(e.Message); }
         finally
         {
             if (javaScan == scan)
@@ -429,47 +436,20 @@ public partial class Workbench : ObservableObject
         Save();
         try
         {
-            // An absent automatic runtime is recoverable. Never replace a fixed
-            // executable or silently trust an executable supplied by a modpack.
-            if (javaMode is 0 or 1)
+            bool automatic = javaMode is 0 or 1;
+            var sameSelection = runtime.CaptureSelection();
+            var identity = (Player, Account, External, Data.For(game).JavaRange);
+            void CheckSelection()
             {
-                var sameSelection = runtime.CaptureSelection();
-                var identity = (Player, Account, External, Data.For(game).JavaRange);
-                var current = runtime.JavaPath(JavaPath, Runtimes);
-                if (string.IsNullOrWhiteSpace(current) || !File.Exists(current))
-                {
-                    Status = PCLCS.LauncherText.Get("正在重新检查本机 Java…");
-                    await DetectAsync();
-                    stop.Token.ThrowIfCancellationRequested();
-                    CheckSelection();
-                    current = runtime.JavaPath(JavaPath, Runtimes);
-                    if (string.IsNullOrWhiteSpace(current))
-                    {
-                        var updates = new Progress<Transfer>(p =>
-                        {
-                            if (launch != stop || LaunchStep != 0 || stop.IsCancellationRequested) return;
-                            LaunchLevel = Math.Max(LaunchLevel, LaunchProgress.Java(p));
-                            Status = p.Total > 0 ? $"{PCLCS.LauncherText.Get(p.Stage ?? p.Label)} · {p.Done} / {p.Total}" : PCLCS.LauncherText.Get(p.Label);
-                        });
-                        Append($"正在为 {game.Id} 准备 Java {game.Java}…");
-                        var installed = await AutomaticJavaRuntime.PrepareAsync(game, Data.For(game), Data.Parallelism,
-                            updates, stop.Token);
-                        stop.Token.ThrowIfCancellationRequested();
-                        CheckSelection();
-                        Runtimes = Runtimes.Append(installed).DistinctBy(j => j.Path, JavaPaths).ToArray();
-                        if (javaMode == 0) SelectedJava = installed;
-                        if (!Data.JavaPriority.Contains(installed.Path, JavaPaths)) Data.JavaPriority.Add(installed.Path);
-                        Save();
-                    }
-                }
-                void CheckSelection()
-                {
-                    if (!sameSelection() || !ReferenceEquals(game, Selected) ||
-                        identity != (Player, Account, External, Data.For(game).JavaRange) ||
-                        javaMode != Data.For(game).EffectiveJavaMode)
-                        throw new IOException("实例、账号或 Java 设置已更改，请重新启动。");
-                }
+                stop.Token.ThrowIfCancellationRequested();
+                if (!sameSelection() || !ReferenceEquals(game, Selected) ||
+                    identity != (Player, Account, External, Data.For(game).JavaRange) ||
+                    javaMode != Data.For(game).EffectiveJavaMode)
+                    throw new IOException(PCLCS.LauncherText.Get("实例、账号或 Java 设置已更改，请重新启动。"));
             }
+            var current = runtime.JavaPath(JavaPath, Runtimes);
+            bool rediscovered = automatic && (string.IsNullOrWhiteSpace(current) || !File.Exists(current));
+            if (rediscovered) await PrepareJavaAsync(game, javaMode, stop, CheckSelection);
             var stages = new Progress<LaunchProgress>(update => {
                 if (launch != stop || !Launching || stop.IsCancellationRequested) return;
                 if (update.Level < LaunchLevel) return;
@@ -512,8 +492,17 @@ public partial class Workbench : ObservableObject
                         break;
                 }
             });
-            var code = await runtime.LaunchAsync(JavaPath, Player, Account, world, server, LauncherSize(),
+            Task<int> Launch() => runtime.LaunchAsync(JavaPath, Player, Account, world, server, LauncherSize(),
                 lines, stages, stop.Token, access, External, javaCandidates: Runtimes, reviewMods: ReviewLaunchMods);
+            int code;
+            try { code = await Launch(); }
+            catch (JavaReselectionRequiredException stale) when (automatic && !rediscovered)
+            {
+                CheckSelection();
+                Append(stale.Message);
+                await PrepareJavaAsync(game, javaMode, stop, CheckSelection);
+                code = await Launch();
+            }
             Report(code == 0 ? "游戏已退出。" : $"游戏异常退出（{code}），请查看日志。", code != 0);
             if (code != 0) LogVisible = true;
         }
