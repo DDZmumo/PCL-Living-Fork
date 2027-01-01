@@ -37,6 +37,23 @@ internal static partial class Program {
         using var replies = new Replies(Console.Out);
         host.ConnectPreview(initial, Console.In, replies);
         Require(host.Open(app) && host.Current == initial && modern.Prompts == 0, "Wrong first shell");
+        await replies.Expect("active");
+        var first = app.MainWindow;
+        await replies.Expect("parked");
+        Require(!first.IsVisible, "A late Avalonia dialog did not recall the idle companion");
+        classic.Blocked = true;
+        File.WriteAllText(Path.Combine(root, "recalled.txt"), Environment.ProcessId.ToString());
+        await replies.Expect("active");
+        await replies.Expect("attention");
+        Require(first.IsVisible && app.MainWindow == first, "Recall hid a pending WPF decision");
+        File.WriteAllText(Path.Combine(root, "both.txt"), "");
+        using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20))) {
+            while (!File.Exists(Path.Combine(root, "resolved.txt"))) await Task.Delay(30, limit.Token);
+        }
+        classic.Blocked = false;
+        host.ReturnToPreview();
+        await replies.Expect("parked");
+        File.WriteAllText(Path.Combine(root, "returned.txt"), "");
         for (var i = 0; i <= 20; ++i) {
             await replies.Expect("active");
             Require(host.HasPreview && app.MainWindow.IsVisible && !session.IsSwitching, "Window not ready");

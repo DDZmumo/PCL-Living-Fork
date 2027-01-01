@@ -121,6 +121,8 @@ public sealed partial class MainWindow
         {
             if (result.Task.IsCompleted) return;
             registration.Dispose();
+            Activated -= RestoreDialogFocus;
+            PropertyChanged -= RetryDialogFocus;
             if (scene != null) scene.SettingsChanged -= ApplyMaterial;
             Stage.LayoutUpdated -= AlignCard;
             DialogLayer.IsVisible = false;
@@ -178,11 +180,24 @@ public sealed partial class MainWindow
         AlignCard(null, EventArgs.Empty);
         if (scene != null) scene.SettingsChanged += ApplyMaterial;
         ApplyMaterial();
+        // The shell may be temporarily disabled or inactive while another
+        // window is opening. Retry initial focus once it can accept input.
+        void RestoreDialogFocus(object? sender, EventArgs args) => FocusDialog();
+        void RetryDialogFocus(object? sender, AvaloniaPropertyChangedEventArgs args)
+        {
+            if (args.Property == IsEnabledProperty && IsEnabled)
+                Dispatcher.UIThread.Post(FocusDialog, DispatcherPriority.Loaded);
+        }
         void FocusDialog()
         {
-            if (closingResult.HasValue || !IsActive || cancellation.IsCancellationRequested) return;
-            if ((focus ?? confirm).Focus() && focus is TextBox editor) editor.SelectAll();
+            if (closingResult.HasValue || !IsActive || !IsEnabled || cancellation.IsCancellationRequested) return;
+            if (!(focus ?? confirm).Focus()) return;
+            Activated -= RestoreDialogFocus;
+            PropertyChanged -= RetryDialogFocus;
+            if (focus is TextBox editor) editor.SelectAll();
         }
+        Activated += RestoreDialogFocus;
+        PropertyChanged += RetryDialogFocus;
         card.Loaded += (_, _) => FocusDialog();
         DialogLayer.Children.Add(card);
         DialogLayer.IsVisible = true;

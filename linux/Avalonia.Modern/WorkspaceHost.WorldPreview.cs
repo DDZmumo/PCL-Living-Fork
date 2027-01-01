@@ -18,12 +18,14 @@ namespace PCLLF.Modern;
 public sealed partial class WorkspaceHost
 {
     private WorldViewer? worldPreview;
+    private int releasingWorldPreviews;
     private Control[] previewList = [];
     private Control? previewFocus;
     private Vector previewOffset;
     private Action? previewScrollHome, previewFind;
 
     internal bool InWorldPreview => worldPreview != null;
+    internal bool ReleasingWorldPreview => releasingWorldPreviews != 0;
 
     private Task ShowWorldAsync(string folder) =>
         ShowPreview("Save", "世界地图", token => WorldPreviewSession.OpenSave(folder, token));
@@ -36,7 +38,7 @@ public sealed partial class WorkspaceHost
 
     private void SeedExplorerPage() => _ = ShowPreview("Seed", "种子探索器", null);
 
-    private Task ShowPreview(string kind, string title, Func<CancellationToken, WorldPreviewSession>? open,
+    internal Task ShowPreview(string kind, string title, Func<CancellationToken, WorldPreviewSession>? open,
         long seed = 0, string? version = null)
     {
         Token.ThrowIfCancellationRequested();
@@ -85,8 +87,18 @@ public sealed partial class WorkspaceHost
 
     private void ReleasePreview(WorldViewer preview)
     {
-        documentHost.Children.Remove(preview.Root);
-        _ = Guard(preview.CloseAsync);
+        // Replacements can overlap. Keep the switch blocked until every render
+        // and the corresponding session disposal have finished on the worker.
+        ++releasingWorldPreviews;
+        _ = Guard(async () =>
+        {
+            try
+            {
+                documentHost.Children.Remove(preview.Root);
+                await preview.CloseAsync();
+            }
+            finally { --releasingWorldPreviews; }
+        });
     }
 
     private void ResetWorldPreview()

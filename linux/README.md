@@ -55,7 +55,9 @@ python -B linux/windows_preview.py
 
 请保留预览目录中的 `Wpf` 子目录。两个进程各有一套会话，账号、未完成任务和配置不会跨进程传递。游戏、任务、登录或联机占用期间请先完成操作再切换。普通发布脚本 `package.py` 不包含 WPF。本实验用于迁移期间的对照，路线图 A6 仍要求两套原生 Avalonia 前端共用同一个 Application 和业务会话。
 
-在 Windows 桌面将 `JAVA_HOME` 指向 JDK 21 后，运行 `python -B linux/windows_preview.py --test` 即可独立复测，无需预先打包。测试使用临时数据，覆盖两套 WPF 个性化页和跨进程往返。目标页面恢复失败时，Avalonia 保留当前页面和键盘焦点，可再次选择。若切换中途出现需要确认的操作，原 WPF 窗口会留在前台，等待处理。
+切换前请先处理弹窗，退出种子、存档或投影预览，并等待读取和渲染任务结束。Avalonia 会在 WPF 就绪时再次检查。若此时弹出重命名等对话框，Avalonia 会保留输入和焦点，空闲的 WPF 窗口会自动收起。若两边都有待处理的操作，两个窗口都会保留。处理完成后，从 WPF 的「界面样式」选择 Avalonia 即可恢复正常切换。
+
+在 Windows 桌面将 `JAVA_HOME` 指向 JDK 21 后，运行 `python -B linux/windows_preview.py --test` 即可独立复测，无需预先打包。测试使用临时数据，覆盖两套 WPF 个性化页、跨进程往返、等待期间的弹窗、预览取消与资源释放。目标页面恢复失败时，Avalonia 保留当前页面和键盘焦点，可再次选择。
 
 ### 实例资源页
 

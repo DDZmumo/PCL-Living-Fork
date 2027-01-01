@@ -17,7 +17,8 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
     private Process? child;
     private InputElement? previousFocus;
     private string? openingNotice;
-    private bool pending, away, closed;
+    private enum Stage { Here, Opening, InWpf, Recalling, BothVisible, Closed }
+    private Stage stage;
     private readonly DispatcherTimer timeout = new() { Interval = TimeSpan.FromSeconds(45) };
 
     internal static void Attach(AppBuilder builder) =>
@@ -42,7 +43,7 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
         timeout.Tick += (_, _) => Release("WPF 未在限定时间内就绪，已恢复预览窗口。");
         window.Closed += (_, _) =>
         {
-            closed = true;
+            stage = Stage.Closed;
             vm.OpenWindowsShell = null;
             Release(null);
         };
@@ -50,17 +51,22 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
 
     private void Open(ShellKind target)
     {
-        if (pending || away || closed) return;
-        if (!window.CanLeaveWorkbench)
+        if (stage == Stage.BothVisible)
         {
-            vm.Notify("请先结束游戏、任务、登录、对话或联机，再切换工作台。");
+            vm.Notify("请先处理 WPF 窗口中的操作，再从该窗口返回 Avalonia。");
+            return;
+        }
+        if (stage != Stage.Here) return;
+        if (window.WorkbenchSwitchBlockReason is { } reason)
+        {
+            vm.Notify(reason);
             return;
         }
         if (!vm.TrySave()) return;
         var style = target == ShellKind.Classic ? "classic" : "modern";
         try
         {
-            pending = true;
+            stage = Stage.Opening;
             previousFocus = window.FocusManager?.GetFocusedElement() as InputElement;
             openingNotice = "正在打开" + (target == ShellKind.Classic ? " PCL 经典版…" : " WPF 现代版…");
             vm.Notify(openingNotice);
@@ -90,34 +96,62 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
         {
             while (await process.StandardOutput.ReadLineAsync() is { } line)
             {
-                if (child != process || closed) return;
+                if (child != process || stage == Stage.Closed) return;
                 if (line == "pcllf-preview:denied")
                 {
                     Release("当前整合包已锁定界面样式。");
                     return;
                 }
-                if (line == "pcllf-preview:parked" && away)
+                if (line == "pcllf-preview:parked" && stage is Stage.InWpf or Stage.BothVisible)
                 {
+                    // A manual return should also restore a minimized window.
+                    // Only refresh if Avalonia actually left, preserving pending edits.
+                    bool wasHidden = stage == Stage.InWpf;
                     Restore();
-                    await vm.RefreshAsync();
+                    if (wasHidden) await vm.RefreshAsync();
                 }
-                else if (pending && line is "pcllf-preview:busy" or "pcllf-preview:rejected")
+                else if (line == "pcllf-preview:parked" && stage == Stage.Recalling)
+                {
+                    timeout.Stop();
+                    stage = Stage.Here;
+                }
+                else if (stage == Stage.Recalling && line == "pcllf-preview:attention")
+                {
+                    stage = Stage.BothVisible;
+                    timeout.Stop();
+                }
+                else if (stage == Stage.Opening && line is "pcllf-preview:busy" or "pcllf-preview:rejected")
                 {
                     Restore();
                     vm.Notify(line == "pcllf-preview:busy"
                         ? "原 WPF 窗口有待完成的操作，请先切回原界面处理。"
                         : "切换失败，已保留原 WPF 窗口。可重试或选择原界面。");
                 }
-                else if (pending && line is "pcllf-preview:active" or "pcllf-preview:attention")
+                else if (stage == Stage.Opening && line is "pcllf-preview:active" or "pcllf-preview:attention")
                 {
                     timeout.Stop();
-                    pending = false;
-                    away = true;
                     ClearOpeningNotice();
-                    window.ParkWorkbench();
+                    if (window.TryParkWorkbench())
+                    {
+                        stage = Stage.InWpf;
+                        continue;
+                    }
+
+                    // Leave both dialogs reachable if WPF also needs a decision.
+                    // Only an idle companion may be parked automatically.
+                    bool recall = line == "pcllf-preview:active";
+                    previousFocus = null;
+                    Restore(recall ? Stage.Recalling : Stage.BothVisible);
+                    if (window.WorkbenchSwitchBlockReason is { } reason) vm.Notify(reason);
+                    if (recall)
+                    {
+                        timeout.Start();
+                        process.StandardInput.WriteLine("park");
+                        process.StandardInput.Flush();
+                    }
                 }
             }
-            if (child == process) Release(pending ? "未能打开目标工作台，请检查 WPF 启动状态。" : null);
+            if (child == process) Release(stage == Stage.Opening ? "未能打开目标工作台，请检查 WPF 启动状态。" : null);
         }
         catch (Exception error)
         {
@@ -132,16 +166,16 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
         openingNotice = null;
     }
 
-    private void Restore()
+    private void Restore(Stage next = Stage.Here)
     {
         timeout.Stop();
-        pending = away = false;
-        if (closed) return;
+        if (stage == Stage.Closed) return;
+        stage = next;
         ClearOpeningNotice();
         window.IsEnabled = true;
         if (!window.IsVisible) window.Show();
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
-        window.Activate();
+        (window.OwnedWindows.LastOrDefault(w => w.IsVisible) ?? window).Activate();
         RestoreFocus();
     }
 
@@ -149,7 +183,7 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
     {
         // Win32 can activate after Show returns, or before Activate is called.
         // Apply the saved focus once, only to the original, still-mounted page.
-        if (previousFocus == null || closed || pending || away || !window.IsActive || !window.IsVisible) return;
+        if (previousFocus == null || stage != Stage.Here || !window.IsActive || !window.IsVisible) return;
         var focus = previousFocus;
         if (!focus.IsEffectivelyEnabled || !focus.IsEffectivelyVisible || TopLevel.GetTopLevel(focus) != window ||
             focus.Focus(NavigationMethod.Tab))
@@ -166,6 +200,6 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
             previous.Dispose();
         }
         Restore();
-        if (error != null && !closed) vm.Notify(error);
+        if (error != null && stage != Stage.Closed) vm.Notify(error);
     }
 }

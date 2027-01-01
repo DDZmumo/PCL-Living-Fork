@@ -38,6 +38,8 @@ internal static partial class Program
         Choose("Classic");
         Check(window.IsVisible && window.IsEnabled && vm.Toast.Contains("切换失败"), "missing companion did not recover");
         vm.OpenWindowsShell = open;
+        await CheckPreviewSwitchGuards(window, vm);
+        await CheckLateDialog(window, vm, profile, () => Choose("Classic"));
         var receipt = Path.Combine(profile, "workbench-test.txt");
         for (var i = 0; i <= 20; ++i)
         {
@@ -52,6 +54,7 @@ internal static partial class Program
             Check(vm.Page == Route.Appearance && vm.Selected?.Id == "1.21.1", "preview state lost");
             var lines = File.ReadAllLines(receipt);
             Check(lines.Length == i + 1 && lines[^1].EndsWith(" " + kind) &&
+                lines[0].Split(' ')[0] == File.ReadAllText(Path.Combine(profile, "recalled.txt")) &&
                 lines.All(line => line.Split(' ')[0] == lines[0].Split(' ')[0]), "duplicate process or wrong target");
             if (i == 0)
             {
@@ -86,5 +89,79 @@ internal static partial class Program
             }
         }
         Console.WriteLine("PASS 20 returns, one companion, busy and duplicate clicks, missing and exited peer, rollback, decision, focus and retry");
+    }
+
+    private static async Task CheckPreviewSwitchGuards(MainWindow window, Workbench vm)
+    {
+        var host = window.GetVisualDescendants().OfType<WorkspaceHost>().Single();
+        using var release = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await host.ShowPreview("Save", "世界地图", token =>
+            {
+                started.TrySetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException("test preview worker");
+                token.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("preview was not cancelled");
+            });
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            vm.OpenWindowsShell!(PCLCS.Applications.ShellKind.Classic);
+            Check(window.IsVisible && window.IsEnabled && vm.Toast.Contains("预览") && !window.CanLeaveWorkbench,
+                "switch accepted a live preview");
+            Check(host.BackFromWorldPreview() && !host.InWorldPreview, "could not leave test preview");
+            vm.OpenWindowsShell!(PCLCS.Applications.ShellKind.Classic);
+            Check(window.IsVisible && window.IsEnabled && vm.Toast.Contains("释放") && !window.CanLeaveWorkbench,
+                "switch accepted a draining preview");
+        }
+        finally { release.Set(); }
+        await Until(() => window.CanLeaveWorkbench, "release cancelled preview worker");
+    }
+
+    private static async Task CheckLateDialog(MainWindow window, Workbench vm, string profile, Action choose)
+    {
+        bool hidden = false;
+        void Watch(object? sender, Avalonia.AvaloniaPropertyChangedEventArgs args)
+        {
+            if (args.Property == Avalonia.Visual.IsVisibleProperty && !window.IsVisible) hidden = true;
+        }
+        window.PropertyChanged += Watch;
+        try
+        {
+            foreach (var scenario in new[] { "before", "recalled", "both" })
+            {
+                using var cancel = new CancellationTokenSource();
+                var editor = new TextBox { Text = "未提交的名称" };
+                if (scenario != "before") choose();
+                var dialog = window.ShowPanelAsync("重命名", editor, "确定", focus: editor, cancellation: cancel.Token);
+                Check(!dialog.IsCompleted && !window.CanLeaveWorkbench, "in-shell dialog did not block a switch");
+                if (scenario == "before")
+                {
+                    vm.OpenWindowsShell!(PCLCS.Applications.ShellKind.Classic);
+                    Check(window.IsEnabled && vm.Toast.Contains("对话"), "opened WPF with a pending dialog");
+                }
+                else
+                {
+                    await Until(() => File.Exists(Path.Combine(profile, scenario + ".txt")) && window.IsEnabled,
+                        "late decision " + scenario);
+                    await Until(() => editor.IsFocused, "return focus to pending dialog");
+                }
+                Check(!hidden && !dialog.IsCompleted && editor.Text == "未提交的名称", "lost the pending edit");
+                cancel.Cancel();
+                Check(!await dialog.WaitAsync(TimeSpan.FromSeconds(5)), "accepted a cancelled dialog");
+                if (scenario == "both")
+                {
+                    choose();
+                    Check(vm.Toast.Contains("WPF 窗口") && window.IsEnabled, "duplicate request with two pending decisions");
+                    window.WindowState = WindowState.Minimized;
+                    File.WriteAllText(Path.Combine(profile, "resolved.txt"), "");
+                    await Until(() => File.Exists(Path.Combine(profile, "returned.txt")), "return after both decisions");
+                    await Until(() => window.WindowState == WindowState.Normal, "restore minimized source on manual return");
+                }
+                await Until(() => window.CanLeaveWorkbench && window.IsActive, "dialog dismissal " + scenario);
+            }
+        }
+        finally { window.PropertyChanged -= Watch; }
+        Console.WriteLine("PASS inline and late dialogs, simultaneous decisions, active and draining previews");
     }
 }

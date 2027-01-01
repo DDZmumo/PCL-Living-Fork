@@ -121,6 +121,8 @@ internal static partial class Program
         {
             await Layout();
             Check(opened == 0 && Find<Control>(kind) != null, $"{kind} did not open inside the workspace");
+            Check(window is MainWindow { CanLeaveWorkbench: false } main && main.WorkbenchSwitchBlockReason?.Contains("预览") == true,
+                $"{kind} preview did not block shell switching");
             await Until(() => Find<Button>("Retry") != null ||
                 Find<Image>("Image")?.Source is Bitmap && Find<Button>("Cancel") == null, $"render {kind}");
             await Layout();

@@ -49,6 +49,12 @@ public sealed partial class WpfShellHost {
                     // when ReadLineAsync is called. Never read on the dispatcher.
                     var command = await Task.Run(input.ReadLine);
                     if (command == null) break;
+                    if (command == "park") {
+                        // A decision may also have arrived on the Avalonia side.
+                        // Use the same vetoes as a manual return to the preview.
+                        Park(requested: true);
+                        continue;
+                    }
                     if (!Parked || command is not ("modern" or "classic")) continue;
                     await Resume(command == "classic" ? ShellKind.Classic : ShellKind.Modern);
                 }
@@ -75,10 +81,15 @@ public sealed partial class WpfShellHost {
             return shell.SwitchBlockReason();
         }
 
-        public void Park() {
-            if (!connected || changing || Parked || owner.active is not { } shell) return;
+        public void Park(bool requested = false) {
+            if (!connected || Parked) return;
+            if (changing || owner.active is not { } shell) {
+                if (requested) Reply("attention");
+                return;
+            }
             if (Blocked(shell) is { } reason) {
                 owner.modules[shell.Kind].Notify(reason, false);
+                if (requested) Reply("attention");
                 return;
             }
             changing = true;
@@ -88,6 +99,7 @@ public sealed partial class WpfShellHost {
             } catch (Exception error) {
                 Show(shell);
                 owner.modules[shell.Kind].Notify(error.Message, true);
+                if (requested) Reply("attention");
             } finally { changing = false; }
         }
 

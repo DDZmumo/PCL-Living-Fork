@@ -165,13 +165,29 @@ public sealed partial class MainWindow : Window
     private bool closing, finishing;
     private int closeAttempt;
 
-    public bool CanLeaveWorkbench => !closing && !finishing && !Host.PreviewBusy &&
-        OwnedWindows.All(window => !window.IsVisible) && DataContext is Workbench { CanLeaveWorkbench: true };
-
-    public void ParkWorkbench()
+    public string? WorkbenchSwitchBlockReason
     {
+        get
+        {
+            if (dismissDialog != null || OwnedWindows.Any(window => window.IsVisible))
+                return "请先完成当前对话，再切换工作台。";
+            if (Host.InWorldPreview) return "请先退出世界或投影预览，再切换工作台。";
+            if (Host.ReleasingWorldPreview) return "正在释放预览资源，请稍后再切换工作台。";
+            if (closing || finishing || Host.PreviewBusy || DataContext is not Workbench { CanLeaveWorkbench: true })
+                return "请先结束游戏、任务、登录、对话或联机，再切换工作台。";
+            return null;
+        }
+    }
+
+    public bool CanLeaveWorkbench => WorkbenchSwitchBlockReason == null;
+
+    public bool TryParkWorkbench()
+    {
+        // A dialog or a background operation can start while the companion loads.
+        if (!CanLeaveWorkbench) return false;
         Host.PausePreviewAudio();
         Hide();
+        return true;
     }
 
     private void RestoreWindow()
