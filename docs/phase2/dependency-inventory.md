@@ -35,7 +35,7 @@
 | `modern/Main/Application/Agent/ClassicAgentSession.cs` | 35–36、55 | 资源与主题 | [现代本地](../../classic/modern/Main/Application/ClassicAgentSession.cs) |
 | `modern/Main/Application/Agent/ClassicAgentSession.cs` | 19、94、102 | 路由与工厂 | [现代本地](../../classic/modern/Main/Application/ClassicAgentSession.cs) |
 | `modern/Main/Application/Agent/ClassicAgentSession.cs` | 86 | 运行时准备 | [现代本地](../../classic/modern/Main/Application/ClassicAgentSession.cs) |
-| `modern/Main/Application/Agent/LauncherAgentRuntimeHost.cs` | 90 | 路由与工厂 | [模块各自编译](../../desktop/Shared/Features/Agent/Application/LauncherAgentRuntimeHost.cs) |
+| `modern/Main/Application/Agent/LauncherAgentRuntimeHost.cs` | 90 | 路由与工厂 | [模块各自编译](../../src/Shared/Desktop/Features/Agent/Application/LauncherAgentRuntimeHost.cs) |
 | `modern/Main/Application/LauncherEntryPoint.cs` | 19、31–32 | 窗口生命周期 | [组合宿主](../../desktop/Host/LauncherEntryPoint.cs) |
 | `modern/Main/Application/LauncherEntryPoint.cs` | 7–8、13 | 编译 | [组合宿主](../../desktop/Host/LauncherEntryPoint.cs) |
 | `modern/Main/Application/LauncherEntryPoint.cs` | 24–25、38、42、44 | 资源与主题 | [组合宿主](../../desktop/Host/LauncherEntryPoint.cs) |
@@ -45,17 +45,17 @@
 | `modern/Main/Application/LauncherShellSession.cs` | 2–3、8–9 | 编译 | [WpfShellHost 与本地入口](../../desktop/Wpf.Shared/WpfShellHost.cs) |
 | `modern/Main/Application/LauncherShellSession.cs` | 284 | 路由与工厂 | [WpfShellHost 与本地入口](../../desktop/Wpf.Shared/WpfShellHost.cs) |
 | `modern/Main/Application/ShellPreparation.cs` | 3–4、11–12 | 编译 | [各自工厂的 PrepareAsync](../../modern/Main/Application/ShellPreparation.cs) |
-| `modern/Main/Application/WorldPreview/LauncherWorldBridge.cs` | 39 | 路由与工厂 | [模块各自编译](../../desktop/Shared/Features/WorldPreview/LauncherWorldBridge.cs) |
+| `modern/Main/Application/WorldPreview/LauncherWorldBridge.cs` | 39 | 路由与工厂 | [模块各自编译](../../src/Shared/Desktop/Features/WorldPreview/LauncherWorldBridge.cs) |
 | `modern/Main/Glass/GlassAboutPage.cs` | 3–4 | 编译 | [现代本地](../../modern/Main/Glass/GlassAboutPage.cs) |
 | `modern/Main/Glass/GlassAboutPage.cs` | 84 | 资源与主题 | [现代本地](../../modern/Main/Glass/GlassAboutPage.cs) |
-| `modern/Main/Glass/GlassAgentSettingsPage.cs` | 177、411、435、554、595 | 资源与主题 | [模块各自编译](../../desktop/Shared/Features/Agent/GlassAgentSettingsPage.cs) |
-| `modern/Main/Glass/GlassHomePage.cs` | 270 | 资源与主题 | [模块各自编译](../../desktop/Shared/Features/Agent/GlassHomePage.cs) |
+| `modern/Main/Glass/GlassAgentSettingsPage.cs` | 177、411、435、554、595 | 资源与主题 | [模块各自编译](../../src/Shared/Desktop/Features/Agent/GlassAgentSettingsPage.cs) |
+| `modern/Main/Glass/GlassHomePage.cs` | 270 | 资源与主题 | [模块各自编译](../../src/Shared/Desktop/Features/Agent/GlassHomePage.cs) |
 | `modern/Main/Glass/GlassLinksPage.cs` | 168 | 资源与主题 | [现代本地](../../modern/Main/Glass/GlassLinksPage.cs) |
-| `modern/Main/Glass/GlassPageResources.cs` | 256 | 运行时准备 | [模块各自编译](../../desktop/Shared/Features/Controls/GlassPageResources.cs) |
-| `modern/Main/Glass/GlassSegmentBar.cs` | 26、45–46 | 资源与主题 | [模块各自编译](../../desktop/Shared/Features/Controls/GlassSegmentBar.cs) |
-| `modern/Main/Glass/GlassWorldExplorerPage.cs` | 67、131、134 | 资源与主题 | [模块各自编译](../../desktop/Shared/Features/WorldPreview/GlassWorldExplorerPage.cs) |
-| `modern/Main/Modules/Base/ModLoader.cs` | 584 | 窗口生命周期 | [共享任务登记与本地订阅](../../desktop/Shared/Features/Tasks/Taskbar.cs) |
-| `modern/Main/Modules/Minecraft/LaunchDependencyCheck.cs` | 59、78–79 | 路由与工厂 | [模块各自编译](../../desktop/Shared/Main/Modules/Minecraft/LaunchDependencyCheck.cs) |
+| `modern/Main/Glass/GlassPageResources.cs` | 256 | 运行时准备 | [模块各自编译](../../src/Shared/Desktop/Features/Controls/GlassPageResources.cs) |
+| `modern/Main/Glass/GlassSegmentBar.cs` | 26、45–46 | 资源与主题 | [模块各自编译](../../src/Shared/Desktop/Features/Controls/GlassSegmentBar.cs) |
+| `modern/Main/Glass/GlassWorldExplorerPage.cs` | 67、131、134 | 资源与主题 | [模块各自编译](../../src/Shared/Desktop/Features/WorldPreview/GlassWorldExplorerPage.cs) |
+| `modern/Main/Modules/Base/ModLoader.cs` | 584 | 窗口生命周期 | [共享任务登记与本地订阅](../../src/Shared/Desktop/Features/Tasks/Taskbar.cs) |
+| `modern/Main/Modules/Minecraft/LaunchDependencyCheck.cs` | 59、78–79 | 路由与工厂 | [模块各自编译](../../src/Shared/Desktop/Main/Modules/Minecraft/LaunchDependencyCheck.cs) |
 
 ## 编译、资源与同名命中（1599 行）
 
@@ -68,7 +68,7 @@
 | `classic/PCLLF.WPF.Core/Downloads/DownloadInstallPageController.cs` | 156 | 资源定位 | [经典本地](../../classic/PCLLF.WPF.Core/Downloads/DownloadInstallPageController.cs) |
 | `classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj` | 20 | 工程引用 | [核对编译项和项目图](../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) |
 | `classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj` | 50–58、60–63、65–66、68–69、71–72、74–75、77–78、80–81、83–84、86–87、89–90、92–93、95–96、98–99、101–103、105–107、109–110、112–113、115–116、118–119、121–122、124–125、127–128、130–132、134–135、137–138、140–142、144–145、147–148、150–151、153–154、156–157、159–160、162–164、166–167、169–170、172–173、175–176、178–179、181–182、184–185、187–188、190–191、193–194、196–197、199–200、202–203、205–206、208–209、211–213、215–216、218–219、221–222、224–227、229–234、236–240、242–244、246–251、253–254、256–257、259–260、262–263、265–268、270–271、273–274、276–277、279–280、282–283、285–286、288–289、291–292、294–295、297–304、306–307、309–310、312–313、315–316、318–319、321–322、326–333 | 编译或逻辑键 | [核对编译项和项目图](../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) |
-| `classic/modern/Main/Application/SkinLibraryApplicationService.cs` | 161 | 资源定位 | [模块各自编译](../../desktop/Shared/Features/Skins/SkinLibraryApplicationService.cs) |
+| `classic/modern/Main/Application/SkinLibraryApplicationService.cs` | 161 | 资源定位 | [模块各自编译](../../src/Shared/Desktop/Features/Skins/SkinLibraryApplicationService.cs) |
 | `classic/modern/Main/ClassicMarkup.targets` | 9–12 | 资源与 BAML | [核对编译项和项目图](../../classic/modern/Main/ClassicMarkup.targets) |
 | `classic/modern/Main/ClassicStartupSplash.cs` | 154 | 资源定位 | [经典本地](../../classic/modern/Main/ClassicStartupSplash.cs) |
 | `classic/modern/Main/Controls/ClassicGlassBridge.cs` | 67 | 资源定位 | [经典本地](../../classic/modern/Main/Controls/ClassicGlassBridge.cs) |
@@ -94,7 +94,7 @@
 | `classic/modern/Presentation/PCLLF.Classic.Presentation.csproj` | 142–144、158–170 | 资源与 BAML | [核对编译项和项目图](../../classic/modern/Presentation/PCLLF.Classic.Presentation.csproj) |
 | `classic/presentation/Controls/CompiledControlLoader.cs` | 20、22 | 资源定位 | [经典本地](../../classic/presentation/Controls/CompiledControlLoader.cs) |
 | `classic/presentation/Controls/MyImageView.cs` | 29 | 资源定位 | [经典本地](../../classic/presentation/Controls/MyImageView.cs) |
-| `classic/presentation/Foundation/LegacyBaseXaml.cs` | 21 | 资源定位 | [模块各自编译](../../desktop/Shared/Features/Markup/Presentation/LegacyBaseXaml.cs) |
+| `classic/presentation/Foundation/LegacyBaseXaml.cs` | 21 | 资源定位 | [模块各自编译](../../src/Shared/Desktop/Features/Markup/Presentation/LegacyBaseXaml.cs) |
 | `modern/BuildEvents/LfWithEvents.targets` | 14 | 编译或逻辑键 | [核对编译项和项目图](../../modern/BuildEvents/LfWithEvents.targets) |
 | `modern/BuildEvents/tests/ToolChecks/ToolChecks.csproj` | 5 | 编译或逻辑键 | [核对编译项和项目图](../../modern/BuildEvents/tests/ToolChecks/ToolChecks.csproj) |
 | `modern/BuildResources/tests/ResourceChecks/ResourceChecks.csproj` | 10 | 编译或逻辑键 | [核对编译项和项目图](../../modern/BuildResources/tests/ResourceChecks/ResourceChecks.csproj) |
@@ -102,31 +102,31 @@
 | `src/Core/PCLLF.Core/PCLLF.Core.csproj` | 74 | 类型名同词或生成规则 | [核对编译项和项目图](../../src/Core/PCLLF.Core/PCLLF.Core.csproj) |
 | `src/Core/PCLLF.Core/PCLLF.Core.csproj` | 27 | 编译或逻辑键 | [核对编译项和项目图](../../src/Core/PCLLF.Core/PCLLF.Core.csproj) |
 | `modern/Main/Application/AboutContent.cs` | 11、13–14、19–28 | 资源定位 | [Core 服务](../../src/Core/PCLLF.Core/Source/Application/AboutContent.cs) |
-| `modern/Main/Application/AboutLicenses.cs` | 22 | 资源定位 | [模块各自编译](../../desktop/Shared/Features/About/AboutLicenses.cs) |
-| `modern/Main/Application/MinecraftLaunchLogWindow.cs` | 638 | 资源定位 | [模块各自编译](../../desktop/Shared/Main/Application/MinecraftLaunchLogWindow.cs) |
+| `modern/Main/Application/AboutLicenses.cs` | 22 | 资源定位 | [模块各自编译](../../src/Shared/Desktop/Features/About/AboutLicenses.cs) |
+| `modern/Main/Application/MinecraftLaunchLogWindow.cs` | 638 | 资源定位 | [模块各自编译](../../src/Shared/Desktop/Main/Application/MinecraftLaunchLogWindow.cs) |
 | `modern/Main/Application/ShellPreparation.cs` | 97 | 资源定位 | [各自工厂的 PrepareAsync](../../modern/Main/Application/ShellPreparation.cs) |
 | `modern/Main/Application/ShellStyleChooser.cs` | 91 | 资源定位 | [现代本地](../../modern/Main/Application/ShellStyleChooser.cs) |
-| `modern/Main/Application/SkinLibraryApplicationService.cs` | 147 | 资源定位 | [模块各自编译](../../desktop/Shared/Features/Skins/SkinLibraryApplicationService.cs) |
-| `modern/Main/CredentialBuild.targets` | 7 | 编译或逻辑键 | [核对编译项和项目图](../../desktop/Shared/Main/CredentialBuild.targets) |
+| `modern/Main/Application/SkinLibraryApplicationService.cs` | 147 | 资源定位 | [模块各自编译](../../src/Shared/Desktop/Features/Skins/SkinLibraryApplicationService.cs) |
+| `modern/Main/CredentialBuild.targets` | 7 | 编译或逻辑键 | [核对编译项和项目图](../../src/Shared/Desktop/Main/CredentialBuild.targets) |
 | `modern/Main/FormMain.xaml` | 8 | 资源定位 | [现代本地](../../modern/Main/FormMain.xaml) |
 | `modern/Main/Glass/GlassAboutPage.cs` | 349 | 类型名同词或生成规则 | [现代本地](../../modern/Main/Glass/GlassAboutPage.cs) |
-| `modern/Main/Glass/GlassCrashBanner.cs` | 102 | 资源定位 | [模块各自编译](../../desktop/Shared/Main/Glass/GlassCrashBanner.cs) |
+| `modern/Main/Glass/GlassCrashBanner.cs` | 102 | 资源定位 | [模块各自编译](../../src/Shared/Desktop/Main/Glass/GlassCrashBanner.cs) |
 | `modern/Main/Glass/GlassFavoriteBatchView.cs` | 100 | 资源定位 | [现代本地](../../modern/Main/Glass/GlassFavoriteBatchView.cs) |
 | `modern/Main/Glass/GlassInstanceSelectionPage.cs` | 334 | 资源定位 | [现代本地](../../modern/Main/Glass/GlassInstanceSelectionPage.cs) |
 | `modern/Main/Glass/GlassLauncherView.Ambient.cs` | 62 | 资源定位 | [现代本地](../../modern/Main/Glass/GlassLauncherView.Ambient.cs) |
 | `modern/Main/Glass/GlassLauncherView.Home.cs` | 148 | 资源定位 | [现代本地](../../modern/Main/Glass/GlassLauncherView.Home.cs) |
 | `modern/Main/Glass/GlassLauncherView.xaml.cs` | 271 | 资源定位 | [现代本地](../../modern/Main/Glass/GlassLauncherView.xaml.cs) |
 | `modern/Main/Glass/GlassLinksPage.cs` | 194 | 资源定位 | [现代本地](../../modern/Main/Glass/GlassLinksPage.cs) |
-| `modern/Main/Glass/GlassLivingPersonaAssets.cs` | 205 | 资源定位 | [模块各自编译](../../desktop/Shared/Features/Agent/GlassLivingPersonaAssets.cs) |
-| `modern/Main/Glass/GlassPageResources.cs` | 37 | 资源定位 | [模块各自编译](../../desktop/Shared/Features/Controls/GlassPageResources.cs) |
+| `modern/Main/Glass/GlassLivingPersonaAssets.cs` | 205 | 资源定位 | [模块各自编译](../../src/Shared/Desktop/Features/Agent/GlassLivingPersonaAssets.cs) |
+| `modern/Main/Glass/GlassPageResources.cs` | 37 | 资源定位 | [模块各自编译](../../src/Shared/Desktop/Features/Controls/GlassPageResources.cs) |
 | `modern/Main/Glass/GlassShellRuntime.cs` | 495 | 资源定位 | [现代本地](../../modern/Main/Glass/GlassShellRuntime.cs) |
-| `modern/Main/Glass/LauncherEdition.cs` | 40 | 资源定位 | [模块各自编译](../../desktop/Shared/Features/About/LauncherEdition.cs) |
-| `modern/Main/Glass/LauncherMarkupControls.cs` | 270 | 资源定位 | [模块各自编译](../../desktop/Shared/Features/Markup/LauncherMarkupControls.cs) |
+| `modern/Main/Glass/LauncherEdition.cs` | 40 | 资源定位 | [模块各自编译](../../src/Shared/Desktop/Features/About/LauncherEdition.cs) |
+| `modern/Main/Glass/LauncherMarkupControls.cs` | 270 | 资源定位 | [模块各自编译](../../src/Shared/Desktop/Features/Markup/LauncherMarkupControls.cs) |
 | `modern/Main/Glass/Onboarding/GlassOnboardingPages.cs` | 91 | 资源定位 | [现代本地](../../modern/Main/Glass/Onboarding/GlassOnboardingPages.cs) |
-| `modern/Main/MainResources.targets` | 14 | 类型名同词或生成规则 | [核对编译项和项目图](../../desktop/Shared/Main/MainResources.targets) |
-| `modern/Main/MainResources.targets` | 13 | 编译或逻辑键 | [核对编译项和项目图](../../desktop/Shared/Main/MainResources.targets) |
-| `modern/Main/Modules/Base/ModBase.cs` | 82 | 资源定位 | [模块各自编译](../../desktop/Shared/Main/Modules/Base/ModBase.cs) |
-| `modern/Main/Modules/Minecraft/MinecraftLogoCompatibility.cs` | 26、28 | 资源定位 | [模块各自编译](../../desktop/Shared/Main/Modules/Minecraft/MinecraftLogoCompatibility.cs) |
+| `modern/Main/MainResources.targets` | 14 | 类型名同词或生成规则 | [核对编译项和项目图](../../src/Shared/Desktop/Main/MainResources.targets) |
+| `modern/Main/MainResources.targets` | 13 | 编译或逻辑键 | [核对编译项和项目图](../../src/Shared/Desktop/Main/MainResources.targets) |
+| `modern/Main/Modules/Base/ModBase.cs` | 82 | 资源定位 | [模块各自编译](../../src/Shared/Desktop/Main/Modules/Base/ModBase.cs) |
+| `modern/Main/Modules/Minecraft/MinecraftLogoCompatibility.cs` | 26、28 | 资源定位 | [模块各自编译](../../src/Shared/Desktop/Main/Modules/Minecraft/MinecraftLogoCompatibility.cs) |
 | `modern/Main/PCL-Living-Fork.Modern.csproj` | 14–16、19–20 | 工程引用 | [核对编译项和项目图](../../modern/Main/PCL-Living-Fork.Modern.csproj) |
 | `modern/Main/PCL-Living-Fork.Modern.csproj` | 22–26、31–182、285–308、319–325、327–331、341 | 编译或逻辑键 | [核对编译项和项目图](../../modern/Main/PCL-Living-Fork.Modern.csproj) |
 | `modern/Main/PCL-Living-Fork.Modern.csproj` | 27–30、184–231、233–284、326 | 资源与 BAML | [核对编译项和项目图](../../modern/Main/PCL-Living-Fork.Modern.csproj) |
@@ -134,7 +134,7 @@
 | `modern/Presentation/PCLLF.Presentation.Modern.csproj` | 23–24 | 工程引用 | [核对编译项和项目图](../../modern/Presentation/PCLLF.Presentation.Modern.csproj) |
 | `modern/Presentation/PCLLF.Presentation.Modern.csproj` | 25、28、31–39 | 编译或逻辑键 | [核对编译项和项目图](../../modern/Presentation/PCLLF.Presentation.Modern.csproj) |
 | `modern/Presentation/PCLLF.Presentation.Modern.csproj` | 40 | 资源与 BAML | [核对编译项和项目图](../../modern/Presentation/PCLLF.Presentation.Modern.csproj) |
-| `presentation/Foundation/LegacyBaseXaml.cs` | 26 | 资源定位 | [模块各自编译](../../desktop/Shared/Features/Markup/Presentation/LegacyBaseXaml.cs) |
+| `presentation/Foundation/LegacyBaseXaml.cs` | 26 | 资源定位 | [模块各自编译](../../src/Shared/Desktop/Features/Markup/Presentation/LegacyBaseXaml.cs) |
 | `presentation/PCLLF.Presentation.csproj` | 23 | 工程引用 | [核对编译项和项目图](../../presentation/PCLLF.Presentation.csproj) |
 
 ## 共同输入的去向
@@ -143,19 +143,19 @@
 
 | 分类 | 数量 | 共享目录 |
 |---|---:|---|
-| 构建规则 | 2 | `desktop/Shared/Main` |
-| 游戏适配 | 31 | `desktop/Shared/Main/Modules/Minecraft` |
-| WPF 控件 | 9 | `desktop/Shared/Main/Controls`、`desktop/Shared/Main/Controls/Behaviors` |
-| 图像与包资源 | 85 | `desktop/Shared/Main/Images`、`desktop/Shared/Main/Images/Blocks`、`desktop/Shared/Main/Images/Branding`、`desktop/Shared/Main/Images/Crash`、`desktop/Shared/Main/Images/Heads`、`desktop/Shared/Main/Images/Icons`、`desktop/Shared/Main/Images/Links`、`desktop/Shared/Main/Images/ReleaseTypes`、`desktop/Shared/Main/Images/Skins`、`desktop/Shared/Main/Images/Themes`、`desktop/Shared/Main/Resources` |
-| 素材来源 | 1 | `desktop/Shared/Main/Images/Links` |
-| 内容适配 | 7 | `desktop/Shared/Main/Modules/Resource` |
-| 桌面基础设施 | 9 | `desktop/Shared/Main/Modules/Base` |
-| 继承的 WPF 视图 | 6 | `desktop/Shared/Presentation/NativeWpf`、`desktop/Shared/Presentation/NativeWpf/Controls`、`desktop/Shared/Presentation/NativeWpf/Extensions`、`desktop/Shared/Presentation/NativeWpf/General`、`desktop/Shared/Presentation/NativeWpf/Utils` |
-| 应用适配 | 15 | `desktop/Shared/Main/Application` |
-| 项目兼容 | 5 | `desktop/Shared/Main`、`desktop/Shared/Main/Compatibility`、`desktop/Shared/Main/My Project`、`desktop/Shared/Main/My Project/MyExtensions` |
-| 设置适配 | 2 | `desktop/Shared/Main/Pages/PageSetup` |
-| 第三方适配 | 1 | `desktop/Shared/Main/Modules/ThirdParty` |
-| 更新、主题与进程 | 8 | `desktop/Shared/Main/Modules` |
-| 窗口表现 | 22 | `desktop/Shared/Main/Glass` |
+| 构建规则 | 2 | `src/Shared/Desktop/Main` |
+| 游戏适配 | 31 | `src/Shared/Desktop/Main/Modules/Minecraft` |
+| WPF 控件 | 9 | `src/Shared/Desktop/Main/Controls`、`src/Shared/Desktop/Main/Controls/Behaviors` |
+| 图像与包资源 | 85 | `src/Shared/Desktop/Main/Images`、`src/Shared/Desktop/Main/Images/Blocks`、`src/Shared/Desktop/Main/Images/Branding`、`src/Shared/Desktop/Main/Images/Crash`、`src/Shared/Desktop/Main/Images/Heads`、`src/Shared/Desktop/Main/Images/Icons`、`src/Shared/Desktop/Main/Images/Links`、`src/Shared/Desktop/Main/Images/ReleaseTypes`、`src/Shared/Desktop/Main/Images/Skins`、`src/Shared/Desktop/Main/Images/Themes`、`src/Shared/Desktop/Main/Resources` |
+| 素材来源 | 1 | `src/Shared/Desktop/Main/Images/Links` |
+| 内容适配 | 7 | `src/Shared/Desktop/Main/Modules/Resource` |
+| 桌面基础设施 | 9 | `src/Shared/Desktop/Main/Modules/Base` |
+| 继承的 WPF 视图 | 6 | `src/Shared/Desktop/Presentation/NativeWpf`、`src/Shared/Desktop/Presentation/NativeWpf/Controls`、`src/Shared/Desktop/Presentation/NativeWpf/Extensions`、`src/Shared/Desktop/Presentation/NativeWpf/General`、`src/Shared/Desktop/Presentation/NativeWpf/Utils` |
+| 应用适配 | 15 | `src/Shared/Desktop/Main/Application` |
+| 项目兼容 | 5 | `src/Shared/Desktop/Main`、`src/Shared/Desktop/Main/Compatibility`、`src/Shared/Desktop/Main/My Project`、`src/Shared/Desktop/Main/My Project/MyExtensions` |
+| 设置适配 | 2 | `src/Shared/Desktop/Main/Pages/PageSetup` |
+| 第三方适配 | 1 | `src/Shared/Desktop/Main/Modules/ThirdParty` |
+| 更新、主题与进程 | 8 | `src/Shared/Desktop/Main/Modules` |
+| 窗口表现 | 22 | `src/Shared/Desktop/Main/Glass` |
 
 同一提交补齐了经典端的 23 个链接图标。额外的 Java 共用适配在 `c04d9a96` 单独合并。业务状态由 [LauncherSession](../../src/Core/PCLLF.Core/Source/Application/LauncherSession.cs) 及各领域服务持有，编译共享视图本身不会共享静态状态。

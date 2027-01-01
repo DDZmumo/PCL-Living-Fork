@@ -1,6 +1,6 @@
 # MMC owned-fixture performance probe
 
-This opt-in executable references `modern/src/Core/PCLLF.Core/Source/PCLCS.Modern.csproj` and its actual Core/Shared dependency graph. It does not source-link a substitute host. It measures an existing successful publication and never starts Main, Java, Minecraft, import, repair, or a download. Core retains MPL-2.0; this host tooling retains the repository LICENCE.
+This opt-in executable references `src/Core/PCLLF.Core/PCLLF.Core.csproj` and its actual Core/Shared dependency graph. It does not source-link a substitute host. It measures an existing successful publication and never starts Main, Java, Minecraft, import, repair, or a download. Core retains MPL-2.0; this host tooling retains the repository LICENCE.
 
 For the 2026-11-15 `e0b87974` packaged baseline, cancellation drain, synthetic private-payload import, and malformed-catalog paging records, see [MMC 启动准备性能与架构决策记录（2026-11-15）](mmc-performance-20261115.md). The 2026-11-08 baseline and withdrawn comparison sections below are kept intact as historical record.
 

@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 GLASS = ROOT / "modern/Main/Glass"
-SHARED = ROOT / "desktop/Shared/Features"
+SHARED = ROOT / "src/Shared/Desktop/Features"
 CONTROLS = SHARED / "Controls"
 KEY = "{http://schemas.microsoft.com/winfx/2006/xaml}Key"
 XAML = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
@@ -112,7 +112,7 @@ def check(folder: Path) -> list[str]:
         if style not in resources:
             errors.append(f"Missing shared style: {style}")
 
-    folders = (folder, SHARED, ROOT / "desktop/Shared/Main/Glass") if folder == GLASS else (folder,)
+    folders = (folder, SHARED, ROOT / "src/Shared/Desktop/Main/Glass") if folder == GLASS else (folder,)
     for page in sorted(page for base in folders for page in base.rglob("*.cs")):
         code = page.read_text(encoding="utf-8-sig")
         for match in re.finditer(r'\bForegroundProperty\s*,[^;]*?"GlassPresentationDanger"', code):

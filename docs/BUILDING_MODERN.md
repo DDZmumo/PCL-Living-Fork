@@ -195,7 +195,7 @@ python scripts/Test-LocalCi.py --suite headless --facade-group instance-list-sca
 | `desktop/Host` | Windows EXE 入口、模块选择和退出清理 |
 | `desktop/Wpf.Shared` | 交接、窗口恢复和模块接口 |
 | `modern/Main`、`classic/modern/Main` | 相互独立的 WPF 窗口与本地资源 |
-| `desktop/Shared` | 两端可分别编译的通用 WPF 代码、静态资源和生成规则 |
+| `src/Shared/Desktop` | 两端可分别编译的通用 WPF 代码、静态资源和生成规则 |
 | `src/Core/PCLLF.Core/PCLLF.Core.csproj` | 编译 `PCLCS` 中的业务源码，目标 `net10.0`，兼容程序集名 `PCLCS` |
 | `PCLLF.WPF.Core/PCLLF.WPF.Core.csproj` | 编译 `PCLLF.WPF.Core` 中的控制器、契约与服务，目标 `net10.0-windows`，程序集名 `PCLLF.WPF.Core` |
 | `presentation` | WPF 控件、页面、对话框与窗口表现层 |

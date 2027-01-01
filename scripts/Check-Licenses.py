@@ -20,7 +20,7 @@ def main() -> None:
     for name in covered:
         file = (root / name).resolve()
         assert file.is_relative_to(root), "Source path leaves workspace"
-        assert not name.startswith(("MeloongCore/", "modern/Presentation/NativeWpf/", "desktop/Shared/Presentation/NativeWpf/", "presentation/Controls/")), "Third-party/inherited source in MPL scope"
+        assert not name.startswith(("MeloongCore/", "modern/Presentation/NativeWpf/", "src/Shared/Desktop/Presentation/NativeWpf/", "presentation/Controls/")), "Third-party/inherited source in MPL scope"
         assert "SPDX-License-Identifier: MPL-2.0" in file.read_text(encoding="utf-8-sig")[:700], "Missing MPL notice: " + name
     assert "Mozilla Public License Version 2.0" in (root / manifest["originalLicenseText"]).read_text(encoding="utf-8"), "Missing MPL text"
     for component in manifest["components"]:

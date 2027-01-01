@@ -25,7 +25,7 @@
 - 进程从 [LauncherEntryPoint](../desktop/Host/LauncherEntryPoint.cs) 启动。组合项目 [PCLLF.WpfHost](../desktop/Host/PCLLF.WpfHost.csproj) 生成 `LivingPCL.exe`、`LivingPCL.dll`。保留清单、图标、产品名、程序集版本、单实例、工作目录、日志、更新身份和重启命令。对外 UI 程序集名改为 `PCLLF.Modern` 和 `PCLLF.Classic`。读取页面的反射工具需据此选择模块。
 - `--lf-wallpaper-reader` 和 `--local-skin-service` 优先分流。两种子命令都不创建 Application，不迁移账号，不轮换桌面日志。双端构建复用现代启动适配完成原有进程级初始化，单经典构建由经典适配完成。选择首个窗口、主窗口交接、延后退出和偏好提交均由协调器发起。
 - 启动时只绑定一次业务会话。正常退出可能直接调用进程 Kill，已在 `LegacyMainTermination.BeforeLogFlush` 注册清理，并保留 ProcessExit 和主循环返回的幂等兜底。取消账号、释放 Agent 和结束联机依次执行。游戏和房间仍活跃时按原策略保留联机辅助进程。
-- [Windows 更新服务](../PCLLF.Platform.Windows/WindowsUpdateInstaller.cs) 校验替换目标和身份。兼容桥继续使用相同四参数协议与 net48 身份。Windows 使用原有 Visual Studio 编译器，Mac 或 Linux 可用 [SDK 工程](../scripts/update-bridge/LegacyUpdateBridge.csproj) 交叉编译同一份程序。兼容性探针逐字节核对桥内负载、首次安装 ZIP 和实际主程序。
+- [Windows 更新服务](../src/Shared/Platform/Windows/WindowsUpdateInstaller.cs) 校验替换目标和身份。兼容桥继续使用相同四参数协议与 net48 身份。Windows 使用原有 Visual Studio 编译器，Mac 或 Linux 可用 [SDK 工程](../scripts/update-bridge/LegacyUpdateBridge.csproj) 交叉编译同一份程序。兼容性探针逐字节核对桥内负载、首次安装 ZIP 和实际主程序。
 
 ## S3 两个窗口工厂
 
@@ -37,11 +37,11 @@
 
 | 基线跨端调用 | 当前归属 | 单独验证 |
 |---|---|---|
-| CreateAbout、CreateLinks、ClassicPageStyle | [资料](../src/Core/PCLLF.Core/Source/Application/AboutContent.cs)、[链接策略](../src/Core/PCLLF.Core/Source/Application/LauncherLinks.cs) 和 [共享视图](../desktop/Shared/Features/About) 按模块编译。每次创建新滚动容器 | LauncherInformationTests、about-links、每端图标和许可资源 |
-| 主页、帮助、SharedPayload、WebP | Core 管理下载与校验，两个模块编译同一份 [受限解析器](../desktop/Shared/Features/Markup)，以本地颜色和主题创建控件。WebP 按解码程序集注册 | LauncherContentTests、custom-content-security、各自的五个原始资源 |
+| CreateAbout、CreateLinks、ClassicPageStyle | [资料](../src/Core/PCLLF.Core/Source/Application/AboutContent.cs)、[链接策略](../src/Core/PCLLF.Core/Source/Application/LauncherLinks.cs) 和 [共享视图](../src/Shared/Desktop/Features/About) 按模块编译。每次创建新滚动容器 | LauncherInformationTests、about-links、每端图标和许可资源 |
+| 主页、帮助、SharedPayload、WebP | Core 管理下载与校验，两个模块编译同一份 [受限解析器](../src/Shared/Desktop/Features/Markup)，以本地颜色和主题创建控件。WebP 按解码程序集注册 | LauncherContentTests、custom-content-security、各自的五个原始资源 |
 | ClassicAgentSession 和 AgentFactory | 会话、历史、审批和草稿在 [Agent.Core](../src/Core/PCLLF.Agent.Core/Conversation)。经典卡片、滚动和工作区绑定在 [经典模块](../classic/modern/Main/Application/ClassicAgentSession.cs) | conversation-handoff、agent-chat-ui、agent-privacy，已翻阅的历史范围先于滚动位置恢复 |
 | 投影预览与 ForceCpuPreview | [PreviewSelection](../src/Core/PCLLF.Core/Source/Application/PreviewSelection.cs) 持有选择和快照，视图由发起端创建。经典保留窗内弹层，关闭后取消加载 | WorldPreview.Tests、schematic-preview、preview-navigation |
-| 世界和种子探索 | 两端读取同一世界和实例身份，各自创建 [预览容器](../desktop/Shared/Features/WorldPreview)。打开失败保留来源，成功后只关闭一次 | world-preview、preview-navigation、区域与维度数据测试 |
+| 世界和种子探索 | 两端读取同一世界和实例身份，各自创建 [预览容器](../src/Shared/Desktop/Features/WorldPreview)。打开失败保留来源，成功后只关闭一次 | world-preview、preview-navigation、区域与维度数据测试 |
 
 ## S5 切换、失败与交接记录
 

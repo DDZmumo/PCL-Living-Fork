@@ -8,7 +8,7 @@
     <Project Path="classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj" />
   </Folder>
   <Folder Name="/Product/">
-    <Project Path="PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj" />
+    <Project Path="src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj" />
     <Project Path="PCLLF.Headless/PCLLF.Headless.csproj" />
     <Project Path="src/Components/WorldPreview/Core/PCLLF.WorldPreview.Core.csproj" />
     <Project Path="src/Components/WorldPreview/Wpf/PCLLF.WorldPreview.Wpf.csproj" />

@@ -9,15 +9,15 @@
   <ItemGroup>
     <InternalsVisibleTo Include="PCLLF.Desktop.Tests" />
     <Reference Include="NAudio" HintPath="../../../Plain Craft Launcher 2/Resources/NAudio.dll" Private="true" />
-    <Compile Include="../../../desktop/Shared/Main/Application/WindowsGameResourceSampler.cs" Link="Diagnostics/WindowsGameResourceSampler.cs" />
+    <Compile Include="../../Shared/WindowsGraphics/Diagnostics/WindowsGameResourceSampler.cs" Link="Diagnostics/WindowsGameResourceSampler.cs" />
     <!-- Link only the shared D3D11 device. The offscreen
          entry point returns pixels and never creates a WPF/D3D9 surface. -->
     <Compile Include="../../Shared/WindowsGraphics/D3D11/D3D11Native.cs" Link="Graphics/D3D11Native.cs" />
     <EmbeddedResource Include="../../../native/world_d3d11/world_d3d11.dll.bin" LogicalName="world_d3d11.dll" />
     <!-- Share installer trust and the detachable helper process group with the Windows shells. -->
-    <ProjectReference Include="../../../PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj" />
+    <ProjectReference Include="../../Shared/Platform/Windows/PCLLF.Platform.Windows.csproj" />
     <!-- Only the Win32 host compiles the native compositor. No WPF assembly or WindowsDesktop runtime. -->
-    <Compile Include="../../../PCLLF.WPF.Core/Glass/GlassCompositionHost.cs;../../../PCLLF.WPF.Core/Glass/GlassDesktopComposition.cs;../../../PCLLF.WPF.Core/Glass/GlassWin10AccentHost.cs;../../../PCLLF.WPF.Core/Glass/GlassWindowCloakWatch.cs;../../../PCLLF.WPF.Core/Glass/GlassBackdropRecovery.cs" Link="Backdrop/%(Filename)%(Extension)" />
+    <Compile Include="../../Shared/WindowsGraphics/Composition/GlassCompositionHost.cs;../../Shared/WindowsGraphics/Composition/GlassDesktopComposition.cs;../../Shared/WindowsGraphics/Composition/GlassWin10AccentHost.cs;../../Shared/WindowsGraphics/Composition/GlassWindowCloakWatch.cs;../../Shared/WindowsGraphics/Composition/GlassBackdropRecovery.cs" Link="Backdrop/%(Filename)%(Extension)" />
     <ProjectReference Include="../Platform/PCLLF.Desktop.Platform.csproj" />
     <ProjectReference Include="../Backend/PCLLF.Desktop.Backend.csproj" />
     <ProjectReference Include="../Modern/PCLLF.Avalonia.Modern.csproj" />

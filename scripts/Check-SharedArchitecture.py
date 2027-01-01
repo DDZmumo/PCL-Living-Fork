@@ -22,7 +22,7 @@ PROJECTS = {
     "PCLLF.WorldPreview.Core": "src/Components/WorldPreview/Core/PCLLF.WorldPreview.Core.csproj",
     "SchematicKit.Core": "src/Components/SchematicKit/Core/SchematicKit.Core.csproj",
     "PCLLF.Agent.Core": "src/Core/PCLLF.Agent.Core/PCLLF.Agent.Core.csproj",
-    WINDOWS: "PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj",
+    WINDOWS: "src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj",
     HEADLESS: "PCLLF.Headless/PCLLF.Headless.csproj",
 }
 FRIENDS = {

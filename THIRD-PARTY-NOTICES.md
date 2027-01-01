@@ -13,8 +13,8 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 | 组件 | 版本／范围 | 适用许可 |
 | --- | --- | --- |
 | [HarmonyOS Sans SC](https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001/) | 1.0 · Copyright 2021 Huawei Device Co., Ltd. | HarmonyOS Sans Fonts License Agreement；[HarmonyOS-Sans.txt](licenses/HarmonyOS-Sans.txt) |
-| [Prism Launcher 图标](https://github.com/PrismLauncher/PrismLauncher#license) | Prism Launcher Contributors 提供的原始标志，未作修改 | CC-BY-SA-4.0；[SOURCES.md](desktop/Shared/Main/Images/Links/SOURCES.md) |
-| [友情链接图标](desktop/Shared/Main/Images/Links/SOURCES.md) | 除 Prism Launcher 外的其他官网或仓库原始图标 | NOASSERTION；[SOURCES.md](desktop/Shared/Main/Images/Links/SOURCES.md) |
+| [Prism Launcher 图标](https://github.com/PrismLauncher/PrismLauncher#license) | Prism Launcher Contributors 提供的原始标志，未作修改 | CC-BY-SA-4.0；[SOURCES.md](src/Shared/Desktop/Main/Images/Links/SOURCES.md) |
+| [友情链接图标](src/Shared/Desktop/Main/Images/Links/SOURCES.md) | 除 Prism Launcher 外的其他官网或仓库原始图标 | NOASSERTION；[SOURCES.md](src/Shared/Desktop/Main/Images/Links/SOURCES.md) |
 | [authlib-injector](https://github.com/yushijinhun/authlib-injector/tree/5437f5b465ee3f5be0a1e5e1ae3c50978114f6fb) | 1.2.8 (build 56) | AGPL-3.0-or-later WITH AUTHLIB-INJECTOR exception；[authlib-injector-AGPL-3.0-exception.txt](licenses/texts/authlib-injector-AGPL-3.0-exception.txt) |
 | [PCL](https://github.com/Meloong-Git/PCL/tree/5ef81e490ae46b1100d61e33d0183094c7a80ca8) | inherited source/assets; PCL 2.99 daily-luck reconstruction (see modern/Main/SOURCE_PROVENANCE.md) | LicenseRef-PCL；[LICENCE](LICENCE) |
 | [PCL-CE](https://github.com/PCL-Community/PCL-CE/tree/1a7653127d578efdb2a9388999a3fdc67d9e49d5) | reference/selectively adapted source; license depends on path | Apache-2.0 AND LicenseRef-PCL-CE-Application；[PCL-CE-Apache-2.0.txt](licenses/texts/PCL-CE-Apache-2.0.txt)、[PCL-CE-Application-LICENCE.txt](licenses/texts/PCL-CE-Application-LICENCE.txt) |
@@ -59,7 +59,7 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 | [Anthropic](https://github.com/anthropics/anthropic-sdk-csharp) | 12.53.0 | MIT AND Apache-2.0；[Anthropic-DotNet-Apache-2.0.txt](licenses/texts/Anthropic-DotNet-Apache-2.0.txt) |
 | [ModelContextProtocol](https://github.com/modelcontextprotocol/csharp-sdk) | 2.4.1 | Apache-2.0；[ModelContextProtocol-Apache-2.0.txt](licenses/texts/ModelContextProtocol-Apache-2.0.txt) |
 | [Google.Protobuf](https://github.com/protocolbuffers/protobuf) | 3.30.2 | BSD-3-Clause；[Google-Protobuf-BSD-3-Clause.txt](licenses/texts/Google-Protobuf-BSD-3-Clause.txt) |
-| [Lobe Icons](https://github.com/lobehub/lobe-icons) | official AI provider SVG vector paths embedded in desktop/Shared/Features/Agent/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama) | MIT；[lobe-icons-MIT.txt](licenses/texts/lobe-icons-MIT.txt) |
+| [Lobe Icons](https://github.com/lobehub/lobe-icons) | official AI provider SVG vector paths embedded in src/Shared/Desktop/Features/Agent/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama) | MIT；[lobe-icons-MIT.txt](licenses/texts/lobe-icons-MIT.txt) |
 
 ## 设计参考
 

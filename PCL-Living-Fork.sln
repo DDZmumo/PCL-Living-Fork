@@ -12,7 +12,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Classic.Presentation"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Classic.WPF.Core", "classic\PCLLF.WPF.Core\PCLLF.Classic.WPF.Core.csproj", "{B636F74C-1EF0-4F13-956B-16296D424E0F}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Platform.Windows", "PCLLF.Platform.Windows\PCLLF.Platform.Windows.csproj", "{13A42E56-0BE8-4102-B651-49377E202FC7}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Platform.Windows", "src\Shared\Platform\Windows\PCLLF.Platform.Windows.csproj", "{13A42E56-0BE8-4102-B651-49377E202FC7}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PCLLF.Headless", "PCLLF.Headless\PCLLF.Headless.csproj", "{0CBC0715-EA86-4BE7-96E9-F0ED90AF8F55}"
 EndProject

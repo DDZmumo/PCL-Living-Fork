@@ -19,7 +19,7 @@
 
 ## Mac 开发机交接（历史基线）
 
-此分支在 [#263](https://github.com/DDZmumo/PCL-Living-Fork/pull/263) 的基础上包含开发机原有的 224 项改动。主线和本分支的代码归属有所不同。下文基线清单中的经典启动与工具箱历史链接指向 `3ee790ff`，当前分支由[经典 Main](../classic/modern/Main/PCLLF.Classic.csproj)链接[共享启动源码](../desktop/Shared/Main/Modules/Minecraft/ModLaunch.cs)，两边保留各自的 `ModLaunch.Shell.cs`。经典 Presentation 也链接了[工具箱实现](../presentation/Pages/Auxiliary/LegacyToolboxPageRuntime.cs)。
+此分支在 [#263](https://github.com/DDZmumo/PCL-Living-Fork/pull/263) 的基础上包含开发机原有的 224 项改动。主线和本分支的代码归属有所不同。下文基线清单中的经典启动与工具箱历史链接指向 `3ee790ff`，当前分支由[经典 Main](../classic/modern/Main/PCLLF.Classic.csproj)链接[共享启动源码](../src/Shared/Desktop/Main/Modules/Minecraft/ModLaunch.cs)，两边保留各自的 `ModLaunch.Shell.cs`。经典 Presentation 也链接了[工具箱实现](../presentation/Pages/Auxiliary/LegacyToolboxPageRuntime.cs)。
 
 在 Mac 上使用 .NET 10 SDK、Git 和 Python 3，从仓库根目录验证无窗口入口。
 
@@ -145,7 +145,7 @@ pwsh -NoProfile -File scripts/Inspect-Phase1Assemblies.ps1
 - [安装回归](../tests/PCLLF.Native.Facade.Tests/PackRootInstallChecks.cs)增加了短时间占用版本 JSON、持续损坏的版本 JSON 和设置文件被占用三条路径。重试前释放写入许可，再核对实例管理状态。持续失败须保留原文件，并清理本轮写入未能发布的临时文件。
 
 - 两项新增断言在旧版分别复现了错误命中和临时文件残留。修复后本地 instance-list-scan、pack-root-install、application-services 和 modpack-mode 均通过，另跑 336 项迁移检查通过。
-- Windows 干净构建发现调用方的 OutputPath 被资源生成器继承，既有产物会掩盖这一问题。[MainResources.targets](../desktop/Shared/Main/MainResources.targets) 现在隔离工具与 WPF 的输出路径。使用全新配置并重定向应用目录后，生成器能从自己的 net10.0 目录运行，生成 5 项字节资源和 115 项 WPF 资源。
+- Windows 干净构建发现调用方的 OutputPath 被资源生成器继承，既有产物会掩盖这一问题。[MainResources.targets](../src/Shared/Desktop/Main/MainResources.targets) 现在隔离工具与 WPF 的输出路径。使用全新配置并重定向应用目录后，生成器能从自己的 net10.0 目录运行，生成 5 项字节资源和 115 项 WPF 资源。
 
 ### 对照与排查
 
@@ -195,7 +195,7 @@ pwsh -NoProfile -File scripts/Inspect-Phase1Assemblies.ps1
 ### M6 依赖决定、启动和进程
 
 - [依赖审查](../src/Core/PCLLF.Core/Source/Application/DependencyReview.cs) 复用 ModDependencyInspection 的只读路径。双端保留数字弹窗，进入 Core 时已有明确的决定与选中修复 ID。1 且可修复才执行，2 取消，3 明确继续，其余返回管理；缺少决定、选择失效与重复修复都不能静默继续。确认后复核 mods 根和选择，再执行并重查。
-- LegacyLaunchLifecycle 的登录页、进度、显示调度和日志窗口装配迁入 ModLaunch 桌面适配器。LegacyWatcher 发布活动状态，[共享监视器适配](../desktop/Shared/Modules/Minecraft/ModWatcher.cs) 决定音乐和主窗行为，各端只保留不同控件绑定。会话区分启动阶段、真正就绪、普通或接力 JVM 的进程组及管道退出、最后一次业务回调。保留保存批处理时不启动游戏和原有 MMC 事务；不将访问令牌、客户端令牌写入进程诊断。
+- LegacyLaunchLifecycle 的登录页、进度、显示调度和日志窗口装配迁入 ModLaunch 桌面适配器。LegacyWatcher 发布活动状态，[共享监视器适配](../src/Shared/Desktop/Modules/Minecraft/ModWatcher.cs) 决定音乐和主窗行为，各端只保留不同控件绑定。会话区分启动阶段、真正就绪、普通或接力 JVM 的进程组及管道退出、最后一次业务回调。保留保存批处理时不启动游戏和原有 MMC 事务；不将访问令牌、客户端令牌写入进程诊断。
 - [无窗口入口](../PCLLF.Headless/GameCommands.cs) 通过 `init --workspace <空目录>` 建立开发工作区。普通实例使用同一实例 JSON、继承、LF 支持库、离线身份、Java、QuickPlay 和游戏进程代码。plan 只校验，launch 实际创建子进程并等退出。没有确认依赖时返回 4。受管 MMC 不会降为普通游戏启动；现有 MMC/GTNH 启动仍经桌面受管入口，当前独立 CLI 缺少其 Windows 进程组及授权装配，返回 5。
 - `python3 scripts/Test-LocalCi.py --suite quick --suite headless --group foundation --group validation-loaders --group mod-dependencies --group quick-play --group mmc-transactions --group mmc-runtime-environment --group mmc-java` 258/258。另执行 `python3 scripts/Test-HeadlessGame.py PCLLF.Headless/bin/local-ci/Release/net10.0/PCLLF.Headless.dll "$(/usr/libexec/java_home)"`。在临时目录编译并启动自有测试类，验证无授权、计划不执行、中文 QuickPlay 和空格、用户取消、Fabric 依赖缺失与明确放行、就绪、异常退出 23、客户端哈希损坏。无真实游戏或账号。Main 与 Native.Facade 交叉构建分别 460/0 及 0/0 警告/错误。日志 m6b.log、m6-jvm-final.log、m6-d3.log、m6-f3.log。回退以本次生命周期与前端适配提交整体为界，下一项 M7。
 
@@ -208,7 +208,7 @@ pwsh -NoProfile -File scripts/Inspect-Phase1Assemblies.ps1
 
 ### M8 平台能力
 
-- [契约](../src/Core/PCLLF.Core/Source/Platform/LauncherPlatform.cs) 由会话显式接收。[Windows 实现](../PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj) 只引用 Core 和 DPAPI 包，不依赖 WPF。迁出 Job Object、注册表存储与元数据、DPAPI、Java 注册表发现、MSI 签名校验与运行、系统物理内存、优化器、主窗激活和拖放、Explorer 及更新程序替换。沿用真实 MSI 发布前复核、旧版 EXE 身份检查、重启失败回滚和更新参数。日志导出改为注入环境数据，不反射 Main。剪贴板、文件选择、窗口显示留在 WPF。未发现单独的全局文件关联注册流程，未新增系统关联。
+- [契约](../src/Core/PCLLF.Core/Source/Platform/LauncherPlatform.cs) 由会话显式接收。[Windows 实现](../src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj) 只引用 Core 和 DPAPI 包，不依赖 WPF。迁出 Job Object、注册表存储与元数据、DPAPI、Java 注册表发现、MSI 签名校验与运行、系统物理内存、优化器、主窗激活和拖放、Explorer 及更新程序替换。沿用真实 MSI 发布前复核、旧版 EXE 身份检查、重启失败回滚和更新参数。日志导出改为注入环境数据，不反射 Main。剪贴板、文件选择、窗口显示留在 WPF。未发现单独的全局文件关联注册流程，未新增系统关联。
 - 核心保留的文件级原生操作包括 MMC 的物理路径、事务和进程证明，以及文件元数据和安全删除。它们与原子操作绑定，平台缺失时拒绝相应操作。Windows 活动窗口检查仍用 LegacyWatcherHost 的平台回调。Headless 不引用 Windows 实现。Migration.Tests 作为独立测试宿主同时引用 Windows 的无 WPF 实现，验证适配器和模拟平台，未调用提权或更改真实系统设置。
 - Mac 上 `dotnet build PCLLF.Platform.Windows -c Release -warnaserror`、`python3 scripts/Test-LocalCi.py --suite quick --suite headless --group settings --group legacy-java --group foundation --group local-data --group validation-loaders` 通过（18/18、148/148）。Main、WPF 组件测试和 Native.Facade 交叉编译均 0 错误，Main 460 警告。依赖许可检查 43 项通过，历史 6 条证据待补未变。见 m8plat5.log、m8c.log、m8-d5.log、m8-wpf.log、m8-f5.log。
 - 修复 Python 3.9 对显式空 stdin 的处理。Roslyn 语义清单支持本机交叉编译，在 M8 内一次快照的 972 个文件中，234 个共享、0 个无归属，见 sem-m8。用临时、无网卡、无主机共享目录的 Debian 12 arm64 来宾，核对内核与 SDK 发布摘要，传入选定源码和本地 NuGet 包，独立还原、构建 Headless 与 Core，0 警告、0 错误。实际扫描大小写不同的两个实例、离线账号和 foundation、validation-loaders 85/85 通过，见 linux/build1.log。该次先于内存查询最后一轮整理。
@@ -228,7 +228,7 @@ pwsh -NoProfile -File scripts/Inspect-Phase1Assemblies.ps1
 | 原入口 | 当前状态与副作用 | 成功与拒绝证据 |
 |---|---|---|
 | `WorldBackupsUi`、`MmcHistoryUi`、`InstanceClonerUi` | [Backups](../src/Core/PCLLF.Core/Source/Application/BackupApplicationService.cs) 和 `Instances` 原子预约同一组目录，真实 Worker 停止后解除。仅清理已核对身份和摘要的事务产物 | [临时存档](../tests/PCLLF.Migration.Tests/WorkspaceBackupTests.cs)、world-backups、environment-history、instance-clone、mmc-clone，包含同卷原地重建、恢复期间拒绝、克隆迁回和取消 |
-| `ModCrash`、`LegacyCrashAnalyzer` | Core 读取、分析、脱敏和生成归档。文件选择、展示、打开文件夹归 [桌面适配](../desktop/Shared/Modules/Minecraft/ModCrash.cs) | [崩溃报告测试](../tests/PCLLF.Migration.Tests/LegacyFoundationTests.CrashArchive.cs)、Test-HeadlessData.py。写失败和取消时原文件不变 |
+| `ModCrash`、`LegacyCrashAnalyzer` | Core 读取、分析、脱敏和生成归档。文件选择、展示、打开文件夹归 [桌面适配](../src/Shared/Desktop/Modules/Minecraft/ModCrash.cs) | [崩溃报告测试](../tests/PCLLF.Migration.Tests/LegacyFoundationTests.CrashArchive.cs)、Test-HeadlessData.py。写失败和取消时原文件不变 |
 | `ModLauncherUpdate` | [更新服务](../src/Core/PCLLF.Core/Source/Application/LauncherUpdateApplicationService.cs) 持有检查和延后提醒。外部替换、进程等待与失败恢复留在 Windows 服务。检查、传输可跨壳，决定与替换互斥 | [更新回归](../tests/PCLLF.Migration.Tests/LauncherUpdateTests.cs) 和 [真实模块替换](../tests/PCLLF.Updater.Tests/Program.cs) 检查身份、错误摘要、失败保留原字节和临时文件清理。用例显式关闭重启 |
 | `ResourceFavorites`、`LegacySkinControl` | [资料库会话](../src/Core/PCLLF.Core/Source/Application/LauncherSession.Libraries.cs) 固定根目录。收藏写入、导入及微软皮肤和披风修改走共用事务。授权过期只重试一次，并复核原 UUID 和代次 | [收藏测试](../tests/PCLLF.Migration.Tests/ResourceFavoriteCommandTests.cs)、[皮肤测试](../tests/PCLLF.Migration.Tests/SkinLibraryTests.cs) 包含并发、401、取消和切号。已经发出的远端请求无法保证撤销 |
 | `TerracottaLobbyController` | [Multiplayer](../src/Core/PCLLF.Core/Source/Application/LauncherSession.Multiplayer.cs) 持有连接、轮询、房间和辅助进程。最终退出时仅在游戏和房间都活跃时保留该辅助进程 | [受控进程](../tests/PCLLF.Migration.Tests/MultiplayerSessionTests.cs) 验证建房、掉线、取消、迟到启动及回收，无上游服务访问 |

@@ -18,14 +18,14 @@
       "license": "CC-BY-SA-4.0",
       "scope": "Prism Launcher Contributors 提供的原始标志，未作修改",
       "source": "https://github.com/PrismLauncher/PrismLauncher#license",
-      "texts": ["desktop/Shared/Main/Images/Links/SOURCES.md"]
+      "texts": ["src/Shared/Desktop/Main/Images/Links/SOURCES.md"]
     },
     {
       "id": "友情链接图标",
       "license": "NOASSERTION",
       "scope": "除 Prism Launcher 外的其他官网或仓库原始图标",
-      "source": "desktop/Shared/Main/Images/Links/SOURCES.md",
-      "texts": ["desktop/Shared/Main/Images/Links/SOURCES.md"],
+      "source": "src/Shared/Desktop/Main/Images/Links/SOURCES.md",
+      "texts": ["src/Shared/Desktop/Main/Images/Links/SOURCES.md"],
       "pending": "已记录各文件的官方出处，图标及商标的具体再分发条款仍需按项目核实。"
     },
     {
@@ -509,7 +509,7 @@
     {
       "id": "Lobe Icons",
       "license": "MIT",
-      "scope": "official AI provider SVG vector paths embedded in desktop/Shared/Features/Agent/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama)",
+      "scope": "official AI provider SVG vector paths embedded in src/Shared/Desktop/Features/Agent/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama)",
       "source": "https://github.com/lobehub/lobe-icons",
       "texts": [
         "licenses/texts/lobe-icons-MIT.txt"
@@ -538,7 +538,7 @@
     {
       "id": "PCL English font",
       "files": [
-        "desktop/Shared/Main/Resources/Font.ttf"
+        "src/Shared/Desktop/Main/Resources/Font.ttf"
       ],
       "source": "https://github.com/Meloong-Git/PCL",
       "reason": "Inherited bytes match the original resource; the name table has no copyright/license fields. Keep as inherited PCL asset pending font-specific provenance."
@@ -546,8 +546,8 @@
     {
       "id": "DragHelper article",
       "files": [
-        "desktop/Shared/Main/Modules/ThirdParty/DragHelper.cs",
-        "PCLLF.Platform.Windows/Startup/LegacyWindowDragNative.cs"
+        "src/Shared/Desktop/Main/Modules/ThirdParty/DragHelper.cs",
+        "src/Shared/Platform/Windows/Startup/LegacyWindowDragNative.cs"
       ],
       "source": "https://blog.csdn.net/simpleman2000/article/details/140952294",
       "reason": "Attribution is retained; the article could not be retrieved to verify its applicable code terms. No new license is inferred."
@@ -566,8 +566,8 @@
       "id": "Inherited/new artwork and help assets",
       "files": [
         "modern/Main/Images",
-        "desktop/Shared/Features/Agent/Images",
-        "desktop/Shared/Main/Images",
+        "src/Shared/Desktop/Features/Agent/Images",
+        "src/Shared/Desktop/Main/Images",
         "Plain Craft Launcher 2/Resources/Help.zip"
       ],
       "source": "NOTICE.md",

@@ -1,8 +1,0 @@
-<!-- SPDX-License-Identifier: MPL-2.0 -->
-<Project>
-  <ItemGroup>
-    <ProjectReference Include="$(MSBuildThisFileDirectory)../../../../src/Components/WorldPreview/Core/PCLLF.WorldPreview.Core.csproj" />
-    <ProjectReference Include="$(MSBuildThisFileDirectory)../../../../src/Components/WorldPreview/Wpf/PCLLF.WorldPreview.Wpf.csproj" />
-    <Compile Include="$(MSBuildThisFileDirectory)*.cs" Link="Features/WorldPreview/%(Filename)%(Extension)" />
-  </ItemGroup>
-</Project>

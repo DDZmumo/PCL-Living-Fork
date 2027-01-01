@@ -22,8 +22,8 @@
 
 现代界面工程位于 [avalonia](../src/Avalonia/README.md)。Windows 入口在 [Desktop.Windows](../src/Avalonia/Windows/Program.cs)，Linux、macOS 和 Windows 使用同一份现代界面源码。独立预览沿用自己的配置目录，不改变经典 WPF 和现代 WPF 发布入口。
 
-- [游戏日志](../src/Avalonia/Modern/Views/Logs/GameLogWindow.axaml)使用非从属窗口，自动打开、手动查看、启动错误和异常退出复用该窗口。与 WPF 共用[输出解析与筛选规则](../desktop/Shared/Main/Application/LaunchLogModel.cs)、Windows 资源采样器与运行栈导出。见[实窗测试](../tests/Avalonia/Windows/UI/GameLogWindowChecks.cs)。
-- 账号、设置、菜单和提示统一使用随包字体，游戏输出保持等宽。常规、中等、粗体来自未修改的 HarmonyOS Sans SC，见[字体校验](../tests/Avalonia/Windows/UI/LauncherFontChecks.cs)。账号卡片共享[排列算法](../desktop/Shared/Main/Glass/AccountCarousel.cs)，启动引导共享[步骤定义](../desktop/Shared/Main/Glass/ModernGuide.cs)。
+- [游戏日志](../src/Avalonia/Modern/Views/Logs/GameLogWindow.axaml)使用非从属窗口，自动打开、手动查看、启动错误和异常退出复用该窗口。与 WPF 共用[输出解析与筛选规则](../src/Shared/Desktop/Main/Application/LaunchLogModel.cs)、Windows 资源采样器与运行栈导出。见[实窗测试](../tests/Avalonia/Windows/UI/GameLogWindowChecks.cs)。
+- 账号、设置、菜单和提示统一使用随包字体，游戏输出保持等宽。常规、中等、粗体来自未修改的 HarmonyOS Sans SC，见[字体校验](../tests/Avalonia/Windows/UI/LauncherFontChecks.cs)。账号卡片共享[排列算法](../src/Shared/Desktop/Main/Glass/AccountCarousel.cs)，启动引导共享[步骤定义](../src/Shared/Desktop/Main/Glass/ModernGuide.cs)。
 - 在 Windows x64 上执行 [ModernOnly CI](../.github/workflows/avalonia.yml) 中的命令。测试 Java 17 的路径放在 `PCLLF_TEST_JAVA`，托管实例的可信 Java 21 路径放在 `PCLLF_MMC_TEST_JAVA`，均指向 java.exe。实窗套件另需 JAVA_HOME 指向 JDK 21。默认不访问在线目录，设置 `PCLLF_CATALOG_TEST=1` 后才测试在线目录。
 - 继续核对 A3 的随包启动器导出、整合包限制、真实登录及跨网联机。A4 至 A7 还需覆盖历史主页、媒体与运行中资源回收、升级和回退。不在该分支实现另一个 WPF 切换宿主，独立对照包在 [#270](https://github.com/DDZmumo/PCL-Living-Fork/pull/270) 跟进。对接时将其新增的 WindowsWorkbenchLink.cs、WorkbenchSwitch.cs 和 windows_preview.py 放在 avalonia 下，同时保留 WindowsSession 和本机诊断接线。
 
@@ -65,7 +65,7 @@ JDK 21 在目录名含表情时曾报告 URL 解码错误。目录改为中韩�
 
 ## A3 离线登录与试玩
 
-[WPF 的 ResolveLaunchAccess](../desktop/Shared/Main/Modules/Minecraft/ModLaunch.cs) 区分离线角色、正版会话和用户明确选择的试玩。Avalonia 的 [Workbench](../src/Avalonia/Modern/ViewModels/Workbench.cs) 和 [LaunchPlan](../src/Avalonia/Backend/Launch/LaunchPlan.cs) 分别处理提示和参数，保留原有快速进入的正版验证要求。预览仅在 Microsoft 权益与角色验证成功后记住登录历史，不迁移 WPF 注册表，不保存令牌。
+[WPF 的 ResolveLaunchAccess](../src/Shared/Desktop/Main/Modules/Minecraft/ModLaunch.cs) 区分离线角色、正版会话和用户明确选择的试玩。Avalonia 的 [Workbench](../src/Avalonia/Modern/ViewModels/Workbench.cs) 和 [LaunchPlan](../src/Avalonia/Backend/Launch/LaunchPlan.cs) 分别处理提示和参数，保留原有快速进入的正版验证要求。预览仅在 Microsoft 权益与角色验证成功后记住登录历史，不迁移 WPF 注册表，不保存令牌。
 
 Win32 夹具模拟 en-US 和 zh-CN 两组区域，先验证「返回」不会创建进程，再校验明确选择试玩后的四类退出和离线启动。JVM 直接核对试玩参数的存在与缺失，截图为 windows-access.png。Kali 单元测试 134 项通过。真实 Microsoft 授权、购买提醒计数和跨存储迁移仍待验证。
 

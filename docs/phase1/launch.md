@@ -4,7 +4,7 @@
 
 ## 编译归属
 
-- 基线 `3ee790ff` 的 [现代工程](../../modern/Main/PCL-Living-Fork.Modern.csproj)与[经典工程](../../classic/modern/Main/PCLLF.Classic.csproj)分别编译[现代 ModLaunch](../../desktop/Shared/Main/Modules/Minecraft/ModLaunch.cs) 和 [经典 ModLaunch](https://github.com/DDZmumo/PCL-Living-Fork/blob/3ee790ff3d450f2a259200593214abf8a4e140b0/classic/modern/Main/Modules/Minecraft/ModLaunch.cs)。两份 `CreateLaunchHost` 各自绑定登录、进度、内存、尺寸和依赖确认回调。
+- 基线 `3ee790ff` 的 [现代工程](../../modern/Main/PCL-Living-Fork.Modern.csproj)与[经典工程](../../classic/modern/Main/PCLLF.Classic.csproj)分别编译[现代 ModLaunch](../../src/Shared/Desktop/Main/Modules/Minecraft/ModLaunch.cs) 和 [经典 ModLaunch](https://github.com/DDZmumo/PCL-Living-Fork/blob/3ee790ff3d450f2a259200593214abf8a4e140b0/classic/modern/Main/Modules/Minecraft/ModLaunch.cs)。两份 `CreateLaunchHost` 各自绑定登录、进度、内存、尺寸和依赖确认回调。
 - 下文路径以仓库根为准，`M/` 代表 `modern/Main/`，`C/` 代表 `classic/modern/Main/`，「两端」表示各自同名文件，`MC/` 代表 `modern/Main/Modules/Minecraft/`，`引擎/` 代表 `src/Core/PCLLF.Core/Source/Launch/`。经典还链接 `MC/MmcLaunch*.cs`、`MC/LaunchDependencyCheck.cs` 等，并定义 `PCLLF_CLASSIC`。两个 Main 程序集分别为 `LivingPCL` 与 `PCLLF.Classic`，同源类仍有各自的类型身份、静态服务和运行状态。
 - [Core 工程](../../src/Core/PCLLF.Core/PCLLF.Core.csproj)通过 `src/Core/PCLLF.Core/Source/**/*.cs` 编译应用服务与引擎，输出 `PCLCS.dll`。两端各自在 `Application/LauncherApplicationServices.cs` 用本程序集的 `ModLaunch.McLaunchOptions`、`ModMinecraft.McInstance`、`ModLoader.LoaderTask<McLaunchOptions, object>`、`ModLoader.LoaderCombo<object>`、`ModWatcher.Watcher` 闭合 `LaunchApplicationService`。仅共享源码无法让另一个宿主复用正在运行的会话。
 

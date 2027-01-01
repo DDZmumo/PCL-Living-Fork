@@ -17,7 +17,7 @@
     <EnableDefaultPageItems>false</EnableDefaultPageItems>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj" />
+    <ProjectReference Include="../../src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj" />
     <ProjectReference Include="../../src/Core/PCLLF.Core/PCLLF.Core.csproj" />
     <Reference Include="Imazen.WebP">
       <HintPath>../../Plain Craft Launcher 2/Resources/Imazen.WebP.dll</HintPath>
@@ -90,13 +90,13 @@
     <Compile Include="../../PCLLF.WPF.Core/Glass/BlockCurveLoader.cs">
       <Link>Glass/BlockCurveLoader.cs</Link>
     </Compile>
-    <Compile Include="../../PCLLF.WPF.Core/Glass/GlassBackdropRecovery.cs">
+    <Compile Include="../../src/Shared/WindowsGraphics/Composition/GlassBackdropRecovery.cs">
       <Link>Glass/GlassBackdropRecovery.cs</Link>
     </Compile>
-    <Compile Include="../../PCLLF.WPF.Core/Glass/GlassCompositionHost.cs">
+    <Compile Include="../../src/Shared/WindowsGraphics/Composition/GlassCompositionHost.cs">
       <Link>Glass/GlassCompositionHost.cs</Link>
     </Compile>
-    <Compile Include="../../PCLLF.WPF.Core/Glass/GlassDesktopComposition.cs">
+    <Compile Include="../../src/Shared/WindowsGraphics/Composition/GlassDesktopComposition.cs">
       <Link>Glass/GlassDesktopComposition.cs</Link>
     </Compile>
     <Compile Include="Glass/GlassMaterial.cs" />
@@ -109,13 +109,13 @@
     <Compile Include="../../PCLLF.WPF.Core/Glass/GlassWindowBackdrop.cs">
       <Link>Glass/GlassWindowBackdrop.cs</Link>
     </Compile>
-    <Compile Include="../../PCLLF.WPF.Core/Glass/GlassWindowCloakWatch.cs">
+    <Compile Include="../../src/Shared/WindowsGraphics/Composition/GlassWindowCloakWatch.cs">
       <Link>Glass/GlassWindowCloakWatch.cs</Link>
     </Compile>
     <Compile Include="../../PCLLF.WPF.Core/Glass/GlassWindowRegionClip.cs">
       <Link>Glass/GlassWindowRegionClip.cs</Link>
     </Compile>
-    <Compile Include="../../PCLLF.WPF.Core/Glass/GlassWin10AccentHost.cs">
+    <Compile Include="../../src/Shared/WindowsGraphics/Composition/GlassWin10AccentHost.cs">
       <Link>Glass/GlassWin10AccentHost.cs</Link>
     </Compile>
     <Compile Include="../../PCLLF.WPF.Core/Glass/LiveVideoFrost.cs">

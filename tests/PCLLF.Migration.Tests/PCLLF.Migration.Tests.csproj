@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj" />
+    <ProjectReference Include="../../src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj" />
     <!-- Exercise the same Core binary that Main loads, never a source-linked copy. -->
     <ProjectReference Include="../../src/Core/PCLLF.Core/PCLLF.Core.csproj" />
     <!-- The counter fixture exercises the real download engine without a WindowsDesktop runtime. -->

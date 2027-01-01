@@ -32,7 +32,7 @@ if($WorkspaceRoot -match '[^\x00-\x7f]'){throw 'PENDING: this bounded fixture re
 if(-not $NativeProjectPath){$NativeProjectPath=Join-Path $repoRoot 'desktop/Host/PCLLF.WpfHost.csproj'}
 if(-not [IO.File]::Exists($NativeProjectPath)){throw 'The formal complete Native Main project is missing.'}
 if(-not $FixtureProjectPath){$FixtureProjectPath=Join-Path $PSScriptRoot 'native-smoke/NativeSmokeFixture.csproj'}
-if(-not $NativeUpdaterSource){$NativeUpdaterSource=Join-Path $repoRoot 'desktop/Shared/Main/Modules/ModernBundleIdentity.cs'}
+if(-not $NativeUpdaterSource){$NativeUpdaterSource=Join-Path $repoRoot 'src/Shared/Desktop/Main/Modules/ModernBundleIdentity.cs'}
 if(-not $EvidenceRoot){$EvidenceRoot=Join-Path $WorkspaceRoot 'artifacts/native-smoke'}
 $EvidenceRoot=[IO.Path]::GetFullPath($EvidenceRoot)
 if(-not $EvidenceRoot.StartsWith($WorkspaceRoot+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'EvidenceRoot must stay inside the dedicated CI workspace.'}

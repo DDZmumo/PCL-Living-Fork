@@ -12,7 +12,7 @@
     <Optimize>true</Optimize>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
-    <ApplicationIcon>../../desktop/Shared/Main/Images/Branding/LivingPCL.ico</ApplicationIcon>
+    <ApplicationIcon>../../src/Shared/Desktop/Main/Images/Branding/LivingPCL.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />

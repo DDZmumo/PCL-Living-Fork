@@ -6,8 +6,8 @@
   <ItemGroup>
     <Compile Include="../Fixtures/ManagedInstanceFixture.cs" Link="ManagedInstanceFixture.cs" />
     <Compile Include="../../../src/Avalonia/Modern/Shell/ShellNavigation.cs" Link="ShellNavigation.cs" />
-    <Compile Include="../../../desktop/Shared/Main/Glass/AccountCarousel.cs" Link="AccountCarousel.cs" />
-    <Compile Include="../../../desktop/Shared/Features/Multiplayer/TerracottaDiagnostics.cs" Link="TerracottaDiagnostics.cs" />
+    <Compile Include="../../../src/Shared/Desktop/Main/Glass/AccountCarousel.cs" Link="AccountCarousel.cs" />
+    <Compile Include="../../../src/Shared/Desktop/Features/Multiplayer/TerracottaDiagnostics.cs" Link="TerracottaDiagnostics.cs" />
     <PackageReference Include="Stun.Net.Protocol" Version="11.0.0" />
     <ProjectReference Include="../../../src/Avalonia/Backend/PCLLF.Desktop.Backend.csproj" />
     <Reference Include="NAudio" HintPath="../../../Plain Craft Launcher 2/Resources/NAudio.dll" Private="true" />

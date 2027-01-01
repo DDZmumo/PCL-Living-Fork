@@ -3,7 +3,7 @@
     <InternalsVisibleTo Include="PCLLF.Linux.Tests" />
     <InternalsVisibleTo Include="PCLLF.Desktop.Windows" />
     <InternalsVisibleTo Include="PCLLF.Linux" />
-    <Compile Include="../../../desktop/Shared/Features/Multiplayer/TerracottaComponent.cs;../../../desktop/Shared/Features/Multiplayer/TerracottaUpdates.cs" Link="Multiplayer/%(Filename)%(Extension)" />
+    <Compile Include="../../Shared/Desktop/Features/Multiplayer/TerracottaComponent.cs;../../Shared/Desktop/Features/Multiplayer/TerracottaUpdates.cs" Link="Multiplayer/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Downloads/LiteLoader.json" LogicalName="PCLLF.LiteLoader.json" />
     <EmbeddedResource Include="../../../Plain Craft Launcher 2/Resources/Help.zip" LogicalName="PCLLF.Help.zip" />
     <!-- Same offline notices and corresponding source files as the modern WPF host. -->
@@ -40,8 +40,8 @@
     <Compile Include="../../Components/SchematicKit/Materials/BlockColors.cs;../../Components/SchematicKit/Materials/BlockNames.cs;../../Components/SchematicKit/Materials/BlockModelLoader.cs;../../Components/SchematicKit/Materials/SchematicAssets.cs;../../Components/SchematicKit/Materials/TextureAtlas.Rules.cs;../../Components/SchematicKit/Materials/VoxelMaterialLibrary.cs" Link="Materials/%(Filename)%(Extension)" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
-    <Compile Include="../../../presentation/Shell/MusicFileReader.cs" Link="Media/MusicFileReader.cs" />
-    <Compile Include="../../../presentation/Shell/MusicSampleTap.cs" Link="Media/MusicSampleTap.cs" />
+    <Compile Include="../../Shared/Presentation/Shell/MusicFileReader.cs" Link="Media/MusicFileReader.cs" />
+    <Compile Include="../../Shared/Presentation/Shell/MusicSampleTap.cs" Link="Media/MusicSampleTap.cs" />
     <Reference Include="NAudio" HintPath="../../../Plain Craft Launcher 2/Resources/NAudio.dll" Private="true" />
     <PackageReference Include="NVorbis" Version="0.10.5" />
     <ProjectReference Include="../Platform/PCLLF.Desktop.Platform.csproj" />

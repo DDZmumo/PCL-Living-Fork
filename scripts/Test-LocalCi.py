@@ -387,7 +387,7 @@ def package(config, credential_runtime=None):
             "-ManagedPayloadPath", managed / "LivingPCL.dll", "-UnbundledAppHostPath", managed / "LivingPCL.exe",
             "-ForeignManagedPath", f"modern/BuildResources/bin/{config}/net10.0/ResourceGenerator.dll",
             "-NativeInspectorProject", "scripts/native-update-inspector/NativeUpdateInspector.csproj",
-            "-NativeUpdaterSource", "desktop/Shared/Main/Modules/ModernBundleIdentity.cs", "-EvidenceRoot", Path(temp) / "identity")
+            "-NativeUpdaterSource", "src/Shared/Desktop/Main/Modules/ModernBundleIdentity.cs", "-EvidenceRoot", Path(temp) / "identity")
         if config == "Release":
             run("Release-slim", "pwsh", "-NoProfile", "-File", "scripts/Build-Release.ps1",
                 "-Configuration", config, "-Slim", "-OutputPath", Path(temp) / "slim")

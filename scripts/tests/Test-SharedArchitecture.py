@@ -55,7 +55,7 @@ def main():
                CHECK["check_api"], "PCLCS", dict(empty, PublicApi=signatures))
     reject("synchronization context", CHECK["check_api"], "PCLCS", dict(empty, Members=row["Members"]))
     reject("desktop binding", CHECK["check_api"], "PCLCS", dict(empty, ShellLiterals=row["ShellLiterals"]))
-    source = "/_/PCLLF.Platform.Windows/WindowsShell.cs"
+    source = "/_/src/Shared/Platform/Windows/WindowsShell.cs"
     windows = dict(empty, Sources={source: "checksum"}, ShellLiterals=[source, source.replace("/", '\\')])
     CHECK["check_api"](CHECK["WINDOWS"], windows)
     reject("desktop binding", CHECK["check_api"], "PCLCS", windows)

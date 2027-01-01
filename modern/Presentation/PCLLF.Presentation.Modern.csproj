@@ -31,12 +31,12 @@
     <Compile Include="../../presentation/Launch/**/*.cs" Link="Launch/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../presentation/Pages/**/*.cs" Link="Pages/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../presentation/Mods/**/*.cs" Link="Mods/%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="../../presentation/Shell/**/*.cs" Link="Shell/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../src/Shared/Presentation/Shell/**/*.cs" Link="Shell/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../presentation/Window/**/*.cs" Link="Window/%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="../../desktop/Shared/Presentation/NativeWpf/**/*.cs" Link="NativeWpf/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../src/Shared/Desktop/Presentation/NativeWpf/**/*.cs" Link="NativeWpf/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../presentation/Dialogs/**/*.cs" Link="Dialogs/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../presentation/Accounts/**/*.cs" Link="Accounts/%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="../../desktop/Shared/Features/Markup/Presentation/LegacyBaseXaml.cs" Link="Foundation/LegacyBaseXaml.cs" />
+    <Compile Include="../../src/Shared/Desktop/Features/Markup/Presentation/LegacyBaseXaml.cs" Link="Foundation/LegacyBaseXaml.cs" />
     <Compile Include="../../presentation/Foundation/**/*.cs" Link="Foundation/%(RecursiveDir)%(Filename)%(Extension)" />
     <Page Include="../../presentation/Controls/*.xaml" Link="Controls/%(Filename)%(Extension)" />
   </ItemGroup>

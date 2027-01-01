@@ -34,12 +34,12 @@ flowchart TD
 | [WPF 协调器](../desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj) | `net10.0-windows` / `PCLLF.Wpf.Shared.dll` | 窗口工厂契约、切换、定位和回退，不引用两个实现 |
 | [现代](../modern/Main/PCL-Living-Fork.Modern.csproj) / [经典](../classic/modern/Main/PCLLF.Classic.csproj) | `net10.0-windows` / `PCLLF.Modern.dll`、`PCLLF.Classic.dll` | 各自的窗口、导航、样式、首帧、动画和展示订阅 |
 | [Core](../src/Core/PCLLF.Core/PCLLF.Core.csproj) | `net10.0` / `PCLCS.dll` | 业务规则、引擎、事务、会话、跨界面数据与平台契约 |
-| [Windows 服务](../PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj) | `net10.0` / `PCLLF.Platform.Windows.dll` | 凭据、注册表、作业对象、系统信息、Java 发现、更新替换。无 WPF 依赖 |
+| [Windows 服务](../src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj) | `net10.0` / `PCLLF.Platform.Windows.dll` | 凭据、注册表、作业对象、系统信息、Java 发现、更新替换。无 WPF 依赖 |
 | [Headless](../PCLLF.Headless/PCLLF.Headless.csproj) | `net10.0` / `PCLLF.Headless.dll` | 只引用 Core 和两个预览数据项目。开发用命令与临时工作区见[构建说明](BUILDING_MODERN.md) |
 | [现代 WPF 适配](../PCLLF.WPF.Core/PCLLF.WPF.Core.csproj) / [经典适配](../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) | `net10.0-windows` | 页面控制器、界面契约与图像显示 |
 | [现代 Presentation](../modern/Presentation/PCLLF.Presentation.Modern.csproj) / [经典 Presentation](../classic/modern/Presentation/PCLLF.Classic.Presentation.csproj) | `net10.0-windows` | 控件、主题、动画和窗口表现层 |
 
-核心业务源码由各自项目编译一次。`desktop/Shared/Main`、`desktop/Shared/Features`、`desktop/Shared/Presentation` 是中立的界面源码和资源目录。两套 WPF 模块各编译一份需要本地控件类型的适配代码。此处的静态字段不会跨程序集共享。跨壳状态必须由宿主传入的同一个 `LauncherSession` 持有。
+核心业务源码由各自项目编译一次。`src/Shared/Desktop/Main`、`src/Shared/Desktop/Features`、`src/Shared/Desktop/Presentation` 是中立的界面源码和资源目录。两套 WPF 模块各编译一份需要本地控件类型的适配代码。此处的静态字段不会跨程序集共享。跨壳状态必须由宿主传入的同一个 `LauncherSession` 持有。
 
 `ShellFlavor` 只在主程序选择入口。单端构建过滤缺席端的项目引用，不提示切换，也不覆盖原来保存的另一端偏好。只有主程序装配和双端测试使用程序集别名。内置图像运行时按当前模块限定 pack URI，实例图标仍按原约定存储。每个模块都生成自己的五个原始负载和 WPF 资源。完整的构建矩阵与验收边界见[第二阶段记录](PHASE2-PROGRESS.md)。
 
@@ -63,7 +63,7 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 | [PCLLF.WorldPreview.Core](../src/Components/WorldPreview/Core/PCLLF.WorldPreview.Core.csproj) | 纯 `net10.0`。通过 `IWorldTileSource` 和 `IVoxelChunkSource` 读取地图数据。`BoundedVoxelVolume` 用于投影，`ChunkedVoxelVolume` 用于随视角移动的世界，两者由 `IVoxelFrameRenderer` 绘制。 |
 | [SchematicKit](../src/Components/SchematicKit/Wpf/Rendering/VoxelPreviewSurface.cs) | 投影和地图共用 `VoxelPreviewSurface`，合并过期帧、处理静止精绘和图形资源释放。`VoxelMaterialLibrary` 从客户端、模组和 KubeJS 资源读取材质。 |
 | [PCLLF.WorldPreview.Wpf](../src/Components/WorldPreview/Wpf/HybridMapViewport.cs) | `HybridMapViewport` 继承共用控件，叠加俯视瓦片、区块调度、点选和相机。可用时通过 D3D11 和 WPF 共享表面绘制，图形设备不可用时自动回退 CPU。 |
-| [Main](../desktop/Shared/Features/WorldPreview/GlassVoxelStage.cs) | `GlassVoxelStage` 统一场景裁剪和磨砂浮层。[宿主桥接](../desktop/Shared/Features/WorldPreview/LauncherWorldApplication.cs)负责定位实例、Java 和贴图，管理生成子进程。 |
+| [Main](../src/Shared/Desktop/Features/WorldPreview/GlassVoxelStage.cs) | `GlassVoxelStage` 统一场景裁剪和磨砂浮层。[宿主桥接](../src/Shared/Desktop/Features/WorldPreview/LauncherWorldApplication.cs)负责定位实例、Java 和贴图，管理生成子进程。 |
 
 存档文件只读。种子叠层只填补未生成的区域，已经生成又被玩家挖空的位置保留原状。结构标记是预测位置。缺少对应客户端、运行库、映射或 Java 时，种子 3D 仍能显示估算地形。首次使用混淆版客户端可能需要联网下载并校验 Mojang 映射文件。
 
@@ -93,13 +93,13 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 
 | 需要改什么 | 两端共用的入口 | 界面差异放在哪里 |
 | --- | --- | --- |
-| 游戏启动 | [启动流程](../desktop/Shared/Main/Modules/Minecraft/ModLaunch.cs) | [现代版](../modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 和 [经典版](../classic/modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 的 `BindLaunchShell` |
+| 游戏启动 | [启动流程](../src/Shared/Desktop/Main/Modules/Minecraft/ModLaunch.cs) | [现代版](../modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 和 [经典版](../classic/modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 的 `BindLaunchShell` |
 | 资源列表、筛选和存档备份 | [资源页控制器](../PCLLF.WPF.Core/Resources/ResourcePageController.cs) | [现代版](../PCLLF.WPF.Core/Resources/ResourcePageController.Modern.cs) 和 [经典版](../classic/PCLLF.WPF.Core/Resources/ResourcePageController.Classic.cs) 的提示与布局 |
 | 模组搜索、筛选、批量选择和行操作 | [筛选与计数](../presentation/Mods/LegacyModPage.Filters.cs)、[按钮与依赖检查](../presentation/Mods/LegacyModPage.Commands.cs) | [现代版](../presentation/Mods/LegacyModPage.cs) 按页显示，[经典版](../classic/presentation/Mods/LegacyModPage.cs) 保留面板中的控件 |
 | 模组文件 | [安装](../presentation/Mods/LegacyModPage.Install.cs)、[启用、禁用与删除](../presentation/Mods/LegacyModPage.FileActions.cs)、[更新](../presentation/Mods/LegacyModPage.Update.cs) | `LocalModPageRuntime` 绑定实例、弹窗、任务和列表。后台提交后回到调度器，先确认仍为原实例和原列表 |
 | 模组依赖关系与检查结果 | [关系图](../PCLLF.WPF.Core/ModDependencies/ModDependencyGraphController.cs)、[检查页](../PCLLF.WPF.Core/ModDependencies/ModDependencyCheckViewController.cs) | [现代样式](../PCLLF.WPF.Core/ModDependencies/ModDependencyDialogStyle.Modern.cs) 和 [经典样式](../classic/PCLLF.WPF.Core/ModDependencies/ModDependencyDialogStyle.Classic.cs) |
-| 启动器更新 | [版本选择与更新](../desktop/Shared/Main/Modules/ModLauncherUpdate.cs)、[延后更新](../desktop/Shared/Main/Modules/ModLauncherUpdate.Deferred.cs) | `ModLauncherUpdate.Shell.cs` 对接本界面的按钮、提示和进度 |
-| 背景音乐 | [播放、歌单与切换界面时的交接](../presentation/Shell/MusicRuntime.cs) | [经典版](../classic/presentation/Shell/MusicRuntime.cs) 连接原来的按钮，[现代版](../desktop/Shared/Main/Glass/GlassMusicCapsule.cs) 显示播放器和歌单 |
+| 启动器更新 | [版本选择与更新](../src/Shared/Desktop/Main/Modules/ModLauncherUpdate.cs)、[延后更新](../src/Shared/Desktop/Main/Modules/ModLauncherUpdate.Deferred.cs) | `ModLauncherUpdate.Shell.cs` 对接本界面的按钮、提示和进度 |
+| 背景音乐 | [播放、歌单与切换界面时的交接](../src/Shared/Presentation/Shell/MusicRuntime.cs) | [经典版](../classic/presentation/Shell/MusicRuntime.cs) 连接原来的按钮，[现代版](../src/Shared/Desktop/Main/Glass/GlassMusicCapsule.cs) 显示播放器和歌单 |
 
 例如，新增模组操作时可以先在 `LegacyModPage.Commands.cs` 中绑定行为。现代版的[工具栏](../modern/Main/Glass/GlassResourceToolbar.cs)按标题实测宽度切换文字和图标，行内操作在可用宽度不足时由同一个按钮打开菜单。经典版使用自己的按钮与布局。用 [resource-toolbar](../tests/PCLLF.Native.Facade.Tests/ResourceToolbarChecks.cs) 检查长标题、隐藏后恢复、窄窗口和两端间距。
 

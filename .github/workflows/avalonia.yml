@@ -16,10 +16,7 @@ on:
       - "Plain Craft Launcher 2/Resources/**"
       - "licenses/**"
       - "global.json"
-      - "presentation/Shell/**"
-      - "desktop/Shared/**"
       - "modern/Main/Images/**"
-      - "PCLLF.*/**"
       - ".github/workflows/avalonia.yml"
 
 permissions:

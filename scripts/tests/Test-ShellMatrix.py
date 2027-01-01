@@ -66,7 +66,7 @@ class ShellMatrixTests(unittest.TestCase):
     def test_real_path_and_import_origin_are_independent_of_link_name(self):
         items = [
             ("Compile", "modern/Main/File.cs", "Neutral.cs", "", ""),
-            ("Resource", "desktop/Shared/Logo.png", "Logo.png", "", "modern/Presentation/Hidden.targets"),
+            ("Resource", "src/Shared/Desktop/Logo.png", "Logo.png", "", "modern/Presentation/Hidden.targets"),
         ]
         projects = {CLASSIC[0]: {"project": PROJECTS[CLASSIC[0]], "items": items}}
         errors = []

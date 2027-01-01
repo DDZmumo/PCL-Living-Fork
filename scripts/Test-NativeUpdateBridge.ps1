@@ -189,7 +189,7 @@ try {
  if($LASTEXITCODE -ne 0){throw 'Descriptor strict build failed.'}
  & $DotNetPath build (Join-Path $PSScriptRoot 'native-upgrade/LegacyBridgeValidation.csproj') -c Release --output (Join-Path $tools 'LegacyValidation') ('-p:BaseIntermediateOutputPath='+$legacyObj+'\') ('-p:MSBuildProjectExtensionsPath='+$legacyObj+'\') -warnaserror -v:q
  if($LASTEXITCODE -ne 0){throw 'Actual old validator host strict build failed.'}
- & $DotNetPath build (Join-Path $SmokeSupportRoot 'NativeSmokeFixture.csproj') -c Release --output (Join-Path $tools 'NativeInspector') ('-p:BaseIntermediateOutputPath='+$nativeObj+'\') ('-p:MSBuildProjectExtensionsPath='+$nativeObj+'\') ('-p:LFNativeUpdaterSource='+[IO.Path]::Combine($repoRoot,'desktop/Shared/Main/Modules/ModernBundleIdentity.cs')) -warnaserror -v:q
+ & $DotNetPath build (Join-Path $SmokeSupportRoot 'NativeSmokeFixture.csproj') -c Release --output (Join-Path $tools 'NativeInspector') ('-p:BaseIntermediateOutputPath='+$nativeObj+'\') ('-p:MSBuildProjectExtensionsPath='+$nativeObj+'\') ('-p:LFNativeUpdaterSource='+[IO.Path]::Combine($repoRoot,'src/Shared/Desktop/Main/Modules/ModernBundleIdentity.cs')) -warnaserror -v:q
  if($LASTEXITCODE -ne 0){throw 'Actual native entry inspector strict build failed.'}
  & $DotNetPath (Join-Path $tools 'NativeInspector/NativeSmokeFixture.dll') --self-test-notice-metadata
  if($LASTEXITCODE -ne 0){throw 'Metadata-only startup notice route regression failed.'}

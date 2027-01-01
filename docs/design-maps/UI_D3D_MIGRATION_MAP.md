@@ -63,7 +63,7 @@ flowchart TD
 | [实验资源](../../native/ui_effects/UiEffects.targets)与[窗口策略](../../PCLLF.WPF.Core/Glass/Effects/UiEffectSession.cs) | 实验版有玻璃、场景模糊、柱状与曲线频谱、环境光、侧栏轮廓、纵深淡入、气泡遮罩、进度水波和经典启动水面十种 WPF 像素着色器。自动沿用 WPF，强制 CPU 会关闭自定义着色器 | WPF 仍可能使用硬件加速。逐窗口核对实际挂载效果和回退原因 |
 | [共享取景](../../PCLLF.WPF.Core/Glass/GlassSurface.Preparation.cs)与[切页回放](../../tests/PCLLF.Native.Facade.Tests/RailAllocationChecks.cs) | #160 在 Wine 下对比 `c392a0b8` 与 `ed7f74a7`。50 张卡片、80 个位置，自动模式每版 3 个进程各 6 次，整段中位耗时 63.01 → 51.56 ms | 测量包含布局及坐标校验。尚无真机显示帧率结论 |
 | [视频提交对照](https://github.com/DDZmumo/PCL-Living-Fork/blob/c392a0b844e5b727ec4ad4db2a18bb1ffd472ac2/UI_RENDERING_DESIGN_MAP.md?plain=1#L71-L74)与[原生探针](../../native/ui_effects/bridge.cpp) | 既有单机 CPU/GPU 提交中位耗时为 1080p 片源 2.019/1.960 ms，4K 片源 2.014/2.058 ms。两种片源均按 1920×1080 原画、320×180 磨砂输出 | 原型仍需从内存上传原画。先量化硬件解码表面复用能减少多少传输和等待 |
-| [桌面背景宿主](../../PCLLF.WPF.Core/Glass/GlassCompositionHost.cs)与[合成树](../../PCLLF.WPF.Core/Glass/GlassDesktopComposition.cs) | Windows 11 路径已在 WPF 窗口下方维护无激活伴随窗口，使用 `Windows.UI.Composition`。Windows 10 有[独立兼容入口](../../PCLLF.WPF.Core/Glass/GlassWin10AccentHost.cs) | 现有宿主只证明桌面背景的可行性。应用内视频、任意控件层级和独立动画尚需验证 |
+| [桌面背景宿主](../../src/Shared/WindowsGraphics/Composition/GlassCompositionHost.cs)与[合成树](../../src/Shared/WindowsGraphics/Composition/GlassDesktopComposition.cs) | Windows 11 路径已在 WPF 窗口下方维护无激活伴随窗口，使用 `Windows.UI.Composition`。Windows 10 有[独立兼容入口](../../src/Shared/WindowsGraphics/Composition/GlassWin10AccentHost.cs) | 现有宿主只证明桌面背景的可行性。应用内视频、任意控件层级和独立动画尚需验证 |
 
 <a name="steps"></a>
 
@@ -81,7 +81,7 @@ flowchart TD
 
 ### 2　单窗验证 WPF 与合成器如何共存
 
-**入口**　[背景窗口控制](../../PCLLF.WPF.Core/Glass/GlassWindowBackdrop.cs) · [共享表面探针](../../native/ui_effects/bridge.cpp) · [窗口恢复](../../PCLLF.WPF.Core/Glass/GlassBackdropRecovery.cs)
+**入口**　[背景窗口控制](../../PCLLF.WPF.Core/Glass/GlassWindowBackdrop.cs) · [共享表面探针](../../native/ui_effects/bridge.cpp) · [窗口恢复](../../src/Shared/WindowsGraphics/Composition/GlassBackdropRecovery.cs)
 
 | 候选 | 最小实验 | 停止条件 |
 | --- | --- | --- |
@@ -138,7 +138,7 @@ flowchart LR
 
 ### 6　频谱与装饰
 
-**入口**　[频谱绘制](../../desktop/Shared/Main/Glass/GlassAudioVisualizer.Frame.cs) · [更新卡片](../../modern/Main/Controls/LauncherUpdateCardBackground.cs) · [装饰回放](../../tests/PCLLF.Native.Facade.Tests/DecorationChecks.cs)
+**入口**　[频谱绘制](../../src/Shared/Desktop/Main/Glass/GlassAudioVisualizer.Frame.cs) · [更新卡片](../../modern/Main/Controls/LauncherUpdateCardBackground.cs) · [装饰回放](../../tests/PCLLF.Native.Facade.Tests/DecorationChecks.cs)
 
 CPU 保留音频采样和 FFT。柱状和曲线频谱以最后一次成功写入的数据为准，纹理忙时在下一帧重试。颜色和透明度常量独立更新。[组件检查](../../tests/PCLLF.Modern.Wpf.Tests/DevCompositionChecks.cs)覆盖重复静音、各行变更和恢复，[像素回放](../../tests/PCLLF.Modern.Wpf.Tests/GlassPixelChecks.cs)核对幅度和染色。[启动器回放](../../tests/PCLLF.Native.Facade.Tests/RenderingAudioChecks.cs)在着色器实际挂载后检查同一绘制区域内的变化和恢复。
 

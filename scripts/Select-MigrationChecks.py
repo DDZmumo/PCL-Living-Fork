@@ -61,10 +61,10 @@ PUBLIC_SLIM_PATHS = {
     "scripts/Select-MigrationChecks.py", "scripts/Build-Release.ps1", "scripts/Build-SlimRelease.ps1",
     "scripts/Build-ModernRelease.ps1", "scripts/Build-UpdateBridge.ps1", "scripts/Write-BuildCredentials.ps1",
     "scripts/native-upgrade/LegacyBridgeValidation.cs", "scripts/native-upgrade/LegacyBridgeValidation.csproj",
-    "tests/fixtures/legacy-upgrade/lf-8ff80de.zip", "desktop/Shared/Main/Modules/Base/ModBase.cs",
+    "tests/fixtures/legacy-upgrade/lf-8ff80de.zip", "src/Shared/Desktop/Main/Modules/Base/ModBase.cs",
     "src/Core/PCLLF.Core/Source/Foundation/LauncherUpdatePaths.cs",
     "desktop/Host/PCLLF.WpfHost.csproj", "desktop/Host/LauncherEntryPoint.cs", "desktop/Host/AssemblyInfo.cs",
-    "modern/Main/My Project/AssemblyInfo.cs", "modern/Main/PCL-Living-Fork.Modern.csproj", "desktop/Shared/Main/app.manifest",
+    "modern/Main/My Project/AssemblyInfo.cs", "modern/Main/PCL-Living-Fork.Modern.csproj", "src/Shared/Desktop/Main/app.manifest",
 }
 PUBLIC_SLIM_PREFIXES = ("scripts/native-update-inspector/", "scripts/update-bridge/")
 # These feature sources are exercised by Release and facade checks. Other paths
@@ -74,7 +74,7 @@ NATIVE_UPGRADE_INDEPENDENT_PREFIXES = (
     "src/Core/PCLLF.Core/Source/Minecraft/PackLaunchDependencyProjection", "src/Core/PCLLF.Core/Source/Minecraft/PackUpdate",
     "src/Core/PCLLF.Core/Source/Minecraft/ModpackInstall", "modern/Main/Pages/PageDownload/",
     "classic/modern/Main/Pages/PageDownload/",
-    "desktop/Shared/Main/Modules/Minecraft/ModDependencyInspector", "desktop/Shared/Main/Modules/Minecraft/ModpackUpdate",
+    "src/Shared/Desktop/Main/Modules/Minecraft/ModDependencyInspector", "src/Shared/Desktop/Main/Modules/Minecraft/ModpackUpdate",
     "classic/modern/Main/Modules/Minecraft/ModpackUpdate",
     "PCLLF.WPF.Core/ModDependencies/", "classic/PCLLF.WPF.Core/ModDependencies/",
     "tests/PCLLF.Migration.Tests/ModDependency", "tests/PCLLF.Migration.Tests/PackUpdate",
@@ -83,8 +83,8 @@ NATIVE_UPGRADE_INDEPENDENT_PREFIXES = (
 # no legacy VB build inputs. The native workflow builds, packages and runs its
 # own cold-entry/facade checks; unknown future shared paths retain full fallback.
 NATIVE_ONLY_PREFIXES = (
-    "desktop/Shared/Main/", "desktop/Shared/Presentation/NativeWpf/",
-    "desktop/Host/", "desktop/Wpf.Shared/", "desktop/Shared/Features/",
+    "src/Shared/Desktop/Main/", "src/Shared/Desktop/Presentation/NativeWpf/",
+    "desktop/Host/", "desktop/Wpf.Shared/", "src/Shared/Desktop/Features/",
     "modern/Main/", "modern/BuildEvents/", "modern/BuildResources/",
     "modern/Presentation/NativeWpf/", "modern/ThirdParty/",
     "tests/PCLLF.Native.Facade.Tests/", "scripts/native-smoke/",
@@ -294,7 +294,8 @@ def choose(paths: list[str], full: bool = False, reason: str = "changed paths") 
         leaf = name.rsplit("/", 1)[-1]
         # Common source changes affect the modern product as well as whatever
         # precise legacy groups/scripts are already selected below.
-        if name.startswith(("src/Core/PCLLF.Core/Source/", "PCLLF.WPF.Core/", "presentation/", "MeloongCore/")) or name in {"MeloongCore", ".gitmodules"}:
+        if name.startswith(("src/Core/PCLLF.Core/Source/", "PCLLF.WPF.Core/", "presentation/",
+                            "src/Shared/Presentation/Shell/", "src/Shared/WindowsGraphics/", "MeloongCore/")) or name in {"MeloongCore", ".gitmodules"}:
             native = True
         if name in SELECTION_CHECK_PATHS:
             # The native selection job always runs these real CLI regressions.

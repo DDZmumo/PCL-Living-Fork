@@ -216,7 +216,7 @@ public interface IVoxelChunkSource : IDisposable
    - **方向光太阳阴影（Fast Shadow Ray，可按需开关）**：从命中点沿太阳方向（如归一化 `(0.45, 0.82, 0.35)`）发射最多 20 步极简占用 DDA 射线（仅查不透明 Brick，不采贴图），命中遮挡时叠加柔和阴影（约 `0.68`）；移动拖动（`MotionScale` 降采阶段）可自动跳过或减步数，静止精绘帧全开，兼顾流畅与惊艳。
    - **发光方块自发光**：识别熔岩、萤石、海晶灯、红石灯、灯笼、火把、菌光体等发光方块，不受方向暗面与太阳阴影压暗（投影看红石/夜景建筑、地图看村庄灯柱观感大幅提升）。
    - **水体深度透视与群系染色**：半透明水体按穿透厚度指数衰减并结合群系调色（`grass_color` / `foliage_color` / `water_color`），在地图模式下还原森林/沼泽/温暖海洋色差，在投影模式下透出清晰水底结构。
-   - **零开销 Y 轴实时横切 + 切面强化**：沿用 `FrameView.Top` 上限裁剪，0ms 响应零重建；支持在投影逐层查看或地图地底切片时对截断顶面做轻微亮边区分。同时在 [GlassSchematicPreview.cs](../../desktop/Shared/Features/WorldPreview/GlassSchematicPreview.cs) 顶部悬浮工具栏新增轻量的「阴影/AO」画质开关，默认开启且可在低配机一键关闭。
+   - **零开销 Y 轴实时横切 + 切面强化**：沿用 `FrameView.Top` 上限裁剪，0ms 响应零重建；支持在投影逐层查看或地图地底切片时对截断顶面做轻微亮边区分。同时在 [GlassSchematicPreview.cs](../../src/Shared/Desktop/Features/WorldPreview/GlassSchematicPreview.cs) 顶部悬浮工具栏新增轻量的「阴影/AO」画质开关，默认开启且可在低配机一键关闭。
 3. **渐进帧率保障与统一 GPU 升级口**：
    - 保持 `MotionScale` 动态降分辨率 + 静止 55ms 后精绘全分辨率的机制；内核全面采用 `System.Numerics.Vector3` (`float`) 与 `int[]` BGRA32 输出，既加速 CPU 光追又可在 `PCLLF.WorldPreview.Tests` 内无头像素单测；后台线程池并发上限 `Math.Clamp(Environment.ProcessorCount - 2, 2, 8)`。
    - 抽象 `IVoxelFrameRenderer`（输入 `FrameView` + `IVoxelVolume` → 输出帧画面）：M2 交付共享 CPU 实现；**M5 接入 D3D11 + WPF `D3DImage` Compute/Pixel Shader 后端后，百万级投影预览与地图/种子 3D 预览同时原地升级至 144fps**，且全程零 Airspace 透明遮挡问题。
@@ -247,7 +247,7 @@ BlocksPerPixel:  64.0 ──────── 1.5 ──── 0.65 ══ 0.45
      - **后台预热**：检测用户本机是否已有目标版本的 MC `.jar` 与适配 Java；若有，显示 WKD 同款轻量顶部进度胶囊（`正在准备真实 3D 地形…`），拉起 `WorldGenWorker`；若无，保留 L0 沙盘并提供温和提示。
      - **流式替换**：按距视口中心由近及远的螺旋顺序请求区块，Worker 返回完整 Section 后写入本地磁盘缓存并原子替换对应 `ChunkSlot`。
 2. **进程守护与二进制 IPC 协议**：
-   - 进程必须绑定到 [WindowsChildProcessJobObject.cs](../../PCLLF.Platform.Windows/Agent/WindowsChildProcessJobObject.cs)，防止主程序异常退出残留孤儿 `java.exe`。
+   - 进程必须绑定到 [WindowsChildProcessJobObject.cs](../../src/Shared/Platform/Windows/Agent/WindowsChildProcessJobObject.cs)，防止主程序异常退出残留孤儿 `java.exe`。
    - 内存上限默认 `-Xmx1536m`（可按主机剩余内存动态缩放，低内存机器降至 `-Xmx1024m`），无请求 120 秒自动发送 `SHUTDOWN` 并回收；关闭预览页立即回收。
    - **IPC 帧格式**（经 `stdin/stdout` 或本地匿名管道，日志强制重定向到 `stderr` 避免污染二进制流）：
      - `REQ_INIT(protocolVer, seed, dimension, versionId, datapacks/modsPath?)` → `ACK_READY(minY, maxY, paletteMode)`
@@ -262,7 +262,7 @@ BlocksPerPixel:  64.0 ──────── 1.5 ──── 0.65 ══ 0.45
 
 ## 5. Glass UI 布局与交互规范
 
-整体视觉语言严格对齐 PCLLF 现有 Glass 磨砂体系（复用 [GlassSchematicPreview.cs](../../desktop/Shared/Features/WorldPreview/GlassSchematicPreview.cs) 的 `GlassSceneFrost` / `GlassSurface` / `SpringMotion` 规范）：
+整体视觉语言严格对齐 PCLLF 现有 Glass 磨砂体系（复用 [GlassSchematicPreview.cs](../../src/Shared/Desktop/Features/WorldPreview/GlassSchematicPreview.cs) 的 `GlassSceneFrost` / `GlassSurface` / `SpringMotion` 规范）：
 
 ### 5.1 入口挂载点
 1. **存档预览入口（`GlassWorldPreview`）**：
@@ -294,9 +294,9 @@ BlocksPerPixel:  64.0 ──────── 1.5 ──── 0.65 ══ 0.45
 | 里程碑 | 核心交付范围 | 主要修改 / 新增位置（协作划界） | 必过验证标准 |
 | :--- | :--- | :--- | :--- |
 | **M1：纯核解析与存档 2D 瓦片引擎** | 搭建 `PCLLF.WorldPreview.Core` 与 `tests/PCLLF.WorldPreview.Tests`；实现 `AnvilRegionReader`（三代 `DataVersion`、只读防锁、单区块容错）、FastSurface 2D 渲染（Hillshade + 水深着色）与 Region 增量磁盘缓存 | `src/Components/WorldPreview/Core/**`、`tests/PCLLF.WorldPreview.Tests/**`、`PCL-Living-Fork.Modern.slnx` | 纯单元测试全绿（含合成 1.12 / 1.16 / 1.18+ `.mca`、负坐标、半损坏区块容错、增量缓存命中率验证）；实测 500MB+ 真实存档 2D 首屏 < 500ms、二次打开 < 100ms |
-| **M2a：共享体素引擎抽离 + 投影预览画质升级** | 在 `PCLLF.WorldPreview.Core` 落盘纯 `net10.0` `VoxelEngine`（`IVoxelVolume`、`BoundedVoxelVolume`、`VoxelRayRenderer`、`IVoxelFrameRenderer`、`VoxelTextureBank`），`SchematicKit` 接入并统一小/中/大投影至 `VoxelRayRenderer`；实装 **Vertex AO、方向太阳阴影、发光方块自发光、水深透视与 Y 切面增强**；在 [GlassSchematicPreview.cs](../../desktop/Shared/Features/WorldPreview/GlassSchematicPreview.cs) 增加轻量画质开关 | `src/Components/WorldPreview/Core/VoxelEngine/**`、`src/Components/SchematicKit/Wpf/Rendering/SchematicViewer3D*.cs`、`src/Components/SchematicKit/Wpf/Assets/VoxelTextureBank.cs`、`desktop/Shared/Features/WorldPreview/GlassSchematicPreview.cs` | 小投影与百万级 `.litematic` / `.schem` 投影零破坏、交互帧率不退化、静止精绘帧呈现清晰 AO 与太阳投影；`PCLLF.WorldPreview.Tests`（含纯像素 AO/阴影无头测试）、`PCLLF.Modern.Wpf.Tests` 与 `glass-shell` 全通过 |
+| **M2a：共享体素引擎抽离 + 投影预览画质升级** | 在 `PCLLF.WorldPreview.Core` 落盘纯 `net10.0` `VoxelEngine`（`IVoxelVolume`、`BoundedVoxelVolume`、`VoxelRayRenderer`、`IVoxelFrameRenderer`、`VoxelTextureBank`），`SchematicKit` 接入并统一小/中/大投影至 `VoxelRayRenderer`；实装 **Vertex AO、方向太阳阴影、发光方块自发光、水深透视与 Y 切面增强**；在 [GlassSchematicPreview.cs](../../src/Shared/Desktop/Features/WorldPreview/GlassSchematicPreview.cs) 增加轻量画质开关 | `src/Components/WorldPreview/Core/VoxelEngine/**`、`src/Components/SchematicKit/Wpf/Rendering/SchematicViewer3D*.cs`、`src/Components/SchematicKit/Wpf/Assets/VoxelTextureBank.cs`、`src/Shared/Desktop/Features/WorldPreview/GlassSchematicPreview.cs` | 小投影与百万级 `.litematic` / `.schem` 投影零破坏、交互帧率不退化、静止精绘帧呈现清晰 AO 与太阳投影；`PCLLF.WorldPreview.Tests`（含纯像素 AO/阴影无头测试）、`PCLLF.Modern.Wpf.Tests` 与 `glass-shell` 全通过 |
 | **M2b：流式区块 3D 与存档 2D↔3D 预览** | 搭建 `PCLLF.WorldPreview.Wpf`；实现流式 `ChunkedVoxelVolume`（窗口原点相对坐标 + LRU 区块列）、`HybridMapCamera` 迟滞状态机与远景 2D 地平线雾化衔接；在存档页接入 `GlassWorldPreview`（默认定位至玩家上次下线坐标 `Player.Pos`） | `src/Components/WorldPreview/Wpf/**`、`modern/Main/Glass/GlassWorldPreview.cs`、`GlassLocalResourcesPage.cs`、`scripts/Check-Licenses.py`、`tests/PCLLF.Native.Facade.Tests` | `PCLLF.WorldPreview.Tests`、`PCLLF.Modern.Wpf.Tests`、`PCLLF.Native.Facade.Tests`（含 `world-preview` 与 `glass-shell`）及 `Check-Licenses.py --deps` 全通过；实机拉远 60fps 俯视、拉近顺滑切 3D、拖 Y 滑条实时看地下矿洞、关闭后内存完全回落 |
-| **M3：MIT `cubiomes` 接入与种子探索器** | 引入 `cubiomes`（MIT）+ C 桥接库与 `Build.ps1` 编译出 `win-x64` `cubiomes_pcl.dll` 并作为 `EmbeddedResource` 嵌入；实现 `CubiomesBridge` 句柄池、种子 2D 瓦片/地下群系/20+ 结构查找/史莱姆区块、L0 近似高程 3D 沙盘、存档叠加未探索种子视图、以及「更多 → 工具」`GlassWorldExplorerPage` | `native/cubiomes_bridge/**`、`src/Components/WorldPreview/Core/Seed/**`、`desktop/Shared/Features/WorldPreview/GlassWorldExplorerPage.cs`、`GlassShellIntegration.More.cs`、`licenses/**` | `cubiomes` 已知种子回归测试（主世界/下界/末地群系与村庄/要塞/试炼密室坐标对齐）；`Check-Licenses.py --deps`、`Check-Documentation.py` 与 `Build-Release.ps1 -Slim` 全绿；Release 实机 2D 秒刷、3D 沙盘零冷启动 |
+| **M3：MIT `cubiomes` 接入与种子探索器** | 引入 `cubiomes`（MIT）+ C 桥接库与 `Build.ps1` 编译出 `win-x64` `cubiomes_pcl.dll` 并作为 `EmbeddedResource` 嵌入；实现 `CubiomesBridge` 句柄池、种子 2D 瓦片/地下群系/20+ 结构查找/史莱姆区块、L0 近似高程 3D 沙盘、存档叠加未探索种子视图、以及「更多 → 工具」`GlassWorldExplorerPage` | `native/cubiomes_bridge/**`、`src/Components/WorldPreview/Core/Seed/**`、`src/Shared/Desktop/Features/WorldPreview/GlassWorldExplorerPage.cs`、`GlassShellIntegration.More.cs`、`licenses/**` | `cubiomes` 已知种子回归测试（主世界/下界/末地群系与村庄/要塞/试炼密室坐标对齐）；`Check-Licenses.py --deps`、`Check-Documentation.py` 与 `Build-Release.ps1 -Slim` 全绿；Release 实机 2D 秒刷、3D 沙盘零冷启动 |
 | **M4：本地无头 MC 区块生成 Worker（真方块 3D 种子）** | 实现 `modern/Java/WorldGenWorker`（含 3×3~5×5 邻域状态缓存与官方 mappings 符号解析，内嵌 JAR）与 `HeadlessWorldGenClient`；接入 `WindowsChildProcessJobObject` 托管、螺旋优先级队列、取消打断、磁盘缓存与 L0→L1 原子替换；优先覆盖主流版本 + 模组实例探索 | `modern/Java/WorldGenWorker/**`、`src/Components/WorldPreview/Core/Worker/**`、`modern/Main/Application/WorldPreview/**`、`modern/Main/PCL-Living-Fork.Modern.csproj` | 实机在种子模式下飞到平原村庄并拉近 3D，完整渲染真实木屋/农田/树/野花及 Y=0 矿脉与洞穴；无本地 `.jar` 时自动降级 L0 沙盘不报错；关窗后 0 残留 `java.exe` |
 | **M5（可选进阶）：统一 GPU 加速与 Agent 联动** | 实现 D3D11 + WPF `D3DImage` 后端（注入 `IVoxelFrameRenderer` 给 `SchematicViewer3D` 与 `HybridMapViewport` 共用），让**百万级投影预览与地图/种子 3D 预览同时升级至 144fps 超大视距**；为 `PCLLF.Agent.Core` 增加只读 `world_find_structure` / `world_open_preview` 工具 | `src/Components/WorldPreview/Wpf/Gpu/**`、`src/Core/PCLLF.Agent.Core/Tools/**` | 投影与地图高视距 3D 旋转稳态 60~144fps 且磨砂浮层无遮挡穿透；`PCLLF.Agent.Tests` 回归全绿 |
 
