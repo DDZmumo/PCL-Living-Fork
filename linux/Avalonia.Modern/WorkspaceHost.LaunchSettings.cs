@@ -458,6 +458,20 @@ public sealed partial class WorkspaceHost
                 Choice(["跟随全局", "全屏", "窗口"], local.Fullscreen switch { true => 1, false => 2, _ => 0 },
                     v => local.Fullscreen = v switch { 1 => true, 2 => false, _ => null })));
         }
+        void Compatibility(string title, string detail, bool value, Action<bool> apply)
+        {
+            fields.Children.Add(Divider());
+            fields.Children.Add(Setting(title, detail, Toggle(title, value, apply)));
+        }
+        Compatibility("禁用 Java Launch Wrapper", "全局或实例中任一处开启此选项，下次启动游戏时即禁用 JLW。旧版 Java 可能无法处理中文路径。",
+            local?.DisableJavaWrapper ?? Data.DisableJavaWrapper,
+            value => { if (local == null) Data.DisableJavaWrapper = value; else local.DisableJavaWrapper = value; });
+        Compatibility("禁用模组键位保护补丁", "全局或实例中任一处开启此选项，下次启动游戏时即禁用补丁。部分 Forge 或 NeoForge 版本可能会重置模组键位。",
+            local?.DisableKeybindPatch ?? Data.DisableKeybindPatch,
+            value => { if (local == null) Data.DisableKeybindPatch = value; else local.DisableKeybindPatch = value; });
+        Compatibility("禁用 LWJGL Unsafe Agent", "遇到启动兼容性问题时再开启。",
+            local?.DisableLwjglAgent ?? Data.DisableLwjglAgent,
+            value => { if (local == null) Data.DisableLwjglAgent = value; else local.DisableLwjglAgent = value; });
         return SettingsFold("高级选项", fields);
     }
 

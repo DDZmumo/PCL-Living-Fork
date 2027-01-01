@@ -8,8 +8,12 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Runtime.InteropServices;
+#if AVALONIA_WIN32
+using Avalonia;
+#else
 using System.Windows;
 using System.Windows.Media;
+#endif
 
 namespace PCLLF.Wpf.Glass;
 
@@ -97,7 +101,7 @@ internal sealed class GlassCompositionHost : IDisposable {
         var clientPixels = new Size(client.Right, client.Bottom);
         updateRegions?.Invoke(clientPixels);
         Rect visible = VisiblePixelBounds(_regions, _transform, clientPixels);
-        if (visible.IsEmpty) { HideBackdrop(); return; }
+        if (visible.Width <= 0 || visible.Height <= 0) { HideBackdrop(); return; }
 
         // Keep the HWND fixed while the rail travels into the left inset. Resizing the HWND
         // on every frame can leave newly exposed pixels without host backdrop sampling.
@@ -108,9 +112,13 @@ internal sealed class GlassCompositionHost : IDisposable {
             Left = origin.X + (int)visible.Left, Top = origin.Y + (int)visible.Top,
             Right = origin.X + (int)visible.Right, Bottom = origin.Y + (int)visible.Bottom
         };
+#if AVALONIA_WIN32
+        var positioned = _transform * Matrix.CreateTranslation(-visible.Left, -visible.Top);
+#else
         Matrix positioned = _transform;
         positioned.OffsetX -= visible.Left;
         positioned.OffsetY -= visible.Top;
+#endif
         if (_regionsDirty || _appliedTransform != positioned) {
             _composition.SetRegions(_regions, positioned);
             _appliedTransform = positioned;
@@ -179,6 +187,16 @@ internal sealed class GlassCompositionHost : IDisposable {
         // Never call SetWindowRgn on a WS_EX_NOREDIRECTIONBITMAP host-backdrop HWND: GDI window regions
         // can force DWM out of backdrop sampling. Crop the HWND to its visible coverage and let the
         // composition clips continue to paint the exact rounded shapes.
+#if AVALONIA_WIN32
+        Rect bounds = default;
+        foreach (var region in regions) {
+            if (region.Opacity <= .001) continue;
+            var pixels = region.Bounds.TransformToAABB(toDevice);
+            bounds = bounds.Width == 0 ? pixels : bounds.Union(pixels);
+        }
+        bounds = bounds.Intersect(new Rect(clientPixels));
+        Rect empty = default;
+#else
         Rect bounds = Rect.Empty;
         foreach (var region in regions) {
             if (region.Opacity <= .001) continue;
@@ -187,10 +205,12 @@ internal sealed class GlassCompositionHost : IDisposable {
             bounds.Union(pixels);
         }
         bounds.Intersect(new Rect(clientPixels));
-        if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return Rect.Empty;
+        Rect empty = Rect.Empty;
+#endif
+        if (bounds.Width <= 0 || bounds.Height <= 0) return empty;
         double left = GlassWindowRegion.FloorPixel(bounds.Left), top = GlassWindowRegion.FloorPixel(bounds.Top);
         double right = GlassWindowRegion.CeilingPixel(bounds.Right), bottom = GlassWindowRegion.CeilingPixel(bounds.Bottom);
-        return right > left && bottom > top ? new Rect(left, top, right - left, bottom - top) : Rect.Empty;
+        return right > left && bottom > top ? new Rect(left, top, right - left, bottom - top) : empty;
     }
 
     private static unsafe bool TryEnableHostBackdropAccent(nint hwnd) {
@@ -256,8 +276,8 @@ internal sealed class GlassCompositionHost : IDisposable {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint DefWindowProc(nint hwnd, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool DestroyWindow(nint hwnd);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool ShowWindow(nint hwnd, int command);
-    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindowVisible(nint hwnd);
-    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsIconic(nint hwnd);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool IsWindowVisible(nint hwnd);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetClientRect(nint hwnd, out NativeRect rect);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool ClientToScreen(nint hwnd, ref NativePoint point);

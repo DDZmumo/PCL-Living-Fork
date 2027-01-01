@@ -40,7 +40,7 @@ public sealed partial class WorkspaceHost
         {
             target.Children.Add(Caption("安装到新的独立实例", root));
             target.Children.Add(packName);
-            target.Children.Add(Hint("可安装 Minecraft 1.19 至 1.21.x 的原版与 Fabric 整合包，其他文件可另存为。"));
+            target.Children.Add(Hint("支持原版、Fabric、Forge、NeoForge 和 Quilt 的 Modrinth 整合包，其他文件可另存为。"));
         }
         else if (game is not { HasDataDirectory: true })
             target.Children.Add(Pair(Hint("可另存为文件，或选择安装目标。"), Nav("选择实例", Route.Instances)));
@@ -48,8 +48,8 @@ public sealed partial class WorkspaceHost
         {
             target.Children.Add(Pair(Caption(game.Id, $"{game.Version}  ·  {game.Loader}  ·  {(game.Isolated ? "独立目录" : "共享目录")}"),
                 Nav("选择实例", Route.Instances)));
-            if (mod && game.Fabric == null)
-                target.Children.Add(Pair(Hint("当前实例无法加载 Mod，请选择 Fabric 实例或安装 Fabric。"), Btn("安装 Fabric", () =>
+            if (mod && !game.HasLoader)
+                target.Children.Add(Pair(Hint("当前实例未安装加载器，请选择兼容的实例或添加加载器。"), Btn("安装 Fabric", () =>
                 {
                     if (!ReferenceEquals(game, vm.Selected)) throw new IOException("目标实例已更改，请重新选择。");
                     requestFabric = true;
@@ -63,7 +63,7 @@ public sealed partial class WorkspaceHost
             }
         }
         var include = new CheckBox { Content = LauncherText.Get("同时下载必需依赖"), IsChecked = true };
-        if (mod && game is { HasDataDirectory: true, Fabric: not null })
+        if (mod && game is { HasDataDirectory: true, HasLoader: true })
         {
             target.Children.Add(include);
             target.Children.Add(Hint("安装前会向 Modrinth 查询已启用 Mod 的 SHA-512 校验值，用于检查已有版本和前置。"));
@@ -86,7 +86,7 @@ public sealed partial class WorkspaceHost
             var version = filters is { Version.Length: > 0 } ? filters.Version :
                 !pack && game != null && versions.Contains(game.Version) ? game.Version : "";
             var loader = filters is { Loader.Length: > 0 } ? filters.Loader :
-                mod && game?.Fabric != null && files.Any(f => ProjectCompatibility.Matches(f, version, "Fabric")) ? "Fabric" : "";
+                mod && game?.HasLoader == true && files.Any(f => ProjectCompatibility.Matches(f, version, game.LoaderName)) ? game.LoaderName : "";
             if (version != "" && !versions.Contains(version)) versions.Insert(0, version);
             if (loader != "" && !loaders.Contains(loader)) loaders.Insert(0, loader);
             var mc = Combo(versions.Prepend("全部版本"), version);
@@ -192,7 +192,7 @@ public sealed partial class WorkspaceHost
                 }
                 Append();
                 if (!canInstall)
-                    list.Children.Add(Hint(pack ? "当前整合包仅支持另存为。可安装的整合包需为 Minecraft 1.19 至 1.21.x 的原版或 Fabric 版本。" :
+                    list.Children.Add(Hint(pack ? "此版本的格式、游戏版本或加载器组合不支持直接安装，可以另存为。" :
                         "当前文件不适用于所选实例或缺少安装目标，点击文件可另存为。"));
                 var label = string.Join(" · ", new[] { loader, version, pack ? "整合包版本" : "可用文件" }.Where(s => s.Length > 0));
                 list.Children.Add(FoldSection(label, matches.Length, group, true));
@@ -204,7 +204,8 @@ public sealed partial class WorkspaceHost
 
     private static Image? LoaderImage(string name, int size)
     {
-        var asset = name switch { "Fabric" => "Fabric", "NeoForge" => "NeoForge", "Forge" => "Anvil", _ => null };
+        var asset = name is "Fabric" or "Forge" or "NeoForge" or "Quilt" or "LiteLoader" or "OptiFine"
+            ? ComponentIcon(name) : null;
         return asset == null ? null : new Image { Source = Asset(asset), Width = size, Height = size };
     }
 

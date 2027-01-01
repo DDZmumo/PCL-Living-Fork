@@ -254,8 +254,8 @@
               <Grid x:Name="LaunchProgress" IsVisible="False">
                 <local:LaunchTide x:Name="Water" Level="{Binding LaunchLevel}" Fill="{DynamicResource Action}" Opacity="0.2"/>
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
-                  <TextBlock x:Name="LaunchPercentText" Text="{Binding LaunchPercent}" FontSize="46" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                  <TextBlock Text="{Binding Status}" FontSize="13" Margin="16,0" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="LaunchPercentText" Text="{Binding #Water.Figure}" FontFamily="Segoe UI Variable Display, Microsoft YaHei UI, Segoe UI" FontSize="46" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  <TextBlock Text="{Binding Status}" Classes="muted" FontFamily="Segoe UI Variable Display, Microsoft YaHei UI, Segoe UI" FontSize="13" Margin="16,0" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
                   <Button x:Name="CancelLaunchButton" HorizontalAlignment="Center" Content="{local:Tr 终止启动}" Command="{Binding StopCommand}"
                           Margin="0,16,0,0" Height="34" CornerRadius="17" Padding="18,0" FontSize="13.5" FontWeight="SemiBold"
                           BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" AutomationProperties.Name="{local:Tr 终止启动}"/>

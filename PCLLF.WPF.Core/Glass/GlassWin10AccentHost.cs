@@ -7,8 +7,12 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+#if AVALONIA_WIN32
+using Avalonia;
+#else
 using System.Windows;
 using System.Windows.Media;
+#endif
 
 namespace PCLLF.Wpf.Glass;
 
@@ -155,12 +159,16 @@ internal sealed class GlassWin10AccentHost : IDisposable {
         // DWM can paint outside a GDI window region. Inscribe the native window's entire
         // rectangle in the rounded foreground shape to protect its corners and the gaps.
         Rect bounds = region.Bounds;
-        if (bounds.IsEmpty) return Int32Rect.Empty;
+        if (bounds.Width <= 0 || bounds.Height <= 0) return Int32Rect.Empty;
         double inset = Math.Min(region.CornerRadius, Math.Min(bounds.Width, bounds.Height) / 2) * CornerInsetFactor;
+#if AVALONIA_WIN32
+        bounds = bounds.Deflate(inset).TransformToAABB(toDevice).Intersect(new Rect(clientSize));
+#else
         bounds.Inflate(-inset, -inset);
         bounds.Transform(toDevice);
         bounds.Intersect(new Rect(clientSize));
-        if (bounds.IsEmpty) return Int32Rect.Empty;
+#endif
+        if (bounds.Width <= 0 || bounds.Height <= 0) return Int32Rect.Empty;
         // Leave room for pixel rounding and antialiasing differences at the corner.
         int guard = inset > 0 ? CornerPixelGuard : 0;
         int left = (int)GlassWindowRegion.CeilingPixel(bounds.Left) + guard, top = (int)GlassWindowRegion.CeilingPixel(bounds.Top) + guard;

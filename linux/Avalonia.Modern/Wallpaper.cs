@@ -114,7 +114,7 @@ internal sealed class WallpaperScene : IDisposable
     internal int ResidentWallpapers => (day == null ? 0 : 1) + (night == null ? 0 : 1);
     private WriteableBitmap? video, videoFrost;
     private (string? Path, int Mode)? requested;
-    private bool custom, disposed;
+    private bool custom, disposed, retired;
     private Color? appliedRail;
     private long nextVideoSample;
     private int videoSamples;
@@ -146,8 +146,32 @@ internal sealed class WallpaperScene : IDisposable
         playback = new MediaWallpaper(window, vm, OnFrame);
     }
 
+    internal void SetActivity(bool sleeping, bool hidden)
+    {
+        if (disposed) return;
+        playback.SetSleeping(sleeping);
+        if (retired && !hidden)
+        {
+            retired = false;
+            Refresh(force: true);
+        }
+    }
+
+    internal void ReleasePausedResources(bool hidden)
+    {
+        if (disposed) return;
+        playback.ReleasePausedResources(hidden);
+        if (!hidden) return;
+        retired = true;
+        loading?.Cancel();
+        video = videoFrost = null;
+        ReleaseImages();
+        Invalidated?.Invoke();
+    }
+
     private void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (retired || disposed) return;
         if (e.PropertyName == nameof(vm.BackgroundPath)) Refresh();
         else if (e.PropertyName == nameof(vm.Dark) && !custom && video == null && vm.BackgroundPath == null)
         {
@@ -166,7 +190,7 @@ internal sealed class WallpaperScene : IDisposable
 
     internal void Refresh(bool force = false)
     {
-        if (disposed) return;
+        if (disposed || retired) return;
         var key = (vm.BackgroundPath, Mode);
         if (!force && requested == key) { ApplySettings(); return; }
         loading?.Cancel();

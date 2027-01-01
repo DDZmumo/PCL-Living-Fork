@@ -82,7 +82,7 @@ public sealed partial class WorkspaceHost
         var majors = new UniformGrid { Columns = 4, Margin = new Thickness(-5) };
         var marks = new Dictionary<string, Action<bool>>();
         foreach (var (number, note) in new[] { ("8", "Minecraft 1.16.5 及更早"), ("17", "Minecraft 1.18 – 1.20.4"),
-                     ("21", "Minecraft 1.20.5 及以上"), ("25", "最新的长期支持版") })
+                     ("21", "Minecraft 1.20.5 – 1.21.x"), ("25", "Minecraft 26.1 及以上") })
         {
             var heading = Text(number, 24, true);
             heading.FontWeight = FontWeight.Bold;
@@ -219,18 +219,6 @@ public sealed partial class WorkspaceHost
             Section("发行版", "都是基于 OpenJDK 的构建，运行 Minecraft 没有明显差别，任选其一即可。", Lines(0, main, clip));
         }
 
-        async Task Save(JavaRuntimePackage package)
-        {
-            var file = await TopLevel.GetTopLevel(this)!.StorageProvider.SaveFilePickerAsync(new()
-            {
-                Title = "下载 Java", SuggestedFileName = package.FileName, DefaultExtension = "zip"
-            });
-            token.ThrowIfCancellationRequested();
-            if (file?.TryGetLocalPath() is not { } path) return;
-            await vm.Job("下载 Java " + package.Version, (progress, ct) => JavaSettingsDownloads.Save(package, path, progress, ct),
-                () => DesktopPaths.RevealFileAsync(path));
-        }
-
         var controls = Row(search, cancel);
         controls.Spacing = 8;
         var header = Pair(Lines(3, Text("可下载的安装包", 16, true), status), controls);
@@ -241,14 +229,15 @@ public sealed partial class WorkspaceHost
             int major = Major();
             using var next = CancellationTokenSource.CreateLinkedTokenSource(token);
             request = next;
-            status.Text = "正在搜索可下载的 Java…";
+            status.Text = LauncherText.Get("正在搜索可下载的 Java…");
             SetBusy(true);
             try
             {
                 var packages = await JavaSettingsDownloads.Catalog.SearchAsync(major, architecture, distribution, packageType, next.Token);
                 if (next.IsCancellationRequested || request != next) return;
-                status.Text = packages.Count == 0 ? "没有符合条件的安装包。" : $"共 {packages.Count} 个安装包。下载并解压后，可导入 bin/java.exe。";
-                if (architecture == "x86" && packages.Count > 0) status.Text += " 当前启动环境不支持使用 32 位 Java。";
+                status.Text = packages.Count == 0 ? LauncherText.Get("没有符合条件的安装包。") :
+                    LauncherText.Format("共 {0} 个安装包。可直接安装到启动器，或仅保存 ZIP。", packages.Count);
+                if (architecture == "x86" && packages.Count > 0) status.Text += LauncherText.Get(" 当前启动环境不支持使用 32 位 Java。");
                 var items = packages.ToArray();
                 ResourcePager? pager = null;
                 void RenderPage(bool reset)
@@ -271,7 +260,7 @@ public sealed partial class WorkspaceHost
                         var file = SingleLine(package.FileName, 11.5);
                         file.Classes.Add("muted");
                         ToolTip.SetTip(file, package.FileName);
-                        var row = Pair(Leading(logo, Lines(5, name, details, file), 16), AsyncBtn("开始下载", () => Save(package)));
+                        var row = Pair(Leading(logo, Lines(5, name, details, file), 16), JavaDownloadAction(package, token));
                         row.MinHeight = 72;
                         row.Margin = new Thickness(0, 8);
                         results.Children.Add(Divider());

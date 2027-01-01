@@ -17,6 +17,10 @@ internal static partial class Program
     private static async Task CheckGlassParity(Window window, Workbench vm)
     {
         var data = vm.Data;
+        var main = (MainWindow)window;
+        var desktop = main.DesktopGlass as PCLLF.Host.Windows.WindowsGlass;
+        Check(desktop != null, "the Windows host supplies the desktop compositor");
+        Console.WriteLine($"Windows backdrop: {main.GlassMode} · {desktop!.Status} · visible={desktop.Shown}");
         var saved = (data.VisualMode, data.Motion, data.BackgroundOpacity, data.BackgroundBlur,
             data.BackgroundSuit, data.SidebarColor, data.SidebarStrength, vm.PanelOpacity, vm.BackgroundPath);
         string hot = Path.Combine(vm.Root, "glass-red.png"), cold = Path.Combine(vm.Root, "glass-blue.png");
@@ -130,6 +134,8 @@ internal static partial class Program
                         "plain mode uses readable alpha over the sharp wallpaper");
                     Check(Alpha(rail) == 255 && Alpha(account) == 255 && Alpha(caption) == 255,
                         "detached chrome is solid in performance mode");
+                    Check(!desktop.Shown && desktop.Handle == 0 && main.GlassMode == DesktopGlassMode.Solid,
+                        "performance mode releases the native desktop surface");
                     await CheckHeading(plain: true);
                     vm.Home();
                 }
@@ -137,8 +143,25 @@ internal static partial class Program
                 {
                     await Until(() => Frosted(home, true) && Frosted(card, true),
                         "home and data-bound cards share the blurred wallpaper");
-                    foreach (var plate in new[] { rail, account, caption })
-                        Check(Frosted(plate, true, diagnose: true), $"{plate.Name} receives blurred pixels");
+                    await Until(() => main.GlassMode == DesktopGlassMode.Native || desktop.Handle == 0,
+                        "finish compiling the native composition brush or release the companion");
+                    if (main.GlassMode == DesktopGlassMode.Native)
+                    {
+                        await Until(() => desktop.Shown, "show the clipped Windows compositor");
+                        Check(desktop.Regions.Count == 3 && desktop.Regions.All(r => r.Bounds.Width > 0 &&
+                            r.Bounds.Height > 0 && r.Opacity > .99) &&
+                            desktop.Regions[0].Bounds.Bottom < desktop.Regions[1].Bounds.Top &&
+                            desktop.Regions[0].Bounds.Right < desktop.Regions[2].Bounds.Left,
+                            "keep navigation, account and window-control surfaces separate");
+                        Check(Alpha(rail) is > 0 and < 255 && Alpha(account) is > 0 and < 255,
+                            "rail and account must let the native desktop through");
+                        Console.WriteLine($"PASS clipped Windows desktop blur: {desktop.Status}");
+                    }
+                    else if (main.GlassMode == DesktopGlassMode.Solid)
+                        Check(Alpha(rail) == 255 && Alpha(account) == 255, "accessibility or energy-saving fallback");
+                    else
+                        foreach (var plate in new[] { rail, account, caption })
+                            Check(Frosted(plate, true, diagnose: true), $"{plate.Name} receives blurred pixels");
                 }
             }
             // Move a parent without laying it out. Its glass child should still
@@ -179,7 +202,26 @@ internal static partial class Program
             Check(!await confirmation.WaitAsync(TimeSpan.FromSeconds(3)) && !frost.IsAttachedToVisualTree(),
                 "closing the dialog detaches its wallpaper sample");
             vm.BackgroundPath = cold;
-            await Until(() => Frosted(home, false) && Frosted(rail, false), "release old wallpaper after replacement");
+            await Until(() => Frosted(home, false) && Frosted(card, false), "release old wallpaper after replacement");
+            if (main.GlassMode == DesktopGlassMode.Wallpaper)
+                Check(Frosted(rail, false), "fallback rail reuses the current wallpaper");
+            if (main.GlassMode == DesktopGlassMode.Native)
+            {
+                Check(desktop.Shown && Alpha(rail) < 255, "native rail remains independent of the wallpaper");
+                window.WindowState = WindowState.Minimized;
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                await Until(() => window.WindowState == WindowState.Minimized && desktop.OwnerMinimized && !desktop.Shown,
+                    "minimize hides desktop material");
+                main.RestoreWindow();
+                try { await Until(() => desktop.Shown && !desktop.OwnerMinimized &&
+                    window.WindowState == WindowState.Normal && window.IsVisible, "restore desktop material"); }
+                catch (TimeoutException)
+                {
+                    Console.WriteLine($"After restore: {window.WindowState}, visible={window.IsVisible}, " +
+                        $"mode={main.GlassMode}, {desktop.Status}, shown={desktop.Shown}, bounds={desktop.Regions[0]}");
+                    throw;
+                }
+            }
             stage.Children.Remove(card);
             vm.BackgroundPath = hot;
             await Until(() => Frosted(home, true), "restore red wallpaper while card is detached");

@@ -17,6 +17,11 @@ public sealed partial class WorkspaceHost
     {
         var initial = original?.Current ?? catalog.First(v => v.Id == id && v.Installable);
         var selection = new InstallConfiguration(initial, requestLoader && !PackGuard.Locked(PackFeature.Loader), source?.Fabric);
+        var originalComponent = OriginalComponent(source);
+        string? originalOptiFine = OriginalOptiFine(source);
+        if (originalComponent != null && !requestLoader) selection.SelectComponent(originalComponent);
+        if (originalOptiFine != null && !selection.WantsFabric && originalComponent?.Name != "Quilt")
+            selection.SelectOptiFine(originalOptiFine);
         bool keepApi = original?.ApiName != null;
         bool asking = false;
         bool recommendApi = original != null && source?.Fabric == null;
@@ -64,7 +69,8 @@ public sealed partial class WorkspaceHost
         form.Spacing = 16;
         if (original?.Pack != null) form.Children.Add(Card(Hint(original.Pack)));
         InstallPicker minecraft = null!, fabric = null!, api = null!;
-        var neo = UnavailableComponent("NeoForge", modifying);
+        var alternatives = new Dictionary<string, InstallPicker>();
+        InstallPicker opti = null!;
         var caption = original == null ? "开始下载" : "开始修改";
         Button start = null!;
         var action = Text(caption, 14, true);
@@ -75,13 +81,22 @@ public sealed partial class WorkspaceHost
         form.Children.Add(notice);
         if (original?.Notice != null) form.Children.Add(Card(Hint(original.Notice)));
         form.Children.Add(warning);
-        // Keep the component order used by PageDownloadInstall. Unsupported
-        // loaders remain non-interactive and never enter the installation request.
-        form.Children.Add(UnavailableComponent("Forge", modifying));
-        form.Children.Add(neo);
+        void AddPicker(string title)
+        {
+            var picker = new InstallPicker(this, title, () => ShowComponent(title),
+                () => ChooseComponent(null), () => ChooseComponent(originalComponent), token, modifying: modifying);
+            alternatives.Add(title, picker);
+            form.Children.Add(picker.View);
+        }
+        AddPicker("Forge");
+        AddPicker("NeoForge");
+        AddPicker("LiteLoader");
         form.Children.Add(fabric.View);
         form.Children.Add(api.View);
-        form.Children.Add(UnavailableComponent("OptiFine", modifying));
+        AddPicker("Quilt");
+        opti = new InstallPicker(this, "OptiFine", ShowOptiFine, () => ChooseOptiFine(null),
+            () => ChooseOptiFine(originalOptiFine), token, modifying: modifying);
+        form.Children.Add(opti.View);
         form.Children.Add(modifying
             ? new GlassPanel { Padding = new Thickness(18, 10), CornerRadius = new(14), Child = summary }
             : summary);
@@ -100,7 +115,7 @@ public sealed partial class WorkspaceHost
         var previousEscape = escapeAction;
         bool Escape()
         {
-            foreach (var picker in new[] { api, fabric, minecraft })
+            foreach (var picker in alternatives.Values.Concat([opti, api, fabric, minecraft]))
             {
                 if (!picker.Open) continue;
                 picker.Dismiss();
@@ -120,11 +135,13 @@ public sealed partial class WorkspaceHost
         if (selection.WantsFabric && selection.Loader == null) ShowFabric();
         return form;
 
-        bool BaseChanged() => source != null && (source.Version != selection.Minecraft.Id || source.Fabric != selection.Loader);
+        bool BaseChanged() => source != null && (source.Version != selection.Minecraft.Id || source.Fabric != selection.Loader ||
+            originalComponent != selection.Component || originalOptiFine != selection.OptiFine);
         bool ApiPending() => keepApi && selection.Api == null && BaseChanged() && selection.Loader != null;
         bool ComponentsChanged() => original == null || BaseChanged() ||
             (selection.Api == null ? !keepApi && original.ApiName != null : !original.Matches(selection.Api));
-        bool Isolated() => source != null || selection.Api != null || Data.IsolateNewGame(selection.WantsFabric);
+        bool Isolated() => source != null || selection.Api != null || selection.OptiFine != null && selection.HasLoader ||
+            Data.IsolateNewGame(selection.HasLoader);
 
         void Validate()
         {
@@ -175,23 +192,27 @@ public sealed partial class WorkspaceHost
             string version = selection.Minecraft.Id;
             string? loader = selection.Loader;
             bool changed = ComponentsChanged();
-            bool pending = selection.WantsFabric && loader == null;
+            bool pending = selection.Pending || selection.PreferredOptiFine != null && selection.OptiFine == null;
             string next = version + (loader == null ? "" : "-Fabric " + loader.Split('+')[0]);
+            if (selection.Component is { } extra) next += "-" + extra.Name + " " + extra.Version;
+            if (selection.OptiFine != null) next += "-OptiFine " + OptiFineName(selection.OptiFine);
             if (original != null && (!changed || pending)) next = source!.Id;
             else if (next == source?.Id) next += "-2";
             if (suggestion.Length == 0 || name.Text == suggestion && !pending) name.Text = next;
             if (pending && suggestion.Length > 0) next = suggestion;
             suggestion = next;
             if (source == null || source.Logo == null && Data.For(source).DisplayIcon == null)
-                icon.Source = Asset(selection.WantsFabric ? "Fabric" : "Grass");
+                icon.Source = Asset(ComponentIcon(selection.RequestedComponent?.Name ??
+                    (selection.WantsFabric ? "Fabric" : selection.PreferredOptiFine != null ? "OptiFine" : "Minecraft")));
             bool allowGame = original == null || !PackGuard.Locked(PackFeature.Minecraft);
-            bool allowLoader = original == null || !PackGuard.Locked(PackFeature.Loader);
+            bool allowLoader = !PackGuard.Locked(PackFeature.Loader);
             minecraft.Update(version, version, allowGame, false, allowGame && version != id,
                 version == id ? null : id);
             bool loaderChanged = original != null && !pending && source!.Fabric != loader;
             var none = original == null ? "未选择" : "可以添加";
-            var label = loader ?? (pending ? "请选择版本" : loaderChanged ? "移除" : none);
-            fabric.Update(loader, label, allowLoader, allowLoader && selection.WantsFabric,
+            bool supportsFabric = Downloads.SupportsComponent(version, "Fabric");
+            var label = loader ?? (selection.WantsFabric ? "请选择版本" : loaderChanged ? "移除" : supportsFabric ? none : "不兼容");
+            fabric.Update(loader, label, allowLoader && supportsFabric, allowLoader && selection.WantsFabric,
                 allowLoader && loaderChanged && source?.Fabric != null, loaderChanged ? source!.Fabric ?? "无" : null);
             var activeApi = selection.Api?.Version ?? (keepApi && !ApiPending() ? original?.ApiName : null);
             bool apiChanged = original != null && !ApiPending() && !pending &&
@@ -205,7 +226,26 @@ public sealed partial class WorkspaceHost
                 apiChanged ? original!.ApiName ?? "无" : null);
             bool snap = TopLevel.GetTopLevel(form) == null;
             Reveal(api.View, loader != null || original?.ApiName != null, snap);
-            Reveal(neo, Version.TryParse(version, out var number) && number >= new Version(1, 20, 1), snap);
+            foreach (var (key, picker) in alternatives)
+            {
+                string? before = originalComponent?.Name == key ? originalComponent.Version : null;
+                bool wanted = selection.RequestedComponent?.Name == key;
+                bool supported = Downloads.SupportsComponent(version, key);
+                string? current = wanted ? selection.Component?.Version : null;
+                bool differs = modifying && before != current && !pending;
+                var text = current ?? (wanted ? "请选择版本" : before != null ? "移除" : supported ? none : "不兼容");
+                picker.Update(current, text, supported && allowLoader, wanted && allowLoader,
+                    differs && before != null && allowLoader && version == id, differs ? before ?? "无" : null);
+                Reveal(picker.View, key == "Forge" || supported || before != null || wanted, snap);
+            }
+            bool canOpti = Downloads.SupportsComponent(version, "OptiFine") && !selection.WantsFabric &&
+                selection.RequestedComponent?.Name != "Quilt" && !selection.Pending;
+            bool changedOpti = modifying && !pending && originalOptiFine != selection.OptiFine;
+            opti.Update(selection.OptiFine, OptiFineName(selection.OptiFine) ??
+                (selection.PreferredOptiFine != null ? "请重新选择" : originalOptiFine != null ? "移除" :
+                    canOpti ? none : "不兼容"), allowLoader && canOpti, allowLoader && selection.PreferredOptiFine != null,
+                allowLoader && changedOpti && originalOptiFine != null && version == id && originalComponent == selection.Component,
+                changedOpti ? OptiFineName(originalOptiFine) ?? "无" : null);
             Reveal(warning, loader != null && selection.PreferredApiId == null && !keepApi && !recommending, snap);
             destination.Text = selection.Api != null ? "安装到独立游戏目录。将校验 Fabric API 与所选组件的兼容性。"
                 : Isolated() ? "使用独立游戏目录" : "共用游戏目录、存档与模组";
@@ -213,7 +253,10 @@ public sealed partial class WorkspaceHost
                 destination.Text = changed ? "更改组件将安装为独立的新实例。存档、其他模组和设置不会自动复制。"
                     : source!.Id + "  ·  " + (source.Isolated ? "独立游戏目录" : "共享游戏目录") + "  ·  Java " + source.Java;
             if (!selection.Ready || ApiPending())
-                destination.Text = loader == null ? "请选择 Fabric 版本或取消选择 Fabric。" : "请重新选择 Fabric API 版本或取消选择。";
+                destination.Text = selection.Pending ? LauncherText.Format("请选择 {0} 版本或取消选择。", selection.RequestedComponent?.Name ?? "Fabric") :
+                    selection.PreferredOptiFine != null && selection.OptiFine == null ? "请重新选择 OptiFine 版本或取消选择。" :
+                    "请重新选择 Fabric API 版本或取消选择。";
+            destination.Text = LauncherText.Get(destination.Text ?? "");
             Validate();
         }
 
@@ -237,6 +280,10 @@ public sealed partial class WorkspaceHost
             api.Reset();
             selection = new InstallConfiguration(initial, false, source!.Fabric);
             selection.SelectFabric(source.Fabric);
+            ResetComponents();
+            if (originalComponent != null) selection.SelectComponent(originalComponent);
+            if (originalOptiFine != null && !selection.WantsFabric && originalComponent?.Name != "Quilt")
+                selection.SelectOptiFine(originalOptiFine);
             recommendApi = source.Fabric == null;
             keepApi = original.ApiName != null;
             Update();
@@ -248,9 +295,75 @@ public sealed partial class WorkspaceHost
             minecraft.Collapse();
             fabric.Reset();
             api.Reset();
+            ResetComponents();
             selection.ChangeMinecraft(release);
             Update();
-            if (selection.WantsFabric) ShowFabric();
+            if (selection.WantsFabric && Downloads.SupportsComponent(release.Id, "Fabric")) ShowFabric();
+            else if (selection.RequestedComponent is { } requested && Downloads.SupportsComponent(release.Id, requested.Name))
+                ShowComponent(requested.Name);
+            else if (!selection.Pending && selection.PreferredOptiFine != null) ShowOptiFine();
+        }
+
+        void ResetComponents()
+        {
+            opti.Reset();
+            foreach (var picker in alternatives.Values) picker.Reset();
+        }
+
+        void ChooseComponent(LoaderComponent? candidate)
+        {
+            fabric.Reset();
+            api.Reset();
+            ResetComponents();
+            keepApi = false;
+            recommendation++;
+            recommending = recommendApi = false;
+            selection.SelectComponent(candidate);
+            if (candidate?.Name == "Quilt") selection.SelectOptiFine(null);
+            Update();
+            if (selection.PreferredOptiFine != null && selection.OptiFine == null) ShowOptiFine();
+        }
+
+        void ShowComponent(string title)
+        {
+            var picker = alternatives[title];
+            string game = selection.Minecraft.Id;
+            _ = picker.Read(ct => Downloads.ComponentVersions(game, title, ct), candidates =>
+            {
+                bool resolving = selection.RequestedComponent?.Name == title && selection.Component == null;
+                bool found = resolving && candidates.Any(c => c.Version == selection.RequestedComponent!.Version);
+                if (found) selection.SelectComponent(selection.RequestedComponent);
+                var rows = candidates.Select(row => new InstallChoice(row.Version, row.Version,
+                    row.Stable ? "稳定版" : "测试版", ComponentIcon(title), () =>
+                    ChooseComponent(new LoaderComponent(title, row.Version)))).ToArray();
+                Update();
+                picker.Choices(rows, resolving && !found ? LauncherText.Format("原 {0} 版本不适用于 Minecraft {1}，请重新选择。", title, game) : null, !found);
+                if (found && selection.PreferredOptiFine != null && selection.OptiFine == null) ShowOptiFine();
+            });
+        }
+
+        void ChooseOptiFine(string? file)
+        {
+            opti.Reset();
+            selection.SelectOptiFine(file);
+            Update();
+        }
+
+        void ShowOptiFine()
+        {
+            string game = selection.Minecraft.Id;
+            var component = selection.Component;
+            _ = opti.Read(ct => Downloads.OptiFineVersions(game, component, ct), candidates =>
+            {
+                bool resolving = selection.PreferredOptiFine != null && selection.OptiFine == null;
+                bool found = resolving && candidates.Any(c => c.Version == selection.PreferredOptiFine);
+                if (found) selection.SelectOptiFine(selection.PreferredOptiFine);
+                var rows = candidates.Select(row => new InstallChoice(row.Version, OptiFineName(row.Version)!,
+                    string.IsNullOrWhiteSpace(row.Detail) ? (row.Stable ? "稳定版" : "预览版") : row.Detail, "OptiFabric",
+                    () => ChooseOptiFine(row.Version))).ToArray();
+                Update();
+                opti.Choices(rows, resolving && !found ? "原 OptiFine 不兼容，请重新选择或移除。" : null, !found);
+            });
         }
 
         void ClearFabric()
@@ -266,6 +379,7 @@ public sealed partial class WorkspaceHost
         void RestoreFabric()
         {
             if (source?.Fabric == null) { ClearFabric(); return; }
+            ResetComponents();
             fabric.Reset();
             api.Reset();
             if (original != null && selection.Minecraft.Id == id)
@@ -296,6 +410,7 @@ public sealed partial class WorkspaceHost
                 var rows = versions.Select(row => new InstallChoice(row.Version, row.Version,
                     row.Stable ? "稳定版" : "测试版", "Fabric", () =>
                     {
+                        ResetComponents();
                         selection.SelectFabric(row.Version);
                         RefreshApi();
                     })).ToArray();
@@ -381,7 +496,15 @@ public sealed partial class WorkspaceHost
             var target = name.Text!;
             var selected = selection.Minecraft;
             var chosenLoader = selection.Loader;
+            var alternative = selection.Component;
+            var optiFine = selection.OptiFine;
             var component = selection.Api;
+            void GuardComponents()
+            {
+                if (source?.Fabric != chosenLoader || originalComponent != alternative ||
+                    originalOptiFine != optiFine || component != null || original?.ApiName != null && !keepApi)
+                    PackGuard.ThrowIfLocked(PackFeature.Loader);
+            }
             var workers = Data.Parallelism;
             bool isolated = Isolated();
             if (original != null && source != null)
@@ -402,16 +525,16 @@ public sealed partial class WorkspaceHost
                     {
                         PackGuard.ThrowIfLocked(PackFeature.Create);
                         if (selected.Id != source.Version) PackGuard.ThrowIfLocked(PackFeature.Minecraft);
-                        if (source.Fabric != chosenLoader || component != null || original.ApiName != null)
-                            PackGuard.ThrowIfLocked(PackFeature.Loader);
+                        GuardComponents();
                     }
                     CheckRestrictions();
-                    if (!await ConfirmModifiedInstance(source, original, target, selected.Id, chosenLoader, component, token)) return;
+                    if (!await ConfirmModifiedInstance(source, original, target, selected.Id, chosenLoader, alternative, optiFine, component, token)) return;
                     CheckSelection(source, token);
                     original.Folder.Validate();
                     CheckRestrictions();
                     if (root != vm.Root || target != name.Text || selection.Minecraft != selected ||
-                        selection.Loader != chosenLoader || selection.Api != component || !selection.Ready || ApiPending())
+                        selection.Loader != chosenLoader || selection.Component != alternative || selection.OptiFine != optiFine ||
+                        selection.Api != component || !selection.Ready || ApiPending())
                         throw new IOException("安装选项已更改，请重新确认。");
                     Downloads.NewTarget(root, target);
                 }
@@ -421,6 +544,7 @@ public sealed partial class WorkspaceHost
                     if (!token.IsCancellationRequested) Validate();
                 }
             }
+            GuardComponents();
             var rootOwner = Directory.Exists(root) ? PCLCS.Applications.DirectoryBinding.Capture(root) : null;
             var queue = vm.JobQueue;
             var task = queue.Enqueue(new("安装 " + target, (progress, ct) =>
@@ -428,7 +552,8 @@ public sealed partial class WorkspaceHost
                 rootOwner?.Validate();
                 original?.Folder.Validate();
                 return Downloads.Install(root, target, selected.Id, chosenLoader, workers, progress, ct,
-                    isolated: isolated, selected: selected.Installable ? selected : null, fabricApi: component);
+                    isolated: isolated, selected: selected.Installable ? selected : null, fabricApi: component,
+                    component: alternative, optiFine: optiFine);
             }, vm.AfterInstall(root, target), Access: JobAccess.Install(root, target)));
             form.IsEnabled = false;
             var detail = SingleLine("", 12);

@@ -303,7 +303,8 @@ public sealed partial class WorkspaceHost
         void Update()
         {
             if (mediaClosed) return;
-            bool visible = window.IsVisible && window.WindowState != WindowState.Minimized && host.IsAttachedToVisualTree();
+            bool visible = !PCLCS.LauncherActivity.For(window).Sleeping && window.IsVisible &&
+                window.WindowState != WindowState.Minimized && host.IsAttachedToVisualTree();
             bool animate = !host.IsVisible || panel.IsVisible != expanded;
             host.IsVisible = MediaMusic.Available && music.Tracks.Count != 0 && !model.LogVisible;
             const double bottom = 50;
@@ -452,6 +453,8 @@ public sealed partial class WorkspaceHost
             MusicChanged?.Invoke();
             Update();
         };
+        PCLCS.LauncherActivity.For(window).Changed += Activity;
+        void Activity(bool _) => Update();
         window.Opened += InitialScan;
         void InitialScan(object? sender, EventArgs e)
         {
@@ -461,6 +464,7 @@ public sealed partial class WorkspaceHost
         }
         window.Closed += (_, _) =>
         {
+            PCLCS.LauncherActivity.For(window).Changed -= Activity;
             mediaClosed = true;
             timer.Stop();
             player.PositionChanged -= UpdateProgress;

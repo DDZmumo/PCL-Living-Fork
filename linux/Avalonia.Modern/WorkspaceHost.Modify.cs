@@ -38,10 +38,7 @@ public sealed partial class WorkspaceHost
                 using var reader = new StreamReader(file);
                 return JObject.Parse(reader.ReadToEnd());
             }
-            var metadata = Json(game.Id + ".json") ?? throw new IOException("实例版本文件不存在。");
-            if ((string?)metadata["id"] != game.Version || (string?)metadata["pcllfFabric"] != game.Fabric ||
-                InstanceCatalogService.ResolveInstanceIsolation(game.Folder, (bool?)metadata["pcllfIsolated"]) != game.Isolated)
-                throw new IOException("实例信息已变化，请刷新列表。");
+            var metadata = LaunchPlan.ValidateIsolation(game);
 
             // Display the local profile without a network lookup. For a new install
             // the downloader must obtain the release URL and digest from Mojang.
@@ -152,42 +149,28 @@ public sealed partial class WorkspaceHost
         }, page, loading);
     }
 
-    private static GlassPanel UnavailableComponent(string component, bool modifying = false)
+    private static string ComponentIcon(string name) => name switch
     {
-        var locked = Glyph("M6,10 V7 A6,6 0 0 1 18,7 V10 M4,10 H20 V22 H4 Z");
-        locked.Width = locked.Height = 12;
-        locked.Margin = default;
-        var label = SingleLine("当前版本暂不支持安装", 12.5);
-        label.Classes.Add("muted");
-        var status = Surface(Leading(locked, label, 6), "Picked", 12, false);
-        status.Padding = new Thickness(10, modifying ? 3 : 4);
-        status.VerticalAlignment = VerticalAlignment.Center;
-        Control trailing = status;
-        if (modifying)
-        {
-            var arrow = Glyph("M7,4 L15,12 7,20");
-            arrow.Width = arrow.Height = 10;
-            arrow.Margin = default;
-            var circle = Surface(arrow, "Picked", 13, false);
-            circle.Width = circle.Height = 26;
-            status.Background = Brushes.Transparent;
-            trailing = Row(status, circle);
-        }
-        var row = Pair(SingleLine(component, 15, true), trailing);
-        row.Opacity = modifying ? .55 : 1;
-        row.Margin = modifying ? default : new Thickness(10, 0);
-        row.MinHeight = modifying ? 36 : 48;
-        row.SizeChanged += (_, e) => status.MaxWidth = Math.Clamp(e.NewSize.Width - 108, 70, 240);
-        var plate = new GlassPanel { Child = row, CornerRadius = new(modifying ? 14 : 12),
-            Padding = modifying ? new Thickness(18, 10) : new Thickness(8, 5), Opacity = modifying ? 1 : .7 };
-        var description = component + " · " + LauncherText.Get("当前版本暂不支持安装");
-        AutomationProperties.SetName(plate, description);
-        ToolTip.SetTip(plate, description);
-        return plate;
+        "Forge" => "Anvil", "NeoForge" => "NeoForge", "LiteLoader" => "Egg", "OptiFine" => "OptiFabric",
+        "Fabric" or "Fabric API" => "Fabric", "Quilt" => "Links/quilt", _ => "Grass"
+    };
+
+    private static string? OptiFineName(string? file) => file == null ? null :
+        Path.GetFileNameWithoutExtension(file).Replace("preview_", "").Split("_HD_U_").Last().Replace('_', ' ');
+
+    private static string? OriginalOptiFine(Instance? game)
+    {
+        if (game?.OptiFine == null) return null;
+        if (game.OptiFineFile != null) return game.OptiFineFile;
+        string file = "OptiFine_" + game.Version + "_HD_U_" + game.OptiFine + ".jar";
+        return game.OptiFine.Contains("pre", StringComparison.OrdinalIgnoreCase) ? "preview_" + file : file;
     }
 
+    private static LoaderComponent? OriginalComponent(Instance? game) => game?.Component ??
+        (game?.LiteLoader == null ? null : new("LiteLoader", game.LiteLoader));
+
     private async Task<bool> ConfirmModifiedInstance(Instance game, ModifyBaseline original, string target,
-        string version, string? loader, CatalogFile? api, CancellationToken token)
+        string version, string? loader, LoaderComponent? component, string? optiFine, CatalogFile? api, CancellationToken token)
     {
         var rows = Stack();
         void Change(string action, string? oldValue, string? next)
@@ -215,7 +198,11 @@ public sealed partial class WorkspaceHost
         }
         Change("名称", game.Id, target);
         Change("Minecraft", game.Version, version);
+        var old = OriginalComponent(game);
+        foreach (var name in new[] { "Forge", "NeoForge", "Quilt", "LiteLoader" })
+            Change(name, old?.Name == name ? old.Version : null, component?.Name == name ? component.Version : null);
         Change("Fabric", game.Fabric, loader);
+        Change("OptiFine", OptiFineName(OriginalOptiFine(game)), OptiFineName(optiFine));
         if (!original.Matches(api)) Change("Fabric API", original.ApiName,
             api != null && original.ApiName == api.Version ? api.Name : api?.Version);
         rows.Children.Add(Divider());
@@ -223,7 +210,7 @@ public sealed partial class WorkspaceHost
         rows.Children.Add(Hint(Downloads.NewTarget(game.Root, target)));
         rows.Children.Add(Hint("存档、其他模组、资源包和设置不会自动复制。"));
         if (original.Pack != null) rows.Children.Add(Hint("新实例不包含整合包内容和更新记录。"));
-        if (game.Fabric != null && (game.Version != version || game.Fabric != loader))
+        if (game.HasLoader && (game.Version != version || game.Fabric != loader || old != component))
             rows.Children.Add(Hint("更换游戏或加载器版本后，原有模组可能不兼容。"));
         if (!game.Isolated) rows.Children.Add(Hint("原实例使用共享目录，新实例使用独立游戏目录。"));
         return await ResourceDialog("修改确认", rows, "安装为新实例", token);

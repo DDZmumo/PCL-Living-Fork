@@ -16,7 +16,7 @@ internal sealed class MediaWallpaper : IDisposable
     private readonly Action<WriteableBitmap?, WriteableBitmap?> onFrame;
     private WriteableBitmap? sharp, frost;
     private Session? current;
-    private bool closed;
+    private bool closed, sleeping, resume;
 
     private sealed class Session
     {
@@ -48,12 +48,34 @@ internal sealed class MediaWallpaper : IDisposable
 
     private void UpdateVisibility()
     {
-        if (window.IsVisible && window.WindowState != WindowState.Minimized) current?.Visible.Set();
+        if (!sleeping && window.IsVisible && window.WindowState != WindowState.Minimized) current?.Visible.Set();
         else current?.Visible.Reset();
+    }
+
+    internal void SetSleeping(bool value)
+    {
+        sleeping = value;
+        UpdateVisibility();
+        if (!value && resume)
+        {
+            resume = false;
+            if (vm.BackgroundPath is { } path && IsVideo(path) && !closed) Start(path);
+        }
+    }
+
+    internal void ReleasePausedResources(bool hidden)
+    {
+        if (!sleeping || closed) return;
+        resume = current != null;
+        current?.Stop.Cancel();
+        current = null;
+        // A still frame remains visible behind the game until focus returns.
+        if (hidden) Stop();
     }
 
     private void Stop()
     {
+        resume = false;
         current?.Stop.Cancel();
         current = null;
         sharp?.Dispose();
@@ -70,10 +92,15 @@ internal sealed class MediaWallpaper : IDisposable
             vm.Notify("此平台暂不支持视频壁纸，已显示默认背景。请选择静态图片。");
             return false;
         }
+        Start(path);
+        return true;
+    }
+
+    private void Start(string path)
+    {
         current = new Session();
         UpdateVisibility();
         _ = PlayAsync(current, path, vm.Data.VisualMode);
-        return true;
     }
 
     private async Task PlayAsync(Session session, string path, int mode)
@@ -96,7 +123,7 @@ internal sealed class MediaWallpaper : IDisposable
                     // Synchronous handoff bounds pending frames to one, even under sustained input.
                     Dispatcher.UIThread.Invoke(() =>
                     {
-                        if (current != session || token.IsCancellationRequested) return;
+                        if (current != session || token.IsCancellationRequested || sleeping) return;
                         Upload(source, ref sharp);
                         if (sample != null) Upload(sample, ref frost);
                         onFrame(sharp, frost);

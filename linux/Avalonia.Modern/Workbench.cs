@@ -12,10 +12,14 @@ public partial class Workbench : ObservableObject
     public Func<(int Width, int Height)> LauncherSize { get; set; } = () => (1080, 660);
     public event Action<bool, int>? VisibilityRequested;
     public event Action? GameLogRequested;
+    internal Func<PCLCS.Applications.DependencyReport, CancellationToken, Task<PCLCS.Applications.DependencyAction>>?
+        ReviewLaunchMods { get; set; }
     private readonly DesktopRuntime runtime;
     internal PCLCS.ILogExportBackend? Diagnostics => runtime.Logs?.Export;
     private readonly IDesktopService desktop;
-    private readonly Queue<string> lines = new();
+    private GameLogBuffer lines = new();
+    private bool separateLogOpen;
+    private bool logRefreshPosted;
     private CancellationTokenSource? launch;
 
     public string Root => runtime.Root;
@@ -28,12 +32,16 @@ public partial class Workbench : ObservableObject
     [ObservableProperty] private bool dark;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanResume))] private bool running;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(LaunchLabel))] private bool scanning;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(LaunchLevel), nameof(LaunchPercent))]
-    private int launchStep;
-    public double LaunchLevel => LaunchStep / 5d;
-    public string LaunchPercent => LaunchLevel.ToString("0.00%", System.Globalization.CultureInfo.InvariantCulture);
+    [ObservableProperty] private int launchStep;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(LaunchPercent))] private double launchLevel;
+    public string LaunchPercent => LaunchProgress.Format(LaunchLevel);
+
+    partial void OnLaunchStepChanged(int value)
+    {
+        if (value == 0 || value == 5 || launch == null) LaunchLevel = value / 5d;
+    }
     [ObservableProperty] private string status = "正在检查本机环境…";
-    [ObservableProperty] private string log = "";
+    public string Log => lines.Snapshot();
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(UnconfirmedJavaPaths))]
     private IReadOnlyList<JavaRuntime> runtimes = [];
     [ObservableProperty] private JavaRuntime? selectedJava;
@@ -84,17 +92,39 @@ public partial class Workbench : ObservableObject
     void Report(string message, bool showOnHome = true)
     {
         runtime.Logs?.Write(message);
-        Status = message;
+        Status = PCLCS.LauncherText.Get(message);
         ShowMessage = showOnHome;
         Append(message);
     }
 
-    void Append(string message)
+    private void Append(string message) => lines.Append(message);
+
+    partial void OnLogVisibleChanged(bool value) => WatchLog();
+    internal void SetLogWindow(bool open)
     {
-        lines.Enqueue(message.Length > 1500 ? message[..1500] : message);
-        while (lines.Count > 180) lines.Dequeue();
-        Log = string.Join(Environment.NewLine, lines);
+        separateLogOpen = open;
+        WatchLog();
     }
+
+    private void WatchLog()
+    {
+        bool visible = LogVisible || separateLogOpen;
+        lines.Observe(visible ? ScheduleLogRefresh : null);
+        if (visible) OnPropertyChanged(nameof(Log));
+    }
+
+    private void ScheduleLogRefresh() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+    {
+        if (logRefreshPosted || Lifetime.IsCancellationRequested || !LogVisible && !separateLogOpen) return;
+        logRefreshPosted = true;
+        Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+        {
+            logRefreshPosted = false;
+            if (Lifetime.IsCancellationRequested || !LogVisible && !separateLogOpen) return;
+            _ = lines.Snapshot();
+            OnPropertyChanged(nameof(Log));
+        }, TimeSpan.FromMilliseconds(100), Avalonia.Threading.DispatcherPriority.Background);
+    });
 
     public async Task InitializeAsync()
     {
@@ -224,7 +254,9 @@ public partial class Workbench : ObservableObject
 
     private void ResolveJava(int major, bool preservePath = true)
     {
-        SelectedJava = JavaDiscovery.SelectCompatible(Runtimes, preservePath ? JavaPath : null, major);
+        SelectedJava = Selected is { } game
+            ? JavaDiscovery.SelectForGame(Runtimes, preservePath ? JavaPath : null, game)
+            : JavaDiscovery.SelectCompatible(Runtimes, preservePath ? JavaPath : null, major);
         JavaPath = SelectedJava?.Path ?? "";
     }
 
@@ -242,7 +274,10 @@ public partial class Workbench : ObservableObject
             if (revision != javaRevision || scan.IsCancellationRequested) return;
             Runtimes = found;
             ResolveJava(Selected?.Java ?? 17);
-            if (JavaPath.Length == 0) Report($"需要 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}，请在 Java 设置中指定。");
+            if (JavaPath.Length == 0 && Selected is { Problem: null } game &&
+                Data.For(game).EffectiveJavaMode is 0 or 1 && AutomaticJavaRuntime.Supported)
+                Report(PCLCS.LauncherText.Format("需要 Java {0}，启动时将自动检查并安装。", game.Java), false);
+            else if (JavaPath.Length == 0) Report($"需要 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}，请在 Java 设置中指定。");
             else if (Selected is { Problem: null } && SelectedJava != null) Report("就绪 · " + AccountMethod, false);
         }
         catch (Exception) when (revision != javaRevision || scan.IsCancellationRequested) { }
@@ -311,9 +346,12 @@ public partial class Workbench : ObservableObject
             Go(Route.Accounts);
             return;
         }
-        if (string.IsNullOrWhiteSpace(runtime.JavaPath(JavaPath, Runtimes)))
+        var game = Selected;
+        var javaMode = Data.For(game).EffectiveJavaMode;
+        if (string.IsNullOrWhiteSpace(runtime.JavaPath(JavaPath, Runtimes)) &&
+            (javaMode is not (0 or 1) || !AutomaticJavaRuntime.Supported))
         {
-            Go(Data.For(Selected).EffectiveJavaMode == 0 ? Route.Java : Route.GameJava);
+            Go(javaMode == 0 ? Route.Java : Route.GameJava);
             return;
         }
         var access = PCLCS.LaunchAccess.Proceed;
@@ -336,20 +374,25 @@ public partial class Workbench : ObservableObject
         Living = false;
         Home();
         LaunchStep = 0;
+        LaunchLevel = 0;
         Running = Launching = true;
+        // Old pipe readers can drain after cancellation. Never let a late
+        // callback from the previous process pollute the next launch.
+        lines.Observe(null);
+        lines = new();
+        WatchLog();
         if (ShowLog) GameLogRequested?.Invoke();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Lifetime.Token);
         launch = stop;
-        lines.Clear();
         var timer = System.Diagnostics.Stopwatch.StartNew();
-        bool hiddenForGame = false;
+        bool hiddenForGame = false, openMods = false;
         Report("准备启动…");
         void Ready()
         {
             if (!Launching || launch != stop || stop.IsCancellationRequested) return;
             LaunchStep = 5;
             Launching = false;
-            Status = "游戏运行中";
+            Status = PCLCS.LauncherText.Get("游戏运行中");
             if (!ShowLog && !LogVisible && visibility != 4)
             {
                 hiddenForGame = visibility is 1 or 2;
@@ -362,36 +405,87 @@ public partial class Workbench : ObservableObject
             try { await Task.Delay(TimeSpan.FromSeconds(60), readyTimeout.Token); }
             catch (OperationCanceledException) { return; }
             if (Launching && launch == stop && !readyTimeout.IsCancellationRequested)
-                Status = "游戏进程已启动，尚未确认就绪。";
+                Status = PCLCS.LauncherText.Get("游戏进程已启动，尚未确认就绪。");
         }
         Save();
         try
         {
+            // An absent automatic runtime is recoverable. Never replace a fixed
+            // executable or silently trust an executable supplied by a modpack.
+            if (javaMode is 0 or 1)
+            {
+                var sameSelection = runtime.CaptureSelection();
+                var identity = (Player, Account, External, Data.For(game).JavaRange);
+                var current = runtime.JavaPath(JavaPath, Runtimes);
+                if (string.IsNullOrWhiteSpace(current) || !File.Exists(current))
+                {
+                    Status = PCLCS.LauncherText.Get("正在重新检查本机 Java…");
+                    await DetectAsync();
+                    stop.Token.ThrowIfCancellationRequested();
+                    CheckSelection();
+                    current = runtime.JavaPath(JavaPath, Runtimes);
+                    if (string.IsNullOrWhiteSpace(current))
+                    {
+                        var updates = new Progress<Transfer>(p =>
+                        {
+                            if (launch != stop || LaunchStep != 0 || stop.IsCancellationRequested) return;
+                            LaunchLevel = Math.Max(LaunchLevel, LaunchProgress.Java(p));
+                            Status = p.Total > 0 ? $"{PCLCS.LauncherText.Get(p.Stage ?? p.Label)} · {p.Done} / {p.Total}" : PCLCS.LauncherText.Get(p.Label);
+                        });
+                        Append($"正在为 {game.Id} 准备 Java {game.Java}…");
+                        var installed = await AutomaticJavaRuntime.PrepareAsync(game, Data.For(game), Data.Parallelism,
+                            updates, stop.Token);
+                        stop.Token.ThrowIfCancellationRequested();
+                        CheckSelection();
+                        Runtimes = Runtimes.Append(installed).DistinctBy(j => j.Path, JavaPaths).ToArray();
+                        if (javaMode == 0) SelectedJava = installed;
+                        if (!Data.JavaPriority.Contains(installed.Path, JavaPaths)) Data.JavaPriority.Add(installed.Path);
+                        Save();
+                    }
+                }
+                void CheckSelection()
+                {
+                    if (!sameSelection() || !ReferenceEquals(game, Selected) ||
+                        identity != (Player, Account, External, Data.For(game).JavaRange) ||
+                        javaMode != Data.For(game).EffectiveJavaMode)
+                        throw new IOException("实例、账号或 Java 设置已更改，请重新启动。");
+                }
+            }
             var stages = new Progress<LaunchProgress>(update => {
                 if (launch != stop || !Launching || stop.IsCancellationRequested) return;
+                if (update.Level < LaunchLevel) return;
+                LaunchLevel = update.Level;
                 switch (update.Phase)
                 {
+                    case LaunchPhase.Backups: Status = PCLCS.LauncherText.Get("正在创建启动前备份…"); break;
+                    case LaunchPhase.Arguments: Status = PCLCS.LauncherText.Get("获取启动参数…"); break;
+                    case LaunchPhase.Natives: Status = PCLCS.LauncherText.Get("正在解压原生库…"); break;
+                    case LaunchPhase.Preparing: Status = PCLCS.LauncherText.Get("预启动处理…"); break;
+                    case LaunchPhase.Starting: Status = PCLCS.LauncherText.Get("启动进程…"); break;
+                    case LaunchPhase.Files when LaunchStep <= 1 && update.Transfer is { } files:
+                        Status = files.Total > 0 ? $"{PCLCS.LauncherText.Get(files.Stage ?? files.Label)} · {files.Done}/{files.Total}" : PCLCS.LauncherText.Get(files.Label);
+                        break;
                     case LaunchPhase.Dependencies when LaunchStep <= 1:
                         Status = update.Transfer is { } p ? $"补全依赖 · {p.Done}/{p.Total}" : "检查模组依赖…";
                         break;
                     case LaunchPhase.Checking:
                         LaunchStep = 1;
-                        Status = "检查 Java 和游戏文件…";
+                        Status = PCLCS.LauncherText.Get("检查 Java 和游戏文件…");
                         break;
                     case LaunchPhase.Created:
                         if (Data.Timing) Append($"创建游戏进程用时 {timer.Elapsed.TotalSeconds:F2} 秒");
                         ProcessActive = true;
                         LaunchStep = 2;
-                        Status = "正在启动游戏…";
+                        Status = PCLCS.LauncherText.Get("正在启动游戏…");
                         _ = AwaitUnrecognizedClient();
                         break;
                     case LaunchPhase.Window when LaunchStep < 3:
                         LaunchStep = 3;
-                        Status = "正在初始化游戏窗口…";
+                        Status = PCLCS.LauncherText.Get("正在初始化游戏窗口…");
                         break;
                     case LaunchPhase.Resources:
                         LaunchStep = 4;
-                        Status = "正在加载游戏资源…";
+                        Status = PCLCS.LauncherText.Get("正在加载游戏资源…");
                         break;
                     case LaunchPhase.Ready:
                         readyTimeout.Cancel();
@@ -399,15 +493,15 @@ public partial class Workbench : ObservableObject
                         break;
                 }
             });
-            var progress = new Progress<string>(line => {
-                if (launch != stop) return;
-                if (!line.Contains("<log4j:Event") && !line.Contains("</log4j:Event>"))
-                    Append(line.Trim().Replace("<log4j:Message><![CDATA[", "").Replace("]]></log4j:Message>", ""));
-            });
             var code = await runtime.LaunchAsync(JavaPath, Player, Account, world, server, LauncherSize(),
-                progress, stages, stop.Token, access, External, javaCandidates: Runtimes);
+                lines, stages, stop.Token, access, External, javaCandidates: Runtimes, reviewMods: ReviewLaunchMods);
             Report(code == 0 ? "游戏已退出。" : $"游戏异常退出（{code}），请查看日志。", code != 0);
             if (code != 0) LogVisible = true;
+        }
+        catch (OpenModManagementException e)
+        {
+            Report(e.Message, false);
+            openMods = true;
         }
         catch (OperationCanceledException) { Report("已停止游戏。", false); Notify(Launching ? "已取消启动。" : "已停止游戏。"); }
         catch (Exception e) { Report(e.Message); LogVisible = true; }
@@ -416,6 +510,8 @@ public partial class Workbench : ObservableObject
             readyTimeout.Cancel();
             Running = Launching = ProcessActive = false; launch = null; UpdateRecent();
             if (hiddenForGame) VisibilityRequested?.Invoke(false, LogVisible ? 2 : visibility);
+            if (openMods && !Lifetime.IsCancellationRequested && ReferenceEquals(game, Selected))
+                Go(game.ManagedId == null ? Route.Mods : Route.Overview);
         }
     }
 

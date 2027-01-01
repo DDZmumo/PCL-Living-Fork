@@ -38,8 +38,8 @@ public sealed partial class WorkspaceHost
         RequireIdle();
         if (preparingProjects != null) return;
         if (projects.Length is 0 or > 50) throw new IOException("请一次选择 1 至 50 个项目。");
-        if (!game.HasDataDirectory || projects.Any(p => p.Type == "mod" && game.Fabric == null))
-            throw new IOException("请先选择兼容的实例，安装 Mod 需要 Fabric。");
+        if (!game.HasDataDirectory || projects.Any(p => p.Type == "mod" && !game.HasLoader))
+            throw new IOException("请先选择兼容的实例，安装 Mod 需要兼容的加载器。");
         var unchanged = vm.CaptureSelection();
         void VerifyTarget()
         {
@@ -77,7 +77,7 @@ public sealed partial class WorkspaceHost
                 if (file == null)
                 {
                     status.Text = $"正在查找兼容版本 · {selected.Count + 1}/{projects.Length}";
-                    var loader = project.Type == "mod" ? "Fabric" : project.Type == "shader" ? favoriteFilter.Loader : "";
+                    var loader = project.Type == "mod" ? game.LoaderName : project.Type == "shader" ? favoriteFilter.Loader : "";
                     var matches = await Catalog.Files(project.Id, game.Version, loader, token);
                     file = matches.Where(f => ProjectCompatibility.CanInstall(project, f, game, world))
                         .OrderByDescending(f => f.Channel == "Release").FirstOrDefault();

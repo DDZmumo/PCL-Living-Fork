@@ -450,7 +450,7 @@ public sealed partial class WorkspaceHost
                 string? updateState = locked ? LauncherText.Get("已锁定更新") : candidate != null ? LauncherText.Get("可更新") : null;
                 if (updateState != null) Badge(updateState, !locked);
                 string? stateLabel = !enabled ? LauncherText.Get("已禁用") : mod?.Incompatible == true
-                    ? LauncherText.Format("不适用于 {0}", game.Fabric != null ? "Fabric" : game.Loader) : null;
+                    ? LauncherText.Format("不适用于 {0}", game.LoaderName) : null;
                 if (stateLabel != null) Badge(stateLabel, ink: enabled ? "WarningInk" : "Muted");
                 if (mod?.Problem != null) Badge("读取失败", ink: "WarningInk");
                 if (markers.Item1) Badge("重复");

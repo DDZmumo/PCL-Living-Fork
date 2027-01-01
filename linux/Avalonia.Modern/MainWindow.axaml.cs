@@ -45,8 +45,11 @@ public sealed partial class MainWindow : Window
         MotionPolicy();
         vm.PageUpdated += MotionPolicy;
         ConfigureMotion(vm);
+        ConfigureDesktopGlass();
+        ObserveBackground(vm);
         vm.Confirm = (title, message) => WorkspaceHost.ConfirmAsync(this, title, message);
         vm.ConfirmDemo = () => WorkspaceHost.ConfirmDemoAsync(this);
+        vm.ReviewLaunchMods = ReviewLaunchMods;
         Window? output = null;
         vm.GameLogRequested += () =>
         {
@@ -62,8 +65,9 @@ public sealed partial class MainWindow : Window
             output = new Window { Title = "启动日志 · PCL Living Fork", Width = 730, Height = 450,
                 MinWidth = 360, MinHeight = 200, Content = content, DataContext = vm,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            output.Closed += (_, _) => output = null;
+            output.Closed += (_, _) => { output = null; vm.SetLogWindow(false); };
             output.Show(this);
+            vm.SetLogWindow(true);
         };
         vm.LauncherSize = () =>
         {
@@ -165,10 +169,23 @@ public sealed partial class MainWindow : Window
     private bool closing, finishing;
     private int closeAttempt;
 
-    private void RestoreWindow()
+    private int restoreRequest;
+    internal void RestoreWindow()
     {
         if (!IsVisible) Show();
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        int request = ++restoreRequest;
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+            // A short-lived client can exit before Win32 has delivered the
+            // asynchronous minimize notification. Reconcile once after it settles.
+            DispatcherTimer.RunOnce(() =>
+            {
+                if (request != restoreRequest || !IsVisible || closing || WindowState != WindowState.Minimized) return;
+                WindowState = WindowState.Normal;
+                Activate();
+            }, TimeSpan.FromMilliseconds(250));
+        }
         Activate();
     }
 
@@ -219,6 +236,7 @@ public sealed partial class MainWindow : Window
         {
             shell.Apply(Motion.Smooth(t / .78), 16 * (1 - t), .962 + .038 * t);
             tools.Apply(Motion.Smooth(t), -18 * (1 - t));
+            GlassTransformChanged?.Invoke();
             if (closing && t <= .02)
             {
                 int attempt = closeAttempt;
@@ -418,7 +436,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void Minimize(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void Minimize(object? sender, RoutedEventArgs e)
+    {
+        restoreRequest++;
+        WindowState = WindowState.Minimized;
+    }
     private void ExitWindow(object? sender, RoutedEventArgs e) => Close();
 
     private WindowEdge? Edge(Point p)

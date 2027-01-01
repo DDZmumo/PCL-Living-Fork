@@ -72,7 +72,7 @@ public sealed partial class WorkspaceHost
             ResourceCommand(commands, open, Filled(LegacyBaseIcons.IconButtonOpen), true);
             ResourceCommand(commands, install, Filled(WorkbenchIcons.Install));
             ResourceCommand(commands, download, Filled(LegacyBaseIcons.IconButtonArrowDown));
-            if (game.Fabric == null)
+            if (!game.HasLoader)
                 ToolTip.SetTip(download, "原版不会加载 Mod，请先安装对应加载器。");
             ResourceCommand(commands, selectAll, Filled(LegacyBaseIcons.IconButtonCheck));
             ResourceCommand(commands, host.AsyncBtn("检查依赖", Review), Filled(LegacyBaseIcons.IconButtonList));

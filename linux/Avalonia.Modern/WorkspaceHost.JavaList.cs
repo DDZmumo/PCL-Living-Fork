@@ -224,6 +224,7 @@ public sealed partial class WorkspaceHost
             try
             {
                 using var gate = new SemaphoreSlim(3);
+                var updates = new System.Collections.Concurrent.ConcurrentDictionary<string, JavaRuntimePackage>(JavaPaths);
                 async Task<(string Label, string Detail, bool Available, bool Current)> Lookup(JavaRuntime runtime)
                 {
                     await gate.WaitAsync(next.Token);
@@ -235,6 +236,24 @@ public sealed partial class WorkspaceHost
                         if (JavaUpdates.ComparisonVersion(runtime.Version) is not { } current ||
                             !JavaRuntimeCatalog.Distributions.ContainsKey(vendor) && !runtime.Vendor.Contains("Debian", StringComparison.OrdinalIgnoreCase))
                             return ("未确认", "版本或发行版信息不足，请重新搜索", false, false);
+                        if (OperatingSystem.IsWindows())
+                        {
+                            var type = packages[runtime.Path].ToLowerInvariant();
+                            string arch = runtime.Arch switch { "amd64" or "x86_64" => "x64", "aarch64" => "arm64", _ => runtime.Arch };
+                            var candidates = await JavaSettingsDownloads.Catalog.SearchAsync(current.Major, arch, vendor, type, next.Token);
+                            var match = JavaRuntimeCatalog.CompareUpdates(vendor, arch, type, runtime.Version, candidates);
+                            if (match is { State: JavaUpdateState.Available, Package: { } release })
+                            {
+                                updates[runtime.Path] = release;
+                                return (LauncherText.Format("可更新至 {0}", release.Version), runtime.Version + " → " + release.Version, true, false);
+                            }
+                            return match.State switch
+                            {
+                                JavaUpdateState.Current => ("已是最新", "已是最新版本", false, true),
+                                JavaUpdateState.NoPackage => ("无匹配包", "没有匹配的安装包", false, false),
+                                _ => ("未确认", "版本或发行版信息不足，请重新搜索", false, false)
+                            };
+                        }
                         var latest = await JavaUpdates.Latest(runtime, vendor, next.Token);
                         if (latest == null || latest.Major != current.Major)
                             return ("无匹配包", "没有匹配的安装包", false, false);
@@ -256,7 +275,16 @@ public sealed partial class WorkspaceHost
                 {
                     var state = states[i];
                     var slot = slots[snapshot[i].Path];
-                    slot.Child = Chip(state.Label, 11.5, state.Available);
+                    if (updates.TryGetValue(snapshot[i].Path, out var update))
+                    {
+                        var action = AsyncBtn(state.Label, () => ChooseJavaInstall(update, ct));
+                        action.MinHeight = action.Height = 25;
+                        action.FontSize = 11.5;
+                        action.Padding = new Thickness(7, 0);
+                        AutomationProperties.SetAutomationId(action, "Java.DownloadUpdate");
+                        slot.Child = action;
+                    }
+                    else slot.Child = Chip(state.Label, 11.5, state.Available);
                     ToolTip.SetTip(slot, LauncherText.Get(state.Detail));
                     AutomationProperties.SetName(slot, LauncherText.Get(state.Label));
                     slot.IsVisible = true;
@@ -451,7 +479,15 @@ public sealed partial class WorkspaceHost
         labels.Margin = new Thickness(0, 10);
         var open = Symbol(Filled(LegacyBaseIcons.IconButtonOpen), "打开 Java 所在文件夹", () => DesktopPaths.OpenFolder(folder));
         open.Width = open.Height = 36;
-        var row = Pair(Leading(logo, labels, 16), open);
+        var buttons = Row(open);
+        buttons.Spacing = 0;
+        if (runtime.ManagedPackage != null)
+        {
+            var remove = Symbol(Filled(LegacyBaseIcons.IconButtonDelete), "卸载此 Java", () => _ = Guard(() => RemoveManagedJava(runtime)));
+            remove.Width = remove.Height = 36;
+            buttons.Children.Add(remove);
+        }
+        var row = Pair(Leading(logo, labels, 16), buttons);
         row.ColumnSpacing = 12;
         row.MinHeight = 72;
         AutomationProperties.SetAutomationId(row, "Java.Installed");

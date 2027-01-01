@@ -203,8 +203,8 @@ public sealed partial class WorkspaceHost
             {
                 Message(string.IsNullOrWhiteSpace(resolved) ? "请选择要使用的 Java。" :
                     selected == null ? "指定的 Java 未在本机列表中，请重新导入或搜索。" :
-                    !selected.Supports(game.Java) ? $"此实例需要 Java {game.Java} {DesktopTarget.Current.JavaArch}。" : "",
-                    selected == null || !selected.Supports(game.Java));
+                    !game.Accepts(selected) ? $"此实例需要 Java {game.Java} {DesktopTarget.Current.JavaArch}。" : "",
+                    selected == null || !game.Accepts(selected));
                 return;
             }
             if (mode == 2 && string.IsNullOrEmpty(resolved))
@@ -331,7 +331,7 @@ public sealed partial class WorkspaceHost
                 }
                 var runtime = await Task.Run(() => new JavaDiscovery().ProbeAsync(path, token), token);
                 if (request != revision || !Current()) return;
-                if (!runtime.Supports(game.Java))
+                if (!game.Accepts(runtime))
                     throw new IOException($"检测到 Java {runtime.Major} {runtime.Arch}，此实例需要 Java {game.Java} {DesktopTarget.Current.JavaArch}。");
                 var previous = (settings.Java, settings.FolderJava);
                 if (folder) settings.FolderJava = runtime.Path;

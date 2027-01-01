@@ -50,7 +50,10 @@ public sealed partial class WorkspaceHost
     {
         var logo = (game != null && Data.Games.TryGetValue(game.Folder, out var local) && !string.IsNullOrEmpty(local.DisplayIcon)
             ? local.DisplayIcon : game?.Logo)?.Replace('\\', '/');
-        var fallback = game?.Problem != null ? "RedstoneBlock" : game?.Fabric != null ? "Fabric" : "Grass";
+        var fallback = game?.Problem != null ? "RedstoneBlock" : ComponentIcon(game?.LoaderName ?? "Minecraft");
+        if (game?.LoaderKey == "quilt" && logo == "Blocks/Fabric.png" &&
+            (!Data.Games.TryGetValue(game.Folder, out var saved) || string.IsNullOrEmpty(saved.DisplayIcon)))
+            logo = null;
         if (logo?.StartsWith("Blocks/", StringComparison.Ordinal) == true &&
             logo.EndsWith(".png", StringComparison.Ordinal) && logo[7..^4] is
                 "Anvil" or "CobbleStone" or "CommandBlock" or "Egg" or "Fabric" or "GoldBlock" or "Grass" or
@@ -86,7 +89,7 @@ public sealed partial class WorkspaceHost
     {
         var game = item.Game;
         var options = Data.For(game);
-        bool current = game == vm.Selected, broken = !game.HasDataDirectory, tiles = Data.InstanceGrid && item.Depth == 0;
+        bool current = game == vm.Selected, broken = game.Problem != null, tiles = Data.InstanceGrid && item.Depth == 0;
         void Setup() => vm.PickGame(game, true);
         var star = Symbol(Filled(options.Pinned ? LegacyBaseIcons.IconButtonLikeFill : LegacyBaseIcons.IconButtonLikeLine),
             options.Pinned ? "取消收藏" : "收藏", () =>
@@ -122,7 +125,7 @@ public sealed partial class WorkspaceHost
         var labels = Stack(title, info);
         labels.Spacing = 3;
         var description = Leading(image, labels);
-        if (current || broken)
+        if (current || broken || game.ManagedId != null)
         {
             var badge = Chip(game.ManagedId != null ? "MMC" : broken ? "需要修复" : "已选择", 12);
             badge.Padding = new Thickness(8, 2);
@@ -135,11 +138,11 @@ public sealed partial class WorkspaceHost
             description.ColumnSpacing = 6;
         }
 
-        var loader = Chip(game.Fabric == null ? "原版" : "Fabric", 12, true);
+        var loader = Chip(game.LoaderName, 12, true);
         var label = loader.Child!;
         loader.Child = null;
         var dot = new Avalonia.Controls.Shapes.Ellipse { Width = 7, Height = 7, Fill =
-            new SolidColorBrush(Color.Parse(game.Fabric == null ? "#50A677" : "#BE995F")) };
+            new SolidColorBrush(Color.Parse(game.LoaderKey switch { "forge" => "#7093CC", "neoforge" => "#E28242", "quilt" => "#AB84DB", "fabric" => "#BE995F", _ => "#50A677" })) };
         loader.Child = Row(dot, label);
         var version = Chip(game.Version, 12, true);
         version.MaxWidth = 139;

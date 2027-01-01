@@ -6,7 +6,11 @@
 using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+#if AVALONIA_WIN32
+using Avalonia.Threading;
+#else
 using System.Windows.Threading;
+#endif
 
 namespace PCLLF.Wpf.Glass;
 
@@ -53,11 +57,19 @@ internal sealed class GlassBackdropRecovery : IDisposable {
 
     internal void Request(GlassBackdropRefreshReason reason) {
         var dispatcher = _timer.Dispatcher;
+#if AVALONIA_WIN32
+        if (reason == GlassBackdropRefreshReason.None || _disposed) return;
+        if (!dispatcher.CheckAccess()) {
+            dispatcher.Post(() => Request(reason), DispatcherPriority.Background);
+            return;
+        }
+#else
         if (reason == GlassBackdropRefreshReason.None || dispatcher.HasShutdownStarted) return;
         if (!dispatcher.CheckAccess()) {
             dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => Request(reason)));
             return;
         }
+#endif
         if (_disposed) return;
         _pendingReasons |= reason;
         if ((reason & GlassBackdropRefreshReason.RebuildReasons) != 0) _retry = null;

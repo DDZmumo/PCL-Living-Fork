@@ -90,6 +90,7 @@ internal static partial class Program
             await Page(Route.GameJava, "这个实例使用哪个 Java");
             await CheckInstanceJavaPage(window, vm);
             await Page(Route.GameModify);
+            await CheckLoaderChoices(window, vm);
             await Page(Route.GamePersonal);
             await Page(Route.PackUpdate);
             await Page(Route.Clone);

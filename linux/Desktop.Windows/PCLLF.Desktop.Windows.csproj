@@ -1,9 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);AVALONIA_WIN32</DefineConstants>
     <OutputType>WinExe</OutputType>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="PCLLF.Desktop.Tests" />
+    <Compile Include="../../PCLLF.Platform.Windows/Java/WindowsInstallerTrust.cs" Link="Java/WindowsInstallerTrust.cs" />
+    <!-- Only the Win32 host compiles the native compositor. No WPF assembly or WindowsDesktop runtime. -->
+    <Compile Include="../../PCLLF.WPF.Core/Glass/GlassCompositionHost.cs;../../PCLLF.WPF.Core/Glass/GlassDesktopComposition.cs;../../PCLLF.WPF.Core/Glass/GlassWin10AccentHost.cs;../../PCLLF.WPF.Core/Glass/GlassWindowCloakWatch.cs;../../PCLLF.WPF.Core/Glass/GlassBackdropRecovery.cs" Link="Backdrop/%(Filename)%(Extension)" />
     <ProjectReference Include="../Avalonia.Modern/PCLLF.Avalonia.Modern.csproj" />
     <PackageReference Include="Avalonia.Win32" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />

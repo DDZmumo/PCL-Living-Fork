@@ -196,7 +196,7 @@ public sealed partial class WorkspaceHost
             var game = vm.Selected;
             if (game is not { HasDataDirectory: true }) throw new IOException("请先选择目标实例。");
             if (favoriteFilter.Version != "" && game.Version != favoriteFilter.Version ||
-                favoriteType == Route.Mod && favoriteFilter.Loader is not ("" or "Fabric"))
+                favoriteType == Route.Mod && favoriteFilter.Loader != "" && !favoriteFilter.Loader.Equals(game.LoaderName, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("筛选条件与目标实例不匹配，请先检查版本和加载器。");
             var selected = items.Where(item => selectedFavorites.Contains(item.Id)).ToArray();
             string? world = null;

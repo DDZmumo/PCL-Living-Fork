@@ -20,6 +20,13 @@ public final class Main {
             throw new IllegalStateException("cancellation was not delivered");
         }
         System.out.println("Created: 32x32 textures/test-atlas");
+        if (mode.equals("background")) {
+            for (int i = 0; i < 5000; i++) System.out.println("jvm-log-test-" + i);
+            System.out.println("fixture-args-ok background");
+            long end = System.currentTimeMillis() + 20000;
+            while (!Files.exists(Path.of("release-test")) && System.currentTimeMillis() < end) Thread.sleep(100);
+            return;
+        }
         Thread.sleep(850);
         if (mode.equals("crash")) System.exit(42);
     }

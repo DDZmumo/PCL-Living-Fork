@@ -267,7 +267,7 @@ public sealed partial class WorkspaceHost
             };
             subtitle.Text = group switch
             {
-                ExportGroup.GameSettings => game.Version + " · " + (game.Fabric == null ? "原版" : "Fabric"),
+                ExportGroup.GameSettings => game.Version + " · " + game.LoaderName,
                 ExportGroup.Servers => "包含已保存的服务器地址",
                 ExportGroup.Mods when on && sample.Length == 0 => "Mod 设置与整合包数据",
                 _ when on && sample.Length > 0 => string.Join("、", sample.Take(2).Select(f => group == ExportGroup.Mods

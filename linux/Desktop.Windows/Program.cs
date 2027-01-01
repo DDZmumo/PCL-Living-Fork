@@ -17,5 +17,18 @@ internal static class Program
         return Build().StartWithClassicDesktopLifetime(args);
     }
 
-    internal static AppBuilder Build() => AppBuilder.Configure<App>().UseSkia().UseHarfBuzz().UseWin32();
+    internal static AppBuilder Build()
+    {
+        var builder = AppBuilder.Configure<App>().UseSkia().UseHarfBuzz().UseWin32();
+        // The same opt-in fallback as the Linux host. Preserve the normal GPU
+        // path and its automatic fallback for every ordinary invocation.
+        if (Environment.GetCommandLineArgs().Contains("--software", StringComparer.OrdinalIgnoreCase))
+            builder.With(new Win32PlatformOptions { RenderingMode = [Win32RenderingMode.Software] });
+        return builder.AfterSetup(_ =>
+        {
+            MainWindow.CreateDesktopGlass = WindowsGlass.Attach;
+            MainWindow.TrimLauncherWorkingSet = WindowsGlass.TrimLauncher;
+            MainWindow.JavaInstaller = new PCLCS.WindowsJavaInstallerPlatform();
+        });
+    }
 }

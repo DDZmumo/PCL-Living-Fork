@@ -97,7 +97,7 @@ public sealed partial class WorkspaceHost
         void UpdateHeader()
         {
             string info = string.IsNullOrWhiteSpace(options.Notes)
-                ? $"正式版 {game.Version}" + (game.Fabric == null ? "" : ", Fabric " + game.Fabric)
+                ? $"正式版 {game.Version}" + (!game.HasLoader && game.OptiFine == null ? "" : ", " + game.Loader)
                 : options.Notes;
             var parts = info.Split([',', '，'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             tags.Children.Clear();
@@ -225,7 +225,7 @@ public sealed partial class WorkspaceHost
         }
         Shortcut("版本文件夹", Route.Instances, null);
         Shortcut("存档文件夹", Route.Saves, "saves");
-        if (game.Fabric != null) Shortcut("Mod 文件夹", Route.Mods, "mods");
+        if (game.HasLoader) Shortcut("Mod 文件夹", Route.Mods, "mods");
         Shortcut("截图文件夹", Route.Screenshots, "screenshots");
         var links = Stack(Badge("快捷方式"), shortcuts);
         links.Spacing = 8;
@@ -365,8 +365,7 @@ public sealed partial class WorkspaceHost
         var repair = AsyncBtn("开始补全", () =>
         {
             CheckSelection(game, page);
-            return vm.Job("补全 " + game.Id, (p, ct) => Downloads.Install(game.Root, game.Id,
-                game.Version, game.Fabric, Data.Parallelism, p, ct, true), access: JobAccess.Update(game));
+            return vm.Job("补全 " + game.Id, (p, ct) => GameFilePreparation.PrepareAsync(game, Data.Parallelism, p, ct, verify: true), access: JobAccess.Update(game));
         });
         repair.Classes.Add("toolWarning");
         SizeCommand(repair);

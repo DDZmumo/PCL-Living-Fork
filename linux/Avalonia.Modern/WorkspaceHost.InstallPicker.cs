@@ -6,6 +6,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using PCLCS;
 
 namespace PCLLF.Modern;
 
@@ -57,7 +58,7 @@ public sealed partial class WorkspaceHost
             }
             value.MaxWidth = 240;
             state = Row(check, locked, value);
-            string icon = title == "Minecraft" ? "Grass" : "Fabric";
+            string icon = ComponentIcon(title);
             oldImage = new Image { Source = Asset(icon), Width = 18, Height = 18 };
             newImage = new Image { Source = Asset(icon), Width = 18, Height = 18 };
             comparison = new Grid { ColumnDefinitions = new("*,Auto,*"), ColumnSpacing = 6, IsVisible = false };
@@ -95,6 +96,8 @@ public sealed partial class WorkspaceHost
             header.Padding = modifying ? new Thickness(0, 4) : new Thickness(10, 0);
             header.Content = Pair(SingleLine(title, 15, true), Row(badge, circle));
             AutomationProperties.SetName(header, "选择 " + title + " 版本");
+            AutomationProperties.SetAutomationId(header, "Install.Choose." + title);
+            AutomationProperties.SetAutomationId(clear, "Install.Remove." + title);
             var actions = Row(restore, clear);
             var row = Pair(header, actions);
             row.ColumnSpacing = 0;
@@ -112,7 +115,7 @@ public sealed partial class WorkspaceHost
         public void Update(string? id, string text, bool enabled, bool canClear, bool canRestore, string? before = null)
         {
             selected = id;
-            value.Text = text;
+            value.Text = text = LauncherText.Get(text);
             state.IsVisible = before == null;
             comparison.IsVisible = before != null;
             previous.Text = before;
@@ -228,6 +231,7 @@ public sealed partial class WorkspaceHost
             };
             if (compact) list.ContainerPrepared += (_, e) => e.Container.Height = height;
             AutomationProperties.SetName(list, "可选 " + title + " 版本");
+            AutomationProperties.SetAutomationId(list, "Install.List." + title);
             var empty = Hint("没有符合条件的版本。");
             void Choose(InstallChoice choice)
             {

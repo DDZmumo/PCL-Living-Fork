@@ -112,6 +112,19 @@ internal static partial class Program
             SetTestViewport(window, 1360, 840);
             await Layout();
             Snapshot(window, "windows-java-catalog");
+            var workspace = window.GetVisualDescendants().OfType<WorkspaceHost>().Single();
+            var sample = new PCLCS.JavaRuntimePackage("abc123", "temurin", "21.0.6+7", 21, "x64",
+                "jdk", "Test.zip", 100);
+            var install = workspace.JavaDownloadAction(sample, CancellationToken.None);
+            Click(install);
+            await Until(() => Parts<ComboBox>("Java.InstallMode").Any(), "open Java install decision");
+            var method = Parts<ComboBox>("Java.InstallMode").Single();
+            Check(method.ItemCount == 3 && method.SelectedIndex == 0, "ZIP is default; saving and MSI are opt-in");
+            Snapshot(window, "windows-java-install-method");
+            var card = method.GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("messageCard"));
+            Click(card.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, PCLCS.LauncherText.Get("取消"))));
+            await Until(() => !card.IsAttachedToVisualTree(), "cancel installer before a network request");
+            Check(!vm.Working && vm.Page == Route.JavaDownload, "no Java job after cancellation");
             SetTestViewport(window, 760, 540);
             await Layout();
             window.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,

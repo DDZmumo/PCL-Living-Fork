@@ -432,7 +432,7 @@ public sealed partial class WorkspaceHost
                 action.Margin = new Thickness(0, 0, 8, 4);
                 actions.Children.Add(action);
             }
-            var card = Card(title, Hint(item.Date), Text("当前支持安装 Minecraft 1.19 至 1.21 系列正式版。此版本可以单独保存客户端或服务端文件。"), actions);
+            var card = Card(title, Hint(item.Date), Text("此版本不支持自动安装。可以单独保存客户端或服务端文件。"), actions);
             InstallTransition(card, 50);
             wrapper.Children.Add(card);
         }

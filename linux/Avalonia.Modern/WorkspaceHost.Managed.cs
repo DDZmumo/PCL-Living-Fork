@@ -123,7 +123,8 @@ public sealed partial class WorkspaceHost
             var summary = Card(details);
             InformationRise(summary, 60);
             return [header, summary, ManagedIdentity(info),
-                Card(Caption("受管实例", "当前预览版可查看本地组件和环境还原点。启动、修改、修复和还原需要支持 MMC 事务的完整启动器。"),
+                Card(Caption("受管实例", game.Problem ?? "按已发布的组件、Java 和游戏目录启动。若需变更运行环境或确认自定义命令，请先在原启动器中处理。"),
+                    game.ManagedSelection == null ? Hint("尚未确认可用的运行环境。") : AsyncBtn("启动游戏", () => vm.StartAsync()),
                     Nav("诊断与修复", Route.GameOptions))];
         }, token, Card(LogBusy("正在检查实例管理记录…")));
     }

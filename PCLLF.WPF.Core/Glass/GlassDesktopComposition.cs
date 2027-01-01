@@ -9,8 +9,15 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
+#if AVALONIA_WIN32
+using Dispatcher = Avalonia.Threading.Dispatcher;
+using Matrix = Avalonia.Matrix;
+using Rect = Avalonia.Rect;
+#else
 using System.Windows.Media;
 using System.Windows.Threading;
+using Rect = System.Windows.Rect;
+#endif
 
 namespace PCLLF.Wpf.Glass;
 
@@ -147,7 +154,7 @@ internal sealed unsafe class GlassDesktopComposition : IDisposable {
         private bool _hasUpdated;
         internal ComReference Visual { get; }
         /// <summary>The last shape, fully transparent: an unused visual waits like this instead of being destroyed.</summary>
-        internal GlassWindowRegion Parked => _hasUpdated ? _lastRegion with { Opacity = 0 } : new GlassWindowRegion(new System.Windows.Rect(0, 0, 1, 1), 0, 0);
+        internal GlassWindowRegion Parked => _hasUpdated ? _lastRegion with { Opacity = 0 } : new GlassWindowRegion(new Rect(0, 0, 1, 1), 0, 0);
 
         internal SurfaceVisual(ComReference compositor, ComReference compositor5, ComReference compositor6, ComReference brush) {
             _sprite = GetObject(compositor, 22); // ICompositor.CreateSpriteVisual.

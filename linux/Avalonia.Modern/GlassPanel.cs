@@ -166,7 +166,11 @@ public sealed class GlassPanel : Decorator
         else
         {
             using var clip = context.PushClip(Shape(rect));
-            if (scene.Mode != 2)
+            var desktop = Backdrop is GlassBackdrop.Rail or GlassBackdrop.Caption
+                ? window?.GlassMode ?? DesktopGlassMode.Wallpaper : DesktopGlassMode.Wallpaper;
+            if (desktop == DesktopGlassMode.Solid) context.FillRectangle(solid, rect);
+            if (scene.Mode != 2 && desktop != DesktopGlassMode.Solid &&
+                !(desktop == DesktopGlassMode.Native && Backdrop == GlassBackdrop.Rail))
             {
                 // Sample once at paint time, after all axes of the spring are updated.
                 // Using just an origin here would stretch the wallpaper with the card.
@@ -174,7 +178,8 @@ public sealed class GlassPanel : Decorator
                 var stage = new Rect(stageSize);
                 // The caption straddles the wallpaper and the transparent window
                 // margin. Never let a cropped image spill outside the body.
-                if (Backdrop == GlassBackdrop.Caption || stageSize.Width <= 0 || stageSize.Height <= 0)
+                if (Backdrop == GlassBackdrop.Caption && desktop != DesktopGlassMode.Native ||
+                    stageSize.Width <= 0 || stageSize.Height <= 0)
                     context.FillRectangle(solid, rect);
                 if (stageSize.Width > 0 && stageSize.Height > 0)
                 {

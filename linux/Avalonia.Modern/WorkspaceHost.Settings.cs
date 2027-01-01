@@ -119,7 +119,7 @@ public sealed partial class WorkspaceHost
             var dependencies = Setting("自动补全依赖", "通过 Modrinth 文件哈希查询并安装必需的依赖。", Toggle("自动补全依赖", vm.AutoFill, v => vm.AutoFill = v));
             dependencies.IsVisible = vm.CheckMods;
             Add(SectionBox("启动前检查",
-                Setting("检查模组依赖", "启动前检查 Fabric 模组的依赖情况。", Toggle("检查模组依赖", vm.CheckMods, v => { vm.CheckMods = v; Reveal(dependencies, v); })),
+                Setting("检查模组依赖", "按当前实例的加载器检查模组依赖。", Toggle("检查模组依赖", vm.CheckMods, v => { vm.CheckMods = v; Reveal(dependencies, v); })),
                 dependencies, Setting("强制结束游戏前确认", "避免丢失未保存的游戏进度。", Toggle("强制结束游戏前确认", Data.ConfirmStop, v => Data.ConfirmStop = v))));
         }
         if (local != null) Add(InstanceServerSettings(local));

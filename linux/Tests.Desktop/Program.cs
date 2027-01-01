@@ -116,6 +116,7 @@ internal static partial class Program
             await CheckTooltipParity(window, vm);
             await CheckMenuParity(window, vm);
             await CheckMessageDialog(window, vm);
+            await CheckLaunchDecisions(window, vm);
             await CheckPanelParity(window, vm);
             await CheckToastParity(window, vm);
             await CheckTaskParity(window, vm);
@@ -145,7 +146,7 @@ internal static partial class Program
             await ChooseTrial(false);
             await declined;
             Check(!vm.Running && !File.Exists(Path.Combine(profile, "logs", "LastGameRun.json")), "cancel before starting JVM");
-            foreach (var (mode, outcome) in new[] { ("normal", "Normal"), ("early", "Abnormal"), ("crash", "Crashed"), ("cancel", "Abnormal"), ("offline", "Normal") })
+            foreach (var (mode, outcome) in new[] { ("normal", "Normal"), ("background", "Normal"), ("early", "Abnormal"), ("crash", "Crashed"), ("cancel", "Abnormal"), ("offline", "Normal") })
             {
                 if (mode == "offline")
                     CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
@@ -157,6 +158,20 @@ internal static partial class Program
                 vm.VisibilityRequested += Visibility;
                 var task = vm.StartAsync();
                 if (mode != "offline") await ChooseTrial(true);
+                if (mode == "background")
+                {
+                    var shell = (MainWindow)window;
+                    var count = shell.GameReclaims;
+                    await Until(() => task.IsCompleted || ready && !window.IsVisible, "hide on actual JVM readiness");
+                    Check(!task.IsCompleted, "background fixture cannot finish before the checks");
+                    await Until(() => shell.GameReclaims > count || task.IsCompleted, "one-shot game cache release");
+                    Check(shell.GameReclaims == count + 1 && !task.IsCompleted &&
+                        Wallpaper.Scene(vm)?.ResidentWallpapers == 0 && shell.DesktopGlass == null,
+                        "hidden game releases wallpaper and native glass");
+                    Check(vm.Log.Contains("jvm-log-test-4999") && !vm.Log.Contains("jvm-log-test-1" + Environment.NewLine),
+                        "a bounded log tail survives the background trim");
+                    File.WriteAllText(Path.Combine(vm.Root, "release-test"), "ok");
+                }
                 if (mode == "cancel")
                 {
                     await Until(() => task.IsCompleted || vm.Log.Contains("fixture-args-ok cancel"), "start cancellable JVM");
@@ -170,7 +185,9 @@ internal static partial class Program
                 using var state = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(profile, "logs", "LastGameRun.json")));
                 var record = state.RootElement;
                 Check(record.GetProperty("Outcome").GetString() == outcome, mode + ": " + vm.Status + " " + vm.Log + " " + record);
-                Check(ready == (mode is "normal" or "offline" or "crash") && window.IsVisible && !vm.Running && !vm.Launching, "ready/restore " + mode);
+                Check(ready == (mode is "normal" or "offline" or "crash" or "background") && window.IsVisible && !vm.Running && !vm.Launching, "ready/restore " + mode);
+                if (mode == "background") await Until(() => Wallpaper.Scene(vm)?.ResidentWallpapers > 0 &&
+                    ((MainWindow)window).DesktopGlass != null, "restore scene after real game exit");
                 if (mode == "crash") Check(vm.LogVisible && record.GetProperty("ExitCode").GetInt32() == 42, "crash details");
                 vm.LogVisible = false;
                 Console.WriteLine($"PASS {mode} -> {outcome}, JVM Unicode arguments, preview restored");
