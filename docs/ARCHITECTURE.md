@@ -1,6 +1,6 @@
 # 共享业务、Windows 宿主与两个 WPF 模块
 
-Windows 发布入口仍为 `LivingPCL.exe`。进程入口按构建选项装配现代、经典或两个模块。无窗口入口在 Linux、macOS、Windows 上使用同一组业务程序集。两套桌面视图都留在 WPF。
+Windows 发布入口仍为 `LivingPCL.exe`。进程入口按构建选项装配现代、经典或两个模块。无窗口入口在 Linux、macOS、Windows 上使用同一组业务程序集。现代和经典两个 Windows 模块保留 WPF。跨平台预览由[独立的 Avalonia 解决方案](../src/Avalonia/PCLLF.Avalonia.slnx)构建，共用业务程序集。
 
 ## 项目与依赖方向
 
@@ -122,6 +122,76 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 - 完整新 UI 上线时需整体核对功能入口、键盘操作、深浅色、最小窗口尺寸、任务进度、错误反馈和取消恢复，不能仅凭编译通过替代验收。
 
 详细行为契约见 [文件任务与导航](file-task-progress-and-navigation.md)、[账号存储](microsoft-account-storage.md)、[整合包更新](modpack-update-ownership.md)和 [主题与更新](theme-and-update-channels.md)。
+
+## PR #265 迁移对照
+
+以下旧路径以 [dd3f264d](https://github.com/DDZmumo/PCL-Living-Fork/tree/dd3f264dc6a75c6760bf9862b5c53093baf9e1a4) 为准，仅供查找历史文件。当前命令见 [Avalonia 预览](../src/Avalonia/README.md) 和 [WPF 构建说明](BUILDING_MODERN.md)。[交付记录](PR265-REFACTOR.md) 列出验证范围和回退点。
+
+### Avalonia 工程入口
+
+三端在各自入口创建服务，经过 App 和主窗口传给工作台与运行时。Modern 与 Shared 负责界面，见[工作台页面与生命周期](../src/Avalonia/docs/WORKSPACE-PAGES.md)。Backend 与 Platform 保持无 UI 依赖。测试夹具归 `tests/Avalonia/Fixtures/`，平台脚本归 `tests/Avalonia/Scripts/`。九个项目保留原有程序集名。
+
+| 旧入口 | 当前入口 |
+| --- | --- |
+| `avalonia/App/PCLLF.Linux.csproj` | [`src/Avalonia/Linux/PCLLF.Avalonia.Linux.csproj`](../src/Avalonia/Linux/PCLLF.Avalonia.Linux.csproj) |
+| `avalonia/Avalonia.Modern/PCLLF.Avalonia.Modern.csproj` | [`src/Avalonia/Modern/PCLLF.Avalonia.Modern.csproj`](../src/Avalonia/Modern/PCLLF.Avalonia.Modern.csproj) |
+| `avalonia/Avalonia.Shared/PCLLF.Avalonia.Shared.csproj` | [`src/Avalonia/Shared/PCLLF.Avalonia.Shared.csproj`](../src/Avalonia/Shared/PCLLF.Avalonia.Shared.csproj) |
+| `avalonia/Backend/PCLLF.Desktop.Backend.csproj` | [`src/Avalonia/Backend/PCLLF.Desktop.Backend.csproj`](../src/Avalonia/Backend/PCLLF.Desktop.Backend.csproj) |
+| `avalonia/Desktop.MacOS/PCLLF.Desktop.MacOS.csproj` | [`src/Avalonia/MacOS/PCLLF.Avalonia.MacOS.csproj`](../src/Avalonia/MacOS/PCLLF.Avalonia.MacOS.csproj) |
+| `avalonia/Desktop.Windows/PCLLF.Desktop.Windows.csproj` | [`src/Avalonia/Windows/PCLLF.Avalonia.Windows.csproj`](../src/Avalonia/Windows/PCLLF.Avalonia.Windows.csproj) |
+| `avalonia/Platform/PCLLF.Desktop.Platform.csproj` | [`src/Avalonia/Platform/PCLLF.Desktop.Platform.csproj`](../src/Avalonia/Platform/PCLLF.Desktop.Platform.csproj) |
+| `avalonia/Tests/PCLLF.Linux.Tests.csproj` | [`tests/Avalonia/Backend/PCLLF.Avalonia.Backend.Tests.csproj`](../tests/Avalonia/Backend/PCLLF.Avalonia.Backend.Tests.csproj) |
+| `avalonia/Tests.Desktop/PCLLF.Desktop.Tests.csproj` | [`tests/Avalonia/Windows/PCLLF.Avalonia.Windows.Tests.csproj`](../tests/Avalonia/Windows/PCLLF.Avalonia.Windows.Tests.csproj) |
+| `avalonia/PCLLF.Linux.slnx` | [`src/Avalonia/PCLLF.Avalonia.slnx`](../src/Avalonia/PCLLF.Avalonia.slnx) |
+
+### 公共组件、WPF 和命令行入口
+
+下表按最长前缀匹配，数量不含后面的 13 个单独迁出文件。根解决方案保留原 GUID。`PCLCS/` 中的历史工程也随目录迁移，现代 Core 保持原程序集名和资源逻辑名。
+
+| 旧前缀 | 当前前缀 | 文件数 |
+| --- | --- | ---: |
+| `modern/Core/` | `src/Core/PCLLF.Core/` | 2 |
+| `PCLCS/` | `src/Core/PCLLF.Core/Source/` | 536 |
+| `PCLLF.Agent.Core/` | `src/Core/PCLLF.Agent.Core/` | 39 |
+| `PCLLF.MMCC.Core/` | `src/Core/PCLLF.MMCC.Core/` | 40 |
+| `PCLLF.Headless/` | `src/Headless/` | 6 |
+| `PCLLF.Platform.Windows/` | `src/Shared/Platform/Windows/` | 19 |
+| `desktop/Host/` | `src/WPF/Host/` | 3 |
+| `desktop/Wpf.Shared/` | `src/WPF/Shared/HostContracts/` | 7 |
+| `desktop/Shared/` | `src/Shared/Desktop/` | 302 |
+| `presentation/Shell/` | `src/Shared/Presentation/Shell/` | 9 |
+| `PCLLF.WPF.Core/` | `src/WPF/Shared/ModernCore/` | 121 |
+| `classic/PCLLF.WPF.Core/` | `src/WPF/Shared/ClassicCore/` | 23 |
+| `modern/Main/` | `src/WPF/Modern/Main/` | 263 |
+| `modern/Presentation/` | `src/WPF/Modern/Presentation/` | 1 |
+| `classic/modern/Main/` | `src/WPF/Classic/Main/` | 368 |
+| `classic/modern/Presentation/` | `src/WPF/Classic/Presentation/` | 1 |
+| `PCLLF.WorldPreview.Core/` | `src/Components/WorldPreview/Core/` | 33 |
+| `PCLLF.WorldPreview.Wpf/` | `src/Components/WorldPreview/Wpf/` | 8 |
+| `SchematicKit/` | `src/Components/SchematicKit/Wpf/` | 11 |
+| `SchematicKit.Core/` | `src/Components/SchematicKit/Core/` | 8 |
+
+### 共享源码例外
+
+查找文件时先匹配本表。每行只有一份物理源码，编译方保留各自的条件、分部类型与逻辑路径。WPF 的 `TextureAtlas.cs` 和渲染表面留在各自的 WPF 项目中。
+
+| 原文件 | 当前文件 | 编译方 |
+| --- | --- | --- |
+| `SchematicKit/Assets/BlockColors.cs` | `src/Components/SchematicKit/Materials/BlockColors.cs` | SchematicKit Wpf、Backend |
+| `SchematicKit/Assets/BlockNames.cs` | `src/Components/SchematicKit/Materials/BlockNames.cs` | SchematicKit Wpf、Backend |
+| `SchematicKit/Assets/BlockModelLoader.cs` | `src/Components/SchematicKit/Materials/BlockModelLoader.cs` | SchematicKit Wpf、Backend |
+| `SchematicKit/Assets/SchematicAssets.cs` | `src/Components/SchematicKit/Materials/SchematicAssets.cs` | SchematicKit Wpf、Backend |
+| `SchematicKit/Assets/TextureAtlas.Rules.cs` | `src/Components/SchematicKit/Materials/TextureAtlas.Rules.cs` | SchematicKit Wpf、Backend |
+| `SchematicKit/Assets/VoxelMaterialLibrary.cs` | `src/Components/SchematicKit/Materials/VoxelMaterialLibrary.cs` | SchematicKit Wpf、Backend |
+| `desktop/Shared/Main/Application/WindowsGameResourceSampler.cs` | `src/Shared/WindowsGraphics/Diagnostics/WindowsGameResourceSampler.cs` | Classic Main、Modern Main、Avalonia Windows |
+| `PCLLF.WorldPreview.Wpf/Gpu/D3D11Native.cs` | `src/Shared/WindowsGraphics/D3D11/D3D11Native.cs` | WorldPreview Wpf、Avalonia Windows |
+| `PCLLF.WPF.Core/Glass/GlassCompositionHost.cs` | `src/Shared/WindowsGraphics/Composition/GlassCompositionHost.cs` | ClassicCore、ModernCore、Avalonia Windows |
+| `PCLLF.WPF.Core/Glass/GlassDesktopComposition.cs` | `src/Shared/WindowsGraphics/Composition/GlassDesktopComposition.cs` | ClassicCore、ModernCore、Avalonia Windows |
+| `PCLLF.WPF.Core/Glass/GlassWin10AccentHost.cs` | `src/Shared/WindowsGraphics/Composition/GlassWin10AccentHost.cs` | ClassicCore、ModernCore、Avalonia Windows |
+| `PCLLF.WPF.Core/Glass/GlassWindowCloakWatch.cs` | `src/Shared/WindowsGraphics/Composition/GlassWindowCloakWatch.cs` | ClassicCore、ModernCore、Avalonia Windows |
+| `PCLLF.WPF.Core/Glass/GlassBackdropRecovery.cs` | `src/Shared/WindowsGraphics/Composition/GlassBackdropRecovery.cs` | ClassicCore、ModernCore、Avalonia Windows |
+
+`modern/BuildEvents/`、`modern/BuildResources/`、`modern/ThirdParty/`、`modern/Java/`、`Plain Craft Launcher 2/Resources/`、`classic/presentation/`、`MeloongCore/`、`native/`、`licenses/` 和既有脚本继续使用原位置。迁移清单工具保留旧路径映射，便于与 `docs/migration/source-inventory.baseline.json` 和 `docs/phase2/verification.json` 中的历史记录对照。
 
 ## 验证入口
 
