@@ -231,20 +231,7 @@ public sealed partial class WorkspaceHost
                 chip.Margin = new Thickness(0, 0, 6, 0);
                 var sample = Stack(Badge("示例文本"), SettingsHero(Route.Language, labels, chip));
                 sample.Spacing = 8;
-                void Preview()
-                {
-                    welcome.Text = PCLCS.LauncherText.Get("欢迎使用 PCL-LF！", Data.Language);
-                    instruction.Text = PCLCS.LauncherText.Get("选择一个游戏实例，然后点击「启动游戏」。", Data.Language);
-                    locale.Text = Data.Language;
-                }
-                Preview();
-                var languages = Choice(["简体中文", "English"], Data.Language == "en-US" ? 1 : 0, n =>
-                {
-                    Data.Language = n == 1 ? "en-US" : "zh-CN";
-                    Preview();
-                    vm.Notify(PCLCS.LauncherText.Get("语言已保存。重启启动器后生效。", Data.Language));
-                });
-                Add(SectionBox("语言", Setting("界面语言", "仅更改启动器的显示语言，不影响 Minecraft 的语言设置。", languages)), sample);
+                LanguageSettings(welcome, instruction, locale, sample);
                 break;
             case Route.Updates:
                 LauncherUpdatesPage();

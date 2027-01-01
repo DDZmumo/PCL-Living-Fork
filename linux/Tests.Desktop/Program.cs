@@ -31,6 +31,8 @@ internal static partial class Program
             var profile = Directory.CreateDirectory(Path.Combine(temp.FullName, "工作区 한")).FullName;
             Environment.SetEnvironmentVariable("PCLLF_PREVIEW_HOME", profile);
             Prepare(profile, jdk);
+            using var profileLease = PCLLF.Host.Windows.WindowsSession.Enter([]);
+            Check(profileLease is { Secondary: false }, "exclusive isolated launcher profile");
             Elapsed.Start();
             WindowsHost.Build().AfterSetup(_ => Dispatcher.UIThread.Post(() => Run(profile, jdk), DispatcherPriority.Background))
                 .StartWithClassicDesktopLifetime([]);
@@ -119,7 +121,9 @@ internal static partial class Program
             await CheckLaunchDecisions(window, vm);
             await CheckPanelParity(window, vm);
             await CheckToastParity(window, vm);
+            await CheckWindowsMultiplayer(window, vm);
             await CheckTaskParity(window, vm);
+            await CheckProfileSessionAsync((MainWindow)window, vm);
             var java = Path.Combine(jdk, "bin", "java.exe");
             vm.JavaPath = java;
             await vm.CheckJavaAsync();
@@ -217,6 +221,8 @@ internal static partial class Program
             await CheckWorldPreviewParity(window, vm);
             await CheckLists(window, vm);
             await CheckGallery(window);
+            if (Environment.GetEnvironmentVariable("PCLLF_AVA_CAPTURE_MATRIX") == "1")
+                await CaptureModernWindows(window, vm);
             await CheckWpfSettings(window, vm, profile);
             result = 0;
         }

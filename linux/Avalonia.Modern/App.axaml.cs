@@ -40,6 +40,7 @@ public sealed partial class App : Application
             };
             window.Closed += (_, _) => vm.Shutdown();
             desktop.MainWindow = window;
+            MainWindow.HostReady?.Invoke(window, vm);
         }
         base.OnFrameworkInitializationCompleted();
     }

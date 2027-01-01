@@ -12,6 +12,8 @@ internal static class Program
         if (!OperatingSystem.IsWindows()) return 1;
         if (args.Length > 0 && args[0] == PCLLF.Desktop.Backend.LaunchScriptExport.Command)
             return args.Length == 2 ? PCLLF.Desktop.Backend.LaunchScriptExport.RunAsync(args[1]).GetAwaiter().GetResult() : 1;
+        using var session = WindowsSession.Enter(args);
+        if (session?.Secondary == true) return 2;
         if (args is [PCLLF.Desktop.Platform.MediaVideoWorker.Command])
             return PCLLF.Desktop.Platform.MediaVideoWorker.Serve();
         return Build().StartWithClassicDesktopLifetime(args);
@@ -31,6 +33,8 @@ internal static class Program
             MainWindow.TrimLauncherWorkingSet = WindowsGlass.TrimLauncher;
             MainWindow.JavaInstaller = new PCLCS.WindowsJavaInstallerPlatform();
             MainWindow.CreateVoxelRenderer = WindowsVoxelRenderer.Create;
+            if (OperatingSystem.IsWindows())
+                PCLLF.Desktop.Backend.DesktopTerracotta.Platform = new PCLCS.Platform.WindowsLauncherPlatform();
         });
     }
 }

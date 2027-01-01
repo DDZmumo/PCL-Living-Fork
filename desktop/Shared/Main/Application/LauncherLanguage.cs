@@ -147,18 +147,8 @@ internal static class LauncherLanguage
         } finally { restarting = false; }
     }
 
-    internal static ProcessStartInfo RestartCommand(string executable, string assembly)
-    {
-        if (string.IsNullOrEmpty(executable) || !Path.IsPathFullyQualified(executable)) throw new InvalidOperationException();
-        var start = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory };
-        if (string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase)) {
-            if (string.IsNullOrEmpty(assembly) || !Path.IsPathFullyQualified(assembly)) throw new InvalidOperationException();
-            start.ArgumentList.Add(assembly);
-        }
-        // WaitingMutex waits for the old process. Never replay launch, install or update arguments.
-        start.ArgumentList.Add("--wait");
-        return start;
-    }
+    internal static ProcessStartInfo RestartCommand(string executable, string assembly) =>
+        PCLCS.Startup.LauncherRestartCommand.Create(executable, assembly);
 }
 
 public partial class Settings
