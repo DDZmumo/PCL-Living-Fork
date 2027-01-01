@@ -34,8 +34,8 @@ public sealed partial class WorkspaceHost
     {
         var icon = Glyph(path);
         icon.Margin = default;
-        icon.Width = icon.Height = size;
         if (icon.StrokeThickness > 0) icon.StrokeThickness = weight;
+        FitGlyph(icon, size);
         return icon;
     }
 
@@ -97,7 +97,10 @@ public sealed partial class WorkspaceHost
         {
             this.host = host;
             newChat = Circle(Plus, "新建对话", NewChat);
-            history = Circle("M2,5 H22 V19 H2 Z M14,5 V19", "聊天记录", History);
+            history = Circle("M4,5 H20 A1.5,1.5 0 0 1 21.5,6.5 V17.5 A1.5,1.5 0 0 1 20,19 H4 A1.5,1.5 0 0 1 2.5,17.5 V6.5 A1.5,1.5 0 0 1 4,5 Z M15,5 V19", "聊天记录", History);
+            newChat.Margin = new Thickness(0, 0, 2, 0);
+            newChat.Classes.Add("livingNewChat");
+            history.Classes.Add("livingHistory");
             var strip = Row(newChat, history);
             strip.Spacing = 0;
             Root.Children.Add(new GlassPanel { Child = strip, Padding = new(3, 2), CornerRadius = new(18),
@@ -199,7 +202,7 @@ public sealed partial class WorkspaceHost
         private Button Circle(string glyph, string label, Action command)
         {
             var b = host.Symbol(glyph, label, command);
-            b.Content = AgentIcon(glyph, 15, 1.65);
+            b.Content = AgentIcon(glyph, 14.5, 1.65);
             b.Width = b.Height = 30;
             b.CornerRadius = new(15);
             return b;

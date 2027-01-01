@@ -148,7 +148,7 @@
   <Style Selector="CheckBox:pointerover:not(:disabled) /template/ Border#CheckCap">
     <Setter Property="Opacity" Value="1"/>
   </Style>
-  <Style Selector="CheckBox:focus-visible /template/ Border#CheckWell">
+  <Style Selector="CheckBox:focus /template/ Border#CheckWell">
     <Setter Property="BorderBrush" Value="{DynamicResource GlassFocusEdge}"/>
   </Style>
   <Style Selector="ToggleButton.switch:pointerover:not(:disabled) /template/ Border#SwitchTrack">

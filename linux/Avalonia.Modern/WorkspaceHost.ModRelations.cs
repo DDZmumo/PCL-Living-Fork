@@ -6,7 +6,6 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
-using Avalonia.Threading;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 
@@ -18,80 +17,60 @@ public sealed partial class WorkspaceHost
     {
         string java = Data.For(game).Java;
         var runtime = string.IsNullOrWhiteSpace(java) ? vm.SelectedJava : vm.Runtimes.FirstOrDefault(r => r.Path == java);
-        _ = Guard(() => OpenModRelations(Path.GetFileName(path), token => ModRelations.ForLocal(game, path, token, runtime)));
+        _ = Guard(() => OpenModRelations("模组依赖关系", Path.GetFileName(path),
+            token => ModRelations.ForLocal(game, path, token, runtime)));
     }
 
     private void ShowProjectModRelations(Favorite project, CatalogFile file)
     {
         var known = cached.Values.SelectMany(entry => entry.Results.Hits).Concat(Data.Favorites).ToArray();
-        _ = Guard(() => OpenModRelations(file.Name, _ => ModRelations.ForProject(project, file, known)));
+        _ = Guard(() => OpenModRelations("模组星图", file.Name, _ => ModRelations.ForProject(project, file, known)));
     }
 
-    private async Task OpenModRelations(string name, Func<CancellationToken, ModRelations> load)
+    private async Task OpenModRelations(string title, string name, Func<CancellationToken, ModRelations> load)
     {
-        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (TopLevel.GetTopLevel(this) is not MainWindow owner) return;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var token = lifetime.Token;
-        token.ThrowIfCancellationRequested();
-        var dialog = new Window
-        {
-            Title = LauncherText.Get("模组依赖关系"), FontFamily = owner.FontFamily, Foreground = owner.Foreground,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, MinWidth = 580, MinHeight = 390,
-            Width = Math.Clamp(owner.Bounds.Width - 36, 680, 1030), Height = Math.Clamp(owner.Bounds.Height - 42, 450, 740)
-        };
-        dialog.Bind(Window.BackgroundProperty, new DynamicResourceExtension("Sheet"));
         var tabs = new WrapPanel();
         var content = new Border { Child = Text("正在分析模组依赖…") };
-        var heading = SingleLine(name, 17, true);
+        var heading = SingleLine(name, 14);
         ToolTip.SetTip(heading, name);
-        var exit = Btn("关闭", () => dialog.Close());
-        var emblem = Surface(Glyph(Filled(LegacyBaseIcons.IconButtonList)), "Picked", 9, false);
-        emblem.Padding = new Thickness(9, 8, 5, 8);
-        var header = Pair(Leading(emblem, heading, 9), exit);
         Grid.SetRow(tabs, 1);
         Grid.SetRow(content, 2);
         var layout = new Grid
         {
-            Margin = new Thickness(18, 10, 18, 16), RowDefinitions = new("Auto,Auto,*"), RowSpacing = 10,
-            Children = { header, tabs, content }
+            RowDefinitions = new("Auto,Auto,*"), RowSpacing = 10, Children = { heading, tabs, content }
         };
-        dialog.Content = layout;
-        var entry = new Pose(layout);
-        if (ResourceMotion)
-        {
-            entry.Apply(0, 12, .975);
-            dialog.Opened += (_, _) => new Motion(layout, 0, .29, .9,
-                progress => entry.Apply(progress, 12 * (1 - progress), .975 + .025 * progress)).To(1, !ResourceMotion);
-        }
-        dialog.KeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Escape) return;
-            e.Handled = true;
-            dialog.Close();
-        };
-        dialog.Closed += (_, _) => lifetime.Cancel();
-        using var registration = token.Register(() => Dispatcher.UIThread.Post(() =>
-        {
-            if (dialog.IsVisible) dialog.Close();
-        }));
-        var closed = dialog.ShowDialog<bool>(owner);
+        var closed = owner.ShowPanelAsync(title, layout, "确定", canCancel: false,
+            preferredWidth: 980, cancellation: token, stretch: true);
         try
         {
-            var data = await Task.Run(() => load(token), token);
-            token.ThrowIfCancellationRequested();
-            if (data.Local) LocalRelationTabs(data, tabs, content, token);
-            else
+            // Dismissal must not wait for a slow archive read to finish.
+            if (!closed.IsCompleted) _ = PopulateAsync();
+            await closed;
+        }
+        finally { lifetime.Cancel(); }
+
+        async Task PopulateAsync()
+        {
+            try
             {
-                tabs.Children.Add(Hint("Modrinth · 仅显示此文件声明的必需依赖及指定版本。"));
-                content.Child = ModStarMap(data, token);
+                var data = await Task.Run(() => load(token), token);
+                if (closed.IsCompleted || token.IsCancellationRequested) return;
+                if (data.Local) LocalRelationTabs(data, tabs, content, token);
+                else
+                {
+                    tabs.Children.Add(Hint("Modrinth · 仅显示此文件声明的必需依赖及指定版本。"));
+                    content.Child = ModStarMap(data, token);
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!closed.IsCompleted && !token.IsCancellationRequested)
+                    content.Child = Scroll(Text(ex.GetBaseException().Message));
             }
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex)
-        {
-            if (!token.IsCancellationRequested) content.Child = Scroll(Text(ex.GetBaseException().Message));
-        }
-        await closed;
     }
 
     private void LocalRelationTabs(ModRelations data, WrapPanel tabs, Border content, CancellationToken token)
@@ -213,7 +192,7 @@ public sealed partial class WorkspaceHost
                     {
                         var node = Btn(item.Name, () => lookup(item.DependencyId));
                         node.Classes.Remove("slim");
-                        node.Bind(Button.BackgroundProperty, new DynamicResourceExtension("Sheet"));
+                        node.Bind(Button.BackgroundProperty, new DynamicResourceExtension("GlassField"));
                         var mark = Glyph("M8,4 L16,12 8,20");
                         mark.Width = mark.Height = 11;
                         mark.Margin = default;

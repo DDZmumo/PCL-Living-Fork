@@ -2,6 +2,7 @@
 using System.Security.Cryptography;
 using Newtonsoft.Json.Linq;
 using PCLCS;
+using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 using Xunit;
 
@@ -17,7 +18,8 @@ public sealed class CatalogTests : IDisposable
     {
         var game = new Instance(root, "Test", "1.20.1", null) { Fabric = "0.16.0" };
         Directory.CreateDirectory(game.Folder);
-        File.WriteAllText(Path.Combine(game.Folder, "Test.json"), """{"id":"Test","libraries":[],"pcllfIsolated":false}""");
+        File.WriteAllText(Path.Combine(game.Folder, "Test.json"),
+            """{"id":"1.20.1","libraries":[],"arguments":{"jvm":[]},"pcllfFabric":"0.16.0","pcllfIsolated":false}""");
         return game;
     }
 
@@ -267,6 +269,115 @@ public sealed class CatalogTests : IDisposable
         await Assert.ThrowsAsync<IOException>(() => Pair().Publish(new Progress<Transfer>(), default, Validate, Stage));
         Assert.Equal("external replacement", File.ReadAllText(Assert.Single(Directory.GetFiles(Mods))));
         Assert.Equal(Mods, Assert.Single(GameFiles));
+    }
+
+    [Fact]
+    public void RollbackNeverUnlinksAReplacementAfterVerifyingTheOriginal()
+    {
+        var directory = DirectoryBinding.Capture(Directory.CreateDirectory(Mods).FullName);
+        string first = Path.Combine(Mods, "A.jar"), other = Path.Combine(Mods, "other");
+        File.WriteAllBytes(first, [1]);
+        File.WriteAllBytes(other, [2]);
+        int checks = 0;
+        ModDownloadStage.RollbackPublishedFile(directory, "A.jar", stream =>
+        {
+            Assert.Equal(1, stream.ReadByte());
+            if (++checks == 1)
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    var error = Record.Exception(() => File.Move(other, first, overwrite: true));
+                    Assert.True(error is IOException or UnauthorizedAccessException);
+                }
+                else
+                    File.Move(other, first, overwrite: true);
+            }
+            return true;
+        });
+        Assert.Equal(1, checks);
+        Assert.Equal(2, Assert.Single(File.ReadAllBytes(Assert.Single(Directory.GetFiles(Mods)))));
+        Assert.Empty(Directory.GetDirectories(Mods));
+    }
+
+    [Fact]
+    public void AConcurrentWriteAfterUnixIsolationKeepsBothFiles()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var directory = DirectoryBinding.Capture(Directory.CreateDirectory(Mods).FullName);
+        string first = Path.Combine(Mods, "A.jar");
+        File.WriteAllBytes(first, [1]);
+        int checks = 0;
+        var failure = Assert.Throws<IOException>(() => ModDownloadStage.RollbackPublishedFile(directory, "A.jar", stream =>
+        {
+            Assert.Equal(1, stream.ReadByte());
+            if (++checks == 2) File.WriteAllBytes(first, [2]);
+            return true;
+        }));
+        Assert.Equal(2, checks);
+        Assert.Equal(2, Assert.Single(File.ReadAllBytes(first)));
+        string preserved = Assert.Single(Directory.GetFiles(Assert.Single(Directory.GetDirectories(Mods))));
+        Assert.Equal(1, Assert.Single(File.ReadAllBytes(preserved)));
+        Assert.Contains(Path.GetFileName(Path.GetDirectoryName(preserved)!), failure.Message);
+    }
+
+    private string Profile => Path.Combine(Game.Folder, Game.Id + ".json");
+
+    private void WriteProfile(string version, string? fabric)
+    {
+        var json = new JObject { ["id"] = version, ["libraries"] = new JArray(), ["pcllfIsolated"] = false };
+        if (fabric != null) json["pcllfFabric"] = fabric;
+        File.WriteAllText(Profile, json.ToString());
+    }
+
+    [Theory]
+    [InlineData("1.20.2", "0.16.0")]
+    [InlineData("1.20.1", "0.15.0")]
+    [InlineData("1.20.1", null)]
+    [InlineData("Test", null)]
+    public void AnAlreadyStaleSelectionCannotStartAPlan(string version, string? fabric)
+    {
+        WriteProfile(version, fabric);
+        Assert.Throws<IOException>(() => Pair());
+        Assert.Empty(GameFiles);
+    }
+
+    [Theory]
+    [InlineData("mod", "version", false)]
+    [InlineData("mod", "version", true)]
+    [InlineData("mod", "loader", true)]
+    [InlineData("mod", "directory", true)]
+    [InlineData("resourcepack", "version", false)]
+    [InlineData("resourcepack", "loader", true)]
+    [InlineData("resourcepack", "directory", true)]
+    public async Task ReplacingAnInstanceWithoutChangingIsolationStopsTheBatch(string kind, string change, bool afterFirstMove)
+    {
+        WriteProfile(Game.Version, Game.Fabric);
+        var target = new CatalogTarget(Game, kind, null);
+        var plan = target.Plan([Mod("A", "A1"), Mod("B", "B1", 2)], default);
+        bool changed = false;
+        void Replace()
+        {
+            if (change == "directory")
+            {
+                Directory.Move(Game.Folder, Game.Folder + "-old");
+                Directory.CreateDirectory(Game.Folder);
+            }
+            WriteProfile(change == "version" ? "1.20.2" : Game.Version, change == "loader" ? "0.15.0" : Game.Fabric);
+            changed = true;
+        }
+        void Validate()
+        {
+            if (afterFirstMove && File.Exists(Path.Combine(target.Folder, "A.jar"))) Replace();
+        }
+        await Assert.ThrowsAsync<IOException>(() => plan.Publish(new Progress<Transfer>(), default, Validate,
+            async (files, workers, progress, token) =>
+            {
+                await Stage(files, workers, progress, token);
+                if (!afterFirstMove) Replace();
+            }));
+        Assert.True(changed);
+        Assert.True(File.Exists(Profile));
+        Assert.Empty(GameFiles);
     }
 
     [Theory]

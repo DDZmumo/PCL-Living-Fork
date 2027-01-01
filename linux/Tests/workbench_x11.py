@@ -304,9 +304,19 @@ def run(app, output, root, catalog=False, foreground_vt=None):
             assert difference(detail, cancelled, (458, 176, 1110, 370)) < 4
             assert "test-note" not in (config / "workspace.json").read_text()
             click(936, 278)
-            x("type", "--delay", 60, "local-note")
-            # The editor scrolls into view. Reopening it must keep the draft.
-            click(936, 155)
+            x("type", "--delay", 60, "local-ote")
+            # Move the caret before "ote", tab out, then scroll back to the header.
+            # A missed second click must fail both the reveal and the insertion.
+            x("key", "Left", "Left", "Left", "Tab")
+            x("mousemove", "--window", window, 701, 238, "click", "--repeat", 5, "--delay", 80, 4)
+            x("mousemove", "--window", window, 242, 73)
+            time.sleep(.95)
+            header = capture("note-header125")
+            assert difference(detail, header, (458, 176, 1110, 370)) < 4
+            click(936, 278)
+            reopened = capture("note-reopened125")
+            assert difference(header, reopened, (458, 176, 1110, 370)) > 6
+            x("type", "--delay", 60, "n")
             click(1075, 700)
             saved = capture("note-saved125")
             assert json.loads((config / "workspace.json").read_text())["Favorites"][0]["Note"] == "local-note"

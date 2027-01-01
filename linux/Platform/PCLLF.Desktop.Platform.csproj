@@ -1,1 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <!-- The shared registry reader uses only the BCL and guards all Windows calls. -->
+    <Compile Include="../../PCLLF.Platform.Windows/Java/RegisteredJavaRuntimes.cs" Link="Java/RegisteredJavaRuntimes.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,206 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:PCLLF.Modern">
+  <Styles.Resources>
+    <ResourceDictionary>
+      <!-- GlassTheme.Popup* and MenuHighlight. A stronger tint keeps labels readable
+           across native popup roots, including a popup beyond the wallpaper edge. -->
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="MenuPane" Color="#E2F6F8FC"/>
+          <SolidColorBrush x:Key="MenuEdge" Color="#24172330"/>
+          <SolidColorBrush x:Key="MenuInk" Color="#EF263339"/>
+          <SolidColorBrush x:Key="MenuSecondary" Color="#545E69"/>
+          <SolidColorBrush x:Key="MenuHighlight" Color="#DCE7EEF8"/>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="MenuPane" Color="#E2202020"/>
+          <SolidColorBrush x:Key="MenuEdge" Color="#20FFFFFF"/>
+          <SolidColorBrush x:Key="MenuInk" Color="#F5FFFFFF"/>
+          <SolidColorBrush x:Key="MenuSecondary" Color="#B1BBC6"/>
+          <SolidColorBrush x:Key="MenuHighlight" Color="#E43B4A61"/>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+
+      <!-- ContextMenu and the built-in editor's MenuFlyout share a MenuBase. -->
+      <ControlTheme x:Key="GlassActionMenu" TargetType="MenuBase">
+        <Setter Property="MinWidth" Value="238"/>
+        <Setter Property="MaxWidth" Value="420"/>
+        <Setter Property="MaxHeight" Value="420"/>
+        <Setter Property="CornerRadius" Value="14"/>
+        <Setter Property="Padding" Value="7"/>
+        <Setter Property="Foreground" Value="{DynamicResource MenuInk}"/>
+        <Setter Property="Background" Value="{DynamicResource MenuPane}"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <local:GlassMenuSurface>
+              <Border Name="MenuPane" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource MenuEdge}"
+                      CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}" BorderThickness="0.8">
+                <ScrollViewer Name="PART_ScrollViewer" AllowAutoHide="False" ClipToBounds="True"
+                              HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                              IsScrollChainingEnabled="False">
+                  <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
+                                  KeyboardNavigation.TabNavigation="Cycle"/>
+                </ScrollViewer>
+              </Border>
+            </local:GlassMenuSurface>
+          </ControlTemplate>
+        </Setter>
+      </ControlTheme>
+
+      <ControlTheme x:Key="GlassActionItem" TargetType="MenuItem">
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Foreground" Value="{DynamicResource MenuInk}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        <Setter Property="Padding" Value="11,10"/>
+        <Setter Property="CornerRadius" Value="10"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Grid Background="Transparent">
+              <Border Name="MenuRow" CornerRadius="{TemplateBinding CornerRadius}" Background="{TemplateBinding Background}"/>
+              <Border Name="ChoicePill" Width="3" Height="16" CornerRadius="1.5" Margin="1,0,0,0"
+                      Background="{DynamicResource GlassAccent}" HorizontalAlignment="Left" VerticalAlignment="Center" IsVisible="False"/>
+              <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" Margin="{TemplateBinding Padding}" VerticalAlignment="Center">
+                <Grid Name="MenuCheck" Width="20" IsVisible="False">
+                  <Path Name="MenuTick" Data="M0,5 L4,9 12,0" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8"
+                        StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  <Ellipse Name="MenuDot" Width="8" Height="8" Fill="{TemplateBinding Foreground}" IsVisible="False"/>
+                </Grid>
+                <ContentPresenter Name="MenuIcon" Grid.Column="1" Content="{TemplateBinding Icon}" Width="20" Margin="0,0,5,0"
+                                  Foreground="{TemplateBinding Foreground}" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
+                <ContentPresenter Name="PART_HeaderPresenter" Grid.Column="2" Content="{TemplateBinding Header}"
+                                  ContentTemplate="{TemplateBinding HeaderTemplate}" Foreground="{TemplateBinding Foreground}"
+                                  RecognizesAccessKey="True" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                  ClipToBounds="True" VerticalContentAlignment="Center"/>
+                <ContentPresenter Name="MenuGesture" Grid.Column="3" Margin="16,0,0,0" VerticalContentAlignment="Center"
+                                  Content="{TemplateBinding InputGesture}" Foreground="{DynamicResource MenuSecondary}"/>
+                <Path Name="MenuArrow" Grid.Column="4" Margin="12,0,0,0" Data="M0,0 L4,4 0,8"
+                      Stroke="{TemplateBinding Foreground}" StrokeThickness="1.5" StrokeLineCap="Round"
+                      StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Grid>
+              <Border Name="MenuFocus" Margin="1" CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False"
+                      IsVisible="False" BorderThickness="1.5" BorderBrush="{TemplateBinding Foreground}"/>
+              <Popup Name="PART_Popup" Placement="Right" IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}"
+                     PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" HorizontalOffset="-4"
+                     VerticalOffset="-8" WindowManagerAddShadowHint="False">
+                <local:GlassMenuSurface MinWidth="200" MaxWidth="420" MaxHeight="420">
+                  <Border Name="SubMenuPane" Background="{DynamicResource MenuPane}" BorderBrush="{DynamicResource MenuEdge}"
+                          CornerRadius="12" Padding="7" BorderThickness="0.8">
+                    <ScrollViewer AllowAutoHide="False" ClipToBounds="True" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Auto" IsScrollChainingEnabled="False">
+                      <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"
+                                      KeyboardNavigation.TabNavigation="Cycle"/>
+                    </ScrollViewer>
+                  </Border>
+                </local:GlassMenuSurface>
+              </Popup>
+            </Grid>
+          </ControlTemplate>
+        </Setter>
+      </ControlTheme>
+
+      <!-- Preserve the Java priority editor's own viewport and custom row buttons. -->
+      <ControlTheme x:Key="GlassFlyout" TargetType="FlyoutPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+        <Setter Property="Background" Value="{DynamicResource MenuPane}"/>
+        <Setter Property="Padding" Value="4"/>
+        <Setter Property="CornerRadius" Value="10"/>
+        <Setter Property="Template">
+          <ControlTemplate>
+            <local:GlassMenuSurface Margin="12,2,12,18">
+              <Border Name="FlyoutPane" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource MenuEdge}"
+                      BorderThickness="1" Padding="{TemplateBinding Padding}" CornerRadius="{TemplateBinding CornerRadius}"
+                      BoxShadow="0 6 22 0 #47000000">
+                <ScrollViewer MaxHeight="420" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                              ClipToBounds="True" IsScrollChainingEnabled="False" AllowAutoHide="False">
+                  <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                    ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}"/>
+                </ScrollViewer>
+              </Border>
+            </local:GlassMenuSurface>
+          </ControlTemplate>
+        </Setter>
+      </ControlTheme>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <Style Selector="ContextMenu, MenuFlyoutPresenter">
+    <Setter Property="Theme" Value="{StaticResource GlassActionMenu}"/>
+  </Style>
+  <Style Selector="ContextMenu, MenuFlyoutPresenter, FlyoutPresenter">
+    <Setter Property="FontFamily" Value="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI, PingFang SC, Noto Sans, Noto Sans CJK SC, Droid Sans Fallback"/>
+    <Setter Property="FontWeight" Value="Normal"/>
+  </Style>
+  <Style Selector="FlyoutPresenter">
+    <Setter Property="Theme" Value="{StaticResource GlassFlyout}"/>
+  </Style>
+  <Style Selector="MenuItem">
+    <Setter Property="Theme" Value="{StaticResource GlassActionItem}"/>
+  </Style>
+  <Style Selector="MenuItem:empty /template/ Path#MenuArrow">
+    <Setter Property="IsVisible" Value="False"/>
+  </Style>
+  <Style Selector="MenuItem:checked /template/ Grid#MenuCheck">
+    <Setter Property="IsVisible" Value="True"/>
+  </Style>
+  <Style Selector="MenuItem:radio /template/ Path#MenuTick">
+    <Setter Property="IsVisible" Value="False"/>
+  </Style>
+  <Style Selector="MenuItem:radio /template/ Ellipse#MenuDot">
+    <Setter Property="IsVisible" Value="True"/>
+  </Style>
+  <Style Selector="MenuItem:pointerover:not(:disabled), MenuItem:selected:not(:disabled), MenuItem:focus-visible:not(:disabled), MenuItem:open">
+    <Setter Property="Background" Value="{DynamicResource MenuHighlight}"/>
+  </Style>
+  <Style Selector="MenuItem:pressed:not(:disabled)">
+    <Setter Property="Background" Value="{DynamicResource GlassSelected}"/>
+  </Style>
+  <Style Selector="MenuItem:focus-visible /template/ Border#MenuFocus">
+    <Setter Property="IsVisible" Value="True"/>
+  </Style>
+  <Style Selector="MenuItem:disabled">
+    <Setter Property="Cursor" Value="Arrow"/>
+    <Setter Property="Foreground" Value="{DynamicResource MenuSecondary}"/>
+  </Style>
+  <Style Selector="MenuItem:disabled /template/ ContentPresenter#MenuIcon">
+    <Setter Property="Opacity" Value="0.65"/>
+  </Style>
+  <Style Selector="ContextMenu Separator, MenuFlyoutPresenter Separator, MenuItem:separator">
+    <Setter Property="IsHitTestVisible" Value="False"/>
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="Margin" Value="12,5"/>
+    <Setter Property="Height" Value="1"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="MenuDivider" Background="{DynamicResource MenuEdge}"/>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <!-- GlassChoicePopup uses a compact row and marks the persistent choice independently
+       of Avalonia's temporary keyboard and pointer selection. -->
+  <Style Selector="ContextMenu.choiceMenu">
+    <Setter Property="MinWidth" Value="200"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="4"/>
+  </Style>
+  <Style Selector="ContextMenu.choiceMenu MenuItem">
+    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Margin" Value="0,1"/>
+    <Setter Property="Padding" Value="14,6,12,6"/>
+    <Setter Property="CornerRadius" Value="6"/>
+  </Style>
+  <Style Selector="ContextMenu.choiceMenu MenuItem:checked /template/ Grid#MenuCheck">
+    <Setter Property="IsVisible" Value="False"/>
+  </Style>
+  <Style Selector="ContextMenu.choiceMenu MenuItem:checked /template/ Border#ChoicePill">
+    <Setter Property="IsVisible" Value="True"/>
+  </Style>
+  <Style Selector="ContextMenu.choiceMenu MenuItem:checked">
+    <Setter Property="Background" Value="{DynamicResource GlassSelected}"/>
+  </Style>
+</Styles>

@@ -168,7 +168,8 @@ public sealed class DesktopRuntime
     public Task<IReadOnlyList<JavaRuntime>> DiscoverJavaAsync(CancellationToken token, string? preferred = null)
     {
         var priority = Data.JavaPriority.ToArray();
-        return Task.Run(() => JavaDiscovery.DiscoverConfiguredAsync(java, preferred ?? Settings.JavaPath, priority, token), token);
+        var suggestions = Data.JavaSuggestions.ToArray();
+        return Task.Run(() => JavaDiscovery.DiscoverConfiguredAsync(java, preferred ?? Settings.JavaPath, priority, token, suggestions), token);
     }
 
     public string JavaPath(string fallback, IReadOnlyList<JavaRuntime>? candidates = null)

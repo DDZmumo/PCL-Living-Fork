@@ -105,24 +105,32 @@ public sealed partial class WorkspaceHost
         if (panel.Bounds.Width <= 0) return;
         var buttons = panel.Children.OfType<Button>().Where(b => b.IsVisible && !b.Classes.Contains("resourceRefresh")).ToArray();
         if (buttons.Length == 0) return;
-        double room = panel.Bounds.Width - panel.ItemSpacing * (buttons.Length - 1);
-        if (panel.Children.Any(b => b.IsVisible && b.Classes.Contains("resourceRefresh"))) room -= 34 + panel.ItemSpacing;
+        // WPF measures labels with 8 DIP padding, shares up to 12 extra DIP
+        // per command and changes the entire row to icons at one breakpoint.
+        const int gap = 8;
+        bool refresh = panel.Children.Any(b => b.IsVisible && b.Classes.Contains("resourceRefresh"));
+        int count = buttons.Length + (refresh ? 1 : 0);
+        double room = panel.Bounds.Width - gap * (count - 1) - (refresh ? 34 : 0);
         double width = 0;
         foreach (var button in buttons)
         {
             var line = (StackPanel)button.Content!;
             line.Children[1].IsVisible = true;
             line.Children[1].Measure(Size.Infinity);
-            width += Math.Ceiling(line.Children[1].DesiredSize.Width) + 30 + (button.Classes.Contains("emphasis") ? 22 : 0);
+            width += Math.Ceiling(line.Children[1].DesiredSize.Width) + 18 + (button.Classes.Contains("emphasis") ? 22 : 0);
         }
-        double padding = Math.Clamp(14 - Math.Ceiling(Math.Max(0, width - room) / (2 * buttons.Length)), 8, 14);
-        bool compact = width - (14 - padding) * 2 * buttons.Length > room;
+        double padding = 8 + Math.Clamp(Math.Floor((room - width) / (2 * buttons.Length)), 0, 6);
+        bool compact = width > room;
+        double iconRoom = panel.Bounds.Width - (refresh ? 34 : 0);
+        panel.ItemSpacing = compact ? Math.Clamp(Math.Floor((iconRoom - 24 * buttons.Length) /
+            Math.Max(1, count - 1)), 0, gap) : gap;
+        double iconSize = Math.Clamp(Math.Floor((iconRoom - (count - 1) * panel.ItemSpacing) / buttons.Length), 20, 36);
         foreach (var button in buttons)
         {
             var line = (StackPanel)button.Content!;
             line.Children[0].IsVisible = compact || button.Classes.Contains("emphasis");
             line.Children[1].IsVisible = !compact;
-            button.Width = compact ? 36 : double.NaN;
+            button.Width = compact ? iconSize : double.NaN;
             button.Padding = compact ? default : new Thickness(padding, 0);
         }
     }
@@ -150,14 +158,15 @@ public sealed partial class WorkspaceHost
         button.IsVisible = show || current;
     }
 
-    private Grid ResourceSort(WrapPanel filters, Action<int> changed)
+    private Grid ResourceSort(WrapPanel filters, Action<int> changed, bool worlds = false)
     {
         const string down = "F0 M3 15L0 12L1.4 10.6L2 11.2V1H4V11.2L4.6 10.6L6 12Z M8 2H16V4H8Z M8 7H14V9H8Z M8 12H12V14H8Z";
         const string up = "F0 M3 1L0 4L1.4 5.4L2 4.8V15H4V4.8L4.6 5.4L6 4Z M8 2H12V4H8Z M8 7H14V9H8Z M8 12H16V14H8Z";
-        string[] titles = ["添加时间 · 倒序", "添加时间 · 正序", "文件名 · A→Z", "文件名 · Z→A"];
+        string[] titles = [worlds ? "最后游玩 · 倒序" : "添加时间 · 倒序",
+            worlds ? "最后游玩 · 正序" : "添加时间 · 正序", "文件名 · A→Z", "文件名 · Z→A"];
         string Arrow(int mode) => mode is 0 or 3 ? down : up;
         int sort = 0;
-        var menu = new ContextMenu { Classes = { "folderMenu" }, Placement = PlacementMode.Bottom };
+        var menu = new ContextMenu { Classes = { "folderMenu", "choiceMenu" }, Placement = PlacementMode.Bottom };
         Button button = null!;
         button = Btn("排序", () => menu.Open(button));
         button.Classes.Add("resourceSort");
@@ -166,8 +175,10 @@ public sealed partial class WorkspaceHost
         var header = Pair(filters, button);
         header.ColumnSpacing = 8;
         header.MinHeight = 34;
+        MenuItem[] options = [];
         void Update()
         {
+            for (int i = 0; i < options.Length; i++) options[i].IsChecked = i == sort;
             string text = LauncherText.Get(titles[sort]);
             double width = header.Bounds.Width;
             bool compact = width is > 0 and < 570;
@@ -179,13 +190,14 @@ public sealed partial class WorkspaceHost
             ToolTip.SetTip(button, text);
             AutomationProperties.SetName(button, text);
         }
-        menu.ItemsSource = titles.Select((text, index) => Menu(text, Arrow(index), () =>
+        options = titles.Select((text, index) => Menu(text, Arrow(index), () =>
         {
             sort = index;
             Update();
             changed(index);
             return Task.CompletedTask;
         })).ToArray();
+        menu.ItemsSource = options;
         header.SizeChanged += (_, e) =>
         {
             static int Layout(double width) => width switch { < 420 => 0, < 570 => 1, _ => 2 };
@@ -240,31 +252,36 @@ public sealed partial class WorkspaceHost
         {
             Classes = { "resourceSelection" }, Padding = new Thickness(6, 5), IsVisible = false,
             CornerRadius = new CornerRadius(14), VerticalAlignment = VerticalAlignment.Bottom,
-            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(10, 0, 10, 18),
+            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(6, 0, 6, 18),
             RenderTransformOrigin = new RelativePoint(.5, 1, RelativeUnit.Relative)
         };
         private readonly StackPanel buttons;
         private readonly Border badge, dot;
-        private readonly TextBlock count = SingleLine("", 13, true);
+        private readonly TextBlock count = SingleLine("", 12.5, true);
         private readonly List<(Button Command, TextBlock Caption)> commands = [];
         private readonly Motion motion;
         private readonly Grid pane;
         private readonly StackPanel body;
+        private readonly Thickness restingMargin;
+        private readonly string unit;
         private int total;
+        private (int Total, int Commands, double Room) lastFit;
 
-        internal ResourceDock(WorkspaceHost host)
+        internal ResourceDock(WorkspaceHost host, string unit = "文件")
         {
             this.host = host;
             pane = host.documentHost;
             body = host.body;
+            restingMargin = body.Margin;
+            this.unit = unit;
             dot = Surface(new Border(), "Action", 4, false);
-            dot.Width = dot.Height = 7;
+            dot.Width = dot.Height = 6;
             dot.VerticalAlignment = VerticalAlignment.Center;
             badge = Surface(Row(dot, count), "Picked", 9, false);
             badge.Height = 32;
             badge.Padding = new Thickness(10, 0);
             buttons = Row(badge);
-            buttons.Spacing = 2;
+            buttons.Spacing = 0;
             Rule();
             plate.Child = buttons;
             pane.Children.Add(plate);
@@ -283,8 +300,10 @@ public sealed partial class WorkspaceHost
             motion.To(0, true);
         }
 
-        private void Clearance() =>
-            body.Margin = new Thickness(0, 10, 0, plate.IsVisible ? plate.Bounds.Height + 24 : 10);
+        private void Clearance() => body.Margin = plate.IsVisible
+            ? new Thickness(restingMargin.Left, restingMargin.Top, restingMargin.Right,
+                Math.Max(restingMargin.Bottom, plate.Bounds.Height + 24))
+            : restingMargin;
 
         private void Rule()
         {
@@ -315,23 +334,63 @@ public sealed partial class WorkspaceHost
         {
             var remove = Command("删除", Filled(LegacyBaseIcons.IconButtonDelete), delete);
             remove.Bind(Button.ForegroundProperty, new DynamicResourceExtension("DangerInk"));
+            Cancel(clear);
+        }
+
+        internal void Cancel(Action clear)
+        {
             Rule();
             Command("取消选择", Filled(LegacyBaseIcons.IconButtonCross), () => { clear(); return Task.CompletedTask; });
         }
 
         private void Fit()
         {
-            var room = pane.Bounds.Width;
-            int active = commands.Count(pair => pair.Command.IsVisible);
-            bool compact = room < 155 + 75 * active;
+            // Measure all three densities against the actual pane, including
+            // the translated count, separators and both lock actions.
+            string summary = $"已选择 {total} 个{unit}";
+            ToolTip.SetTip(badge, summary);
+            var room = Math.Max(0, pane.Bounds.Width - plate.Margin.Left - plate.Margin.Right -
+                plate.Padding.Left - plate.Padding.Right);
+            int visibility = 0;
+            for (int i = 0; i < commands.Count; i++)
+                if (commands[i].Command.IsVisible) visibility |= 1 << i;
+            if (lastFit == (total, visibility, room)) return;
+            lastFit = (total, visibility, room);
+            int active = 0;
+            count.Text = summary;
+            dot.IsVisible = true;
+            badge.Padding = new Thickness(10, 0, 11, 0);
             foreach (var (command, caption) in commands)
             {
-                caption.IsVisible = !compact;
-                command.Padding = new Thickness(room < 350 ? 4 : 8, 0);
+                if (!command.IsVisible) continue;
+                active++;
+                caption.IsVisible = true;
+                command.Width = double.NaN;
+                command.Margin = new Thickness(2, 0);
+                command.Padding = new Thickness(9, 0, 10, 0);
             }
-            dot.IsVisible = !compact;
-            count.Text = compact ? total.ToString() : $"已选择 {total} 个文件";
-            ToolTip.SetTip(badge, $"已选择 {total} 个文件");
+            buttons.Measure(Size.Infinity);
+            if (buttons.DesiredSize.Width <= room) return;
+            foreach (var (command, _) in commands)
+            {
+                command.Padding = new Thickness(5, 0);
+                command.Margin = new Thickness(1, 0);
+            }
+            buttons.Measure(Size.Infinity);
+            if (buttons.DesiredSize.Width <= room) return;
+            dot.IsVisible = false;
+            count.Text = total.ToString();
+            badge.Padding = new Thickness(4, 0);
+            foreach (var (command, caption) in commands)
+            {
+                command.Width = 30;
+                command.Margin = command.Padding = default;
+                caption.IsVisible = false;
+            }
+            buttons.Measure(Size.Infinity);
+            if (buttons.DesiredSize.Width <= room || active == 0) return;
+            double squeezed = Math.Max(20, 30 + Math.Floor((room - buttons.DesiredSize.Width) / active));
+            foreach (var (button, _) in commands) button.Width = squeezed;
         }
 
         internal void Show(int selected, bool snap = false)
@@ -351,33 +410,50 @@ public sealed partial class WorkspaceHost
     private sealed class ResourcePager
     {
         private static readonly int[] Sizes = [15, 30, 40, 60, 80, 0];
-        private readonly Button prev, next;
+        private readonly Button first, prev, next;
         private readonly TextBlock label = SingleLine("");
         private int page, size;
         internal int Offset => page * size;
-        internal Grid Panel { get; }
+        internal WrapPanel Panel { get; }
 
-        internal ResourcePager(WorkspaceHost host, Action refresh)
+        internal ResourcePager(WorkspaceHost host, Action refresh, bool independent = false)
         {
-            size = Sizes.Contains(host.Data.LocalResourcePageSize) ? host.Data.LocalResourcePageSize : 30;
+            size = independent ? 15 : Sizes.Contains(host.Data.LocalResourcePageSize) ? host.Data.LocalResourcePageSize : 30;
             var picker = new ComboBox { Width = 106, FontSize = 13, Padding = new Thickness(10, 0, 29, 0),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 ItemsSource = Sizes.Select(n => n == 0 ? LauncherText.Get("全部") : $"{n} 条/页").ToArray(),
                 SelectedIndex = Array.IndexOf(Sizes, size), Classes = { "resourcePageSize" } };
-            AutomationProperties.SetName(picker, "每页显示数量");
+            AutomationProperties.SetName(picker, LauncherText.Get("每页条数"));
             picker.SelectionChanged += (_, _) =>
             {
                 if (picker.SelectedIndex < 0 || Sizes[picker.SelectedIndex] == size) return;
                 int first = Offset;
-                host.Data.LocalResourcePageSize = size = Sizes[picker.SelectedIndex];
+                size = Sizes[picker.SelectedIndex];
                 page = size == 0 ? 0 : first / size;
-                host.vm.Save();
+                if (!independent)
+                {
+                    host.Data.LocalResourcePageSize = size;
+                    host.vm.Save();
+                }
                 refresh();
             };
-            prev = host.Btn("上一页", () => { page--; refresh(); });
-            next = host.Btn("下一页", () => { page++; refresh(); });
-            Panel = Pair(picker, Row(prev, label, next));
-            Panel.Margin = new Thickness(0, 7, 0, 0);
+            Button Step(string icon, string name, Action navigate)
+            {
+                var button = host.Symbol(icon, LauncherText.Get(name), navigate);
+                button.Width = 38;
+                button.Height = 34;
+                button.Padding = default;
+                if (button.Content is Control mark) mark.Width = mark.Height = 14;
+                return button;
+            }
+            first = Step("M8,2 L3,8 8,14 M14,2 L9,8 14,14", "第一页", () => { page = 0; refresh(); });
+            prev = Step("M10,2 L4,8 10,14", "上一页", () => { page--; refresh(); });
+            next = Step("M5,2 L11,8 5,14", "下一页", () => { page++; refresh(); });
+            label.MinWidth = 34;
+            label.TextAlignment = TextAlignment.Center;
+            picker.Margin = new Thickness(0, 0, 10, 0);
+            Panel = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(8, 10, 4, 8) };
+            Panel.Children.AddRange([picker, first, prev, label, next]);
         }
 
         internal T[] Slice<T>(T[] all, bool reset)
@@ -385,10 +461,12 @@ public sealed partial class WorkspaceHost
             int pages = size > 0 ? Math.Max(1, (all.Length + size - 1) / size) : 1;
             page = reset ? 0 : Math.Clamp(page, 0, pages - 1);
             Panel.IsVisible = all.Length > 0;
-            prev.IsVisible = next.IsVisible = label.IsVisible = pages > 1;
+            first.IsVisible = prev.IsVisible = next.IsVisible = label.IsVisible = pages > 1;
+            first.IsEnabled = page > 1;
             prev.IsEnabled = page > 0;
             next.IsEnabled = page + 1 < pages;
-            label.Text = $"{page + 1} / {pages}";
+            label.Text = (page + 1).ToString();
+            ToolTip.SetTip(label, $"{page + 1} / {pages}");
             return pages == 1 ? all : all[Offset..Math.Min(Offset + size, all.Length)];
         }
     }

@@ -16,13 +16,18 @@ public sealed partial class WorkspaceHost
     // alone cannot establish that it has a file for a given version/loader pair.
     private readonly Dictionary<string, (string[] Versions, string[] Loaders)[]> projectVersions = new();
 
-    private void DetailPage()
+    // F5 rebuilds the document. Transfer the live editor state only to the same
+    // project, without putting unfinished text into WorkspaceData.
+    private sealed record NoteDraft(string Text, int Caret, int Start, int End, Vector BeforeEdit);
+    private Func<NoteDraft?>? captureProjectNote;
+
+    private void DetailPage(Action<Vector> scrollTo)
     {
         var project = vm.Detail!;
         var ct = Token;
         body.Margin = new Thickness(24, 24, 24, 10);
         body.Spacing = 16;
-        var stars = ProjectSummary(project, ct);
+        var stars = ProjectSummary(project, ct, scrollTo);
         if (project.Type == "map") return;
         bool pack = project.Type == "modpack", mod = project.Type == "mod";
         var game = vm.Selected;
@@ -203,7 +208,7 @@ public sealed partial class WorkspaceHost
         return asset == null ? null : new Image { Source = Asset(asset), Width = size, Height = size };
     }
 
-    private Button ProjectSummary(Favorite project, CancellationToken ct)
+    private Button ProjectSummary(Favorite project, CancellationToken ct, Action<Vector> scrollTo)
     {
         var content = Stack();
         var note = Card(content);
@@ -241,20 +246,20 @@ public sealed partial class WorkspaceHost
             var inset = scroll.OpacityMask == null ? 0 : scroll.Viewport.Height * .06 + 2;
             note.BringIntoView(new Rect(0, 0, note.Bounds.Width, note.Bounds.Height + inset));
         }
-        void RenderNote(bool editing)
+        void RenderNote(bool editing, NoteDraft? draft = null)
         {
-            if (editing && content.Children.OfType<TextBox>().FirstOrDefault() is { } draft)
+            if (editing && content.Children.OfType<TextBox>().FirstOrDefault() is { } existing)
             {
-                RevealEditor(draft);
+                RevealEditor(existing);
                 return;
             }
-            if (editing) beforeEdit = scroll.Offset;
+            if (editing) beforeEdit = draft?.BeforeEdit ?? scroll.Offset;
             else if (beforeEdit is { } offset)
             {
                 beforeEdit = null;
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (!ct.IsCancellationRequested && beforeEdit == null) scroll.Offset = offset;
+                    if (beforeEdit == null) scrollTo(offset);
                 }, DispatcherPriority.Loaded);
             }
             string text = Data.NoteFor(project.Id);
@@ -273,9 +278,16 @@ public sealed partial class WorkspaceHost
                 content.Children.Add(quote);
                 return;
             }
-            var field = Edit("备注内容", text);
+            var field = Edit("备注内容", draft?.Text ?? text);
             field.MaxLength = ResourceNoteStore.MaxLength;
             field.AcceptsReturn = true;
+            field.ClearSelectionOnLostFocus = false;
+            field.CaretIndex = draft?.Caret ?? text.Length;
+            if (draft != null)
+            {
+                field.SelectionStart = draft.Start;
+                field.SelectionEnd = draft.End;
+            }
             field.TextWrapping = TextWrapping.Wrap;
             field.VerticalContentAlignment = VerticalAlignment.Top;
             field.MinHeight = 84;
@@ -286,7 +298,6 @@ public sealed partial class WorkspaceHost
             field.Loaded += (_, _) =>
             {
                 if (ct.IsCancellationRequested || !content.Children.Contains(field)) return;
-                field.CaretIndex = text.Length;
                 RevealEditor(field);
             };
             content.Children.Add(title);
@@ -300,7 +311,12 @@ public sealed partial class WorkspaceHost
             RenderNote(false);
             return true;
         };
-        RenderNote(false);
+        var previous = captureProjectNote?.Invoke();
+        captureProjectNote = () => ReferenceEquals(project, vm.Detail) && beforeEdit is { } offset &&
+            content.Children.OfType<TextBox>().FirstOrDefault() is { } field
+                ? new NoteDraft(field.Text ?? "", field.CaretIndex, field.SelectionStart, field.SelectionEnd, offset)
+                : null;
+        RenderNote(previous != null, previous);
         return stars;
     }
 

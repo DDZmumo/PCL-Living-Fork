@@ -39,8 +39,11 @@ public partial class Workbench : ObservableObject
     public string LaunchPercent => LaunchLevel.ToString("0.00%", System.Globalization.CultureInfo.InvariantCulture);
     [ObservableProperty] private string status = "正在检查本机环境…";
     [ObservableProperty] private string log = "";
-    [ObservableProperty] private IReadOnlyList<JavaRuntime> runtimes = [];
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(UnconfirmedJavaPaths))]
+    private IReadOnlyList<JavaRuntime> runtimes = [];
     [ObservableProperty] private JavaRuntime? selectedJava;
+    [ObservableProperty] private bool javaScanning;
+    public IReadOnlyList<string> UnconfirmedJavaPaths => JavaDiscovery.UnconfirmedPaths(Data.JavaSuggestions, Runtimes);
 
     public Workbench(DesktopRuntime runtime, IDesktopService desktop)
     {
@@ -100,7 +103,10 @@ public partial class Workbench : ObservableObject
 
     public async Task InitializeAsync()
     {
+        await ImportWpfAsync(null, true, Lifetime.Token);
+        if (Lifetime.IsCancellationRequested) return;
         await RefreshAsync();
+        if (Lifetime.IsCancellationRequested) return;
         await DetectAsync();
     }
 
@@ -204,13 +210,21 @@ public partial class Workbench : ObservableObject
     }
 
     private long javaRevision;
+    private CancellationTokenSource? javaScan;
+    private static readonly StringComparer JavaPaths = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
     public bool PrioritizeJava(IReadOnlyList<JavaRuntime> ordered)
     {
         javaRevision++;
-        Runtimes = ordered.ToArray();
+        javaScan?.Cancel();
+        var before = (Runtimes, Data.JavaPriority, SelectedJava, JavaPath);
+        Runtimes = ordered.DistinctBy(j => j.Path, JavaPaths).ToArray();
         Data.JavaPriority = Runtimes.Select(j => j.Path).ToList();
         ResolveJava(Selected?.Java ?? 17, preservePath: false);
-        return TrySave();
+        if (TrySave()) return true;
+        (Runtimes, Data.JavaPriority, SelectedJava, JavaPath) = before;
+        return false;
     }
 
     private void ResolveJava(int major, bool preservePath = true)
@@ -222,18 +236,31 @@ public partial class Workbench : ObservableObject
     [RelayCommand]
     public async Task DetectAsync()
     {
+        var revision = ++javaRevision;
+        javaScan?.Cancel();
+        using var scan = CancellationTokenSource.CreateLinkedTokenSource(Lifetime.Token);
+        javaScan = scan;
+        JavaScanning = true;
         try
         {
-            var revision = ++javaRevision;
-            var path = JavaPath;
-            var found = await runtime.DiscoverJavaAsync(Lifetime.Token, path);
-            if (revision != javaRevision || path != JavaPath || Lifetime.IsCancellationRequested) return;
+            var found = await runtime.DiscoverJavaAsync(scan.Token, JavaPath);
+            if (revision != javaRevision || scan.IsCancellationRequested) return;
             Runtimes = found;
             ResolveJava(Selected?.Java ?? 17);
             if (JavaPath.Length == 0) Report($"需要 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}，请在 Java 设置中指定。");
             else if (Selected is { Problem: null } && SelectedJava != null) Report("就绪 · " + AccountMethod, false);
         }
+        catch (Exception) when (revision != javaRevision || scan.IsCancellationRequested) { }
         catch (Exception e) { Report(e.Message); }
+        finally
+        {
+            if (javaScan == scan)
+            {
+                javaScan = null;
+                JavaScanning = false;
+                OnPropertyChanged(nameof(UnconfirmedJavaPaths));
+            }
+        }
     }
 
     [RelayCommand]
@@ -251,17 +278,25 @@ public partial class Workbench : ObservableObject
     [RelayCommand]
     public async Task CheckJavaAsync()
     {
+        var revision = ++javaRevision;
+        javaScan?.Cancel();
+        var path = JavaPath;
         try
         {
-            var revision = ++javaRevision;
-            var path = JavaPath;
-            var java = await runtime.ProbeJavaAsync(path, Lifetime.Token);
+            var java = await runtime.ProbeJavaAsync(JavaDiscovery.NormalizeExecutable(path), Lifetime.Token);
             if (revision != javaRevision || path != JavaPath || Lifetime.IsCancellationRequested) return;
-            if (!java.Supports(Selected?.Java ?? 17)) { Report($"检测到 Java {java.Major} {java.Arch}，需要 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}。"); return; }
-            if (PrioritizeJava(Runtimes.Where(j => j.Path != java.Path).Prepend(java).ToArray()))
-                Report($"Java {java.Major} {DesktopTarget.Current.JavaArch} 验证通过。", false);
+            JavaPath = SelectedJava?.Path ?? "";
+            if (!java.Supports(java.Major)) { Report($"检测到 Java {java.Major} {java.Arch}，需要 {DesktopTarget.Current.JavaArch}。"); return; }
+            if (!PrioritizeJava(Runtimes.Prepend(java).ToArray())) return;
+            Report(java.Supports(Selected?.Java ?? 17) ? $"Java {java.Major} {DesktopTarget.Current.JavaArch} 验证通过。" :
+                $"已添加 Java {java.Major}，当前实例需要 Java {Selected?.Java ?? 17}。", false);
         }
-        catch (Exception e) { Report(e.Message); }
+        catch (Exception) when (revision != javaRevision || path != JavaPath || Lifetime.IsCancellationRequested) { }
+        catch (Exception e)
+        {
+            JavaPath = SelectedJava?.Path ?? "";
+            Report(e.Message);
+        }
     }
 
     [RelayCommand] Task PlayAsync() => StartAsync();

@@ -28,6 +28,10 @@ internal sealed class Motion(Control owner, double initial, double response, dou
 
     public void To(double target, bool immediate = false)
     {
+        // A press and its release may both arrive before the first frame.
+        // Integrate the old target through the instant of reversal. Only Tick
+        // publishes intermediate values so retargeting from paint is safe.
+        if (!immediate && frame != null && target != goal) Advance();
         goal = target;
         if (immediate || TopLevel.GetTopLevel(owner) is not { IsVisible: true } top)
         {
@@ -74,17 +78,7 @@ internal sealed class Motion(Control owner, double initial, double response, dou
         if (root == null || frame == null) return;
         if (!owner.IsAttachedToVisualTree() || TopLevel.GetTopLevel(owner) != root) { Finish(false); return; }
         if (!root.IsVisible) { Finish(true); return; }
-        // On XWayland with a software renderer, frame intervals can exceed 25 ms.
-        // Advance by elapsed wall time so reduced frame rate does not slow the whole UI.
-        long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        var dt = last == 0 ? 1d / 60 : Math.Clamp(System.Diagnostics.Stopwatch.GetElapsedTime(last, now).TotalSeconds, .001, .12);
-        last = now;
-        double a = omega * damping, w = omega * Math.Sqrt(1 - damping * damping);
-        double delta = value - goal, b = velocity + a * delta;
-        // The WPF composer slide and halo use a critically damped spring (w == 0).
-        double s = w == 0 ? dt : Math.Sin(dt * w) / w, c = Math.Cos(dt * w), decay = Math.Exp(-a * dt);
-        value = goal + decay * (delta * c + b * s);
-        velocity = decay * (velocity * c - (a * b + w * w * delta) * s);
+        Advance();
         if (Math.Abs(value - goal) < .0025 && Math.Abs(velocity) < .035)
         {
             Finish(true);
@@ -92,6 +86,21 @@ internal sealed class Motion(Control owner, double initial, double response, dou
         }
         root.RequestAnimationFrame(frame.Invoke);
         paint(value);
+    }
+
+    private void Advance()
+    {
+        // On XWayland with a software renderer, frame intervals can exceed 25 ms.
+        // Advance by elapsed wall time so reduced frame rate does not slow the whole UI.
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var dt = Math.Min(System.Diagnostics.Stopwatch.GetElapsedTime(last, now).TotalSeconds, .12);
+        last = now;
+        double a = omega * damping, w = omega * Math.Sqrt(1 - damping * damping);
+        double delta = value - goal, b = velocity + a * delta;
+        // The WPF composer slide and halo use a critically damped spring (w == 0).
+        double s = w == 0 ? dt : Math.Sin(dt * w) / w, c = Math.Cos(dt * w), decay = Math.Exp(-a * dt);
+        value = goal + decay * (delta * c + b * s);
+        velocity = decay * (velocity * c - (a * b + w * w * delta) * s);
     }
 
     public static double Unit(double t) => Math.Clamp(t, 0, 1);

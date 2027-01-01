@@ -18,30 +18,15 @@ public sealed partial class WorkspaceHost
 
     private async Task<bool> ResourceDialog(string title, Control content, string accept, CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
-        if (TopLevel.GetTopLevel(this) is not Window owner) return false;
-        var dialog = new Window
+        if (TopLevel.GetTopLevel(this) is not MainWindow owner) return false;
+        Control? focus = content as TextBox;
+        if (content is StackPanel panel)
         {
-            Title = LauncherText.Get(title), Width = Math.Min(510, owner.Bounds.Width - 30),
-            SizeToContent = SizeToContent.Height, FontFamily = owner.FontFamily,
-            CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            WindowDecorations = WindowDecorations.None, Background = Brushes.Transparent,
-            TransparencyLevelHint = [WindowTransparencyLevel.Transparent], Foreground = owner.Foreground
-        };
-        var ok = new Button { Content = LauncherText.Get(accept), Classes = { "primary" } };
-        var cancel = new Button { Content = LauncherText.Get("取消"), IsCancel = true };
-        ok.Click += (_, _) => dialog.Close(true);
-        cancel.Click += (_, _) => dialog.Close(false);
-        var actions = Row(ok, cancel);
-        actions.HorizontalAlignment = HorizontalAlignment.Right;
-        var viewport = Scroll(content);
-        viewport.MaxHeight = Math.Max(120, owner.Bounds.Height - 205);
-        dialog.Content = Sheet(Stack(Text(title, 19, true), viewport, actions));
-        using var registration = ct.Register(() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-        {
-            if (dialog.IsVisible) dialog.Close(false);
-        }));
-        bool accepted = await dialog.ShowDialog<bool>(owner);
+            focus = panel.Children.OfType<TextBox>().FirstOrDefault(field => field.IsVisible);
+            focus ??= panel.Children.OfType<ComboBox>().FirstOrDefault(picker => picker.IsVisible);
+        }
+        bool accepted = await owner.ShowPanelAsync(title, content, accept, canCancel: accept != "关闭",
+            focus: focus, cancellation: ct);
         return accepted && !ct.IsCancellationRequested;
     }
 

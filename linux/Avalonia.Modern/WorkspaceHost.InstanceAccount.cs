@@ -23,6 +23,7 @@ public sealed partial class WorkspaceHost
     private void InstanceAccountPage(Instance game)
     {
         var options = Data.For(game);
+        var page = Token;
         var current = vm.CaptureSelection();
         bool SameInstance() => current() && ReferenceEquals(game, vm.Selected);
         var draft = options.LoginMethod;
@@ -85,7 +86,9 @@ public sealed partial class WorkspaceHost
         }
         void Apply(bool shortcut)
         {
-            if (vm.PickingAccount != null) return;
+            // A retiring scene can still own keyboard focus. The draft itself
+            // survives navigation, but its old entry buttons must not reopen it.
+            if (page.IsCancellationRequested || vm.PickingAccount != null) return;
             if (vm.Running || vm.Working || vm.Scanning || !SameInstance())
             {
                 note.Text = LauncherText.Get("当前无法更改登录方式，请等待任务结束后重试。");

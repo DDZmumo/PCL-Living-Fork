@@ -9,8 +9,9 @@
 | 阶段及原文件或功能 | Avalonia 控件或共享服务 | 现代 | 经典 Avalonia | 自动验证 | 画面证据与待办 |
 | --- | --- | --- | --- | --- | --- |
 | A1 · 入口、会话、Java、启动 | Desktop.Windows、DesktopRuntime、GameLaunchService、InstalledGameService、GameProcessRunner | 受限 | 未接入 | Tests.Desktop、SessionTests、SharedRuntimeTests | Windows 测试 JVM，Kali 试玩见 demo-menu.png。Windows 完整游戏和 WPF 性能对照待测 |
-| A2 · GlassControls、GlassPresentation、ModAnimation | Avalonia.Shared 的 ControlParts、ViewportList 和 Motion，保留 Modern 的 WorkbenchStyles 和 GlassPanel | 受限 | 未接入 | Tests.Desktop/Gallery.cs、Lists.cs | controls-light、controls-dark、windows-mods、windows-instances。远程图片按需加载、回收后焦点和鼠标输入仍需专项验证 |
-| A3 · GlassLauncherView、GlassShellIntegration、动态路由 | MainWindow、ShellNavigation、WorkspaceHost | 受限 | 未接入 | workbench_x11.py | 标题、左轨、主页已有，跨屏拖动、主页扩展待验收 |
+| A2 · GlassControls、GlassPresentation、ModAnimation | Avalonia.Shared 的 ControlParts、ViewportList 和 Motion，保留 Modern 的 WorkbenchStyles 和 GlassPanel | 受限 | 未接入 | Tests.Desktop/Gallery、Lists、InputParity、TooltipParity、MenuParity、MessageDialog、ToastParity | 深浅色、弹层、键盘和滚动已覆盖一批常用路径。远程图片按需加载、回收后焦点仍需专项验证 |
+| A3 · GlassLauncherView、GlassShellIntegration、动态路由 | MainWindow、ShellNavigation、WorkspaceHost | 受限 | 未接入 | Tests.Desktop/Shell、WorkspaceLayout、AccountLayout、workbench_x11.py | 标题、悬浮竖栏、主页已有，跨屏拖动、主页扩展待验收 |
+| A3 · 种子探索器、存档实景与投影预览 | WorkspaceHost.WorldPreview、MapHud、WorldDrawer、SchematicPanel、WorldPreviewSession | 受限 | 未接入 | Tests.Desktop/WorldPreviewParity、Tests/WorldPreviewTests | 工作区内查看和返回，投影采用有限分辨率的 CPU 渲染。完整材质和大场景性能仍需对照 |
 | A3 · 账号、Java、实例、启动诊断 | WorkspaceHost.Accounts、Settings、Instances、Library | 受限 | 未接入 | BackendTests、SessionTests | 登录取消、真实授权、实例副本层级待核对 |
 | A3 · 资源、安装、任务、克隆与导出 | WorkspaceHost.Downloads、Projects、Library、Clone、Export、DesktopJob | 受限 | 未接入 | SessionTests、CloneTests、ExportCatalogTests、ExportHostedTests、Tests.Desktop | 已区分私人备份和选择内容导出。MMC/Prism 仅检查，导出暂不附带启动器。完整加载器矩阵待验收 |
 | A3 · C# 生成的 GlassHelpPage、GlassLogsPage、GlassLinksPage、GlassAboutPage | WorkspaceHost.Help、HelpDetail、Logs、Links、About，复用 LogExportBackend 和内置数据 | 受限 | 未接入 | InformationTests、workbench_x11.py、demo_x11.py | cd3a6a58 的 help-detail、demo-logs、links-filtered、about-notices。部分示例操作未接入 |
@@ -107,3 +108,27 @@ Kali 前台设置 `PCLLF_INFORMATION_UI=1`，依次验证帮助、详情、返�
 - [帮助用例](../linux/Tests.Desktop/ModernPages.cs)检索「帮助 JSON 格式」，检查 11 行、4 列、44 个单元格。缩至 810 × 620 后验证能横向滚到最后一列，返回时保留搜索，Esc 清空。导出动效测试改为等待真实的打包设置加载，避免在扫描占位页点击高级选项。
 - 千条模组全部显示时首次布局绑定 36 行，滚动筛选共创建 29 个容器。千条实例首次绑定 18 行。控件、模组列表末行选择浮条、返回顶部和自定义图标测试通过。统计值随窗口变化。
 - [安装计划](../linux/Backend/CatalogInstallPlan.cs)在检查资源和提交每个文件前复用启动流程的版本隔离判定。[回归测试](../linux/Tests/CatalogTests.cs)覆盖配置缺失、传输期间以及首个文件发布后变更隔离设置，确认不会写入错误的游戏目录，并保留外部的设置修改。
+
+## A2、A3 窗内交互与预览复核（基于 df4ffa63）
+
+- [悬浮竖栏](../linux/Avalonia.Modern/MainWindow.Rail.cs)从 64 DIP 展开到 168 DIP。普通窗口优先向左使用工作区空间，保留正文和右边缘位置。空间不足时只在窗内消化剩余宽度，最大化或原生 Wayland 下在窗口内展开。[桌面测试](../linux/Tests.Desktop/Shell.cs)在 Win32 125% 下测得完整左移 130 像素，核对动画反向、贴边、收起还原和游戏启动尺寸。
+- [对话层](../linux/Avalonia.Modern/MainWindow.Dialog.cs)承载确认、重命名、描述、收藏夹和模组关系等操作。测试覆盖长内容滚动、Esc、焦点恢复、重复操作和取消。文件夹菜单限制在工作区内，菜单和提示按所在主题取色。独立启动日志和系统文件选择器仍保留。
+- [世界预览测试](../linux/Tests.Desktop/WorldPreviewParity.cs)在 1360 × 840、980 × 620 和 810 × 620 下检查界面边界、地图工具和视角、投影分层和光照、方块统计、返回列表及异步清理。工具面板共用当前帧的缩小模糊图，低开销模式仅用主题底色。截图使用测试存档和投影，不能据此推断大型真实存档的帧率或所有材质的显示效果。
+- [实例布局](../linux/Tests.Desktop/WorkspaceLayout.cs)检查 760、810、900、930、960、980、1110、1360 DIP 八档宽度下 14 个页面的主要位置。模组、资源包、光影和投影的资源行高为 44 DIP。另测千项列表筛选、多选和分页，以及资源备注编辑器重复打开、刷新、光标和滚动保留。
+- 安装时复核版本目录、版本文件、加载器和隔离设置。回滚仅删除句柄校验通过的已发布文件。Windows 验证不覆盖 Unix 独有的文件替换分支。本轮未实机验收 X11、Wayland、macOS、跨屏缩放或完整游戏流程，A2 和 A3 仍为部分覆盖。
+
+## A2、A3 交互复核（基于 707b8b0c）
+
+| 使用路径 | 对照内容 | 可复跑的检查 |
+| --- | --- | --- |
+| 主窗口、悬浮栏及下拉层 | 按当前显示器工作区还原窗口，保持右边缘和游戏尺寸。菜单按两个端点换算屏幕坐标 | [跨屏](../linux/Tests.Desktop/DisplayLayout.cs)、[菜单](../linux/Tests.Desktop/MenuParity.cs) |
+| 磨砂、对话框和工具提示 | 主页、侧栏、窗口操作条、标题、分组、卡片及弹层按当前变换采样。按视觉档位降级，换肤后释放不活跃的图片 | [像素与平移缩放](../linux/Tests.Desktop/GlassParity.cs)、[模态层](../linux/Tests.Desktop/MessageDialog.cs)、[图标与换肤](../linux/Tests.Desktop/WpfSettings.cs) |
+| 资源和实例 | 共用渐隐悬停条，动作区不推移标题。实例按列进入，分类和副本开合支持中途反向 | [千项列表](../linux/Tests.Desktop/Lists.cs)、[副本和焦点](../linux/Tests.Desktop/InstanceFolders.cs) |
+| 本机 Java 和下载 | 按实际路径识别安装来源及别名，检查更新显示在各自的行内。下载目录作为独立子页，返回保留筛选和滚动位置 | [Java 列表](../linux/Tests.Desktop/JavaParity.cs)、[发现与比较](../linux/Tests/JavaDiscoveryTests.cs) |
+| 任务管理 | 进度、步骤、并发及速率由实际任务上报。测试中通过本地 HTTP 替身依次验证等待、取消、失败、重试和单项关闭 | [任务页](../linux/Tests.Desktop/TaskParity.cs)、[队列](../linux/Tests/DesktopJobQueueTests.cs) |
+| 投影与材质 | 共享方块状态、模型、贴图规则和光线渲染。独立适配解码、透视相机和统计图标。使用实例 JAR、模组、KubeJS 与启用的 ZIP。无贴图时使用近似色 | [投影材质](../linux/Tests/WorldSchematicMaterialTests.cs)、[图标及 ZIP 覆盖](../linux/Tests.Desktop/SchematicTextures.cs)、[分层和动效](../linux/Tests.Desktop/WorldPreviewParity.cs) |
+| 沿用 WPF 配置 | Windows 只读白名单、导入确认、取消与持久化，保留预览目录隔离。账号和登录授权不在导入范围内 | [来源](../linux/Tests/WpfSettingsSourceTests.cs)、[映射](../linux/Tests/WpfSettingsImportTests.cs)、[保存后重读](../linux/Tests.Desktop/WpfSettings.cs) |
+
+Windows 实测包含 125% 与 150% 两个显示器间的窗口和浮层移动，另测 448 组布局。桌面套件使用隔离资料、临时版本目录和测试 JVM，投影使用合成方块和本地测试贴图。
+
+A2、A3 保持部分覆盖。外栏采样应用内部的壁纸，尚未复现所有系统桌面材质和独立模糊半径。Java 下载仍使用 ZIP 保存路径。完整游戏及加载器矩阵、真实在线授权、大型模组材质、持续视频播放、其他系统的桌面行为需要单独验收。主程序的 WPF 入口保留。

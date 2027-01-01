@@ -12,35 +12,15 @@ namespace PCLLF.Modern;
 
 // Only the Glass templates instantiate this grid. Buttons with a local template (including
 // the account tiles) keep their own feedback, focus handling and transform.
-public sealed class GlassChoiceSurface : Grid
+public sealed class GlassChoiceSurface : GlassPressSurface
 {
-    public static readonly StyledProperty<bool> ReduceMotionProperty =
-        AvaloniaProperty.Register<GlassChoiceSurface, bool>(nameof(ReduceMotion));
-
-    public bool ReduceMotion
-    {
-        get => GetValue(ReduceMotionProperty);
-        set => SetValue(ReduceMotionProperty, value);
-    }
-
     private ToggleButton? owner;
     private Control? active;
     private Shape? check, mixed;
     private TranslateTransform? travel;
     private ScaleTransform? core;
-    private readonly ScaleTransform pressScale = new(1, 1);
-    private readonly Motion press;
     private Motion? position;
-    private bool keyboard, showMixed, pressing;
-
-    public GlassChoiceSurface()
-    {
-        // MotionTokens.Press and PressedScale in the WPF shell.
-        press = new Motion(this, 0, .16, 1, p => pressScale.ScaleX = pressScale.ScaleY = 1 - .02 * p);
-    }
-
-    private bool Snap => ReduceMotion || !IsEffectivelyVisible || owner is not { IsLoaded: true } ||
-        TopLevel.GetTopLevel(this)?.DataContext is Workbench { Data.Motion: false };
+    private bool keyboard, showMixed;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -51,20 +31,20 @@ public sealed class GlassChoiceSurface : Grid
         owner = toggle;
         if (toggle is RadioButton)
         {
-            RenderTransform = pressScale;
+            BindPress(toggle, this);
         }
         else
         {
             // Both templates put the indicator first. Never walk the content presenter:
             // it can contain a large preview or even another toggle with the same part names.
             var indicator = Children[0];
-            if (toggle is CheckBox) indicator.RenderTransform = pressScale;
+            if (toggle is CheckBox) BindPress(toggle, indicator);
             foreach (var part in indicator.GetVisualDescendants().OfType<Control>())
             {
                 switch (part.Name)
                 {
                     case "TrackActive": active = part; break;
-                    case "SwitchThumb": part.RenderTransform = pressScale; break;
+                    case "SwitchThumb": BindPress(toggle, part); break;
                     case "ThumbTravel": part.RenderTransform = travel = new TranslateTransform(); break;
                     case "CheckCore": part.RenderTransform = core = new ScaleTransform(); break;
                     case "CheckMark": check = (Shape)part; break;
@@ -78,7 +58,6 @@ public sealed class GlassChoiceSurface : Grid
         toggle.AddHandler(KeyDownEvent, KeyPressed, RoutingStrategies.Tunnel, true);
         toggle.AddHandler(KeyUpEvent, KeyReleased, RoutingStrategies.Bubble, true);
         toggle.AddHandler(PointerPressedEvent, PointerStarted, RoutingStrategies.Tunnel, true);
-        Press(true);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -90,15 +69,14 @@ public sealed class GlassChoiceSurface : Grid
             toggle.RemoveHandler(KeyUpEvent, KeyReleased);
             toggle.RemoveHandler(PointerPressedEvent, PointerStarted);
         }
-        press.To(0, true);
-        position?.To(0, true);
+        Select(true);
         owner = null;
         position = null;
         active = null;
         core = null;
         travel = null;
         check = mixed = null;
-        keyboard = showMixed = pressing = false;
+        keyboard = showMixed = false;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -106,11 +84,7 @@ public sealed class GlassChoiceSurface : Grid
     {
         base.OnPropertyChanged(change);
         if (change.Property == ReduceMotionProperty && ReduceMotion && owner != null)
-        {
             Select(true);
-            pressing = false;
-            press.To(0, true);
-        }
     }
 
     private void KeyPressed(object? sender, KeyEventArgs e)
@@ -127,22 +101,13 @@ public sealed class GlassChoiceSurface : Grid
 
     private void Changed(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == ToggleButton.IsCheckedProperty) Select(keyboard || Snap);
-        else if (e.Property == Button.IsPressedProperty || e.Property == IsPointerOverProperty ||
-                 e.Property == IsEffectivelyEnabledProperty)
+        if (e.Property == ToggleButton.IsCheckedProperty)
         {
-            if (owner?.IsEffectivelyEnabled != true) keyboard = false;
-            Press(Snap);
+            Select(keyboard || Snap);
+            keyboard = false;
         }
-        else if (e.Property == IsFocusedProperty && owner?.IsFocused != true) keyboard = false;
-    }
-
-    private void Press(bool snap)
-    {
-        bool down = !keyboard && owner is { IsEffectivelyEnabled: true, IsPressed: true, IsPointerOver: true };
-        if (down == pressing) return;
-        pressing = down;
-        press.To(down ? 1 : 0, snap);
+        else if ((e.Property == IsFocusedProperty && owner?.IsFocused != true) ||
+            (e.Property == IsEffectivelyEnabledProperty && owner?.IsEffectivelyEnabled != true)) keyboard = false;
     }
 
     private void Select(bool snap)

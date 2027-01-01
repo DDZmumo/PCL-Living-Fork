@@ -50,6 +50,7 @@ public sealed partial class WorkspaceHost
             var identity = vm.PickingDefault ? vm.DefaultExternal : vm.External;
             var active = account.Owns(identity) ? identity : null;
             var heading = IdentityText(active?.Name ?? "等待选择角色", 19, 14, true);
+            if (active != null) ToolTip.SetTip(heading, active.Name);
             var site = IdentityText(new Uri(account.Server).IdnHost, 12.5, 4);
             ToolTip.SetTip(site, account.Server);
             var panel = Stack(PixelHead(null, null), heading, site,
@@ -61,8 +62,9 @@ public sealed partial class WorkspaceHost
         if (siteForm == null)
         {
             var label = IdentityText("验证服务器", 17, 12, true);
-            return Stack(PixelHead(null, null), label, IdentityText("在右侧选择要登录的站点", 12, 0),
-                ShapePill(Btn("添加验证服务器", () => ShowSites(""), true), true));
+            var add = ShapePill(Btn("添加验证服务器", () => ShowSites(""), true), true);
+            Avalonia.Automation.AutomationProperties.SetAutomationId(add, "Account.AddServer");
+            return Stack(PixelHead(null, null), label, IdentityText("在右侧选择要登录的站点", 12, 0), add);
         }
         var address = Edit("HTTPS API 地址", siteForm);
         address.MaxLength = 2048;

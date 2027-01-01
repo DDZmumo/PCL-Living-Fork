@@ -35,6 +35,7 @@ public sealed partial class WorkspaceHost
         cancel.MinWidth = 88;
         cancel.IsVisible = false;
         var sections = Lines(14);
+        AutomationProperties.SetAutomationId(sections, "Java.Catalog");
         var reveal = JavaReveal(sections);
         sections.Loaded += (_, _) => reveal();
         void Section(string title, string note, Control content)
@@ -230,6 +231,10 @@ public sealed partial class WorkspaceHost
                 () => DesktopPaths.RevealFileAsync(path));
         }
 
+        var controls = Row(search, cancel);
+        controls.Spacing = 8;
+        var header = Pair(Lines(3, Text("可下载的安装包", 16, true), status), controls);
+
         async Task Search()
         {
             Stop("");
@@ -244,30 +249,40 @@ public sealed partial class WorkspaceHost
                 if (next.IsCancellationRequested || request != next) return;
                 status.Text = packages.Count == 0 ? "没有符合条件的安装包。" : $"共 {packages.Count} 个安装包。下载并解压后，可导入 bin/java.exe。";
                 if (architecture == "x86" && packages.Count > 0) status.Text += " 当前启动环境不支持使用 32 位 Java。";
-                foreach (var package in packages)
+                var items = packages.ToArray();
+                ResourcePager? pager = null;
+                void RenderPage(bool reset)
                 {
-                    var brand = JavaGraphics.VendorOf(package.Distribution);
-                    var logo = new Image { Width = 40, Height = 40, Source = brand.Logo };
-                    var name = SingleLine($"{brand.Name}  {package.Version}", 14.5, true);
-                    ToolTip.SetTip(name, package.FileName);
-                    var details = new WrapPanel();
-                    foreach (var value in new[] { package.PackageType.ToUpperInvariant(), JavaGraphics.ArchitectureLabel(package.Architecture),
-                                 package.Size > 0 ? $"{package.Size / 1048576d:0.#} MiB" : "" }.Where(s => s.Length > 0))
+                    results.Children.Clear();
+                    foreach (var package in pager!.Slice(items, reset))
                     {
-                        var tag = Chip(value, 11.5);
-                        tag.Margin = new Thickness(0, 0, 6, 0);
-                        details.Children.Add(tag);
+                        var brand = JavaGraphics.VendorOf(package.Distribution);
+                        var logo = new Image { Width = 40, Height = 40, Source = brand.Logo };
+                        var name = SingleLine($"{brand.Name}  {package.Version}", 14.5, true);
+                        ToolTip.SetTip(name, package.FileName);
+                        var details = new WrapPanel();
+                        foreach (var value in new[] { package.PackageType.ToUpperInvariant(), JavaGraphics.ArchitectureLabel(package.Architecture),
+                                     package.Size > 0 ? $"{package.Size / 1048576d:0.#} MiB" : "" }.Where(s => s.Length > 0))
+                        {
+                            var tag = Chip(value, 11.5);
+                            tag.Margin = new Thickness(0, 0, 6, 0);
+                            details.Children.Add(tag);
+                        }
+                        var file = SingleLine(package.FileName, 11.5);
+                        file.Classes.Add("muted");
+                        ToolTip.SetTip(file, package.FileName);
+                        var row = Pair(Leading(logo, Lines(5, name, details, file), 16), AsyncBtn("开始下载", () => Save(package)));
+                        row.MinHeight = 72;
+                        row.Margin = new Thickness(0, 8);
+                        results.Children.Add(Divider());
+                        results.Children.Add(row);
                     }
-                    var file = SingleLine(package.FileName, 11.5);
-                    file.Classes.Add("muted");
-                    ToolTip.SetTip(file, package.FileName);
-                    var row = Pair(Leading(logo, Lines(5, name, details, file), 16), AsyncBtn("开始下载", () => Save(package)));
-                    row.MinHeight = 72;
-                    row.Margin = new Thickness(0, 8);
-                    results.Children.Add(Divider());
-                    results.Children.Add(row);
+                    Cascade(results.Children.OfType<Grid>().Take(15));
+                    if (items.Length > 15) results.Children.Add(pager.Panel);
+                    if (!reset) header.BringIntoView();
                 }
-                Cascade(results.Children.OfType<Grid>().Take(15));
+                pager = new ResourcePager(this, () => RenderPage(false), independent: true);
+                RenderPage(true);
             }
             catch (Exception e) when (!token.IsCancellationRequested)
             {
@@ -277,9 +292,6 @@ public sealed partial class WorkspaceHost
         }
         search.Click += (_, _) => _ = Guard(Search);
         Enter(version, Search);
-        var controls = Row(search, cancel);
-        controls.Spacing = 8;
-        var header = Pair(Lines(3, Text("可下载的安装包", 16, true), status), controls);
         open.HorizontalAlignment = HorizontalAlignment.Left;
         sections.Children.Add(new GlassPanel { Padding = new Thickness(20.7, 16.7), CornerRadius = new(16),
             Child = Lines(8, header, loading, results, open) });

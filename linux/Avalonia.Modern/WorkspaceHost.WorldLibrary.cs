@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Automation;
-using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Layout;
 using Avalonia.Media;
 using PCLCS;
@@ -55,9 +54,12 @@ public sealed partial class WorkspaceHost
         var detail = info.Exists ? $"{info.LastWriteTime:yyyy-MM-dd HH:mm}  ·  {InstanceResourceDetailsRules.FormatSize(info.Length)}" : "文件已移除";
         var title = SingleLine(Path.GetFileNameWithoutExtension(path), 14);
         ToolTip.SetTip(title, path);
-        var caption = Stack(title, Hint(detail));
+        var note = SingleLine(detail, 12);
+        note.Classes.Add("muted");
+        var caption = Stack(title, note);
         caption.Spacing = 2;
-        var line = Pair(caption, AsyncBtn(instance ? "还原为副本" : "还原存档", async () =>
+        var action = instance ? "还原为副本" : "还原存档";
+        var restore = AsyncBtn(action, async () =>
         {
             CheckSelection(game, page);
             if (!instance) { await RestoreSavedWorld(game, path); return; }
@@ -66,7 +68,19 @@ public sealed partial class WorkspaceHost
             CheckSelection(game, page);
             await vm.Job("还原 " + id, (_, ct) => GameFiles.RestoreCopy(game, path, id, ct),
                 vm.AfterInstall(game.Root, id), retryable: false, access: JobAccess.Copy(game, id, restore: true));
-        }));
+        });
+        var label = restore.Content;
+        var glyph = Glyph(Icon(Route.Backups));
+        glyph.Margin = default;
+        AutomationProperties.SetName(restore, LauncherText.Get(action));
+        ToolTip.SetTip(restore, LauncherText.Get(action));
+        var line = Pair(caption, restore);
+        line.SizeChanged += (_, e) =>
+        {
+            bool compact = e.NewSize.Width < 336;
+            restore.Content = compact ? glyph : label;
+            restore.Padding = new Thickness(compact ? 8 : 14, 0);
+        };
         line.MinHeight = 44;
         line.Margin = new Thickness(8, 2);
         return ResourceBand(line);
@@ -112,11 +126,12 @@ public sealed partial class WorkspaceHost
         var mode = Combo(["跟随全局设置", "实例独立配置"]);
         var auto = new CheckBox { Content = LauncherText.Get("启动游戏前自动备份世界"), Margin = new Thickness(0, 6, 0, 8) };
         var policy = Combo(["全部保留", "保留最近若干份"]);
-        mode.MinWidth = policy.MinWidth = 220;
+        mode.Width = policy.Width = 220;
+        mode.HorizontalAlignment = policy.HorizontalAlignment = HorizontalAlignment.Right;
         var count = Edit("保留份数");
         count.MaxLength = 2;
         count.Width = 68;
-        count.HorizontalAlignment = HorizontalAlignment.Left;
+        count.HorizontalAlignment = HorizontalAlignment.Center;
         ToolTip.SetTip(count, "保留 1 到 50 份自动备份。手动备份不计入上限。");
         static StackPanel Field(string label, Control editor)
         {
@@ -194,98 +209,63 @@ public sealed partial class WorkspaceHost
         var scroll = viewer;
         var chosen = new HashSet<string>(StringComparer.Ordinal);
         var expandedWorlds = new HashSet<string>(StringComparer.Ordinal);
+        var realized = new HashSet<Action>();
+        SavedWorld? anchor = null;
         SavedWorld[] all = [], visible = [];
         int sort = 0;
         var tools = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
         var open = ResourceCommand(tools, Btn("打开文件夹", () => Open(saves)), Filled(LegacyBaseIcons.IconButtonOpen), true);
         ToolTip.SetTip(open, "打开文件夹\n" + saves);
-        if (vm.Page == Route.Saves) tools.Children.Add(AsyncBtn("从文件安装", async () =>
+        if (vm.Page == Route.Saves) ResourceCommand(tools, AsyncBtn("从文件安装", async () =>
         {
             if (await Pick("导入存档", "*.zip") is { } file) await RestoreSavedWorld(game, file);
-        }));
-        var count = SingleLine("正在读取存档…", 13);
-        StackPanel selection = null!;
-        var list = new ViewportList<SavedWorld>(WorldRow) { Margin = new Thickness(4, 0) };
+        }), Filled(WorkbenchIcons.Install));
+        var dock = new ResourceDock(this, "存档");
+        var filters = new WrapPanel();
+        var count = ResourceFilter(filters, Filled(LegacyBaseIcons.IconButtonList), () => filter.Clear());
+        var list = new ViewportList<SavedWorld>(WorldRow);
         var empty = Hint("");
         empty.HorizontalAlignment = HorizontalAlignment.Center;
         empty.Margin = new Thickness(8, 22);
         empty.IsVisible = false;
-        var selectAll = Btn("全选", () => Select(chosen.Count != visible.Length));
-        var backup = AsyncBtn("立即备份", () => BackupWorlds(all));
+        var selectAll = ResourceCommand(tools, Btn("全选", () => Select(chosen.Count != visible.Length)),
+            Filled(LegacyBaseIcons.IconButtonCheck));
+        var backup = ResourceCommand(tools, AsyncBtn("立即备份", () => BackupWorlds(all)), Filled(LegacyBaseIcons.IconButtonSave));
         selectAll.IsEnabled = backup.IsEnabled = false;
-        tools.Children.AddRange([selectAll, backup]);
-        foreach (var button in tools.Children.OfType<Button>())
-        {
-            button.FontSize = 13.5;
-            button.Height = 34;
-            button.MinWidth = 0;
-            button.Padding = new Thickness(12, 0);
-        }
-        selection = Row(AsyncBtn("备份所选", () => BackupWorlds(visible.Where(w => chosen.Contains(w.Folder)).ToArray())),
-            Btn("取消选择", () => Select(false)));
-        selection.IsVisible = false;
+        tools.Classes.Add("resourceCommands");
+        tools.SizeChanged += (_, _) => SizeResourceCommands(tools);
         var search = SearchBar(filter, () => { Fill(); return Task.CompletedTask; });
+        search.Classes.Add("resourceSearch");
         body.Spacing = 12;
         if (vm.Page == Route.Saves) body.Children.Add(WorldBackupSettings(game, page));
-        body.Children.Add(new GlassPanel { Child = Lines(10, search, tools, selection), Padding = new Thickness(12), CornerRadius = new(14) });
-        string[] labels = ["最后游玩 · 倒序", "最后游玩 · 正序", "文件名 · A→Z", "文件名 · Z→A"];
-        string[] options = ["最后游玩 · 最近在前", "最后游玩 · 最早在前", "文件名 · A → Z", "文件名 · Z → A"];
-        var menu = new ContextMenu { Classes = { "folderMenu" }, Placement = PlacementMode.Bottom };
-        Button order = null!;
-        order = Btn("", () => menu.Open(order));
-        order.MinWidth = 88;
-        order.ContextMenu = menu;
-        var allGlyph = Glyph(Filled(LegacyBaseIcons.IconButtonList));
-        allGlyph.Width = allGlyph.Height = 14;
-        allGlyph.Margin = default;
-        var pill = Surface(Row(allGlyph, count), "Picked", 14, false);
-        pill.HorizontalAlignment = HorizontalAlignment.Left;
-        pill.VerticalAlignment = VerticalAlignment.Center;
-        pill.Padding = new Thickness(10, 5);
-        var header = Pair(pill, order);
-        header.Margin = new Thickness(0, 0, 0, 3);
-        string Arrow(int index) => index is 0 or 3
-            ? "M4,4 V20 M1,17 L4,20 7,17 M10,5 H23 M10,12 H20 M10,19 H17"
-            : "M4,20 V4 M1,7 L4,4 7,7 M10,5 H17 M10,12 H20 M10,19 H23";
-        void Fit()
-        {
-            bool compact = header.Bounds.Width is > 0 and < 570;
-            var title = SingleLine(labels[sort], 13.5);
-            title.IsVisible = !compact;
-            order.Content = Row(Glyph(Arrow(sort)), title);
-            order.Padding = new Thickness(compact ? 8 : 16, 0);
-            ToolTip.SetTip(order, labels[sort]);
-            AutomationProperties.SetName(order, labels[sort]);
-        }
-        menu.ItemsSource = options.Select((text, index) => Menu(text, Arrow(index), () =>
-        {
-            sort = index;
-            Fit();
-            Fill();
-            return Task.CompletedTask;
-        })).ToArray();
-        header.SizeChanged += (_, e) => { if (e.PreviousSize.Width == 0 || (e.NewSize.Width < 570) != (e.PreviousSize.Width < 570)) Fit(); };
-        Fit();
-        var content = new GlassPanel { Child = Lines(0, header, list, EmptyResource(empty)), Padding = new Thickness(12.5), CornerRadius = new(14) };
+        body.Children.Add(new GlassPanel { Child = Lines(10, search, tools), Padding = new Thickness(12.5), CornerRadius = new(14) });
+        SetResourceFilter(count, LauncherText.Get("正在读取存档…"), true, true);
+        var header = ResourceSort(filters, mode => { sort = mode; Fill(); }, worlds: true);
+        var content = new GlassPanel { Child = Lines(3, header, list, EmptyResource(empty)), Padding = new Thickness(12.5), CornerRadius = new(14) };
         body.Children.Add(content);
+        dock.Command("备份所选", Filled(LegacyBaseIcons.IconButtonSave),
+            () => BackupWorlds(visible.Where(w => chosen.Contains(w.Folder)).ToArray()));
+        dock.Cancel(() => Select(false));
         findVersion = () => { filter.Focus(); filter.SelectAll(); };
-        escapeAction = () => { if (chosen.Count == 0) return false; Select(false); return true; };
         documentHost.KeyDown += (_, e) =>
         {
-            if (e.Key != Key.A || e.KeyModifiers != KeyModifiers.Control || filter.IsKeyboardFocusWithin || e.Source is TextBox) return;
+            if (page.IsCancellationRequested || InWorldPreview || e.Key != Key.A || e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta)
+                || filter.IsKeyboardFocusWithin || e.Source is TextBox) return;
             Select(true);
             e.Handled = true;
         };
         void Selection()
         {
-            selection.IsVisible = chosen.Count > 0;
-            count.Text = chosen.Count == 0 ? $"全部 ({visible.Length})" : $"已选择 {chosen.Count} 个存档";
+            if (page.IsCancellationRequested) return;
+            foreach (var refresh in realized.ToArray()) refresh();
+            cancelSelection = chosen.Count > 0 ? () => Select(false) : null;
+            dock.Show(chosen.Count);
         }
         void Select(bool enabled)
         {
             chosen.Clear();
+            anchor = null;
             if (enabled) chosen.UnionWith(visible.Select(w => w.Folder));
-            list.ItemsSource = visible.ToArray();
             Selection();
         }
         void Fill()
@@ -298,9 +278,11 @@ public sealed partial class WorkspaceHost
                 ? LocalResourceSort.ByTime(matches, sort == 0, w => w.PlayedUtc == default ? null : w.PlayedUtc, w => w.Name, w => w.Folder)
                 : LocalResourceSort.ByName(matches, sort == 2, w => w.Name, w => w.Folder)).ToArray();
             chosen.IntersectWith(visible.Select(w => w.Folder));
+            SetResourceFilter(count, LauncherText.Get(term == "" ? "全部" : "搜索结果") + $" ({visible.Length})", true, true);
             Selection();
             empty.Text = all.Length == 0 ? "暂无存档，可以从本地文件安装 ZIP 存档。" : "没有找到匹配的存档。";
             empty.IsVisible = visible.Length == 0;
+            list.IsVisible = !empty.IsVisible;
             selectAll.IsEnabled = visible.Length > 0;
             backup.IsEnabled = all.Length > 0;
             scroll.Offset = default;
@@ -332,7 +314,7 @@ public sealed partial class WorkspaceHost
             page.ThrowIfCancellationRequested();
             all = data.Worlds;
             Fill();
-            ResourceEnter(content);
+            EnterResourceRows(list);
         });
 
         Control WorldRow(SavedWorld row)
@@ -355,99 +337,161 @@ public sealed partial class WorkspaceHost
             string when = row.PlayedUtc == default ? "" : $"最后游玩 {row.PlayedUtc.ToLocalTime():yyyy-MM-dd HH:mm}";
             var title = SingleLine(row.Name, 14, true);
             title.MinHeight = 21;
-            ToolTip.SetTip(title, file);
+            title.LineHeight = 19;
             var subtitle = SingleLine(string.Join("  ·  ", new[] { row.Version, when }.Where(t => !string.IsNullOrWhiteSpace(t))), 12);
+            subtitle.LineHeight = 16;
             subtitle.Classes.Add("muted");
             var bio = Stack(title, subtitle);
             bio.Spacing = 0;
             var actions = Row();
             actions.Spacing = 0;
-            var fixedTools = Row();
-            fixedTools.Spacing = 2;
             var children = Stack();
-            children.Spacing = 2;
-            children.Margin = new Thickness(26, 3, 0, 6);
+            children.Spacing = 5;
+            children.Margin = new Thickness(12, 0, 8, 4);
             children.IsVisible = false;
-            if (row.Archives.Length != 0)
-            {
-                bool expanded = expandedWorlds.Contains(file);
-                var arrow = Glyph("M6,9 L12,15 L18,9");
-                arrow.Width = arrow.Height = 10;
-                arrow.Margin = default;
-                var rotation = new RotateTransform();
-                arrow.RenderTransform = rotation;
-                var turn = new Motion(arrow, 0, .22, 1, t => rotation.Angle = 180 * t);
-                var expand = new Button { Height = 30, Padding = new Thickness(10, 0),
-                    Content = Row(arrow, Text($"备份 {row.Archives.Length}", 12)) };
-                Avalonia.Automation.AutomationProperties.SetName(expand, $"备份 {row.Archives.Length}");
-                void ChangeBackups(bool snap)
-                {
-                    if (children.Children.Count == 0)
-                        foreach (var zip in row.Archives)
-                            children.Children.Add(Leading(Glyph("M5,4 V12 Q5,16 9,16 H20 M15,11 L20,16 15,21"), ArchiveRow(game, zip, false)));
-                    Reveal(children, expanded, snap);
-                    turn.To(expanded ? 1 : 0, snap || !ResourceMotion);
-                }
-                expand.Click += (_, _) =>
-                {
-                    expanded = !expanded;
-                    if (expanded) expandedWorlds.Add(file); else expandedWorlds.Remove(file);
-                    ChangeBackups(false);
-                };
-                if (expanded) ChangeBackups(true);
-                fixedTools.Children.Add(expand);
-            }
+            var expand = WorldBackupToggle(game, row, children, expandedWorlds, out var backupCount);
             var details = Stack();
             bool detailsOpen = false;
             details.Margin = new Thickness(52, 2, 8, 10);
             details.IsVisible = false;
             void ActionIcon(string glyph, string label, Func<Task> click)
             {
-                var button = Symbol(glyph, label, () => _ = Guard(click));
-                button.Width = button.Height = 30;
-                actions.Children.Add(button);
+                var action = Symbol(glyph, label, () => _ = Guard(click));
+                action.Width = 29;
+                action.Height = 30;
+                actions.Children.Add(action);
             }
-            var preview = Symbol(Icon(Route.Worlds), "预览地图", () => _ = Guard(() => ShowWorldAsync(file)));
-            preview.Width = preview.Height = 30;
-            fixedTools.Children.Add(preview);
-            ActionIcon("M12,16 V4 M7,9 L12,4 L17,9 M4,15 V20 H20 V15", "立即备份", () =>
+            ActionIcon(Filled(LegacyBaseIcons.IconButtonSave), "备份此存档", () =>
             {
                 CheckSelection(game, page);
                 return vm.Job("备份 " + row.Name, (_, ct) => Backup(file, backups, ct),
                     () => page.IsCancellationRequested ? Task.CompletedTask : RescanHere(), access: JobAccess.Snapshot(game));
             });
-            ActionIcon(Icon(Route.About), "存档详情", async () =>
+            if (!game.Version.StartsWith("1.19", StringComparison.Ordinal) && vm.Account != null)
+                ActionIcon("M6,3 L21,12 L6,21 Z", "进入存档", () => { CheckSelection(game, page); return vm.StartAsync(folder); });
+            ActionIcon(Icon(Route.Worlds), "预览地图", () => ShowWorldAsync(file));
+            ActionIcon(Filled(LegacyBaseIcons.IconButtonInfo), "存档详情", async () =>
             {
                 if (detailsOpen) { detailsOpen = false; Reveal(details, false); return; }
                 var info = await Task.Run(() => (Text:WorldMetadataFiles.Describe(file, WorldLibrary.CheckMetadata, (_, _) => { }),
                     Data:WorldMetadataFiles.Read(file, true, WorldLibrary.CheckMetadata)), page);
                 page.ThrowIfCancellationRequested();
-                var buttons = Row(Btn("打开文件夹", () => DesktopPaths.OpenFolder(file)));
+                var buttons = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+                buttons.Children.Add(Btn("打开文件夹", () => DesktopPaths.OpenFolder(file)));
                 if (info.Data?.Seed is long seed) buttons.Children.Add(AsyncBtn("复制种子", () => Copy(seed.ToString())));
                 details.Children.Clear();
                 details.Children.AddRange([Divider(), Text(info.Text), buttons]);
                 detailsOpen = true;
                 Reveal(details, true);
             });
-            if (!game.Version.StartsWith("1.19", StringComparison.Ordinal) && vm.Account != null)
-                ActionIcon("M6,3 L21,12 L6,21 Z", "进入存档", () => { CheckSelection(game, page); return vm.StartAsync(folder); });
-            var check = new CheckBox { Width = 26, MinWidth = 0, IsChecked = chosen.Contains(file) };
-            AutomationProperties.SetName(check, "选择 " + row.Name);
+            var check = ResourceCheck(row.Name);
+            check.IsChecked = chosen.Contains(file);
+            var button = ResourceBody(row.Name, icon, bio);
+            ToolTip.SetTip(button, row.Name + "\n" + file);
+            var band = ResourceBand(Leading(check, button, 0), actions, bio);
+            var line = Pair(band, expand);
+            line.ColumnSpacing = 4;
+            var divider = ResourceDivider();
+            Grid.SetColumnSpan(divider, 2);
+            line.Children.Add(divider);
+            line.SizeChanged += (_, e) =>
+            {
+                bool tight = e.NewSize.Width < 360;
+                backupCount.Text = tight ? row.Archives.Length.ToString() : $"{LauncherText.Get("备份")} {row.Archives.Length}";
+                foreach (var action in actions.Children) action.Width = tight ? 25 : 29;
+            };
+            var modifiers = KeyModifiers.None;
+            bool syncing = false;
+            band.AddHandler(InputElement.PointerPressedEvent, (_, e) => modifiers = e.KeyModifiers, RoutingStrategies.Tunnel);
+            band.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+            {
+                if (e.Key is Key.Enter or Key.Space) modifiers = e.KeyModifiers;
+            }, RoutingStrategies.Tunnel);
+            button.Click += (_, _) =>
+            {
+                if (modifiers == KeyModifiers.None && chosen.Count == 0) _ = Guard(() => ShowWorldAsync(file));
+                else check.IsChecked = check.IsChecked != true;
+            };
             check.IsCheckedChanged += (_, _) =>
             {
-                if (check.IsChecked == true) chosen.Add(file); else chosen.Remove(file);
+                if (syncing || page.IsCancellationRequested) return;
+                int end = Array.IndexOf(visible, row);
+                if (end < 0) return;
+                int start = modifiers.HasFlag(KeyModifiers.Shift) && anchor != null ? Array.IndexOf(visible, anchor) : -1;
+                if (start < 0) { start = end; anchor = row; }
+                for (int i = Math.Min(start, end); i <= Math.Max(start, end); i++)
+                {
+                    if (check.IsChecked == true) chosen.Add(visible[i].Folder);
+                    else chosen.Remove(visible[i].Folder);
+                }
                 Selection();
             };
-            var main = Leading(check, Leading(icon, bio), 4);
-            main.Margin = new Thickness(8, 2);
-            main.MinHeight = 40;
-            var header = Pair(ResourceBand(main, check, actions, bio), fixedTools);
-            header.ColumnSpacing = 2;
-            var line = Divider();
-            line.Margin = new Thickness(82, 0, 8, 0);
-            var group = Stack(header, details, children, line);
-            group.Spacing = 0;
-            return group;
+            void Refresh()
+            {
+                syncing = true;
+                check.IsChecked = chosen.Contains(file);
+                syncing = false;
+            }
+            band.AttachedToVisualTree += (_, _) => { realized.Add(Refresh); Refresh(); };
+            band.DetachedFromVisualTree += (_, _) => realized.Remove(Refresh);
+            return Lines(0, line, details, children);
         }
+    }
+
+    private Button WorldBackupToggle(Instance game, SavedWorld world, StackPanel children,
+        HashSet<string> expandedWorlds, out TextBlock count)
+    {
+        bool expanded = expandedWorlds.Contains(world.Folder);
+        var arrow = Glyph("M1,1 L5,5 9,1");
+        arrow.Width = 10;
+        arrow.Height = 6;
+        arrow.Margin = default;
+        var rotation = new RotateTransform();
+        arrow.RenderTransform = rotation;
+        var turn = new Motion(arrow, 0, .22, 1, t => rotation.Angle = 180 * t);
+        var history = Glyph("M2,8 A6,6 0 1 1 4,12 M2,3 V8 H7 M8,4 V8 L11,10");
+        history.Width = history.Height = 13;
+        history.Margin = default;
+        count = SingleLine($"{LauncherText.Get("备份")} {world.Archives.Length}", 12);
+        var chip = Surface(Row(history, count, arrow), "Picked", 6, false);
+        chip.Padding = new Thickness(8, 2);
+        chip.MinHeight = 22;
+        var toggle = new Button { Height = 30, Background = Brushes.Transparent, Padding = default,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Content = chip };
+
+        void Change(bool snap)
+        {
+            if (expanded && children.Children.Count == 0)
+            {
+                if (world.Archives.Length == 0)
+                {
+                    var note = Hint("暂无备份，可先备份此存档。");
+                    note.Margin = new Thickness(24, 4, 0, 6);
+                    children.Children.Add(note);
+                }
+                foreach (var zip in world.Archives)
+                {
+                    var branch = Glyph("M1,0 V6 Q1,10 5,10 H12 M8,6 L12,10 8,14");
+                    branch.Width = 14;
+                    branch.Height = 16;
+                    branch.Margin = new Thickness(5, 0);
+                    var card = Surface(ArchiveRow(game, zip, false), "Field", 11);
+                    children.Children.Add(Leading(branch, card, 0));
+                }
+            }
+            var hint = LauncherText.Format(expanded ? "收起备份（{0}）" : "展开备份（{0}）", world.Archives.Length);
+            ToolTip.SetTip(toggle, hint);
+            AutomationProperties.SetName(toggle, hint);
+            Reveal(children, expanded, snap);
+            turn.To(expanded ? 1 : 0, snap || !ResourceMotion);
+        }
+        toggle.Click += (_, _) =>
+        {
+            expanded = !expanded;
+            if (expanded) expandedWorlds.Add(world.Folder); else expandedWorlds.Remove(world.Folder);
+            Change(false);
+        };
+        Change(true);
+        return toggle;
     }
 }

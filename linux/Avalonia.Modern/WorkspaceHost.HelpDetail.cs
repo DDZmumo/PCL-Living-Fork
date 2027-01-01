@@ -4,7 +4,6 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -81,13 +80,7 @@ public sealed partial class WorkspaceHost
             case "Grid":
                 return HelpGrid(node);
             case "MyHint":
-                var warn = !string.Equals(Attr("IsWarn"), "False", StringComparison.OrdinalIgnoreCase);
-                var mark = Glyph(warn ? "M12,3 L22,21 H2 Z M12,9 V13 M12,17 V17.1" : Icon(Route.About));
-                mark.Margin = default;
-                var hint = Surface(Leading(mark, Text(content, 13), 10), "Field", 9);
-                hint.Padding = new Thickness(12, 9);
-                hint.BorderBrush = Tint(warn ? LogAmber : LogBlue, 130);
-                return hint;
+                return MarkupHint(content, Attr("Theme"), Flag("IsWarn"));
             case "Path":
                 return VectorIcon(Attr("Data"), Dimension("Width", 20, 64));
             case "MyListItem":
@@ -111,11 +104,7 @@ public sealed partial class WorkspaceHost
                     button.Width = Dimension("Width", 32, 64);
                     button.MinWidth = button.MinHeight = 0;
                 }
-                if (node.Name.LocalName == "MyTextButton")
-                {
-                    button.Background = Brushes.Transparent;
-                    button.BorderThickness = default;
-                }
+                if (node.Name.LocalName == "MyTextButton") StyleMarkupLink(button);
                 if (node.Attribute("Padding") != null) button.Padding = HomeInset(Attr("Padding"));
                 if (node.Attribute("Width") != null) button.Width = Dimension("Width", double.NaN, 420);
                 if (node.Attribute("MinWidth") != null) button.MinWidth = Dimension("MinWidth", 0, 220);

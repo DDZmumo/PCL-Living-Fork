@@ -92,7 +92,7 @@ def run(app, source, java, output, profile):
 
         def trial_dialog():
             dialog = active(proc.pid)
-            return dialog if dialog != handle and x("getwindowname", dialog) == "正版验证" else None
+            return dialog if dialog == handle and x("getwindowname", dialog) == "正版验证" else None
 
         dialog = wait_for(trial_dialog, 15, "Missing explicit demo choice")
         time.sleep(.5)

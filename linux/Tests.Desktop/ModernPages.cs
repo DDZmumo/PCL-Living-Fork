@@ -13,16 +13,42 @@ internal static partial class Program
 {
     // Windows can cap a borderless window below 1360 × 840 DIP at high DPI.
     // Compute the expected size from the monitor, independently of the measured layout.
-    private static Size SetTestViewport(Window window, double width, double height)
+    private static Size TestViewport(Window window, double width, double height)
     {
         var screen = window.Screens.ScreenFromWindow(window) ?? window.Screens.Primary
             ?? throw new InvalidOperationException("Missing display for desktop layout test.");
-        var available = screen.WorkingArea.Size.ToSize(window.RenderScaling);
-        var requested = new Size(Math.Min(width, Math.Floor(available.Width)),
-            Math.Min(height, Math.Floor(available.Height)));
+        var area = screen.WorkingArea.Size.ToSize(window.RenderScaling);
+        double availableWidth = Math.Floor(area.Width), availableHeight = Math.Floor(area.Height);
+        // FitWorkingArea lowers the 760 x 540 minimum independently on each
+        // axis if even that size will not fit on the current monitor.
+        Check(window.MinWidth == Math.Min(760, availableWidth) && window.MinHeight == Math.Min(540, availableHeight),
+            $"unexpected minimum {window.MinWidth}x{window.MinHeight} for {area} DIP work area");
+        return new Size(Math.Clamp(width, window.MinWidth, availableWidth),
+            Math.Clamp(height, window.MinHeight, availableHeight));
+    }
+
+    private static Size SetTestViewport(Window window, double width, double height)
+    {
+        var requested = TestViewport(window, width, height);
         window.Width = requested.Width;
         window.Height = requested.Height;
         return requested;
+    }
+
+    private static async Task WaitForExportCatalog(Window window, WorkspaceHost host)
+    {
+        // Step two is already present in the loading placeholder. Only the
+        // materialized catalog adds step three and enables the export command.
+        string heading = PCLCS.LauncherText.Get("打包设置");
+        string loading = PCLCS.LauncherText.Get("正在检查可导出的游戏文件…");
+        await Until(() =>
+        {
+            var labels = host.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToArray();
+            return labels.Any(t => t.Text == heading) && !labels.Any(t => t.Text == loading) &&
+                host.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible &&
+                    b.IsEffectivelyEnabled && AutomationProperties.GetName(b) == "开始导出");
+        }, "load export catalog and enable export");
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
     }
 
     // This runs only inside Program.Main's disposable preview profile.
@@ -47,7 +73,8 @@ internal static partial class Program
         {
             vm.Go(route);
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-            if (label != null) await Until(() => Has(label), $"render {route} / {label}");
+            if (route == Route.Export) await WaitForExportCatalog(window, host);
+            else if (label != null) await Until(() => Has(label), $"render {route} / {label}");
             await Task.Delay(260);
             Check(vm.Page == route && ReferenceEquals(selected, vm.Selected), $"route/selection changed at {route}");
             Snapshot(window, "windows-" + route.ToString().ToLowerInvariant() + suffix);
@@ -59,14 +86,14 @@ internal static partial class Program
             await Page(Route.GameOptions);
             await Page(Route.GameAccount);
             await CheckAccountDraft(window, vm);
+            await CheckAccountLayout(window, vm);
             await Page(Route.GameJava, "这个实例使用哪个 Java");
             await CheckInstanceJavaPage(window, vm);
             await Page(Route.GameModify);
             await Page(Route.GamePersonal);
             await Page(Route.PackUpdate);
             await Page(Route.Clone);
-            // The step 2 heading is also shown while the export catalog is loading.
-            await Page(Route.Export, "打包设置");
+            await Page(Route.Export);
             await CheckExportMotion(window, vm, host);
             await Page(Route.Backups, "还原点设置");
             await Page(Route.Saves, "森林营地");
@@ -91,13 +118,18 @@ internal static partial class Program
             await Page(Route.BackupSettings);
             await CheckResourceLayout(window, vm, host, wide);
             await CheckWpfLayout(window, vm, host);
-            SetTestViewport(window, 810, 620);
-            await Page(Route.Overview, "快捷方式", "-compact");
-            await Page(Route.GameJava, "这个实例使用哪个 Java", "-compact");
-            await Page(Route.GameAccount, null, "-compact");
-            await Page(Route.Clone, null, "-compact");
-            await Page(Route.Export, "导出内容列表", "-compact");
-            Console.WriteLine("PASS modern pages, wide and compact layouts, exact world backup expansion, stable selection.");
+            var compact = TestViewport(window, 810, 620);
+            if (compact != wide)
+            {
+                SetTestViewport(window, 810, 620);
+                await Page(Route.Overview, "快捷方式", "-compact");
+                await Page(Route.GameJava, "这个实例使用哪个 Java", "-compact");
+                await Page(Route.GameAccount, null, "-compact");
+                await Page(Route.Clone, null, "-compact");
+                await Page(Route.Export, suffix: "-compact");
+            }
+            Console.WriteLine($"PASS modern pages at {wide}" + (compact == wide ? "" : $" and {compact}") +
+                ", exact world backup expansion, stable selection.");
         }
         finally
         {
@@ -129,9 +161,10 @@ internal static partial class Program
         var viewport = table.GetVisualAncestors().OfType<ScrollViewer>().First();
         Check(table.RowDefinitions.Count == 11 && table.ColumnDefinitions.Count == 4 && table.Children.Count == 44,
             "bundled help reference geometry");
-        foreach (bool compact in new[] { false, true })
+        var narrow = TestViewport(window, 810, 620);
+        foreach (var size in new[] { wide, narrow }.Distinct())
         {
-            if (compact) SetTestViewport(window, 810, 620);
+            SetTestViewport(window, size.Width, size.Height);
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             var first = table.Children.Where(cell => Grid.GetRow(cell) == 0).OrderBy(Grid.GetColumn).ToArray();
             Check(first.Length == 4 && first.All(cell => cell.Bounds.Width > 0 && cell.Bounds.Right <= table.Bounds.Width + 1),
@@ -142,8 +175,8 @@ internal static partial class Program
                 "help reference rows do not overlap");
             first[0].BringIntoView();
             await Task.Delay(220);
-            Snapshot(window, compact ? "windows-help-compact" : "windows-help");
-            if (compact)
+            Snapshot(window, size == wide ? "windows-help" : "windows-help-compact");
+            if (size == narrow)
             {
                 Check(viewport.Extent.Width > viewport.Viewport.Width, "narrow help table can scroll horizontally");
                 first[^1].BringIntoView();

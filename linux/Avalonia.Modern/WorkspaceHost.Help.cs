@@ -145,7 +145,7 @@ public sealed partial class WorkspaceHost
         });
     }
 
-    private Button HelpRow(HelpTopic topic) => HelpRow(topic.Title, topic.Description, topic.Logo, topic.Icon,
+    private Control HelpRow(HelpTopic topic) => HelpRow(topic.Title, topic.Description, topic.Logo, topic.Icon,
         () => OpenHelpTopic(topic));
 
     private Task OpenHelpTopic(HelpTopic topic)
@@ -164,7 +164,7 @@ public sealed partial class WorkspaceHost
         return Task.CompletedTask;
     }
 
-    private Button HelpRow(string title, string description, string? logo, string fallback, Func<Task> run)
+    private Control HelpRow(string title, string description, string? logo, string fallback, Func<Task> run)
     {
         Control icon;
         if (logo is { Length: > 0 } && (logo.StartsWith('M') || logo.StartsWith('F')))
@@ -181,11 +181,12 @@ public sealed partial class WorkspaceHost
         var row = AsyncBtn(title, run);
         row.Classes.Clear();
         row.Classes.Add("row");
+        row.Classes.Add("bandContent");
         row.Content = Leading(icon, Lines(0, Text(title, 14, true), note), 10);
         row.MinHeight = 52;
         row.Padding = new Thickness(8, 6);
         AutomationProperties.SetName(row, title);
-        return row;
+        return ResourceBand(row);
     }
 
     private async Task HelpAction(string type, string data)

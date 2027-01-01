@@ -4,6 +4,7 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="PCLLF.Desktop.Tests" />
     <AvaloniaResource Include="../../desktop/Shared/Features/Agent/Images/Living*.png" Link="Assets/Agent/%(Filename)%(Extension)" />
     <AvaloniaResource Include="../../desktop/Shared/Main/Images/Skins/Steve.png;../../desktop/Shared/Main/Images/Blocks/*.png;../../desktop/Shared/Main/Images/ReleaseTypes/*.png;../../desktop/Shared/Main/Images/Icons/NoIcon.png" Link="Assets/%(Filename)%(Extension)" />
     <AvaloniaResource Include="../../desktop/Shared/Main/Images/Branding/DefaultBackground*.png;../../modern/Main/Images/Branding/PCLLF.png" Link="Assets/%(Filename)%(Extension)" />

@@ -48,7 +48,20 @@ public sealed class ShellTests
     public void EverySubtabHasOneOwner()
     {
         var pages = Group.All.SelectMany(g => g.Pages).Select(p => p.Page).Order().ToArray();
-        Assert.Equal(Enum.GetValues<Route>().Except([Route.Home, Route.Detail]).Order(), pages);
+        Assert.Equal(Enum.GetValues<Route>().Except([Route.Home, Route.Detail, Route.JavaDownload]).Order(), pages);
+        Assert.Same(Group.For(Route.Java), Group.For(Route.JavaDownload));
+    }
+
+    [Fact]
+    public void JavaDownloadReturnsToRuntimeInventoryThroughTasks()
+    {
+        var shell = new ShellNavigation();
+        shell.Visit(Route.Java);
+        shell.Visit(Route.JavaDownload);
+        Assert.True(ShellNavigation.HasBack(shell.Current));
+        shell.Visit(Route.Tasks);
+        Assert.Equal(Route.JavaDownload, shell.Visit(shell.Previous));
+        Assert.Equal(Route.Java, shell.Visit(shell.Previous));
     }
 
     [Theory]

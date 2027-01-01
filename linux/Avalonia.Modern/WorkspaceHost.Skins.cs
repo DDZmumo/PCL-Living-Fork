@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -99,6 +100,8 @@ public sealed partial class WorkspaceHost
 
         internal Control Side()
         {
+            AutomationProperties.SetAutomationId(preview, "Skin.Preview");
+            AutomationProperties.SetAutomationId(name, "Skin.Name");
             var panel = new Grid { RowDefinitions = new("Auto,*,Auto") };
             var back = host.RoundAction("M14,6 L8,12 14,18", "返回游戏账号", () => Back(), 32, 14);
             back.Margin = new Thickness(-4, 0, 4, 0);
@@ -133,6 +136,7 @@ public sealed partial class WorkspaceHost
                 host.RoundAction(AccountIcon, "导入当前账号的皮肤", () => _ = host.Guard(ImportCurrent), 34),
                 host.RoundAction(FolderIcon, "打开文件夹", () => Open(Store.DirectoryFor(kind)), 34),
                 host.RoundAction(RefreshIcon, "刷新", () => _ = host.Guard(Reload), 34));
+            AutomationProperties.SetAutomationId(bar, "Skin.Tools");
             bar.Spacing = 4;
             foreach (Button button in bar.Children) button.Background = Brushes.Transparent;
             var stripe = new GlassPanel { Child = tabs, CornerRadius = new(21) };
@@ -268,6 +272,7 @@ public sealed partial class WorkspaceHost
                     if (list != null) list.Offset = default;
                     _ = host.Guard(Reload);
                 }), k == kind);
+                AutomationProperties.SetAutomationId(pill, "Skin.Tab." + k);
                 pill.Padding = new Thickness(13, 0);
                 if (k != kind) pill.Background = Brushes.Transparent;
                 tabs.Children.Add(pill);
@@ -392,7 +397,9 @@ public sealed partial class WorkspaceHost
         {
             int id = ++selection, turn = revision;
             var target = Player;
-            var active = Offline ? wardrobe.Assigned(target, kind) : null;
+            var wornSkin = Offline ? wardrobe.Assigned(target, SkinTextureKind.Skin) : null;
+            var wornCape = Offline ? wardrobe.Assigned(target, SkinTextureKind.Cape) : null;
+            var active = IsSkin ? wornSkin : wornCape;
             if (noCapeBorder != null && noCapeLabel != null)
             {
                 noCapeBorder.BorderThickness = new Thickness(active == null && Selected == null ? 2 : 0);
@@ -429,18 +436,28 @@ public sealed partial class WorkspaceHost
             controls.Children.Clear();
             var role = ShapePill(host.Btn("", () => { }), false);
             role.Content = SingleLine($"离线角色 · {target.Name} ▾", 13);
-            var choices = new ContextMenu { Classes = { "folderMenu" }, Placement = PlacementMode.Bottom,
-                ItemsSource = host.Data.Profiles.Select(p => host.Menu("角色 " + p.Name, Icon(Route.Accounts), async () => {
+            AutomationProperties.SetAutomationId(role, "Skin.Role");
+            ToolTip.SetTip(role, target.Name);
+            var choices = new ContextMenu { Classes = { "folderMenu", "choiceMenu" }, Placement = PlacementMode.Bottom };
+            foreach (var p in host.Data.Profiles)
+            {
+                var option = host.Menu("角色 " + p.Name, Icon(Route.Accounts), async () => {
+                    if (token.IsCancellationRequested || target.Name == p.Name) return;
                     host.skinName = p.Name;
-                    var companion = IsSkin ? SkinTextureKind.Cape : SkinTextureKind.Skin;
-                    selected[companion] = wardrobe.Assigned(p, companion);
-                    await UpdatePreview();
-                })).ToList() };
+                    // Like GlassSkinLibrary.RefreshAccount, change both slots
+                    // together. A preview belongs only to the previous role.
+                    foreach (var slot in Enum.GetValues<SkinTextureKind>()) selected[slot] = wardrobe.Assigned(p, slot);
+                    await Reload();
+                });
+                option.IsChecked = target.Name == p.Name;
+                choices.Items.Add(option);
+            }
             role.ContextMenu = choices;
             role.Click += (_, _) => choices.Open(role);
             var apply = ShapePill(host.AsyncBtn(entry != null && entry.Id == active ? "使用中" : "应用到此角色",
                 () => Apply(target.Name, entry!.Id)), true);
             apply.HorizontalAlignment = HorizontalAlignment.Stretch;
+            AutomationProperties.SetAutomationId(apply, "Skin.Apply");
             apply.Height = 38;
             apply.IsEnabled = entry != null && entry.Id != active;
             ToolTip.SetTip(apply, "只影响启动器内的离线角色预览");
@@ -477,8 +494,11 @@ public sealed partial class WorkspaceHost
             }
 
             var skin = selected[SkinTextureKind.Skin];
-            var cape = IsSkin && Offline ? wardrobe.Assigned(target, SkinTextureKind.Cape) : selected[SkinTextureKind.Cape];
-            host.skinPreview = (Owner, skin, selected[SkinTextureKind.Cape]);
+            var selectedCape = selected[SkinTextureKind.Cape];
+            var cape = IsSkin && Offline ? wornCape : selectedCape;
+            // Remember manual previews only. On reopening the library the
+            // current role may already be wearing a different texture.
+            host.skinPreview = (Owner, skin == wornSkin ? null : skin, selectedCape == wornCape ? null : selectedCape);
             var textures = await Task.Run(() => wardrobe.Preview(skin, cape), token);
             if (turn != revision || selection != id || token.IsCancellationRequested) return;
             var character = textures.Skin;

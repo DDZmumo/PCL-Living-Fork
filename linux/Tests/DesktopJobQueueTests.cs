@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
@@ -42,6 +43,8 @@ public sealed class DesktopJobQueueTests
             Assert.Equal(.25, queue.Overall);
             Assert.Equal("a.jar", first.Latest?.Label);
             Assert.Equal(1, first.Latest?.RemainingFiles);
+            Assert.Empty(first.Stages);
+            Assert.False(queue.Dismiss(first));
             Assert.True(queue.Cancel(skipped));
             Assert.Equal(DesktopJobState.Canceled, skipped.State);
             Assert.True(skipped.Completion.IsCompleted);
@@ -119,6 +122,8 @@ public sealed class DesktopJobQueueTests
         Assert.Equal("first failure", original.Error);
         var retry = Assert.IsType<DesktopJobItem>(queue.Retry(original));
         await retry.Completion.WaitAsync(Timeout);
+        Assert.True(original.Retired);
+        Assert.Contains(original, queue.History);
         Assert.Null(queue.Retry(original));
         Assert.False(queue.Cancel(original));
         Assert.Equal(2, calls);
@@ -129,6 +134,85 @@ public sealed class DesktopJobQueueTests
         Assert.Null(queue.Retry(other));
         Assert.Empty(session.Tasks.GetUpdates());
         Assert.Empty(queue.History);
+    }
+
+    [Fact]
+    public async Task DismissRemovesOnlyTheSelectedSettledFailureAndItsCoreHandle()
+    {
+        var session = new LauncherSession();
+        var queue = Queue(session);
+        var first = queue.Enqueue(new("same", (_, _) => throw new IOException("first")));
+        await first.Completion.WaitAsync(Timeout);
+        var second = queue.Enqueue(new("same", (_, _) => throw new IOException("second"), Retryable: false));
+        await second.Completion.WaitAsync(Timeout);
+        var success = queue.Enqueue(new("same", (_, _) => Task.CompletedTask));
+        await success.Completion.WaitAsync(Timeout);
+        Assert.Equal(2, session.Tasks.GetUpdates().Count);
+        int changes = 0;
+        queue.Changed += _ => changes++;
+        Assert.False(queue.Dismiss(success));
+        Assert.False(Queue(new()).Dismiss(second));
+        Assert.True(queue.Dismiss(second));
+        Assert.False(queue.Dismiss(second));
+        Assert.True(second.Retired);
+        Assert.DoesNotContain(second, queue.History);
+        Assert.Single(session.Tasks.GetUpdates());
+        Assert.True(first.CanRetry);
+        Assert.False(first.Retired);
+        Assert.True(queue.Dismiss(first));
+        Assert.False(first.CanRetry);
+        Assert.Null(queue.Retry(first));
+        Assert.Same(success, Assert.Single(queue.History));
+        Assert.Empty(session.Tasks.GetUpdates());
+        Assert.Equal(2, changes);
+    }
+
+    [Theory]
+    [InlineData(DesktopJobState.Succeeded, TaskStageState.Succeeded)]
+    [InlineData(DesktopJobState.Canceled, TaskStageState.Canceled)]
+    [InlineData(DesktopJobState.Failed, TaskStageState.Failed)]
+    public async Task ExplicitStagesAreStableSnapshotsAcrossFileReportsAndSettlement(
+        DesktopJobState outcome, TaskStageState finalStage)
+    {
+        var queue = Queue(new());
+        var ready = Gate();
+        var release = Gate();
+        IProgress<Transfer>? reporter = null;
+        var attempt = queue.Enqueue(new("install", async (progress, token) =>
+        {
+            reporter = progress;
+            progress.Report(new(0, 0, "index") { Stage = "Read metadata" });
+            for (int i = 0; i <= 500; i++)
+                progress.Report(new(i, 1000, $"asset-{i}.jar") { CountsFiles = true, Stage = "Download assets" });
+            ready.SetResult();
+            await release.Task.WaitAsync(Timeout);
+            token.ThrowIfCancellationRequested();
+            if (outcome == DesktopJobState.Failed) throw new IOException("failed");
+        }));
+        await ready.Task.WaitAsync(Timeout);
+        var snapshot = attempt.Stages;
+        try
+        {
+            Assert.Equal(2, snapshot.Count);
+            Assert.Equal("Read metadata", snapshot[0].Name);
+            Assert.Equal(TaskStageState.Succeeded, snapshot[0].State);
+            Assert.Equal("Download assets", snapshot[1].Name);
+            Assert.Equal(.5, snapshot[1].Progress);
+            Assert.Equal("500 / 1000", snapshot[1].Detail);
+            if (outcome == DesktopJobState.Canceled)
+            {
+                Assert.True(queue.Cancel(attempt));
+                Assert.Equal(TaskStageState.Cancelling, attempt.Stages[^1].State);
+            }
+        }
+        finally { release.TrySetResult(); }
+        await attempt.Completion.WaitAsync(Timeout);
+        Assert.Equal(outcome, attempt.State);
+        Assert.Equal(finalStage, attempt.Stages[^1].State);
+        Assert.Equal(TaskStageState.Running, snapshot[^1].State);
+        reporter!.Report(new(1, 1, "late") { Stage = "After settlement" });
+        Assert.Equal(2, attempt.Stages.Count);
+        Assert.Equal("asset-500.jar", attempt.Latest?.Label);
     }
 
     [Fact]
@@ -202,6 +286,70 @@ public sealed class DesktopJobQueueTests
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
     }
 
+    private sealed class PausedRanges : HttpMessageHandler
+    {
+        private readonly byte[] data = new byte[8 << 20];
+        private int parts;
+        internal readonly TaskCompletionSource Initial = Gate(), StartParts = Gate(), AllParts = Gate(), Finish = Gate();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.Headers.Range?.Ranges.Single() is not { } range)
+            {
+                Initial.SetResult();
+                await StartParts.Task.WaitAsync(Timeout, token);
+                var full = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(data) };
+                full.Headers.ETag = new EntityTagHeaderValue("\"fixture\"");
+                full.Headers.AcceptRanges.Add("bytes");
+                return full;
+            }
+            if (Interlocked.Increment(ref parts) == 3) AllParts.SetResult();
+            await Finish.Task.WaitAsync(Timeout, token);
+            int from = (int)range.From!.Value, to = (int)range.To!.Value;
+            var content = new ByteArrayContent(data, from, to - from + 1);
+            content.Headers.ContentRange = new ContentRangeHeaderValue(from, to, data.Length);
+            return new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = content };
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DownloadCountersFollowActualRequestsAndDrainAfterCancellation(bool cancel)
+    {
+        var folder = Directory.CreateTempSubdirectory("job-ranges-");
+        var handler = new PausedRanges();
+        using var client = new HttpClient(handler);
+        var queue = Queue(new());
+        var download = queue.Enqueue(new("download", (p, ct) => new ToolboxDownload(client)
+            .Save("https://example.invalid/item", folder.FullName, "item.bin", 3, p, ct)));
+        try
+        {
+            await handler.Initial.Task.WaitAsync(Timeout);
+            Assert.Equal((1, 1), download.Bytes.DownloadThreads);
+            handler.StartParts.SetResult();
+            await handler.AllParts.Task.WaitAsync(Timeout);
+            Assert.Equal((3, 3), download.Bytes.DownloadThreads);
+            Assert.Equal(3, download.Bytes.ActiveThreads);
+            Assert.Equal(3, download.Bytes.ThreadLimit);
+            Assert.Equal(TaskStageState.Running, Assert.Single(download.Stages).State);
+            if (cancel) Assert.True(queue.Cancel(download));
+            else handler.Finish.SetResult();
+            await download.Completion.WaitAsync(Timeout);
+            Assert.Equal(cancel ? DesktopJobState.Canceled : DesktopJobState.Succeeded, download.State);
+            Assert.Equal((0, 0), download.Bytes.DownloadThreads);
+            Assert.Equal(cancel ? 0 : 8 << 20, download.Bytes.DownloadedBytes);
+            Assert.Equal(cancel ? TaskStageState.Canceled : TaskStageState.Succeeded, Assert.Single(download.Stages).State);
+        }
+        finally
+        {
+            handler.StartParts.TrySetResult();
+            handler.Finish.TrySetResult();
+            await download.Completion.WaitAsync(Timeout);
+            folder.Delete(true);
+        }
+    }
+
     [Fact]
     public async Task ByteCountsArePerAttemptAndDistinguishFileValidationFromNetworkData()
     {
@@ -227,6 +375,8 @@ public sealed class DesktopJobQueueTests
             Assert.Equal(DesktopJobState.Succeeded, check.State);
             Assert.Equal(bytes.Length, check.Bytes.ReadBytes);
             Assert.Equal(0, check.Bytes.DownloadedBytes);
+            Assert.Equal((0, 0), check.Bytes.DownloadThreads);
+            Assert.Equal(TaskStageState.Succeeded, Assert.Single(check.Stages).State);
             Assert.Equal(0, check.Bytes.WrittenBytes);
             Assert.Equal(0, check.Latest?.RemainingFiles);
         }

@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using PCLLF.Desktop.Backend;
 
 namespace PCLLF.Modern;
@@ -24,11 +25,13 @@ public sealed class Wallpaper : Control
     {
         var surface = new WallpaperScene(window, vm);
         Scenes.Add(vm, surface);
-        window.Closed += (_, _) =>
+        window.Closed += Closed;
+        void Closed(object? sender, EventArgs args)
         {
+            window.Closed -= Closed;
             Scenes.Remove(vm);
             surface.Dispose();
-        };
+        }
         surface.Refresh();
     }
 
@@ -63,6 +66,7 @@ public sealed class Wallpaper : Control
     private void ApplySettings()
     {
         if (scene == null) return;
+        if (Night) Classes.Set("shown", scene.ShowNight);
         RenderOptions.SetBitmapInterpolationMode(this,
             scene.Mode == 0 ? BitmapInterpolationMode.HighQuality : BitmapInterpolationMode.MediumQuality);
         int radius = scene.Blur;
@@ -105,14 +109,18 @@ internal sealed class WallpaperScene : IDisposable
     private readonly SemaphoreSlim decoder = new(1);
     private CancellationTokenSource? loading;
     private WallpaperBitmap? day, night;
+    private IDisposable? retire;
+    internal bool ShowNight => !custom && night != null && (vm.Dark || day == null);
+    internal int ResidentWallpapers => (day == null ? 0 : 1) + (night == null ? 0 : 1);
     private WriteableBitmap? video, videoFrost;
     private (string? Path, int Mode)? requested;
     private bool custom, disposed;
     private Color? appliedRail;
     private long nextVideoSample;
     private int videoSamples;
-    private static readonly IBrush DayBase = Brush.Parse("#F1F4F8"), NightBase = Brush.Parse("#1E2532");
-    private static readonly IBrush NightTint = Brush.Parse("#70061530");
+    private static readonly IBrush DayBase = Brush.Parse("#F1F3F6"), NightBase = Brush.Parse("#181818");
+    private Color? panelTone;
+    private double panelShare;
     internal event Action? Invalidated;
     internal event Action? SettingsChanged;
     internal event Action? PaletteChanged;
@@ -120,8 +128,15 @@ internal sealed class WallpaperScene : IDisposable
     internal int Mode => vm.Data.VisualMode;
     internal int Blur => Mode == 2 || !Custom ? 0 : Math.Clamp(vm.Data.BackgroundBlur, 0, 40);
     private bool Custom => video != null || custom;
+    internal bool HasVideo => video != null;
+    internal Color ApplyPanelTint(Color color) => panelTone is { } tone
+        ? WallpaperPalette.Mix(color, tone, panelShare) : color;
     internal IBrush Panel { get; private set; } = DayBase;
     internal IBrush SubtlePanel { get; private set; } = DayBase;
+    internal IBrush Rail { get; private set; } = DayBase;
+    internal IBrush Caption { get; private set; } = DayBase;
+    internal IBrush Heading { get; private set; } = DayBase;
+    internal IBrush Section { get; private set; } = DayBase;
 
     internal WallpaperScene(MainWindow window, Workbench vm)
     {
@@ -134,6 +149,18 @@ internal sealed class WallpaperScene : IDisposable
     private void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(vm.BackgroundPath)) Refresh();
+        else if (e.PropertyName == nameof(vm.Dark) && !custom && video == null && vm.BackgroundPath == null)
+        {
+            // Leave the displayed layer intact until the new one is decoded.
+            // The selection can reverse before the first decode has finished.
+            if (loading != null || (vm.Dark ? night : day) == null)
+            {
+                loading?.Cancel();
+                _ = LoadAsync(null, WallpaperQuality.ForMode(Mode), transition: true);
+            }
+            else RetireInactive();
+            ApplySettings();
+        }
         else if (e.PropertyName is nameof(vm.Dark) or nameof(vm.PanelOpacity)) ApplySettings();
     }
 
@@ -142,44 +169,61 @@ internal sealed class WallpaperScene : IDisposable
         if (disposed) return;
         var key = (vm.BackgroundPath, Mode);
         if (!force && requested == key) { ApplySettings(); return; }
-        bool profileChange = requested is { } previous && previous.Mode != Mode;
         loading?.Cancel();
         requested = key;
         video = videoFrost = null;
         videoSamples = 0;
         nextVideoSample = 0;
+        // A playing video owns the only sharp/frost pair. Do not decode and
+        // retain both theme wallpapers behind it for the entire session.
+        if (playback.Refresh())
+        {
+            ReleaseImages();
+            SetPalette(WallpaperPalette.Empty);
+            ApplySettings();
+            return;
+        }
         ApplySettings();
-        if (profileChange || force) playback.Refresh();
-        // A stopped, unsupported or still loading video always has the day/night fallback.
-        var path = MediaWallpaper.IsVideo(vm.BackgroundPath) ? null : vm.BackgroundPath;
-        _ = LoadAsync(path, WallpaperQuality.ForMode(Mode));
+        _ = LoadAsync(MediaWallpaper.IsVideo(vm.BackgroundPath) ? null : vm.BackgroundPath, WallpaperQuality.ForMode(Mode));
     }
 
-    private async Task LoadAsync(string? path, WallpaperQuality quality)
+    private void RetireInactive()
+    {
+        retire?.Dispose();
+        if (day == null || night == null) return;
+        // The 320 ms theme transition only needs both layers while blending.
+        retire = DispatcherTimer.RunOnce(() =>
+        {
+            retire = null;
+            if (disposed || custom || night == null || day == null) return;
+            if (vm.Dark) { day.Dispose(); day = null; }
+            else { night.Dispose(); night = null; }
+            Invalidated?.Invoke();
+        }, TimeSpan.FromMilliseconds(400));
+    }
+
+    private async Task LoadAsync(string? path, WallpaperQuality quality, bool transition = false)
     {
         using var request = new CancellationTokenSource();
         loading = request;
         var token = request.Token;
-        WallpaperBitmap? first = null, second = null;
+        bool dark = path == null && vm.Dark;
+        WallpaperBitmap? next = null;
         try
         {
             await decoder.WaitAsync(token);
             try
             {
-                await Task.Run(() =>
-                {
-                    first = WallpaperBitmap.Load(path, false, quality, token);
-                    if (path == null) second = WallpaperBitmap.Load(null, true, quality, token);
-                }, token);
+                next = await Task.Run(() => WallpaperBitmap.Load(path, dark, quality, token), token);
             }
             finally { decoder.Release(); }
             if (token.IsCancellationRequested || disposed) return;
-            day?.Dispose();
-            night?.Dispose();
-            day = first;
-            night = second;
-            first = second = null;
+            if (!transition || custom) ReleaseImages();
+            if (dark) { night?.Dispose(); night = next; }
+            else { day?.Dispose(); day = next; }
+            next = null;
             custom = path != null;
+            RetireInactive();
             if (video == null) SetPalette(custom ? day!.Palette : WallpaperPalette.Empty);
             ApplySettings();
         }
@@ -193,8 +237,7 @@ internal sealed class WallpaperScene : IDisposable
         catch (Exception) when (token.IsCancellationRequested) { }
         finally
         {
-            first?.Dispose();
-            second?.Dispose();
+            next?.Dispose();
             if (loading == request) loading = null;
         }
     }
@@ -205,7 +248,11 @@ internal sealed class WallpaperScene : IDisposable
         bool changed = (video == null) != (frame == null);
         video = frame;
         videoFrost = Mode == 2 ? null : frost;
-        if (frame == null) SetPalette(WallpaperPalette.Empty);
+        if (frame == null)
+        {
+            SetPalette(WallpaperPalette.Empty);
+            _ = LoadAsync(null, WallpaperQuality.ForMode(Mode));
+        }
         else if (videoSamples < 3 && Environment.TickCount64 >= nextVideoSample)
         {
             videoSamples++;
@@ -232,10 +279,12 @@ internal sealed class WallpaperScene : IDisposable
         bool dark = vm.Dark;
         double density = Math.Clamp(vm.PanelOpacity, 0, 1);
         double share = Math.Clamp(vm.Data.SidebarStrength, 0, 100) / 100d;
-        var seed = Custom ? Palette.Tint(vm.Data.SidebarColor, dark) : null;
-        Color Tint(Color original, double weight) => seed is { } tone
-            ? WallpaperPalette.Mix(original, tone, share * weight) : original;
-        Color? rail = seed != null && share > 0 ? Tint(Color.Parse(dark ? "#FB152552" : "#F2D3E6FA"), 1) : null;
+        panelTone = Custom && share > 0 ? Palette.Tint(vm.Data.SidebarColor, dark) : null;
+        panelShare = share * .34;
+        Color Chrome(Color original) => panelTone is { } tone ? WallpaperPalette.Mix(original, tone, share) : original;
+        var neutral = dark ? Color.FromRgb(32, 32, 32) : Color.FromRgb(248, 249, 251);
+        var secondary = dark ? Color.FromRgb(32, 32, 32) : Colors.White;
+        Color? rail = panelTone.HasValue ? Chrome(neutral) : null;
         // Updating a dynamic resource invalidates the whole shell. A blur or
         // opacity edit should touch only the wallpaper and the glass controls.
         if (appliedRail != rail)
@@ -244,7 +293,7 @@ internal sealed class WallpaperScene : IDisposable
             if (rail.HasValue)
             {
                 window.Resources["Rail"] = new SolidColorBrush(rail.Value);
-                window.Resources["WindowControlShade"] = new SolidColorBrush(Tint(Color.Parse(dark ? "#EF172444" : "#F2D3E6FA"), 1));
+                window.Resources["WindowControlShade"] = new SolidColorBrush(Chrome(secondary));
             }
             else
             {
@@ -252,11 +301,30 @@ internal sealed class WallpaperScene : IDisposable
                 window.Resources.Remove("WindowControlShade");
             }
         }
-        double floor = Custom ? Palette.PanelFloor(dark, density) : 0;
-        IBrush Card(string hex, double adjustment) => new SolidColorBrush(Tint(Color.Parse(hex), .34),
-            Mode == 2 ? 1 : Math.Max(floor, density + adjustment * density * (1 - density)));
-        Panel = Card(dark ? "#34353A" : "#F7FAFF", dark ? .12 : .53);
-        SubtlePanel = Card(dark ? "#1E2333" : "#F6FAFF", dark ? .19 : -.06);
+        // Match GlassPageResources and GlassLauncherView. The page brush has
+        // its own alpha, then the surface applies the panel opacity multiplier.
+        // A sharp wallpaper needs a stronger base, but never blur the text.
+        bool plain = Mode == 2;
+        double floor = plain || !Custom ? 0 : Palette.PanelFloor(dark, density);
+        double body = plain ? dark ? .94 + .06 * density : .88 + .12 * density : density;
+        var card = dark ? plain ? Color.FromRgb(31, 31, 34) : Color.FromRgb(60, 60, 60) : Color.FromRgb(250, 250, 251);
+        double cardAlpha = plain ? dark ? 216 : 188 : 170;
+        double sideAlpha = plain ? dark ? 240 + 15 * density : 220 + 28 * density : 224 * density;
+        double sideTint = plain ? dark ? .88 : .81 : .72;
+        Panel = new SolidColorBrush(ApplyPanelTint(card), Math.Max(floor, cardAlpha / 255 * body * body));
+        SubtlePanel = new SolidColorBrush(ApplyPanelTint(secondary), Math.Max(floor, sideAlpha / 255 * sideTint * body));
+        // The heading is a colourless frosted sample with only the neutral
+        // contrast floor. Its performance fallback uses the secondary card.
+        Heading = plain ? new SolidColorBrush(ApplyPanelTint(secondary), .85 * sideAlpha / 255)
+            : new SolidColorBrush(secondary, Palette.PanelFloor(dark, density));
+        Section = plain ? SubtlePanel : new SolidColorBrush(ApplyPanelTint(dark ? Colors.Black : Colors.White),
+            Math.Max(Palette.PanelFloor(dark, density), (dark ? 72 : 140) / 255d * density));
+
+        double low = Math.Max(0, 1 - density * 2);
+        double minimum = dark ? .83 + .02 * density - .11 * low : .70 + .04 * density - .10 * low;
+        double railTint = (dark ? 245 : 247) / 255d * density * (Custom ? 1 : .48);
+        Rail = new SolidColorBrush(Chrome(neutral), plain ? 1 : Math.Max(minimum, railTint));
+        Caption = new SolidColorBrush(Chrome(secondary), plain ? 1 : Math.Max(floor, sideAlpha / 255 * .66 * body));
         SettingsChanged?.Invoke();
         Invalidated?.Invoke();
     }
@@ -264,9 +332,11 @@ internal sealed class WallpaperScene : IDisposable
     internal void Draw(DrawingContext context, bool dark, bool frosted, Rect stage)
     {
         if (stage.Width <= 0 || stage.Height <= 0) return;
-        var fallback = dark ? NightBase : DayBase;
+        // The shared custom image/video is hosted by the day layer in both
+        // themes. Only built-in backgrounds take their theme from that layer.
+        var fallback = (Custom ? vm.Dark : dark) ? NightBase : DayBase;
         context.FillRectangle(fallback, stage);
-        var source = dark && !custom ? night : day;
+        var source = dark && !custom ? night ?? day : day;
         var image = video != null ? (frosted ? videoFrost : video) : (frosted ? source?.Frost : source?.Sharp);
         if (image == null) return;
         var size = video?.Size ?? source!.Size;
@@ -286,7 +356,16 @@ internal sealed class WallpaperScene : IDisposable
         {
             context.DrawImage(image, new Rect(stage.X + placement.X, stage.Y + placement.Y, placement.Width, placement.Height));
         }
-        if (dark && Custom) context.FillRectangle(NightTint, stage);
+    }
+
+    private void ReleaseImages()
+    {
+        retire?.Dispose();
+        retire = null;
+        day?.Dispose();
+        night?.Dispose();
+        day = night = null;
+        custom = false;
     }
 
     public void Dispose()
@@ -294,9 +373,8 @@ internal sealed class WallpaperScene : IDisposable
         disposed = true;
         vm.PropertyChanged -= OnPropertyChanged;
         loading?.Cancel();
-        day?.Dispose();
-        night?.Dispose();
-        day = night = null;
+        playback.Dispose();
+        ReleaseImages();
         video = videoFrost = null;
         SettingsChanged = Invalidated = PaletteChanged = null;
     }

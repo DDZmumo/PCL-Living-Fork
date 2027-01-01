@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -35,6 +36,7 @@ public sealed partial class WorkspaceHost
         private readonly Dictionary<Filter, Button> filters = [];
         private HashSet<string> duplicates = [];
         private string[] all = [], visible = [];
+        private IReadOnlyDictionary<string, DateTime?> timestamps = null!;
         private string? anchor;
         private Filter filter;
         private int generation;
@@ -96,13 +98,21 @@ public sealed partial class WorkspaceHost
             CreateSelectionDock();
             host.findVersion = () => { search.Focus(); search.SelectAll(); };
             InputChanges.Coalesce(search, lifetime, () => Fill(true));
-            host.documentHost.KeyDown += (_, e) =>
+            host.documentHost.AddHandler(InputElement.KeyDownEvent, (_, e) =>
             {
                 if (e.Key != Key.A || e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta) ||
-                    search.IsKeyboardFocusWithin || lifetime.IsCancellationRequested) return;
+                    lifetime.IsCancellationRequested || visible.Length == 0) return;
+                // Keep native text selection for a nonempty query. In an empty field the
+                // shortcut belongs to the filtered list, as it does in LegacyModPage.
+                if (search.IsKeyboardFocusWithin)
+                {
+                    if (!string.IsNullOrEmpty(search.Text)) return;
+                    selectAll.Focus();
+                }
+                else if (e.Source is TextBox or ComboBox) return;
                 e.Handled = true;
-                SelectAll();
-            };
+                SelectVisible();
+            }, RoutingStrategies.Tunnel);
             DragDrop.SetAllowDrop(scroll, true);
             scroll.Background = Brushes.Transparent;
             scroll.AddHandler(DragDrop.DragOverEvent, (_, args) =>
@@ -122,7 +132,7 @@ public sealed partial class WorkspaceHost
         {
             if (lifetime.IsCancellationRequested) return;
             generation++;
-            all = LocalMods.List(game);
+            all = LocalMods.List(game, out timestamps);
             selected.Clear();
             anchor = null;
             info.Clear();
@@ -206,7 +216,7 @@ public sealed partial class WorkspaceHost
             var chosen = matches.Where(path => Matches(path, filter));
             var next = (sortIndex switch
             {
-                1 => chosen.Reverse(),
+                1 => LocalResourceSort.ByTime(chosen, false, path => timestamps[path], path => Path.GetFileName(path), path => path),
                 2 or 3 => LocalResourceSort.ByName(chosen, sortIndex == 2, path => Path.GetFileName(path), path => path),
                 _ => chosen
             }).ToArray();
@@ -333,12 +343,24 @@ public sealed partial class WorkspaceHost
             }, retryable: false, access: JobAccess.Snapshot(game));
         }
 
+        private string UpdateDescription(LocalModUpdate item)
+        {
+            var mod = info.GetValueOrDefault(item.Path);
+            string title = mod?.Title ?? Path.GetFileName(item.Path);
+            string before = mod?.Version is { Length: > 0 } installed ? installed : Path.GetFileName(item.Path);
+            return $"{title} · {before} → {item.Version}".ReplaceLineEndings(" ");
+        }
+
         private async Task ApplyUpdates(IEnumerable<string> paths)
         {
             if (!ShowUpdates) return;
             var items = paths.Where(CanUpdate).Select(path => updates[path]).ToArray();
-            if (items.Length == 0 || !await Confirm("更新 Mod", items.Select(item => item.Name).ToArray(),
-                "将从 Modrinth 下载并替换这些 Mod。更新前请备份存档，更新后请检查依赖。")) return;
+            if (items.Length == 0) return;
+            RequireReady();
+            string changes = string.Join(Environment.NewLine, items.Take(4).Select(item =>
+                $"{UpdateDescription(item)}（{item.Name}）"));
+            if (items.Length > 4) changes += $"\n… 共 {items.Length} 项";
+            if (!await Model.Confirm("更新 Mod", "将从 Modrinth 下载并替换这些 Mod。更新前请备份存档，更新后请检查依赖。\n\n" + changes)) return;
             if (ShowUpdates) await Write("更新 Mod", (p, ct) => LocalModUpdates.Apply(game, items, p, ct));
         }
     }

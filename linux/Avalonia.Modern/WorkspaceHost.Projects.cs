@@ -215,6 +215,7 @@ public sealed partial class WorkspaceHost
         open.IsHitTestVisible = open.Focusable = !header;
         open.Classes.Clear();
         open.Classes.Add("row");
+        if (!header) open.Classes.Add("bandContent");
         open.Padding = new Thickness(8, 0);
         open.Height = 52;
         open.Content = details;

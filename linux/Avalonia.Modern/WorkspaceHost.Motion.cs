@@ -189,7 +189,7 @@ public sealed partial class WorkspaceHost
         return new GlassPanel { Child = content, Padding = new Thickness(13, 1, 13, 13), Subtle = true };
     }
 
-    private Action SmoothScroll(ScrollViewer view, CancellationToken? lifetime = null)
+    private Action<Vector> SmoothScroll(ScrollViewer view, CancellationToken? lifetime = null)
     {
         Motion? motion = null;
         double destination = 0;
@@ -214,19 +214,17 @@ public sealed partial class WorkspaceHost
             destination = Math.Clamp(destination - e.Delta.Y * 92, 0, limit);
             motion.To(destination);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        view.AddHandler(PointerPressedEvent, (_, _) =>
-        {
-            destination = view.Offset.Y;
-            motion?.To(destination, true);
-            motion = null;
-        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        return () =>
+        void ScrollTo(Vector offset)
         {
             if (ct.IsCancellationRequested) return;
-            motion?.To(0, true);
+            // Retire the pending wheel frame before restoring a document position.
+            destination = offset.Y;
+            motion?.To(destination, true);
             motion = null;
-            view.Offset = default;
-        };
+            view.Offset = offset;
+        }
+        view.AddHandler(PointerPressedEvent, (_, _) => ScrollTo(view.Offset), Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        return ScrollTo;
     }
 
     private static void FadeScrollEdges(ScrollViewer view)
@@ -319,6 +317,20 @@ public sealed partial class WorkspaceHost
         return icon;
     }
 
+    // Avalonia's Path scales non-square geometry to the leading edge of a square
+    // layout slot. Give it the actual aspect ratio so the presenter centres the ink.
+    private static void FitGlyph(Avalonia.Controls.Shapes.Path icon, double size)
+    {
+        var bounds = icon.Data!.Bounds;
+        double extent = Math.Max(bounds.Width, bounds.Height);
+        double stroke = icon.StrokeThickness;
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        if (extent <= 0) return;
+        icon.Width = stroke + (size - stroke) * bounds.Width / extent;
+        icon.Height = stroke + (size - stroke) * bounds.Height / extent;
+    }
+
     private Button Symbol(string path, string hint, Action click)
     {
         var b = Btn(hint, click);
@@ -326,6 +338,7 @@ public sealed partial class WorkspaceHost
         b.Classes.Add("icon");
         var icon = Glyph(path);
         icon.Margin = default;
+        FitGlyph(icon, 16);
         b.Content = icon;
         ToolTip.SetTip(b, hint);
         Avalonia.Automation.AutomationProperties.SetName(b, hint);
@@ -336,6 +349,7 @@ public sealed partial class WorkspaceHost
 
     private static string Icon(Route route) => route switch
     {
+        Route.Overview => Filled("M2,7 L12,2 22,7 V17 L12,22 2,17 Z M2,7 L12,12 22,7 M12,12 V22"),
         Route.Install => Filled(WorkbenchIcons.Install),
         Route.Mod or Route.Mods => Filled(WorkbenchIcons.Mod),
         Route.Modpack => Filled(WorkbenchIcons.Pack),

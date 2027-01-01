@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+using System.Security.Cryptography;
+using Newtonsoft.Json.Linq;
 using PCLCS;
 using PCLCS.Applications;
 using static PCLLF.Desktop.Backend.LibraryFiles;
@@ -9,6 +11,8 @@ namespace PCLLF.Desktop.Backend;
 internal sealed class CatalogTarget
 {
     private readonly Instance instance;
+    private readonly DirectoryBinding version;
+    private readonly JObject profile;
     private readonly DirectoryBinding parent;
     private readonly DirectoryBinding? original;
     private readonly ModDownloadTarget? modTarget;
@@ -30,7 +34,8 @@ internal sealed class CatalogTarget
             level = Child(directory, "level.dat");
             if (!File.Exists(level)) throw new IOException("请选择有效存档。");
         }
-        ValidateInstance();
+        version = DirectoryBinding.Capture(Child(game.Root, "versions/" + Leaf(game.Id)));
+        profile = ReadProfile();
         parent = DirectoryBinding.Capture(directory);
         Folder = Child(directory, Catalog.Folder(kind));
         if (File.Exists(Folder)) throw new IOException("目标目录与已有文件同名。");
@@ -61,17 +66,25 @@ internal sealed class CatalogTarget
         return entries.OrderBy(entry => entry.Path, StringComparer.Ordinal).ToArray();
     }
 
-    // Both existing directories can remain valid after another launcher changes
-    // PCL/Setup.ini. Recheck the shared launch policy before each publication.
-    private void ValidateInstance()
+    // Even with shared game data, the selected version directory and profile
+    // must remain the ones used to resolve this batch's dependencies.
+    private JObject ReadProfile()
     {
+        version.Validate();
         _ = Child(instance.Root, $"versions/{Leaf(instance.Id)}/{instance.Id}.json");
-        LaunchPlan.ValidateIsolation(instance);
+        var metadata = LaunchPlan.ValidateIsolation(instance);
+        // InstanceService only accepts a complete version profile for this
+        // operation. The folder's display name is not a Minecraft version.
+        if (metadata["inheritsFrom"] != null || (string?)metadata["id"] != instance.Version ||
+            (string?)metadata["pcllfFabric"] != instance.Fabric)
+            throw new IOException("实例版本或加载器已更改，请刷新并重新选择实例。");
+        return metadata;
     }
 
     internal void ValidateDirectory()
     {
-        ValidateInstance();
+        if (!JToken.DeepEquals(profile, ReadProfile()))
+            throw new IOException("实例的版本文件已更改，请刷新并重新选择实例。");
         parent.Validate();
         _ = Child(parent.LogicalPath, Path.GetFileName(Folder));
         if (level != null && (!File.Exists(level) || new FileInfo(level).LinkTarget != null))
@@ -225,6 +238,8 @@ public sealed class CatalogInstallPlan
                 File.Move(payload, Child(target.Folder, file.Name), overwrite: false);
                 published.Add(file);
             }
+            target.ValidateDirectory();
+            destination.Validate();
             token.ThrowIfCancellationRequested();
         }
         catch (Exception error)
@@ -234,9 +249,9 @@ public sealed class CatalogInstallPlan
             {
                 try
                 {
-                    destination!.Validate();
-                    var path = Child(target.Folder, file.Name);
-                    if (CatalogTarget.Matches(path, file, CancellationToken.None)) File.Delete(path);
+                    ModDownloadStage.RollbackPublishedFile(destination!, file.Name, input =>
+                        input.Length == file.Size && Convert.ToHexString(SHA512.HashData(input))
+                            .Equals(file.Hash, StringComparison.OrdinalIgnoreCase));
                 }
                 catch (Exception rollback) { failures.Add(rollback); }
             }
@@ -250,7 +265,8 @@ public sealed class CatalogInstallPlan
                 catch (Exception rollback) { failures.Add(rollback); }
             }
             if (failures.Count > 0)
-                throw new IOException("资源安装失败，部分文件未能回滚，请检查目标目录。", new AggregateException([error, .. failures]));
+                throw new IOException("资源安装失败，部分文件未能回滚，请检查目标目录。" + Environment.NewLine +
+                    string.Join(Environment.NewLine, failures.Select(item => item.Message)), new AggregateException([error, .. failures]));
             throw;
         }
     }

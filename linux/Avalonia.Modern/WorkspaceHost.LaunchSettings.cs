@@ -104,72 +104,77 @@ public sealed partial class WorkspaceHost
         return new GlassPanel { Child = group, Padding = default };
     }
 
-    // Keep the readout in this document so it follows the thumb through scrolling
-    // and disappears with the page.
+    // A ToolTip in the document uses the same Glass template as a hover tip,
+    // but the drag owns its position and lifetime, independent of the hover timer.
     private void SettingDragHint(Slider slider, Func<string> format)
     {
         var layer = documentHost;
         var token = Token;
-        var label = Text("", 12, true);
-        var bubble = Surface(label, "Sheet", 7);
-        bubble.Padding = new Thickness(9, 4);
-        bubble.HorizontalAlignment = HorizontalAlignment.Left;
-        bubble.VerticalAlignment = VerticalAlignment.Top;
-        bubble.IsHitTestVisible = false;
-        bubble.ZIndex = 40;
         var move = new TranslateTransform();
-        bubble.RenderTransform = move;
+        var bubble = new ToolTip
+        {
+            Classes = { "sliderDragHint" }, RenderTransform = move, ZIndex = 40,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            IsHitTestVisible = false, Focusable = false
+        };
         Thumb? thumb = null;
         Window? owner = null;
-        bool showing = false;
+        IPointer? dragging = null;
         void Place(object? sender, EventArgs args)
         {
-            if (!showing || thumb == null || token.IsCancellationRequested) return;
-            if (!slider.IsEffectivelyVisible) { Close(true); return; }
-            if (thumb.TranslatePoint(default, layer) is not { } point) return;
-            label.Text = format();
-            bubble.Measure(Size.Infinity);
-            var size = bubble.DesiredSize;
+            if (thumb == null) return;
+            if (token.IsCancellationRequested || !slider.IsEffectivelyVisible || !slider.IsEffectivelyEnabled ||
+                thumb.TranslatePoint(default, layer) is not { } point)
+            {
+                Close();
+                return;
+            }
+            // Track has now arranged the thumb with snapping and pixel rounding.
+            // Use the rendered extent so the gap stays at 5 DIP when the text changes.
+            var size = bubble.Bounds.Size;
+            bubble.Opacity = point.Y + thumb.Bounds.Height > 0 && point.Y < layer.Bounds.Height ? 1 : 0;
             move.X = Math.Clamp(point.X + (thumb.Bounds.Width - size.Width) / 2, 0, Math.Max(0, layer.Bounds.Width - size.Width));
             move.Y = point.Y >= size.Height + 5 ? point.Y - size.Height - 5 : point.Y + thumb.Bounds.Height + 5;
         }
-        var fade = new Motion(bubble, 0, .15, 1, p =>
+        void Close()
         {
-            bubble.Opacity = Motion.Unit(p);
-            if (!showing && p <= 0) layer.Children.Remove(bubble);
-        });
-        void Close(bool immediate)
-        {
+            if (dragging == null) return;
+            dragging = null;
             if (owner != null) owner.Deactivated -= Blur;
             owner = null;
-            showing = false;
             slider.LayoutUpdated -= Place;
             thumb = null;
-            if (bubble.Parent != null) fade.To(0, immediate || !AnimateSettings);
+            layer.Children.Remove(bubble);
         }
-        void Blur(object? sender, EventArgs args) => Close(true);
+        void Blur(object? sender, EventArgs args) => Close();
         slider.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
-            if (!slider.IsEffectivelyEnabled || token.IsCancellationRequested || showing ||
+            if (!slider.IsEffectivelyEnabled || !slider.IsEffectivelyVisible || token.IsCancellationRequested || dragging != null ||
                 !e.GetCurrentPoint(slider).Properties.IsLeftButtonPressed) return;
             thumb = slider.GetVisualDescendants().OfType<Thumb>().FirstOrDefault();
             if (thumb == null) return;
-            showing = true;
+            dragging = e.Pointer;
             owner = TopLevel.GetTopLevel(slider) as Window;
             if (owner != null) owner.Deactivated += Blur;
-            if (bubble.Parent == null) { bubble.Opacity = 0; layer.Children.Add(bubble); }
+            bubble.Content = format();
             slider.LayoutUpdated += Place;
-            Place(null, EventArgs.Empty);
-            fade.To(1, !AnimateSettings);
+            layer.Children.Add(bubble);
         }, RoutingStrategies.Tunnel, true);
-        slider.AddHandler(InputElement.PointerReleasedEvent, (_, _) => Close(false), RoutingStrategies.Tunnel, true);
-        slider.PointerCaptureLost += (_, _) => Close(false);
+        slider.ValueChanged += (_, _) =>
+        {
+            if (dragging != null) bubble.Content = format();
+        };
+        slider.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
+        {
+            if (e.Pointer == dragging) Close();
+        }, RoutingStrategies.Tunnel, true);
+        slider.PointerCaptureLost += (_, e) => { if (e.Pointer == dragging) Close(); };
         slider.PropertyChanged += (_, e) =>
         {
-            if (showing && e.Property == InputElement.IsEffectivelyEnabledProperty && !slider.IsEffectivelyEnabled)
-                Close(true);
+            if (dragging != null && e.Property == InputElement.IsEffectivelyEnabledProperty && !slider.IsEffectivelyEnabled)
+                Close();
         };
-        slider.DetachedFromVisualTree += (_, _) => Close(true);
+        slider.DetachedFromVisualTree += (_, _) => Close();
     }
 
     private Control InstanceServerSettings(GameSettings local)
@@ -211,7 +216,6 @@ public sealed partial class WorkspaceHost
         field.ColumnSpacing = 0;
         field.Classes.Add("memorySlider");
         var manual = Setting("自定义内存", "仅在分配方式为“自定义”时生效。", field, 300);
-        SettingDragHint(memory, () => amount.Text ?? "");
         // One clipped 8 DIP track. Only the fill transforms change on a frame,
         // so dragging never remeasures the whole settings column.
         var meter = new Grid { Height = 8, ClipToBounds = true };
@@ -330,6 +334,7 @@ public sealed partial class WorkspaceHost
         manual.IsEnabled = mode == 1;
         RefreshMemory(false);
         memory.ValueChanged += (_, _) => RefreshMemory(true);
+        SettingDragHint(memory, () => amount.Text ?? "");
         memory.PointerCaptureLost += (_, _) => vm.Save();
         memory.LostFocus += (_, _) => vm.Save();
         var modes = Setting("分配方式", "自动配置会根据系统剩余内存和游戏需要分配。", method);
@@ -382,6 +387,7 @@ public sealed partial class WorkspaceHost
         var jvm = Edit(local == null ? "默认" : "跟随全局设置", local?.JvmArguments ?? Data.JvmArguments);
         jvm.AcceptsReturn = true;
         jvm.TextWrapping = TextWrapping.Wrap;
+        ScrollViewer.SetVerticalScrollBarVisibility(jvm, ScrollBarVisibility.Auto);
         jvm.MinHeight = 92;
         jvm.MaxHeight = 160;
         var game = Edit(local == null ? "默认" : "跟随全局设置", local?.GameArguments ?? Data.GameArguments);

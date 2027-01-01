@@ -21,27 +21,47 @@ public sealed partial class WorkspaceHost
 {
     private bool ResourceMotion => Data.Motion && Data.VisualMode != 2;
 
+    private static Button ResourceBody(string name, Control art, Control caption)
+    {
+        // Keep focus on the row when a synchronous selection changes.
+        var button = new Button
+        {
+            Classes = { "row", "bandContent" }, Height = 44, Padding = new Thickness(16, 2, 6, 2),
+            Content = Leading(art, caption)
+        };
+        AutomationProperties.SetName(button, name);
+        return button;
+    }
+
     // Match the compact WPF resource rows. The tools share the label's column, so
     // entering the row never moves the thumbnail or remeasures a long title.
-    private Grid ResourceBand(Control content, CheckBox? check = null, StackPanel? tools = null, Control? labels = null)
+    private void AddHoverBand(Grid row)
     {
-        var hover = Surface(new Border(), "Hover", 8, false);
-        hover.IsHitTestVisible = false;
-        var row = new Grid { Background = Brushes.Transparent, Children = { hover, content } };
-        var shift = new TranslateTransform();
-        if (tools != null)
-        {
-            tools.HorizontalAlignment = HorizontalAlignment.Right;
-            tools.VerticalAlignment = VerticalAlignment.Center;
-            tools.RenderTransform = shift;
-            row.Children.Add(tools);
-        }
+        var band = Surface(new Border(), "ResourceHoverBand", 0, false);
+        band.Classes.Add("resourceHoverBand");
+        band.IsHitTestVisible = false;
+        band.Opacity = 0;
+        Grid.SetColumnSpan(band, Math.Max(1, row.ColumnDefinitions.Count));
+        row.Children.Insert(0, band);
+        var hover = new Motion(row, 0, .18, 1, t => band.Opacity = Motion.Unit(t));
+        row.PointerEntered += (_, _) => hover.To(1, !ResourceMotion);
+        row.PointerExited += (_, _) => hover.To(0, !ResourceMotion);
+        row.DetachedFromVisualTree += (_, _) => hover.To(0, true);
+    }
+
+    private Grid ResourceBand(Control content, StackPanel? tools = null, Control? labels = null)
+    {
+        var row = new Grid { Background = Brushes.Transparent, Children = { content } };
+        AddHoverBand(row);
+        if (tools == null) return row;
+        tools.HorizontalAlignment = HorizontalAlignment.Right;
+        tools.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(tools);
         LinearGradientBrush? mask = null;
-        double amount = 0;
         void Mask()
         {
-            if (labels == null || tools == null) return;
-            if (amount <= 0 || tools.Bounds.Width <= 0 || tools.TranslatePoint(default, labels) is not { } point)
+            if (labels == null) return;
+            if (!tools.IsVisible || tools.Bounds.Width <= 0 || tools.TranslatePoint(default, labels) is not { } point)
             {
                 labels.OpacityMask = null;
                 return;
@@ -51,48 +71,24 @@ public sealed partial class WorkspaceHost
             {
                 GradientStops = { new GradientStop(Colors.Black, 0), new GradientStop(Colors.Transparent, 1) }
             };
-            mask.GradientStops[1].Color = Color.FromArgb((byte)(255 * (1 - amount)), 0, 0, 0);
             mask.StartPoint = new RelativePoint(end - 12, 0, RelativeUnit.Absolute);
             mask.EndPoint = new RelativePoint(end, 0, RelativeUnit.Absolute);
             labels.OpacityMask = mask;
         }
-        if (tools != null && labels != null)
+        if (labels != null)
         {
             tools.SizeChanged += (_, _) => Mask();
             labels.SizeChanged += (_, _) => Mask();
         }
-        var focus = new Motion(row, 0, .18, 1, value =>
+        void Activate()
         {
-            amount = Motion.Unit(value);
-            hover.Opacity = amount * .72;
-            if (tools == null) return;
-            tools.Opacity = amount;
-            shift.X = 7 * (1 - amount);
+            tools.IsVisible = row.IsPointerOver || row.IsKeyboardFocusWithin;
             Mask();
-        });
-        bool active = false;
-        void Activate(bool snap = false)
-        {
-            bool next = row.IsPointerOver || row.IsKeyboardFocusWithin;
-            if (!snap && next == active) return;
-            active = next;
-            if (tools != null) tools.IsHitTestVisible = active;
-            focus.To(active ? 1 : 0, snap || !ResourceMotion);
         }
         row.PointerEntered += (_, _) => Activate();
         row.PointerExited += (_, _) => Activate();
         row.PropertyChanged += (_, e) => { if (e.Property == InputElement.IsKeyboardFocusWithinProperty) Activate(); };
-        Activate(true);
-        if (check != null)
-        {
-            var picked = Surface(new Border(), "Picked", 8, false);
-            picked.IsHitTestVisible = false;
-            row.Children.Insert(0, picked);
-            var select = new Motion(row, 0, .18, 1, t => picked.Opacity = Motion.Unit(t));
-            void Paint(bool snap) => select.To(check.IsChecked == true ? 1 : 0, snap || !ResourceMotion);
-            check.IsCheckedChanged += (_, _) => Paint(false);
-            Paint(true);
-        }
+        Activate();
         return row;
     }
 
@@ -104,6 +100,24 @@ public sealed partial class WorkspaceHost
             pose.Apply(t, (returning ? -8 : 12) * (1 - t), returning ? 1 : .97 + .03 * t));
         reveal.To(0, true);
         reveal.To(1);
+    }
+
+    // Only animate rows which have actually reached the first viewport. The
+    // recycled Border containers must never carry a transform to a later row.
+    private void EnterResourceRows(ItemsControl list)
+    {
+        if (!ResourceMotion || !list.IsVisible) return;
+        var scroll = viewer;
+        var page = Token;
+        void Ready(object? sender, EventArgs args)
+        {
+            list.LayoutUpdated -= Ready;
+            if (page.IsCancellationRequested || scroll.Offset.Y > 0 || !list.IsEffectivelyVisible) return;
+            Cascade(list.GetRealizedContainers().OfType<Border>().Select(item => item.Child)
+                .OfType<Control>().Where(row => row.TranslatePoint(default, scroll) is { } point &&
+                    point.Y < scroll.Bounds.Height && point.Y + row.Bounds.Height > 0));
+        }
+        list.LayoutUpdated += Ready;
     }
 
     private void AssetLibraryPage(Instance game, Route page) => new AssetBrowser(this, game, page, page switch
@@ -120,17 +134,14 @@ public sealed partial class WorkspaceHost
         private readonly CancellationToken lifetime = host.Token;
         private readonly Grid pane = host.documentHost;
         private readonly ScrollViewer scroll = host.viewer;
-        private readonly TextBox search = Edit("搜索" + InstanceResourceKindRules.Title((int)kind) + "名称 / 描述 / 标签");
+        private readonly TextBox search = Edit("搜索" + InstanceResourceKindRules.Title((int)kind) +
+            (kind is AssetKind.ResourcePack or AssetKind.ShaderPack ? "名称 / 描述 / 标签" : "名称 / 文件信息"));
         private readonly WrapPanel actions = new() { ItemSpacing = 8, LineSpacing = 8 }, filters = new() { ItemSpacing = 2, LineSpacing = 3 };
         private readonly Dictionary<int, Button> filterButtons = [];
         private readonly GlassPanel updateBanner = new() { IsVisible = false };
         private readonly TextBlock updateCount = SingleLine("", 14, true);
         private ResourcePager pager = null!;
         private int sort;
-        private const string UpdateIcon = "F0 M640 768H384l-32-32V509H213L190 454l298-298h45l298 298L810 509h-138v226z m-224-64h192V477l32-32h93L512 223 290 445H384l32 32zM352 831h320v64h-320z";
-        private const string LockBody = " M5,10 H19 Q21,10 21,12 V20 Q21,22 19,22 H5 Q3,22 3,20 V12 Q3,10 5,10 Z M5,12 V20 H19 V12 Z M11,14 H13 V18 H11 Z";
-        private const string LockIcon = "F0 M6,10 V7 A6,6 0 0 1 18,7 V10 H16 V7 A4,4 0 0 0 8,7 V10 Z" + LockBody;
-        private const string UnlockIcon = "F0 M6,10 V7 A6,6 0 0 1 18,7 H16 A4,4 0 0 0 8,7 V10 Z" + LockBody;
         private readonly TextBlock breadcrumb = SingleLine("", 12);
         private readonly TextBlock empty = Hint("");
         private readonly HashSet<AssetEntry> selected = [];
@@ -191,11 +202,11 @@ public sealed partial class WorkspaceHost
             InputChanges.Coalesce(search, lifetime, () => Fill());
             pane.KeyDown += (_, args) =>
             {
-                if (search.IsKeyboardFocusWithin || renamePanel.IsKeyboardFocusWithin || preview != null || lifetime.IsCancellationRequested) return;
+                if (host.InWorldPreview || search.IsKeyboardFocusWithin || renamePanel.IsKeyboardFocusWithin || preview != null || lifetime.IsCancellationRequested) return;
                 if (args.Key == Key.A && args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
                 {
                     args.Handled = true;
-                    SelectAll();
+                    SelectAll(toggle: false);
                 }
             };
             DragDrop.SetAllowDrop(scroll, true);
@@ -243,7 +254,7 @@ public sealed partial class WorkspaceHost
             var downloadPage = page == Route.Packs ? Route.ResourcePack : Route.Shader;
             if (current.Packs && !host.vm.IsPageHidden(downloadPage))
                 ResourceCommand(actions, host.Nav("下载新" + current.Title, downloadPage), Filled(LegacyBaseIcons.IconButtonArrowDown));
-            selectAll = ResourceCommand(actions, host.Btn("全选", SelectAll), Filled(LegacyBaseIcons.IconButtonCheck));
+            selectAll = ResourceCommand(actions, host.Btn("全选", () => SelectAll(toggle: true)), Filled(LegacyBaseIcons.IconButtonCheck));
             if (page == Route.InstanceSchematics && !host.vm.IsPageHidden(Route.Schematics))
                 ResourceCommand(actions, host.Nav("投影管理", Route.Schematics), Filled(LegacyBaseIcons.IconButtonList));
             if (ShowUpdates) host.ResourceCheckUpdates(actions, CheckUpdates);
@@ -266,6 +277,7 @@ public sealed partial class WorkspaceHost
                     all = entries;
                     loading = false;
                     Fill();
+                    host.EnterResourceRows(rows);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -314,7 +326,12 @@ public sealed partial class WorkspaceHost
             RefreshSelection();
         }
 
-        private void SelectAll() { if (selected.Count == visible.Length) Clear(); else { selected.UnionWith(visible); RefreshSelection(); } }
+        private void SelectAll(bool toggle)
+        {
+            if (toggle && selected.Count == visible.Length) { Clear(); return; }
+            selected.UnionWith(visible);
+            RefreshSelection();
+        }
         private void Clear() { selected.Clear(); anchor = null; RefreshSelection(); }
         private void RefreshSelection()
         {
@@ -472,41 +489,50 @@ public sealed partial class WorkspaceHost
             var title = SingleLine(item.Directory ? item.Name : Path.GetFileNameWithoutExtension(item.Name), 14, true);
             var info = SingleLine(item.Detail, 12);
             info.Classes.Add("muted");
-            var caption = Stack(title, info);
+            var hasUpdate = updates.TryGetValue(item, out var update) && !item.Locked;
+            Control heading = title;
+            if (hasUpdate || item.Locked)
+            {
+                var badge = Chip(item.Locked ? "已锁定更新" : "可更新", accent: hasUpdate);
+                var line = Pair(title, badge);
+                line.HorizontalAlignment = HorizontalAlignment.Left;
+                line.ColumnSpacing = 7;
+                heading = line;
+            }
+            heading.MinHeight = 21;
+            var caption = Stack(heading, info);
             caption.Spacing = 0;
             title.LineHeight = 19;
             info.LineHeight = 16;
-            var body = host.Btn(item.Name, () => check.IsChecked = check.IsChecked != true);
-            body.Classes.Clear();
-            body.Classes.Add("row");
-            body.MinHeight = kind == AssetKind.Screenshot ? 74 : 44;
-            body.Padding = new Thickness(16, 2, 6, 2);
-            body.Content = Leading(Artwork(current, item, info), caption);
+            var body = ResourceBody(item.Name, Artwork(current, item, info), caption);
+            body.Click += (_, _) => check.IsChecked = check.IsChecked != true;
             ToolTip.SetTip(body, item.Name + "\n" + item.Detail);
-            AutomationProperties.SetName(body, item.Name);
-            var menuItems = new List<MenuItem>
-            {
-                host.Menu("复制路径", Filled(WorkbenchIcons.Copy), () => host.Copy(current.Resolve(item))),
-                host.Menu("导出", Filled(LegacyBaseIcons.IconButtonSave), () => Export([item])),
-                host.Menu("删除", Filled(LegacyBaseIcons.IconButtonDelete), () => Delete([item]))
-            };
-            menuItems.Insert(0, host.Menu("重命名", Filled(LegacyBaseIcons.IconButtonEdit), () => Rename(item)));
-            var menu = new ContextMenu { Classes = { "folderMenu" }, ItemsSource = menuItems };
-            var buttons = Row();
+            var menuItems = new List<MenuItem>();
+            var shortcuts = Row();
+            shortcuts.Spacing = 0;
             void Tool(string icon, string text, Func<Task> action)
             {
                 var button = host.Symbol(icon, text, () => _ = host.Guard(action));
                 button.Width = 26;
                 button.Height = 30;
-                buttons.Children.Add(button);
+                shortcuts.Children.Add(button);
+                menuItems.Add(host.Menu(text, icon, action));
             }
-            if (updates.TryGetValue(item, out var update) && !item.Locked)
-            {
+            if (hasUpdate && update != null)
                 Tool(Filled(LegacyBaseIcons.IconButtonArrowUp), "更新至 " + update.Version, () => ApplyUpdates([item]));
-                title.Text = item.Name + "  →  " + update.Version;
-            }
             if (!item.Directory && current.CanLock)
                 Tool(item.Locked ? LockIcon : UnlockIcon, item.Locked ? "解除更新锁定" : "锁定更新", () => Lock([item], !item.Locked));
+            void OpenOnActivation(Func<Task> open)
+            {
+                body.DoubleTapped += (_, e) => { e.Handled = true; _ = host.Guard(open); };
+                // Handle Enter before Button translates it into a selection click.
+                body.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+                {
+                    if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
+                    e.Handled = true;
+                    _ = host.Guard(open);
+                }, RoutingStrategies.Tunnel);
+            }
             if (item.Directory)
             {
                 Task Enter()
@@ -516,30 +542,46 @@ public sealed partial class WorkspaceHost
                     return Task.CompletedTask;
                 }
                 Tool(Icon(Route.Instances), "进入文件夹", Enter);
-                body.DoubleTapped += (_, e) => { e.Handled = true; _ = host.Guard(Enter); };
-                body.KeyDown += (_, e) =>
-                {
-                    if (e.Key != Key.Enter) return;
-                    e.Handled = true;
-                    _ = host.Guard(Enter);
-                };
+                OpenOnActivation(Enter);
             }
+            else if (kind == AssetKind.Screenshot) OpenOnActivation(() => Preview(current, item));
             if (!item.Directory || current.Packs)
                 Tool(kind == AssetKind.Schematic ? "M5,3 L20,12 L5,21 Z" : Filled(LegacyBaseIcons.IconButtonInfo),
                     kind == AssetKind.Schematic ? "3D 预览" : "预览", () => Preview(current, item));
             if (!item.Directory)
                 Tool(Filled(LegacyBaseIcons.IconButtonOpen), "定位文件", () => DesktopPaths.RevealFileAsync(current.Resolve(item)));
             Tool(Filled(LegacyBaseIcons.IconButtonEdit), "重命名", () => Rename(item));
+            menuItems.Add(host.Menu("复制路径", Filled(WorkbenchIcons.Copy), () => host.Copy(current.Resolve(item))));
+            menuItems.Add(host.Menu("导出", Filled(LegacyBaseIcons.IconButtonSave), () => Export([item])));
             Tool(Filled(LegacyBaseIcons.IconButtonDelete), "删除", () => Delete([item]));
+            var menu = new ContextMenu { Classes = { "folderMenu" }, ItemsSource = menuItems };
+            var buttons = Row(shortcuts);
             buttons.Spacing = 0;
-            var line = Leading(check, body, 0);
-            var separator = ResourceDivider(kind == AssetKind.Screenshot);
-            var row = host.ResourceBand(line, check, buttons, caption);
+            var row = host.ResourceBand(Leading(check, body, 0), buttons, caption);
             row.ContextMenu = menu;
+            var more = host.Symbol(Filled("M2,9 H6 V13 H2 Z M9,9 H13 V13 H9 Z M16,9 H20 V13 H16 Z"),
+                "更多操作", () => menu.Open(row));
+            more.Width = more.Height = 26;
+            more.IsVisible = false;
+            buttons.Children.Add(more);
+            var separator = ResourceDivider();
+            row.SizeChanged += (_, e) =>
+            {
+                bool compact = e.NewSize.Width < 366;
+                if (more.IsVisible == compact) return;
+                bool focused = buttons.IsKeyboardFocusWithin;
+                shortcuts.IsVisible = !compact;
+                more.IsVisible = compact;
+                if (focused) (compact ? more : body).Focus();
+            };
             separator.IsVisible = item != visible.LastOrDefault();
             row.Children.Add(separator);
             row.AddHandler(InputElement.PointerPressedEvent, (_, e) => range = e.KeyModifiers.HasFlag(KeyModifiers.Shift),
                 RoutingStrategies.Tunnel);
+            row.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+            {
+                if (e.Key is Key.Space or Key.Enter) range = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            }, RoutingStrategies.Tunnel);
             check.IsCheckedChanged += (_, _) =>
             {
                 if (syncing || lifetime.IsCancellationRequested || current != library) return;
@@ -573,18 +615,11 @@ public sealed partial class WorkspaceHost
 
         private Control Artwork(AssetLibrary current, AssetEntry item, TextBlock detail)
         {
-            var fallback = Glyph(item.Directory ? Icon(Route.Instances) : Icon(page));
-            fallback.Width = fallback.Height = 23;
-            fallback.HorizontalAlignment = HorizontalAlignment.Center;
-            fallback.Margin = default;
             bool shot = kind == AssetKind.Screenshot;
-            int width = shot ? 100 : 32, height = shot ? 62 : 32;
-            var panel = new Grid { Width = width, Height = height, Children = { fallback },
-                Clip = new RectangleGeometry(new Rect(0, 0, width, height), 7, 7) };
+            var image = new Image { Source = Asset("NoIcon"), Width = 32, Height = 32, Stretch = Stretch.Uniform,
+                Clip = new RectangleGeometry(new Rect(0, 0, 32, 32), 7, 7) };
             if (current.Packs || shot && !item.Directory)
             {
-                var image = new Image { Stretch = shot ? Stretch.UniformToFill : Stretch.Uniform };
-                panel.Children.Add(image);
                 var slots = shot ? screenshotSlot : host.iconSlots;
                 ViewportImage.Load(image, lifetime, async ct =>
                 {
@@ -596,34 +631,23 @@ public sealed partial class WorkspaceHost
                             var data = current.Preview(item, ct);
                             ct.ThrowIfCancellationRequested();
                             if (data.Image == null) return data;
-                            return data with { Image = shot ? ScaleImage(data.Image, 220) : DecodeThumbnail(data.Image) };
+                            var thumbnail = shot ? ScaleImage(data.Image, 128) : DecodeThumbnail(data.Image);
+                            return data with { Image = item.Locked ? GrayThumbnail(thumbnail) : thumbnail };
                         }, ct);
                         ct.ThrowIfCancellationRequested();
                         if (current != library) return null;
                         if (!shot && result.Detail.Length > 0)
                         {
-                            detail.Text = (item.Locked ? "已锁定  ·  " : "") + result.Detail;
+                            detail.Text = result.Detail.ReplaceLineEndings(" ");
                             ToolTip.SetTip(detail, result.Detail);
                         }
-                        fallback.IsVisible = result.Image == null;
                         return result.Image;
                     }
                     finally { slots.Release(); }
                 });
             }
-            if (!item.Locked) return panel;
-            panel.Opacity = .55;
-            var badge = Surface(Glyph(LockIcon), "Sheet", 9, false);
-            badge.Width = badge.Height = 18;
-            badge.HorizontalAlignment = HorizontalAlignment.Right;
-            badge.VerticalAlignment = VerticalAlignment.Bottom;
-            badge.Margin = new Thickness(0, 0, -4, -2);
-            if (badge.Child is Control glyph)
-            {
-                glyph.Width = glyph.Height = 12;
-                glyph.Margin = default;
-            }
-            return new Grid { Children = { panel, badge } };
+            if (!item.Locked) return image;
+            return new Grid { Width = 32, Height = 32, Children = { image, ResourceLockBadge() } };
         }
 
         // Screenshots are often 4K. Keep only viewport-sized pixels and bound the source decode.

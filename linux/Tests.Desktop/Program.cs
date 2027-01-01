@@ -75,7 +75,7 @@ internal static partial class Program
         if (!value) throw new InvalidOperationException(description);
     }
 
-    private static void Snapshot(Window window, string name)
+    private static void Snapshot(TopLevel window, string name)
     {
         if (Environment.GetEnvironmentVariable("PCLLF_AVA_EVIDENCE") is not { Length: > 0 } folder) return;
         Directory.CreateDirectory(folder);
@@ -117,8 +117,17 @@ internal static partial class Program
             await CheckShell(window, vm);
             await CheckCustomHome(window, vm);
             await CheckAppearance(window, vm);
+            await CheckGlassParity(window, vm);
             await CheckSettings(window, vm, jdk);
+            await CheckJavaParity(window, vm);
             await CheckGlassChoices(window, vm);
+            await CheckInputParity(window, vm);
+            await CheckTooltipParity(window, vm);
+            await CheckMenuParity(window, vm);
+            await CheckMessageDialog(window, vm);
+            await CheckPanelParity(window, vm);
+            await CheckToastParity(window, vm);
+            await CheckTaskParity(window, vm);
             var java = Path.Combine(jdk, "bin", "java.exe");
             vm.JavaPath = java;
             await vm.CheckJavaAsync();
@@ -131,12 +140,14 @@ internal static partial class Program
             Check(vm.NeedsDemoChoice, "first offline launch requires a decision");
             async Task ChooseTrial(bool accepted)
             {
-                await Until(() => lifetime.Windows.Any(x => x.Title == PCLCS.LauncherText.Get("正版验证")), "show trial decision");
-                var dialog = lifetime.Windows.Single(x => x.Title == PCLCS.LauncherText.Get("正版验证"));
-                await Dispatcher.UIThread.InvokeAsync(dialog.UpdateLayout, DispatcherPriority.Background);
+                await Until(() => window.Title == PCLCS.LauncherText.Get("正版验证") &&
+                    window.GetVisualDescendants().OfType<Border>().Any(x => x.Classes.Contains("messageCard")), "show trial decision");
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                Check(lifetime.Windows.All(w => w == window || !w.IsVisible), "trial decision must stay in the launcher");
+                var dialog = window.GetVisualDescendants().OfType<Border>().Single(x => x.Classes.Contains("messageCard"));
                 var button = dialog.GetVisualDescendants().OfType<Button>()
-                    .Single(b => accepted ? b.Content as string == PCLCS.LauncherText.Get("试玩") : b.IsCancel);
-                if (!accepted) Snapshot(dialog, "windows-access");
+                    .Single(b => b.Content as string == PCLCS.LauncherText.Get(accepted ? "试玩" : "返回"));
+                if (!accepted) Snapshot(window, "windows-access");
                 button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             }
             var declined = vm.StartAsync();
@@ -183,9 +194,13 @@ internal static partial class Program
             await Task.Delay(900);
             Snapshot(window, "windows-about");
             await CheckWorkbenchState(vm);
+            await CheckProjectNotes(window, vm);
+            await CheckInstanceFolders(window, vm);
             await CheckModernPages(window, vm);
+            await CheckWorldPreviewParity(window, vm);
             await CheckLists(window, vm);
             await CheckGallery(window);
+            await CheckWpfSettings(window, vm, profile);
             result = 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); }

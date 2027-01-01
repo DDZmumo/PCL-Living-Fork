@@ -79,7 +79,12 @@ public partial class Workbench
         if (finished == null || Lifetime.IsCancellationRequested) return;
         string result = finished.Title + " · " + DescribeJob(finished);
         Append(result);
-        Notify(result);
+        Notify(result, finished.State switch
+        {
+            DesktopJobState.Succeeded when finished.Error == null => GlassToastKind.Success,
+            DesktopJobState.Failed => GlassToastKind.Error,
+            _ => GlassToastKind.Info
+        });
         if (Page is Route.Login or Route.Component) Redraw();
     }
 

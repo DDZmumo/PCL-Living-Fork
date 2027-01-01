@@ -37,6 +37,8 @@ public sealed class ToolboxDownload(HttpClient client)
             await using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, true))
             {
                 created = true;
+                progress.Report(new(0, 0, name) { Stage = "下载文件", RemainingFiles = 1 });
+                using var request = DesktopTransfer.BeginDownload();
                 using var response = await client.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, ct);
                 response.EnsureSuccessStatusCode();
                 if (response.StatusCode == HttpStatusCode.PartialContent) throw new IOException("服务器仅返回了部分文件。");
@@ -66,7 +68,7 @@ public sealed class ToolboxDownload(HttpClient client)
                             int percent = length > 0 ? (int)(100d * total / length.Value) : 0;
                             if (percent == last) continue;
                             last = percent;
-                            progress.Report(new(percent, length > 0 ? 100 : 0, name) { RemainingFiles = 1 });
+                            progress.Report(new(percent, length > 0 ? 100 : 0, name) { RemainingFiles = 1, Stage = "下载文件" });
                         }
                     }
                     if (expected.HasValue && received != expected) throw new IOException("文件未完整下载。");
@@ -78,6 +80,8 @@ public sealed class ToolboxDownload(HttpClient client)
                     response.Headers.ETag is { IsWeak: false } tag && response.Content.Headers.ContentEncoding.Count == 0)
                 {
                     response.Dispose();
+                    request?.Dispose();
+                    var pool = new DesktopTransfer.DownloadPool(count);
                     async Task Range(int i)
                     {
                         try
@@ -87,6 +91,7 @@ public sealed class ToolboxDownload(HttpClient client)
                             using var part = new HttpRequestMessage(HttpMethod.Get, address);
                             part.Headers.Range = new RangeHeaderValue(start, end);
                             part.Headers.IfMatch.Add(tag);
+                            using var slot = pool.Begin();
                             using var reply = await client.SendAsync(part, HttpCompletionOption.ResponseHeadersRead, ct);
                             var range = reply.Content.Headers.ContentRange;
                             if (reply.StatusCode != HttpStatusCode.PartialContent || range?.From != start || range.To != end ||
@@ -99,7 +104,11 @@ public sealed class ToolboxDownload(HttpClient client)
                     }
                     await Task.WhenAll(Enumerable.Range(0, count).Select(Range));
                 }
-                else await Write(response.Content, 0, length);
+                else
+                {
+                    await Write(response.Content, 0, length);
+                    request?.Dispose();
+                }
                 await output.FlushAsync(ct);
             }
             ct.ThrowIfCancellationRequested();

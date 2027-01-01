@@ -12,7 +12,7 @@ public static class Modpacks
         IProgress<Transfer> progress, CancellationToken token)
     {
         var temp = Child(root, ".pack-" + Guid.NewGuid().ToString("N"));
-        progress.Report(new(0, 0, "读取整合包…"));
+        progress.Report(Transfer.Phase("读取整合包…"));
         await ExtractNew(archive, temp, token);
         try
         {
@@ -20,7 +20,7 @@ public static class Modpacks
             var dependencies = (JObject)manifest["dependencies"]!;
             var version = (string)dependencies["minecraft"]!;
             var loader = (string?)dependencies["fabric-loader"];
-            progress.Report(new(0, 0, "准备 Minecraft " + version));
+            progress.Report(new(0, 0, "准备 Minecraft " + version) { Stage = "准备 Minecraft" });
             await Downloads.Install(root, Leaf(name), version, loader, workers, progress, token, pack: temp);
         }
         finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
@@ -66,7 +66,8 @@ public static class Modpacks
             if (url == null) throw new IOException("整合包包含 Modrinth 以外的下载来源。");
             downloads.Add(new(url, path, hash, size));
         }
-        await Downloads.Batch(downloads, workers, progress, ct);
+        await Downloads.Batch(downloads, workers, progress, ct, "校验和下载整合包文件");
+        progress.Report(Transfer.Phase("正在应用整合包配置"));
         foreach (var prefix in new[] { "overrides", "client-overrides" })
         {
             var folder = Child(temp, prefix);

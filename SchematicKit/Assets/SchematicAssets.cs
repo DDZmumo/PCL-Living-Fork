@@ -5,53 +5,106 @@ using System.Text.Json;
 namespace SchematicKit;
 
 /// <summary>
-///     原版、模组 JAR 和 KubeJS 资源目录的只读资源索引。资源按命名空间查找，JSON 和贴图在使用时读取。
-///     KubeJS 的 <c>kubejs/assets</c> 在游戏里相当于优先级最高的资源包：模型、方块状态和贴图优先取它的，
-///     语言文件则与模组的合并（先查 KubeJS，再查模组）。
+///     已启用的资源包、KubeJS、模组和原版 JAR 的只读索引。模型和贴图按路径覆盖，语言按键合并。
 /// </summary>
 public sealed class SchematicAssets : IDisposable
 {
     private const int MaxIndexedResources = 200_000;
     private const int MaxPackFileBytes = 8 * 1024 * 1024;
+    private const int MaxJsonBytes = 1024 * 1024;
+    private const int MaxLanguageBytes = 4 * 1024 * 1024;
+    private const int MaxArchiveBytes = 512 * 1024 * 1024;
     private readonly List<ZipArchive> _archives = [];
     private readonly Dictionary<string, JsonDocument?> _json = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ZipArchiveEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
-    // KubeJS 资源：先只记文件路径，用到时才读入（见 TryGetPackEntry）。
     private readonly Dictionary<string, string> _packFiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ZipArchiveEntry?> _packEntries = new(StringComparer.OrdinalIgnoreCase);
-    // Every namespace some loaded resource belongs to: a block whose namespace is absent comes from a mod this instance lacks.
+    // Entries follow lookup order. A null slot means a loose KubeJS file, opened on demand.
+    private readonly Dictionary<string, List<ZipArchiveEntry?>> _languages = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<string, string>> _translations = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _namespaces = new(StringComparer.OrdinalIgnoreCase) { "minecraft" };
+    private readonly string? _jarPath;
+    private ZipArchive? _vanilla;
+    private int _indexed;
+    private long _languageBudget = 32 * 1024 * 1024;
+    private long _modelBudget = 64 * 1024 * 1024;
+    private long _looseFileBudget = 64 * 1024 * 1024;
+    internal bool Layered { get; }
 
-    /// <summary>原版、模组或 KubeJS 资源里有没有这个命名空间（没有通常说明实例没装对应模组）。</summary>
     internal bool HasNamespace(string scope) => _namespaces.Contains(scope);
 
     public SchematicAssets(string? jarPath) : this(jarPath, null, default) { }
 
     internal SchematicAssets(string? jarPath, string? modsDirectory, CancellationToken token)
+        : this(jarPath, modsDirectory, token, null, layered: false) { }
+
+    internal SchematicAssets(string? jarPath, string? modsDirectory, CancellationToken token, IReadOnlyList<string>? resourcePacks)
+        : this(jarPath, modsDirectory, token, resourcePacks, layered: true) { }
+
+    private SchematicAssets(string? jarPath, string? modsDirectory, CancellationToken token,
+        IReadOnlyList<string>? resourcePacks, bool layered)
     {
+        Layered = layered;
         try {
-            if (!string.IsNullOrEmpty(jarPath) && File.Exists(jarPath)) IndexArchive(jarPath, token);
-            if (string.IsNullOrEmpty(modsDirectory)) return;
-            IndexKubeJs(modsDirectory, token);
-            if (!Directory.Exists(modsDirectory)) return;
-            string[] mods;
-            try {
-                mods = Directory.EnumerateFiles(modsDirectory, "*", new EnumerationOptions {
-                    IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint
-                }).Where(path => Path.GetExtension(path).Equals(".jar", StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).Take(2048).ToArray();
-            } catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
-                SchematicOptions.Log(error, "读取实例的模组资源列表失败");
-                return;
+            token.ThrowIfCancellationRequested();
+            if (!string.IsNullOrEmpty(jarPath) && (!layered || Path.IsPathFullyQualified(jarPath)) &&
+                IsLocalPath(jarPath)) _jarPath = jarPath;
+            // Index highest priority first. Only the explicit ZIP list is eligible, never its siblings.
+            if (resourcePacks != null) {
+                var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+                for (int i = resourcePacks.Count - 1; i >= Math.Max(0, resourcePacks.Count - 128); i--) {
+                    token.ThrowIfCancellationRequested();
+                    string path = resourcePacks[i];
+                    if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path) ||
+                        !Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase) || !seen.Add(path)) continue;
+                    IndexArchive(path, token);
+                }
             }
-            foreach (var mod in mods) {
-                token.ThrowIfCancellationRequested();
-                if (_entries.Count >= MaxIndexedResources) break;
-                IndexArchive(mod, token);
-            }
+            bool withMods = !string.IsNullOrEmpty(modsDirectory) && (!layered || Path.IsPathFullyQualified(modsDirectory));
+            if (withMods) IndexKubeJs(modsDirectory!, token);
+            // The original WPF entry point resolves collisions between JARs in client-first order.
+            if (!layered && _jarPath != null) IndexArchive(_jarPath, token, vanilla: true);
+            if (withMods && IsLocalPath(modsDirectory!, directory: true)) IndexMods(modsDirectory!, token);
+            if (layered && _jarPath != null) IndexArchive(_jarPath, token, vanilla: true);
         } catch {
             Dispose();
             throw;
+        }
+    }
+
+    private void IndexMods(string modsDirectory, CancellationToken token)
+    {
+        try {
+            var mods = Directory.EnumerateFiles(modsDirectory, "*", new EnumerationOptions {
+                IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint
+            }).Where(path => Path.GetExtension(path).Equals(".jar", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).Take(2048);
+            foreach (var mod in mods) {
+                token.ThrowIfCancellationRequested();
+                if (_indexed >= MaxIndexedResources) break;
+                IndexArchive(mod, token);
+            }
+        } catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
+            SchematicOptions.Log(error, "读取实例的模组资源列表失败");
+        }
+    }
+
+    internal static bool IsLocalPath(string path, bool directory = false)
+    {
+        try {
+            if (path.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]).Contains("..")) return false;
+            string fullPath = Path.GetFullPath(path);
+            if (fullPath.StartsWith(@"\\", StringComparison.Ordinal) || fullPath.StartsWith("//", StringComparison.Ordinal))
+                return false;
+            // Reject a linked parent before asking the OS for attributes of any child beneath it.
+            string current = Path.GetPathRoot(fullPath)!;
+            foreach (var component in fullPath[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries)) {
+                current = Path.Combine(current, component);
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return false;
+            }
+            return ((File.GetAttributes(current) & FileAttributes.Directory) != 0) == directory;
+        } catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException or UnauthorizedAccessException) {
+            return false;
         }
     }
 
@@ -75,25 +128,48 @@ public sealed class SchematicAssets : IDisposable
     /// <summary>读取模型 JSON，<paramref name="path" /> 形如 <c>block/oak_stairs</c> 或 <c>minecraft:block/oak_stairs</c>。</summary>
     public JsonElement? GetModel(string path) => GetJsonForId("models", NormalizeModelPath(path));
 
-    internal string? GetModBlockName(string scope, string blockPath)
+    // The cache belongs to this preview and this locale. Reopening the same path always uses the
+    // newly opened archive, even when the replacement preserved both size and modification time.
+    internal IReadOnlyDictionary<string, string> Translations(string scope, string locale)
     {
-        string key = $"block.{scope}.{blockPath.Replace('/', '.')}";
-        var language = SchematicOptions.EffectiveBlockLanguage;
-        return Translate(language) ?? (language == "en_us" ? null : Translate("en_us"));
-
-        // Language files merge like in game: a KubeJS entry wins, the mod's own file fills in the rest.
-        string? Translate(string locale)
+        string path = $"assets/{scope}/lang/{locale}.json";
+        if (_translations.TryGetValue(path, out var cached)) return cached;
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        bool useIndex = scope == "minecraft" && locale != "en_us" && _jarPath != null;
+        void IncludeIndex()
         {
-            string path = $"assets/{scope}/lang/{locale}.json";
-            return Lookup(TryGetPackEntry(path, out var pack) ? Parse("pack|" + path, pack, 4 * 1024 * 1024) : null) ??
-                Lookup(_entries.TryGetValue(path, out var archived) ? Parse(path, archived, 4 * 1024 * 1024) : null);
+            if (!useIndex) return;
+            useIndex = false;
+            foreach (var (key, value) in BlockNames.LoadFromAssets(_jarPath, locale)) map.TryAdd(key, value);
         }
-
-        string? Lookup(JsonElement? language) => language is { ValueKind: JsonValueKind.Object } dictionary &&
-            dictionary.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        if (_languages.TryGetValue(path, out var sources)) {
+            foreach (var source in sources) {
+                var entry = source;
+                if (entry == null && !TryGetPackEntry(path, out entry)) continue;
+                if (entry.Archive == _vanilla) IncludeIndex();
+                if (entry.Length > _languageBudget) continue;
+                _languageBudget -= entry.Length;
+                try {
+                    using var stream = ReadEntry(entry, MaxLanguageBytes);
+                    using var document = JsonDocument.Parse(stream);
+                    BlockNames.MergeLanguage(document.RootElement, map);
+                } catch (Exception error) when (error is IOException or InvalidDataException or JsonException) {
+                    SchematicOptions.Log(error, $"读取方块语言失败（{path}）");
+                }
+            }
+        }
+        IncludeIndex();
+        _translations[path] = map;
+        return map;
     }
 
-    // A resource by its path inside assets/: KubeJS first (it overrides mods in game), then the indexed JARs.
+    private void AddLanguage(string path, ZipArchiveEntry? source)
+    {
+        if (!_languages.TryGetValue(path, out var layers)) _languages[path] = layers = [];
+        layers.Add(source);
+    }
+
+    // An indexed KubeJS file has already been checked for higher-priority ZIP overrides.
     private bool TryGetEntry(string entryPath, out ZipArchiveEntry entry) =>
         TryGetPackEntry(entryPath, out entry) || _entries.TryGetValue(entryPath, out entry!);
 
@@ -101,23 +177,15 @@ public sealed class SchematicAssets : IDisposable
     {
         if (id.Length == 0) return null;
         var (scope, path) = SplitId(id);
-        return GetJson($"assets/{scope}/{kind}/{path}.json", 1024 * 1024);
-    }
-
-    private JsonElement? GetJson(string entryPath, int limit)
-    {
+        string entryPath = $"assets/{scope}/{kind}/{path}.json";
         if (_json.TryGetValue(entryPath, out var cached)) return cached?.RootElement;
-        return TryGetEntry(entryPath, out var entry) ? Parse(entryPath, entry, limit) : null;
-    }
-
-    private JsonElement? Parse(string cacheKey, ZipArchiveEntry entry, int limit)
-    {
-        if (_json.TryGetValue(cacheKey, out var cached)) return cached?.RootElement;
-        string entryPath = entry.FullName;
+        if (!TryGetEntry(entryPath, out var entry)) return null;
+        if (Layered && entry.Length > _modelBudget) return null;
+        _modelBudget -= entry.Length;
         JsonDocument? document = null;
         try
         {
-            using var stream = ReadEntry(entry, limit);
+            using var stream = ReadEntry(entry, MaxJsonBytes);
             document = JsonDocument.Parse(stream);
         }
         catch (Exception ex)
@@ -125,7 +193,7 @@ public sealed class SchematicAssets : IDisposable
             SchematicOptions.Log(ex, $"解析资源失败（{entryPath}）");
         }
 
-        _json[cacheKey] = document;
+        _json[entryPath] = document;
         return document?.RootElement;
     }
 
@@ -135,16 +203,19 @@ public sealed class SchematicAssets : IDisposable
         string? gameFolder = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(modsDirectory));
         if (string.IsNullOrEmpty(gameFolder)) return;
         string root = Path.Combine(gameFolder, "kubejs", "assets");
-        if (!Directory.Exists(root)) return;
+        if (!IsLocalPath(root, directory: true)) return;
         try {
             foreach (string file in Directory.EnumerateFiles(root, "*", new EnumerationOptions {
                 RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden
             })) {
                 token.ThrowIfCancellationRequested();
-                if (_packFiles.Count >= MaxIndexedResources) break;
+                if (_indexed >= MaxIndexedResources) break;
                 string entryPath = "assets/" + Path.GetRelativePath(root, file).Replace('\\', '/');
                 if (!Supported(entryPath)) continue;
-                _packFiles.TryAdd(entryPath, file);
+                bool language = IsLanguage(entryPath);
+                if ((!language && _entries.ContainsKey(entryPath)) || !_packFiles.TryAdd(entryPath, file)) continue;
+                if (language) AddLanguage(entryPath, null);
+                _indexed++;
                 _namespaces.Add(entryPath.Split('/', 3)[1]);
             }
         } catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
@@ -160,17 +231,19 @@ public sealed class SchematicAssets : IDisposable
         if (!_packFiles.TryGetValue(entryPath, out var file)) return false;
         ZipArchiveEntry? made = null;
         try {
-            if (new FileInfo(file).Length <= MaxPackFileBytes) {
+            int limit = Layered ? (int)Math.Min(Limit(entryPath), _looseFileBudget) : Limit(entryPath);
+            if (IsLocalPath(file) && new FileInfo(file).Length <= limit) {
                 var buffer = new MemoryStream();
                 using (var writer = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true)) {
                     using var target = writer.CreateEntry(entryPath, CompressionLevel.NoCompression).Open();
                     using var source = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    source.CopyTo(target);
+                    CopyBounded(source, target, limit);
                 }
                 buffer.Position = 0;
                 var archive = new ZipArchive(buffer, ZipArchiveMode.Read);
                 _archives.Add(archive);
                 made = archive.Entries[0];
+                _looseFileBudget -= made.Length;
             }
         } catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) {
             SchematicOptions.Log(error, $"读取 KubeJS 资源失败（{entryPath}）");
@@ -183,10 +256,32 @@ public sealed class SchematicAssets : IDisposable
     // assets/<namespace>/<textures|models|blockstates|lang>/<path> with a valid id, the same kinds a JAR is indexed for.
     private static bool Supported(string entryPath)
     {
+        if (entryPath.Length > 1200) return false;
         var parts = entryPath.Split('/', 4);
         if (parts.Length != 4 || parts[0] != "assets" || !ValidId(parts[1], parts[3])) return false;
         return parts[2] == "textures" ? parts[3].EndsWith(".png", StringComparison.OrdinalIgnoreCase) :
             (parts[2] is "models" or "blockstates" or "lang") && parts[3].EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsLanguage(string path) =>
+        path.AsSpan(path.IndexOf('/', "assets/".Length) + 1).StartsWith("lang/", StringComparison.Ordinal);
+
+    private int Limit(string path)
+    {
+        if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            return Layered ? 2 * 1024 * 1024 : MaxPackFileBytes;
+        return IsLanguage(path) ? MaxLanguageBytes : MaxJsonBytes;
+    }
+
+    private static void CopyBounded(Stream source, Stream target, int limit)
+    {
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = source.Read(buffer, 0, buffer.Length)) != 0) {
+            if (count > limit) throw new InvalidDataException("客户端资源超过读取上限。");
+            target.Write(buffer, 0, count);
+            limit -= count;
+        }
     }
 
     internal static MemoryStream ReadEntry(ZipArchiveEntry entry, int limit)
@@ -195,12 +290,7 @@ public sealed class SchematicAssets : IDisposable
         using var source = entry.Open();
         var result = new MemoryStream();
         try {
-            byte[] buffer = new byte[8192];
-            int count;
-            while ((count = source.Read(buffer, 0, buffer.Length)) != 0) {
-                if (result.Length + count > limit) throw new InvalidDataException("客户端资源超过读取上限。");
-                result.Write(buffer, 0, count);
-            }
+            CopyBounded(source, result, (int)entry.Length);
             result.Position = 0;
             return result;
         } catch { result.Dispose(); throw; }
@@ -246,34 +336,46 @@ public sealed class SchematicAssets : IDisposable
 
     private static bool IdCharacter(char character) => char.IsAsciiLetterOrDigit(character) || character is '_' or '-' or '.';
 
-    private void IndexArchive(string path, CancellationToken token)
+    private void IndexArchive(string path, CancellationToken token, bool vanilla = false)
     {
+        if (_indexed >= MaxIndexedResources || !IsLocalPath(path)) return;
         ZipArchive? archive = null;
         bool keep = false;
         try {
             archive = OpenArchive(path);
+            if (vanilla) _vanilla = archive;
             foreach (var entry in archive.Entries) {
                 token.ThrowIfCancellationRequested();
-                if (_entries.Count >= MaxIndexedResources) break;
-                if (!entry.FullName.StartsWith("assets/", StringComparison.Ordinal)) continue;
-                if (!Supported(entry.FullName)) continue;
-                _namespaces.Add(entry.FullName.Split('/', 3)[1]);
-                if (_entries.TryAdd(entry.FullName, entry) && !keep) {
+                if (_indexed >= MaxIndexedResources) break;
+                string name = entry.FullName;
+                if (!name.StartsWith("assets/", StringComparison.Ordinal) || !Supported(name) ||
+                    entry.Length > Limit(name) || IsArchiveLink(entry)) continue;
+                if (IsLanguage(name)) AddLanguage(name, entry);
+                else if (!_entries.TryAdd(name, entry)) continue;
+                _indexed++;
+                _namespaces.Add(name.Split('/', 3)[1]);
+                if (!keep) {
                     _archives.Add(archive);
                     keep = true;
                 }
             }
         } catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) {
-            SchematicOptions.Log(error, "读取方块资源 JAR 失败");
+            SchematicOptions.Log(error, "读取方块资源归档失败");
         } finally {
             if (!keep) archive?.Dispose();
         }
     }
 
-    private static ZipArchive OpenArchive(string path)
+    internal static bool IsArchiveLink(ZipArchiveEntry entry) =>
+        ((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000 ||
+        (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0;
+
+    internal static ZipArchive OpenArchive(string path)
     {
         var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        try { return new ZipArchive(stream, ZipArchiveMode.Read); }
-        catch { stream.Dispose(); throw; }
+        try {
+            if (stream.Length > MaxArchiveBytes) throw new InvalidDataException("客户端资源归档超过读取上限。");
+            return new ZipArchive(stream, ZipArchiveMode.Read);
+        } catch { stream.Dispose(); throw; }
     }
 }

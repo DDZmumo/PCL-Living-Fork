@@ -29,12 +29,41 @@ public sealed class DesktopJob(LauncherSession session, string title) : IProgres
     private CancellationToken token;
     private IProgress<Transfer>? observer;
     private Transfer? latest;
+    private readonly List<TaskStage> completed = [];
+    private Transfer? phase;
+    private IReadOnlyList<TaskStage>? stages;
     private ApplicationTaskSnapshot? terminal;
     private ApplicationTaskHandle? handle;
     private int started;
 
     public bool CancellationRequested => token.IsCancellationRequested;
     public Transfer? Latest => Volatile.Read(ref latest);
+    // Take a snapshot at the reader's cadence, not once per downloaded buffer.
+    internal IReadOnlyList<TaskStage> Stages
+    {
+        get
+        {
+            lock (completed)
+            {
+                if (phase == null) return [];
+                var state = terminal?.State switch
+                {
+                    ApplicationTaskState.Succeeded => TaskStageState.Succeeded,
+                    ApplicationTaskState.Failed => TaskStageState.Failed,
+                    ApplicationTaskState.CancellationRequested => TaskStageState.Canceled,
+                    _ => CancellationRequested ? TaskStageState.Cancelling : TaskStageState.Running
+                };
+                if (stages == null || stages[^1].State != state)
+                    stages = Array.AsReadOnly<TaskStage>([.. completed, Stage(phase, state)]);
+                return stages;
+            }
+        }
+    }
+
+    private static TaskStage Stage(Transfer value, TaskStageState state) => new(value.Stage!, state,
+        state == TaskStageState.Succeeded ? 1 : value.Total > 0 ? Math.Clamp((double)value.Done / value.Total, 0, 1) : null,
+        value.CountsFiles ? $"{value.Done} / {value.Total}" : value.Label == value.Stage ? null : value.Label);
+
     public DesktopTransfer Bytes { get; } = new();
     public bool Cancel() => handle?.RequestCancellation() == true;
     public void DismissFailure()
@@ -52,7 +81,18 @@ public sealed class DesktopJob(LauncherSession session, string title) : IProgres
 
     void IProgress<Transfer>.Report(Transfer value)
     {
-        Volatile.Write(ref latest, value);
+        lock (completed)
+        {
+            if (terminal != null) return;
+            Volatile.Write(ref latest, value);
+            if (!string.IsNullOrWhiteSpace(value.Stage))
+            {
+                if (phase != null && phase.Stage != value.Stage)
+                    completed.Add(Stage(phase, TaskStageState.Succeeded));
+                phase = value;
+                stages = null;
+            }
+        }
         Volatile.Read(ref observer)?.Report(value);
     }
 
@@ -121,8 +161,9 @@ public sealed class DesktopJob(LauncherSession session, string title) : IProgres
             }
             lease?.Dispose();
             if (cleaning) session.EndCleanup();
-            Volatile.Write(ref terminal, new(id, title, state, state == ApplicationTaskState.Succeeded ? 1 : Fraction,
-                workloadActive: false, error, cancellationAllowed: false));
+            lock (completed)
+                Volatile.Write(ref terminal, new(id, title, state, state == ApplicationTaskState.Succeeded ? 1 : Fraction,
+                    workloadActive: false, error, cancellationAllowed: false));
             session.Tasks.Refresh();
         }
     }

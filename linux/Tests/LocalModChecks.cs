@@ -30,6 +30,21 @@ public sealed class LocalModChecks : IDisposable
     }
 
     [Fact]
+    public void OrderingByOldestUsesTheCapturedTimesWithoutRereadingTheDirectory()
+    {
+        var a = Jar("a.jar");
+        var b = Jar("b.jar.disabled");
+        var paths = LocalMods.List(game, out var times);
+        var first = times[a];
+        File.Move(a, a + ".moved");
+        Assert.Equal(first, times[a]);
+        Assert.Equal(2, times.Count);
+        Assert.Contains(b, paths);
+        var oldest = LocalResourceSort.ByTime(paths, false, f => times[f], f => Path.GetFileName(f), f => f);
+        Assert.Equal(paths.OrderBy(f => !times[f].HasValue).ThenBy(f => times[f]).ThenBy(f => f, StringComparer.Ordinal), oldest);
+    }
+
+    [Fact]
     public void ListingIncludesDisabledFilesAndReadsOnlyTheDeclaredIcon()
     {
         string path = Jar("first.jar.disabled");

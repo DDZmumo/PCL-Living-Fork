@@ -43,11 +43,14 @@ internal sealed class WallpaperBitmap(Bitmap sharp, Bitmap? frost, Size size, Wa
         size = swap ? new Size(info.Height, info.Width) : new Size(info.Width, info.Height);
         var scale = WallpaperQuality.DecodeScale(info.Width, info.Height, edge);
         var decodeSize = codec.GetScaledDimensions((float)scale);
-        using var decoded = SKBitmap.Decode(codec, Info(decodeSize.Width, decodeSize.Height))
+        var decoded = SKBitmap.Decode(codec, Info(decodeSize.Width, decodeSize.Height))
             ?? throw new InvalidDataException("背景图片数据不完整。");
-        token.ThrowIfCancellationRequested();
         int w = Math.Max(1, (int)Math.Round(size.Width * scale));
         int h = Math.Max(1, (int)Math.Round(size.Height * scale));
+        if (!token.IsCancellationRequested && origin == SKEncodedOrigin.TopLeft &&
+            decoded.Width == w && decoded.Height == h) return decoded;
+        using var original = decoded;
+        token.ThrowIfCancellationRequested();
         var result = new SKBitmap(Info(w, h));
         try
         {
@@ -89,6 +92,13 @@ internal sealed class WallpaperBitmap(Bitmap sharp, Bitmap? frost, Size size, Wa
     private static SKImageInfo Info(int w, int h) => new(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
     private static Bitmap Copy(SKBitmap bitmap) => new(PixelFormat.Bgra8888, AlphaFormat.Premul,
         bitmap.GetPixels(), new PixelSize(bitmap.Width, bitmap.Height), new Vector(96, 96), bitmap.RowBytes);
+
+    // The source belongs to the caller and stays pinned only for this synchronous copy.
+    internal static Bitmap? BlurFrame(IntPtr bgra, int width, int height, int edge)
+    {
+        using var source = new SKBitmap();
+        return source.InstallPixels(Info(width, height), bgra, width * 4) ? Blur(source, edge) : null;
+    }
 
     private static Bitmap Blur(SKBitmap source, int edge)
     {

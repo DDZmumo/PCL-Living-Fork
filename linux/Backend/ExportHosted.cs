@@ -39,7 +39,7 @@ public sealed partial class ExportCatalog
                 ct.ThrowIfCancellationRequested();
                 if (file.Length is <= 0 or > 1073741824 || (remaining -= file.Length) < 0)
                     throw new IOException("资源文件大小超出下载限制：" + file.Relative);
-                progress.Report(new(result.Count + hashes.Count, files.Length, "校验资源文件"));
+                progress.Report(new(result.Count + hashes.Count, files.Length, "校验资源文件") { Stage = "匹配 Modrinth 资源" });
                 using var input = OpenSource(ValidateFile(root, file));
                 using var sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
                 using var sha512 = IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
@@ -55,7 +55,7 @@ public sealed partial class ExportCatalog
                 ValidateFile(root, file);
                 hashes.Add((file, Convert.ToHexStringLower(sha1.GetHashAndReset()), Convert.ToHexStringLower(sha512.GetHashAndReset())));
             }
-            progress.Report(new(result.Count + hashes.Count, files.Length, "从 Modrinth 获取下载地址"));
+            progress.Report(new(result.Count + hashes.Count, files.Length, "从 Modrinth 获取下载地址") { Stage = "匹配 Modrinth 资源" });
             var versions = await lookup(hashes.Select(x => x.Sha512).Distinct().ToArray(), ct);
             foreach (var (file, sha1, sha512) in hashes)
             {

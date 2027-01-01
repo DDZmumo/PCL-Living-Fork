@@ -2,6 +2,8 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -37,6 +39,30 @@ internal static partial class Program
         Console.WriteLine($"Mods {window.Bounds.Size}, initial layout {elapsed} ms, {list.BoundRows}/{list.ItemCount} rows");
         Check(list.ItemCount == 1000 && list.BoundRows is > 0 and < 60, "bounded first layout");
         Snapshot(window, "windows-mods");
+        var hover = list.GetRealizedContainers().SelectMany(x => x.GetVisualDescendants().OfType<Border>())
+            .First(b => b.Classes.Contains("resourceHoverBand") && b.TranslatePoint(default, window) is { Y: > 280 and < 600 });
+        var row = (Grid)hover.Parent!;
+        var body = row.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("bandContent"));
+        var target = body.TranslatePoint(new Point(105, 18), window)!.Value;
+        using (var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true))
+        {
+            void PointAt(bool over) => row.RaiseEvent(new PointerEventArgs(over ? InputElement.PointerEnteredEvent :
+                InputElement.PointerExitedEvent, row, pointer, window, target, 1, new PointerPointProperties(), KeyModifiers.None));
+            PointAt(true);
+            await Until(() => hover.Opacity == 1, "resource hover settled");
+            Check(hover.Background is LinearGradientBrush { GradientStops.Count: 4 } brush &&
+                brush.GradientStops[0].Color.A == 0 && brush.GradientStops[3].Color.A == 0 &&
+                brush.GradientStops[1].Offset == .14 && brush.GradientStops[2].Offset == .86,
+                "use a single full-width hover band with feathered ends");
+            Check(ToolTip.GetTip(body) is not string tip || tip.Contains('\n'), "no duplicate filename tooltip");
+            Check(body.GetVisualDescendants().OfType<Border>().First(c => c.Name == "Highlight").Opacity == 0,
+                "resource content adds no second highlight");
+            window.UpdateLayout();
+            Snapshot(window, "windows-resource-hover");
+            PointAt(false);
+            await Until(() => hover.Opacity == 0, "resource hover clears on exit");
+        }
+        Console.WriteLine("PASS single feathered hover strip, tooltip and pointer exit");
         var search = scroller.GetVisualDescendants().OfType<TextBox>().First();
         timer.Restart();
         search.Text = "sample-0";
@@ -80,6 +106,33 @@ internal static partial class Program
         Verify();
         Check(ReferenceEquals(vm.Selected, game), "filter preserved selection");
         Console.WriteLine($"PASS rapid filter, scroll, row identity and selection, {list.CreatedContainers} containers, {list.BoundRows} bindings");
+        search.Clear();
+        await Until(() => list.ItemCount == 1000, "clear filter for pagination");
+        pageSize.SelectedIndex = 1;
+        await Until(() => list.ItemCount == 30, "restore default page size");
+        var pager = (Panel)pageSize.Parent!;
+        Button Nav(string label) => pager.Children.OfType<Button>().Single(button =>
+            Avalonia.Automation.AutomationProperties.GetName(button) == PCLCS.LauncherText.Get(label));
+        var firstPage = Nav("第一页");
+        var nextPage = Nav("下一页");
+        var original = (string)list.Items[0]!;
+        Check(!firstPage.IsEnabled && nextPage.IsEnabled, "first page commands");
+        async Task Page(Button action)
+        {
+            Check(action.IsEnabled, "pager action enabled");
+            action.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        }
+        await Page(nextPage);
+        await Page(nextPage);
+        Check(firstPage.IsEnabled && original != (string)list.Items[0]!, "moved to page three");
+        scroller.ScrollToEnd();
+        window.UpdateLayout();
+        Snapshot(window, "windows-mods-pager");
+        await Page(firstPage);
+        Check((string)list.Items[0]! == original && !firstPage.IsEnabled && scroller.Offset.Y < 1,
+            $"first-page reset: first={list.Items[0]}, expected={original}, enabled={firstPage.IsEnabled}, y={scroller.Offset.Y}");
+        Console.WriteLine("PASS resource pagination, first-page command and scroll reset");
         var metadata = File.ReadAllText(Path.Combine(game.Folder, game.Id + ".json"));
         await Task.Run(() =>
         {

@@ -56,7 +56,8 @@ public partial class Workbench
     public PCLCS.Applications.MultiplayerSession Multiplayer => runtime.Multiplayer;
     public CancellationTokenSource Lifetime { get; } = new();
     public DevicePrompt? Prompt { get; set; }
-    private int toastId;
+    internal event Action<string, GlassToastKind>? ToastRequested;
+    internal GlassToastKind ToastKind { get; private set; }
 
     public void Go(Route target)
     {
@@ -121,17 +122,25 @@ public partial class Workbench
     }
     [RelayCommand] void HideLog() => LogVisible = false;
 
-    partial void OnCheckModsChanged(bool value) { Data.CheckMods = value; Save(); }
-    partial void OnAutoFillChanged(bool value) { Data.AutoFill = value; Save(); }
-    partial void OnShowLogChanged(bool value) { Data.ShowLog = value; Save(); }
+    partial void OnCheckModsChanged(bool value) { Data.CheckMods = value; if (!importingWpf) Save(); }
+    partial void OnAutoFillChanged(bool value) { Data.AutoFill = value; if (!importingWpf) Save(); }
+    partial void OnShowLogChanged(bool value) { Data.ShowLog = value; if (!importingWpf) Save(); }
 
-    public async void Notify(string text)
+    public void Notify(string text) => Notify(text, GlassToastKind.Info);
+
+    public void Notify(string text, GlassToastKind kind)
     {
-        int id = ++toastId;
+        if (string.IsNullOrEmpty(text) || Lifetime.IsCancellationRequested) return;
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => Notify(text, kind));
+            return;
+        }
         Toast = text;
+        ToastKind = kind;
         ToastVisible = true;
-        await Task.Delay(4200);
-        if (id == toastId) ToastVisible = false;
+        // Repeated messages must renew their own lifetime even if neither property changed.
+        ToastRequested?.Invoke(text, kind);
     }
 
     public void UseProfile(Profile profile, bool stay = false)

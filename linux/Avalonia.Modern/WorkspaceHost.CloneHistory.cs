@@ -299,6 +299,7 @@ public sealed partial class WorkspaceHost
             var select = host.Btn(point.Label, () => check.IsChecked = check.IsChecked != true);
             select.Classes.Clear();
             select.Classes.Add("row");
+            select.Classes.Add("bandContent");
             select.Content = Lines(2, SingleLine(point.Label, 15, true), Hint(text));
             select.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             select.MinHeight = 52;
@@ -312,6 +313,7 @@ public sealed partial class WorkspaceHost
             actions.Spacing = 0;
             foreach (var item in actions.Children) { item.Width = 30; item.Height = 32; }
             var row = Pair(Leading(check, select, 0), actions);
+            host.AddHoverBand(row);
             row.MinHeight = 52;
             var line = Divider();
             line.VerticalAlignment = VerticalAlignment.Bottom;
