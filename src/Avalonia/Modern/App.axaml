@@ -129,7 +129,7 @@
           <SolidColorBrush x:Key="Good" Color="#126950"/>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
-      <CroppedBitmap x:Key="Face" Source="avares://PCLLF.Avalonia.Modern/Themes/Assets/Steve.png" SourceRect="8,8,8,8"/>
+      <CroppedBitmap x:Key="Face" Source="avares://PCLLF.Avalonia.Modern/Assets/Steve.png" SourceRect="8,8,8,8"/>
       <StreamGeometry x:Key="Play">M7,4 L19,12 7,20 Z</StreamGeometry>
       <StreamGeometry x:Key="GridIcon">M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z</StreamGeometry>
       <StreamGeometry x:Key="Gear">M9,3 L15,3 16,6 19,7 21,10 19,12 21,15 19,18 16,18 14,21 10,21 8,18 5,18 3,15 5,12 3,9 5,6 8,6 Z M15.5,12 A3.5,3.5 0 1 1 8.5,12 A3.5,3.5 0 1 1 15.5,12</StreamGeometry>

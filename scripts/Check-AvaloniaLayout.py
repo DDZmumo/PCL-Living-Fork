@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Check the preview graph without loading a host or restoring NuGet packages."""
 from pathlib import Path
+import re
 import xml.etree.ElementTree as ET
 
 repo = Path(__file__).resolve().parents[1]
@@ -75,4 +76,18 @@ themes = {entry.attrib["Source"] for entry in ET.parse(modern / "App.axaml").ite
           if entry.tag.endswith("}StyleInclude")}
 if len(themes) != 6 or themes != {prefix + p.name for p in (modern / "Themes").glob("*.axaml")}:
     raise ValueError(f"Check theme URIs: {themes}")
+# Assets keep their logical Link even when the referring AXAML file moves to a subfolder.
+linked = set()
+for item in ui.iter("AvaloniaResource"):
+    if "Link" not in item.attrib:
+        continue
+    for pattern in item.attrib["Include"].split(";"):
+        for asset in modern.glob(pattern):
+            linked.add(item.attrib["Link"].replace("%(Filename)", asset.stem).replace("%(Extension)", asset.suffix))
+for view in modern.rglob("*.axaml"):
+    if {"obj", "bin"}.intersection(view.parts):
+        continue
+    for uri in re.findall(r'avares://PCLLF[.]Avalonia[.]Modern/([^"\s]+)', view.read_text(encoding="utf-8-sig")):
+        if not uri.endswith(".axaml") and uri not in linked:
+            raise ValueError(f"Missing linked Avalonia asset in {view}: {uri}")
 print(f"PASS Avalonia layout: {len(nodes)} projects, {sum(map(len, graph.values()))} direct references.")
