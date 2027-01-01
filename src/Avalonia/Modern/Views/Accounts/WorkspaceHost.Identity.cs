@@ -11,6 +11,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.InstancePages;
 using static PCLLF.Modern.LivingPage;
 
 namespace PCLLF.Modern;
@@ -20,6 +21,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
     private enum AccountKind { Microsoft, Offline, Site }
     private AccountKind accountKind;
     private readonly List<MicrosoftSession> signedAccounts = [];
+    internal MicrosoftSession? LastSignedAccount => signedAccounts.LastOrDefault();
     private string? focusedAccount;
     private string? skinName;
     private (AccountKind Kind, string Name)? displayedIdentity;
@@ -146,7 +148,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         return block;
     }
 
-    private static Control PixelHead(Profile? local, MicrosoftSession? account)
+    internal static Control PixelHead(Profile? local, MicrosoftSession? account)
     {
         var head = new Grid { Width = AccountCarousel.AvatarSize, Height = AccountCarousel.AvatarSize, HorizontalAlignment = HorizontalAlignment.Center };
         using var stream = account?.OpenSkin();

@@ -34,7 +34,7 @@ internal sealed partial class LaunchPages : WorkspacePage
         if (!await vm.Confirm("导出启动脚本", $"将为「{game.Id}」生成仅供本人在本机使用的批处理文件，使用{label}角色「{player}」。\n\n" +
             "双击后将通过当前安装的 Windows 启动器后台校验并启动游戏。脚本不保存登录凭据，不会自动下载缺失文件。更换实例、账号、配置或更新启动器后请重新导出。")) return;
         CheckOffline();
-        var path = await Pages.Layout.SaveExportAs("启动 " + game.Id, "bat", "选择脚本保存位置");
+        var path = await Pages.Export.SaveExportAs("启动 " + game.Id, "bat", "选择脚本保存位置");
         if (path == null) return;
         CheckOffline();
         string java = local.ResolveJava(game, vm.JavaPath, vm.Runtimes);

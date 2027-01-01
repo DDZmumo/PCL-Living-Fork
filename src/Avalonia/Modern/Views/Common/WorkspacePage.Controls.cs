@@ -7,17 +7,11 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
-using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
 internal abstract partial class WorkspacePage
 {
-    internal static Border Surface(Control content, string shade = "Field", int radius = 8, bool edge = true) =>
-        UI.Shared.ControlParts.Surface(content, shade, radius, edge);
-
-    internal static Border Divider() => Surface(new Border { Height = 1 }, "GlassSeparator", 0, false);
-
     internal static GlassPanel Badge(string title) => new()
     {
         Backdrop = GlassBackdrop.Section, Edge = true, CornerRadius = new(8),

@@ -47,7 +47,7 @@ public sealed partial class MainWindow
             }
             long total = GC.GetTotalAllocatedBytes();
             bool busy = vm.Running || vm.Working || vm.Scanning || vm.JavaScanning || DialogLayer.IsVisible;
-            if (!busy && vm.IsHome && total - baseline >= 32L << 20) Host.Pages.Layout.ReleaseInactivePreviews();
+            if (!busy && vm.IsHome && total - baseline >= 32L << 20) Host.Pages.Downloads.ReleaseInactivePreviews();
             if (PageMemoryScope.TryReclaimIdle(total - baseline, busy, out var retry)) baseline = total;
             else if (retry > TimeSpan.Zero)
             {
@@ -111,7 +111,7 @@ public sealed partial class MainWindow
                 long delay = last == 0 ? 0 : 30000 - (Environment.TickCount64 - last);
                 await Task.Delay((int)Math.Max(1500, delay), ct);
                 if (!await StillIdle(ct)) return;
-                Host.Pages.Layout.ReleaseInactivePreviews();
+                Host.Pages.Downloads.ReleaseInactivePreviews();
                 scene.ReleasePausedResources(Hidden());
                 if (Hidden() && DesktopGlass != null)
                 {

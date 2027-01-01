@@ -14,7 +14,6 @@ using Microsoft.Extensions.AI;
 using PCLLF.Agent.Core.Runtime;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
-using static PCLLF.Modern.WorkspaceLayout;
 using static PCLLF.Modern.WorkspacePage;
 
 namespace PCLLF.Modern;

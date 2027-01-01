@@ -17,6 +17,13 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     internal WorkspaceLayout(WorkspacePages pages) : base(pages) { }
 
+    public bool FindVersion()
+    {
+        if (findVersion == null || cancelSelection != null) return false;
+        findVersion();
+        return true;
+    }
+
     internal void UpdateWidth()
     {
         if (columns == null) return;
@@ -62,7 +69,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
     {
         if (vm.Page == Route.Logs && exportingLogs) return;
         if (vm.Page == Route.Help) Pages.Help.RefreshCatalog();
-        cached.Remove(vm.Page);
+        Pages.Downloads.Invalidate(vm.Page);
         if (vm.Page is Route.Instances or Route.Home) await vm.RefreshAsync();
         else if (vm.Page is Route.Java or Route.GameJava)
         {
@@ -80,8 +87,8 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         scrollHome = null;
         if (backToTop != null) backToTop.IsVisible = false;
         if (vm.Page != Route.Help) Pages.Help.LeaveDetail();
-        if (vm.Page is not (Route.Java or Route.JavaDownload or Route.Tasks)) javaReturn = null;
-        if (vm.Page != Route.Detail) captureProjectNote = null;
+        if (vm.Page is not (Route.Java or Route.JavaDownload or Route.Tasks)) Pages.Java.ResetReturn();
+        if (vm.Page != Route.Detail) Pages.Downloads.LeaveDetail();
         if (!vm.IsHome) Pages.Living.StopLiving();
         Context.Begin();
         findVersion = null;
@@ -112,10 +119,10 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         tabs.UseLayoutRounding = false;
         tabs.VerticalAlignment = VerticalAlignment.Top;
         tabs.Spacing = 2;
-        if (current == Route.Favorites) FavoriteTabs(tabs);
-        else if (current == Route.Instances) FolderTabs(tabs);
+        if (current == Route.Favorites) Pages.Downloads.FavoriteTabs(tabs);
+        else if (current == Route.Instances) Pages.Instances.FolderTabs(tabs);
         else if (vm.Page is >= Route.Overview and <= Route.Clone && vm.Selected is { HasDataDirectory: false })
-            ManagedTabs(tabs);
+            Pages.Instances.ManagedTabs(tabs);
         else if (current == Route.Tasks)
         {
             TaskSidebar(tabs);
@@ -230,15 +237,15 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         {
             switch (vm.Page)
             {
-                case Route.Instances: InstancesPage(); break;
-                case Route.Install: InstallPage(); break;
-                case Route.Mod or Route.Modpack or Route.Map or Route.ResourcePack or Route.Shader or Route.Datapack: SearchPage(); break;
-                case Route.Favorites: FavoritesPage(); break;
-                case Route.Detail: DetailPage(scrollTo); break;
+                case Route.Instances: Pages.Instances.InstancesPage(); break;
+                case Route.Install: Pages.Downloads.InstallPage(); break;
+                case Route.Mod or Route.Modpack or Route.Map or Route.ResourcePack or Route.Shader or Route.Datapack: Pages.Downloads.SearchPage(); break;
+                case Route.Favorites: Pages.Downloads.FavoritesPage(); break;
+                case Route.Detail: Pages.Downloads.DetailPage(scrollTo); break;
                 case Route.Tasks: TasksPage(); break;
-                case Route.JavaDownload: Add(JavaDownloadSettings(vm.Selected?.Java ?? 17)); break;
+                case Route.JavaDownload: Add(Pages.Java.JavaDownloadSettings(vm.Selected?.Java ?? 17)); break;
                 case Route.Link or Route.Join or Route.Component: RoomPage(); break;
-                case >= Route.Overview and <= Route.Clone: InstancePage(); break;
+                case >= Route.Overview and <= Route.Clone: Pages.Instances.InstancePage(); break;
                 case >= Route.Launch and <= Route.Updates: Pages.Settings.SettingsPage(); break;
                 case >= Route.Agent and <= Route.About: Pages.Settings.MorePage(); break;
             }

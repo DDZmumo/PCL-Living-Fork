@@ -13,7 +13,6 @@ using PCLCS;
 using PCLCS.Applications;
 using static PCLLF.Modern.WorkspaceControls;
 using static PCLLF.Modern.AboutPage;
-using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 

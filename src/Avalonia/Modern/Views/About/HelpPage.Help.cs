@@ -148,7 +148,7 @@ internal sealed partial class HelpPage : WorkspacePage
                     var label = Hint("正在加载帮助列表");
                     label.FontSize = 13;
                     label.HorizontalAlignment = HorizontalAlignment.Center;
-                    var busy = Card(Pages.Layout.ResourceLoader(42), label);
+                    var busy = Card(ResourceLoader(42), label);
                     busy.HorizontalAlignment = HorizontalAlignment.Center;
                     busy.Margin = new Thickness(0, 12, 0, 0);
                     content.Children.Add(busy);
@@ -238,7 +238,7 @@ internal sealed partial class HelpPage : WorkspacePage
         row.MinHeight = 52;
         row.Padding = new Thickness(8, 6);
         AutomationProperties.SetName(row, title);
-        return Pages.Layout.ResourceBand(row);
+        return Pages.Resources.ResourceBand(row);
     }
 
     // Treat actions in the bundled WPF examples as data. Never pass an executable,

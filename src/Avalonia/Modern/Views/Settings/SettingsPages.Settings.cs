@@ -5,7 +5,6 @@ using Avalonia.Layout;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Modern.WorkspaceControls;
-using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
@@ -145,7 +144,7 @@ internal sealed partial class SettingsPages : WorkspacePage
             title.IsEnabled = vm.Services.Capabilities.SupportsGameTitle;
             ToolTip.SetTip(title, vm.Services.Capabilities.TitleHelp);
             Add(SectionBox("启动选项",
-                Pages.Layout.GameDirectorySection(vm.Selected!),
+                Pages.Instances.GameDirectorySection(vm.Selected!),
                 Setting("游戏窗口标题", "留空则不修改。可以使用替换标记，详见“更多 → 帮助”。", title),
                 Setting("自定义信息", "显示在游戏主界面左下角和 F3 界面。Minecraft 26.1 起不再支持。",
                     SettingField("跟随全局设置", local.Information, value => local.Information = value))));
@@ -185,7 +184,7 @@ internal sealed partial class SettingsPages : WorkspacePage
         var token = Token;
         var sync = AsyncBtn("立即同步", async () =>
         {
-            Pages.Layout.RequireIdle();
+            RequireIdle();
             if (from.SelectedIndex < 0 || to.SelectedIndex < 0) throw new IOException("请选择来源与目标实例。");
             var source = games[from.SelectedIndex];
             var target = games[to.SelectedIndex];
@@ -194,7 +193,7 @@ internal sealed partial class SettingsPages : WorkspacePage
             token.ThrowIfCancellationRequested();
             if (!vm.Versions.Any(g => ReferenceEquals(g, source)) || !vm.Versions.Any(g => ReferenceEquals(g, target)))
                 throw new IOException("实例已更改，请重新选择。");
-            Pages.Layout.RequireIdle();
+            RequireIdle();
             vm.Notify($"已同步 {GameFiles.SyncPersonal(source, target)} 项设置。");
         }, true);
         sync.IsEnabled = games.Length >= 2;
@@ -209,7 +208,7 @@ internal sealed partial class SettingsPages : WorkspacePage
         switch (vm.Page)
         {
             case Route.Launch: LaunchSettings(null); break;
-            case Route.Java: Pages.Layout.JavaPage(null); break;
+            case Route.Java: Pages.Java.JavaPage(null); break;
             case Route.Sync: SyncPage(); break;
             case Route.Appearance: AppearancePage(); break;
             case Route.DownloadSettings: DownloadSettingsPage(); break;
@@ -236,7 +235,7 @@ internal sealed partial class SettingsPages : WorkspacePage
                 LanguageSettings(welcome, instruction, locale, sample);
                 break;
             case Route.Updates:
-                Pages.Layout.LauncherUpdatesPage();
+                Pages.Downloads.LauncherUpdatesPage();
                 break;
         }
     }
@@ -249,7 +248,7 @@ internal sealed partial class SettingsPages : WorkspacePage
             case Route.Tools: Pages.Layout.ToolboxPage(); break;
             case Route.Worlds: Pages.Layout.SeedExplorerPage(); break;
             case Route.Schematics:
-                if (vm.Selected is { } game) Pages.Layout.FilesPage(game);
+                if (vm.Selected is { } game) Pages.Instances.FilesPage(game);
                 else Add(Nav("选择游戏实例", Route.Instances));
                 break;
             case Route.Help: Pages.Help.Show(); break;

@@ -13,7 +13,7 @@ namespace PCLLF.Modern;
 
 internal sealed partial class WorkspaceLayout : WorkspacePage
 {
-    private Task MoveToTrash(string path, CancellationToken token) => vm.Services.Files.MoveToTrash(path, token);
+    internal Task MoveToTrash(string path, CancellationToken token) => vm.Services.Files.MoveToTrash(path, token);
 
     internal async Task CleanLogs()
     {
@@ -58,8 +58,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
 
     internal async Task CleanManagedMemory()
     {
-        thumbnails.Clear();
-        cached.Clear();
+        Pages.Downloads.ClearCache();
         long before = GC.GetTotalMemory(false);
         long after = await Task.Run(() => GC.GetTotalMemory(true));
         vm.Notify($"已清理启动器缓存，释放约 {Math.Max(0, before - after) / 1048576d:0.0} MB 托管内存。");

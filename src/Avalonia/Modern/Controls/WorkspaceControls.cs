@@ -58,4 +58,49 @@ internal static class WorkspaceControls
         HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
         VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
     };
+
+    internal static Border Chip(string label, double fontSize = 11, bool accent = false)
+    {
+        var chip = Surface(SingleLine(label, fontSize), accent ? "Picked" : "Field", 4, false);
+        chip.Padding = new Thickness(5, 1);
+        chip.VerticalAlignment = VerticalAlignment.Center;
+        return chip;
+    }
+
+    internal static Border Divider() => Surface(new Border { Height = 1 }, "GlassSeparator", 0, false);
+
+    internal static Border Surface(Control content, string shade = "Field", int radius = 8, bool edge = true) =>
+        UI.Shared.ControlParts.Surface(content, shade, radius, edge);
+
+    internal static ComboBox Combo(IEnumerable<string> values, string? selected = null)
+    {
+        var list = values.ToArray();
+        return new ComboBox { ItemsSource = list, HorizontalAlignment = HorizontalAlignment.Stretch,
+            SelectedItem = list.Contains(selected) ? selected : list.FirstOrDefault() };
+    }
+
+    internal static Grid Leading(Control mark, Control content, double spacing = 12)
+    {
+        var grid = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = spacing };
+        Grid.SetColumn(content, 1);
+        grid.Children.Add(mark);
+        grid.Children.Add(content);
+        return grid;
+    }
+
+    internal static StackPanel Lines(double spacing, params Control[] controls)
+    {
+        var stack = Stack(controls);
+        stack.Spacing = spacing;
+        return stack;
+    }
+
+    internal static TextBlock SingleLine(string text, double size = 14, bool bold = false)
+    {
+        var label = Text(text, size, bold);
+        label.TextWrapping = TextWrapping.NoWrap;
+        label.TextTrimming = TextTrimming.CharacterEllipsis;
+        label.MaxLines = 1;
+        return label;
+    }
 }

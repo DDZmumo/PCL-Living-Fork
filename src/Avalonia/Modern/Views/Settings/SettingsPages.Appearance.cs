@@ -11,7 +11,6 @@ using Avalonia.Threading;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
-using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 

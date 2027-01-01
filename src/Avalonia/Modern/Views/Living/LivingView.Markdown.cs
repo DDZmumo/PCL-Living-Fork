@@ -10,8 +10,6 @@ using Md = Markdig.Syntax;
 using Mi = Markdig.Syntax.Inlines;
 using Mt = Markdig.Extensions.Tables;
 using static PCLLF.Modern.WorkspaceControls;
-using static PCLLF.Modern.WorkspaceLayout;
-using static PCLLF.Modern.WorkspacePage;
 
 namespace PCLLF.Modern;
 

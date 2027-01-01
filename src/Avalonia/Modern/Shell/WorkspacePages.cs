@@ -9,10 +9,17 @@ internal sealed class WorkspacePages
     internal PageSurface Surface { get; } = new();
     internal WorkspaceLayout Layout { get; }
     internal AboutPage About { get; }
+    internal DownloadPages Downloads { get; }
+    internal ExportPages Export { get; }
     internal HelpPage Help { get; }
+    internal InstancePages Instances { get; }
+    internal JavaPages Java { get; }
+    internal KeybindingPages Keybindings { get; }
     internal LaunchPages Launch { get; }
     internal LinksPage Links { get; }
     internal LivingPage Living { get; }
+    internal ModPages Mods { get; }
+    internal ResourcePages Resources { get; }
     internal SettingsPages Settings { get; }
 
     internal WorkspacePages(Workbench model)
@@ -20,10 +27,17 @@ internal sealed class WorkspacePages
         Context = new PageContext(model, Navigate);
         Layout = new(this);
         About = new(this);
+        Downloads = new(this);
+        Export = new(this);
         Help = new(this);
+        Instances = new(this);
+        Java = new(this);
+        Keybindings = new(this);
         Launch = new(this);
         Links = new(this);
         Living = new(this);
+        Mods = new(this);
+        Resources = new(this);
         Settings = new(this);
     }
 

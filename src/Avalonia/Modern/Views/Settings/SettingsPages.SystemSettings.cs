@@ -6,7 +6,6 @@ using Avalonia.Platform.Storage;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Modern.WorkspaceControls;
-using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
@@ -57,10 +56,10 @@ internal sealed partial class SettingsPages : WorkspacePage
                 Classes = { "folderMenu" },
                 Placement = PlacementMode.Bottom,
                 Items = {
-                    Pages.Layout.Menu("从 JSON 文件导入", Icon(Route.Backups), Import),
+                    Menu("从 JSON 文件导入", Icon(Route.Backups), Import),
                     new Separator(),
-                    Pages.Layout.Menu("从本机 PCL-LF 导入", ReloadIcon, async () => await vm.ImportWpfAsync(null, false, token)),
-                    Pages.Layout.Menu("选择原启动器或 Setup.ini", Icon(Route.Instances), async () =>
+                    Menu("从本机 PCL-LF 导入", ReloadIcon, async () => await vm.ImportWpfAsync(null, false, token)),
+                    Menu("选择原启动器或 Setup.ini", Icon(Route.Instances), async () =>
                     {
                         if (await Pick("选择 PCL/Setup.ini 或 WPF 启动器", "Setup.ini", "*.exe") is { } path)
                             await vm.ImportWpfAsync(path, false, token);

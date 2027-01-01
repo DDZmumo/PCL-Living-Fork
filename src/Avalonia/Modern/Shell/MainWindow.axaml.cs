@@ -45,7 +45,7 @@ public sealed partial class MainWindow : Window
         Host.Pages.Layout.BindCustomHome(HomeContent, vm);
         Host.Pages.Layout.AttachFloatingTools(FloatingTools, vm);
         Host.Pages.Layout.AttachMedia(this, vm);
-        PrimaryIcon.Child = Host.Pages.Layout.InstanceIcon(vm.Selected, 64);
+        PrimaryIcon.Child = Host.Pages.Instances.InstanceIcon(vm.Selected, 64);
         void MotionPolicy() => Classes.Set("reducedMotion", !vm.Data.Motion || vm.Data.VisualMode == 2);
         MotionPolicy();
         vm.PageUpdated += MotionPolicy;
@@ -359,7 +359,7 @@ public sealed partial class MainWindow : Window
             {
                 case nameof(vm.Selected):
                     Host.Pages.Living.StopLiving();
-                    PrimaryIcon.Child = Host.Pages.Layout.InstanceIcon(vm.Selected, 64);
+                    PrimaryIcon.Child = Host.Pages.Instances.InstanceIcon(vm.Selected, 64);
                     break;
                 case nameof(vm.IsHome):
                     home.To(vm.IsHome ? 1 : 0, snap);

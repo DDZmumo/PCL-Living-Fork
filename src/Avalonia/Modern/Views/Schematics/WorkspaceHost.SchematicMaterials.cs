@@ -54,7 +54,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
             line.Margin = new Thickness(4, 1, 5, 1);
             line.ColumnSpacing = 8;
             line.MinHeight = 28;
-            var row = host.ResourceBand(line);
+            var row = host.Pages.Resources.ResourceBand(line);
             ToolTip.SetTip(row, tip);
             AutomationProperties.SetName(row, $"{display} × {item.Count:N0}");
             AutomationProperties.SetHelpText(row, tip);

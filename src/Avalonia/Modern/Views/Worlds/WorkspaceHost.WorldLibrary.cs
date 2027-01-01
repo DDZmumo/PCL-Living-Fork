@@ -13,6 +13,7 @@ using PCLLF.Desktop.Platform;
 using PCLLF.UI.Shared;
 using static PCLLF.Desktop.Backend.LibraryFiles;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.ResourcePages;
 
 namespace PCLLF.Modern;
 
@@ -84,21 +85,21 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         };
         line.MinHeight = 44;
         line.Margin = new Thickness(8, 2);
-        return ResourceBand(line);
+        return Pages.Resources.ResourceBand(line);
     }
 
-    private void BackupsPage(Instance game)
+    internal void BackupsPage(Instance game)
     {
-        CloneHistory(game);
+        Pages.Instances.CloneHistory(game);
         var page = Token;
         var snapshots = GameFiles.Snapshots(game);
         var create = AsyncBtn("创建备份", () =>
         {
             CheckSelection(game, page);
             return vm.Job("备份实例 " + game.Id, (_, ct) => Backup(game.Folder, snapshots, ct),
-                () => page.IsCancellationRequested ? Task.CompletedTask : RescanHere(), access: JobAccess.Snapshot(game));
+                () => page.IsCancellationRequested ? Task.CompletedTask : Pages.Instances.RescanHere(), access: JobAccess.Snapshot(game));
         }, true);
-        var additional = Stack(Pair(Leading(InstanceIcon(game, 42, page), Caption(game.Id,
+        var additional = Stack(Pair(Leading(Pages.Instances.InstanceIcon(game, 42, page), Caption(game.Id,
                 game.Isolated ? "独立实例 · 完整目录备份" : "共享游戏目录 · 存档需单独备份")), create),
             Hint(BackupLimits + " 备份可能含个人信息，分享整合包请前往导出页。"));
         additional.Margin = new Thickness(16, 4, 16, 16);
@@ -202,7 +203,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         return section;
     }
 
-    private void SavedWorldsPage(Instance game)
+    internal void SavedWorldsPage(Instance game)
     {
         var page = Token;
         string saves = DataFolder(game, "saves"), backups = BackupFolder(game);
@@ -223,7 +224,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         }), Filled(WorkbenchIcons.Install));
         var dock = new ResourceDock(this, "存档");
         var filters = new WrapPanel();
-        var count = ResourceFilter(filters, Filled(LegacyBaseIcons.IconButtonList), () => filter.Clear());
+        var count = Pages.Resources.ResourceFilter(filters, Filled(LegacyBaseIcons.IconButtonList), () => filter.Clear());
         var list = new ViewportList<SavedWorld>(WorldRow);
         var empty = Hint("");
         empty.HorizontalAlignment = HorizontalAlignment.Center;
@@ -241,8 +242,8 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         if (vm.Page == Route.Saves) body.Children.Add(WorldBackupSettings(game, page));
         body.Children.Add(new GlassPanel { Child = Lines(10, search, tools), Padding = new Thickness(12.5), CornerRadius = new(14) });
         SetResourceFilter(count, LauncherText.Get("正在读取存档…"), true, true);
-        var header = ResourceSort(filters, mode => { sort = mode; Fill(); }, worlds: true);
-        var content = new GlassPanel { Child = Lines(3, header, list, EmptyResource(empty)), Padding = new Thickness(12.5), CornerRadius = new(14) };
+        var header = Pages.Resources.ResourceSort(filters, mode => { sort = mode; Fill(); }, worlds: true);
+        var content = new GlassPanel { Child = Lines(3, header, list, Pages.Resources.EmptyResource(empty)), Padding = new Thickness(12.5), CornerRadius = new(14) };
         body.Children.Add(content);
         dock.Command("备份所选", Filled(LegacyBaseIcons.IconButtonSave),
             () => BackupWorlds(visible.Where(w => chosen.Contains(w.Folder)).ToArray()));
@@ -306,7 +307,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
                     await Backup(source, backups, token);
                     progress.Report(new(++done, targets.Length, world.Name));
                 }
-            }, () => page.IsCancellationRequested ? Task.CompletedTask : RescanHere(), retryable: false, access: JobAccess.Snapshot(game));
+            }, () => page.IsCancellationRequested ? Task.CompletedTask : Pages.Instances.RescanHere(), retryable: false, access: JobAccess.Snapshot(game));
         }
         InputChanges.Coalesce(filter, page, Fill);
         _ = Guard(async () =>
@@ -315,7 +316,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
             page.ThrowIfCancellationRequested();
             all = data.Worlds;
             Fill();
-            EnterResourceRows(list);
+            Pages.Resources.EnterResourceRows(list);
         });
 
         Control WorldRow(SavedWorld row)
@@ -366,7 +367,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
             {
                 CheckSelection(game, page);
                 return vm.Job("备份 " + row.Name, (_, ct) => Backup(file, backups, ct),
-                    () => page.IsCancellationRequested ? Task.CompletedTask : RescanHere(), access: JobAccess.Snapshot(game));
+                    () => page.IsCancellationRequested ? Task.CompletedTask : Pages.Instances.RescanHere(), access: JobAccess.Snapshot(game));
             });
             if (!game.Version.StartsWith("1.19", StringComparison.Ordinal) && vm.Account != null)
                 ActionIcon("M6,3 L21,12 L6,21 Z", "进入存档", () => { CheckSelection(game, page); return vm.StartAsync(folder); });
@@ -389,7 +390,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
             check.IsChecked = chosen.Contains(file);
             var button = ResourceBody(row.Name, icon, bio);
             ToolTip.SetTip(button, row.Name + "\n" + file);
-            var band = ResourceBand(Leading(check, button, 0), actions, bio);
+            var band = Pages.Resources.ResourceBand(Leading(check, button, 0), actions, bio);
             var line = Pair(band, expand);
             line.ColumnSpacing = 4;
             var divider = ResourceDivider();

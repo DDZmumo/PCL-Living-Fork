@@ -23,35 +23,6 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
 
     private static SolidColorBrush Tint(Color c, byte alpha) => new(Color.FromArgb(alpha, c.R, c.G, c.B));
 
-    internal static StackPanel Lines(double spacing, params Control[] controls)
-    {
-        var stack = Stack(controls);
-        stack.Spacing = spacing;
-        return stack;
-    }
-
-    private void InformationRise(Control control, int delay)
-    {
-        if (!Data.Motion || Data.VisualMode == 2) return;
-        var pose = new Pose(control);
-        var token = Token;
-        pose.Apply(0, 14);
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        DispatcherTimer.Run(() =>
-        {
-            double ms = clock.Elapsed.TotalMilliseconds - delay;
-            if (token.IsCancellationRequested || !Data.Motion || Data.VisualMode == 2 || TopLevel.GetTopLevel(control) is not { IsVisible: true })
-            {
-                pose.Apply(1, 0);
-                return false;
-            }
-            if (ms < 0) return true;
-            double Ease(double span) => 1 - Math.Pow(1 - Math.Min(ms / span, 1), 3);
-            pose.Apply(Ease(260), 14 * (1 - Ease(340)));
-            return ms < 340;
-        }, TimeSpan.FromMilliseconds(16));
-    }
-
     internal void LogsPage()
     {
         var stack = body;
@@ -218,7 +189,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         return chip;
     }
 
-    private Control LogBusy(string text)
+    internal Control LogBusy(string text)
     {
         var dot = new Ellipse { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
         dot.Bind(Shape.FillProperty, new DynamicResourceExtension("Ink"));

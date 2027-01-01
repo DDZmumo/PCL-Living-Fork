@@ -34,7 +34,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
     private Task ShowWorldAsync(string folder) =>
         ShowPreview("Save", "世界地图", token => WorldPreviewSession.OpenSave(folder, token));
 
-    private Task ShowSchematicAsync(string file)
+    internal Task ShowSchematicAsync(string file)
     {
         var game = vm.Selected;
         return ShowPreview("Schematic", "投影预览", token => SchematicResources.Open(file, game, token));
@@ -74,7 +74,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         try
         {
             next.Start(open, seed, version ?? vm.Selected?.Version);
-            if (!standalone) ResourceEnter(next.Root);
+            if (!standalone) Pages.Resources.ResourceEnter(next.Root);
         }
         catch
         {
@@ -120,7 +120,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
             TopLevel.GetTopLevel(deck) is MainWindow { IsActive: true }) focus.Focus();
         viewer.Offset = previewOffset;
         if (backToTop != null) backToTop.IsVisible = viewer.Offset.Y > 160;
-        ResourceEnter(viewer, returning: true);
+        Pages.Resources.ResourceEnter(viewer, returning: true);
         return true;
     }
 
@@ -366,7 +366,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
             bool appearing = !notice.IsVisible && text.Length > 0;
             notice.IsVisible = text.Length > 0;
             message.Text = text;
-            if (appearing) host.ResourceEnter(notice);
+            if (appearing) host.Pages.Resources.ResourceEnter(notice);
         }
 
         private void ShowSidePanel(bool visible, bool snap = false)

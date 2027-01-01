@@ -2,7 +2,7 @@
 using Avalonia.Controls;
 using Avalonia.Threading;
 using PCLCS;
-using static PCLLF.Modern.WorkspaceLayout;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

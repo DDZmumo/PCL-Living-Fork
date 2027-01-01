@@ -8,7 +8,6 @@ using Newtonsoft.Json.Linq;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
-using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
@@ -56,7 +55,7 @@ internal sealed partial class SettingsPages : WorkspacePage
         void Check()
         {
             token.ThrowIfCancellationRequested();
-            Pages.Layout.RequireIdle();
+            RequireIdle();
             if (game != null && !ReferenceEquals(game, vm.Selected)) throw new IOException("实例已切换，请重新操作。");
         }
         var status = Hint("");
@@ -257,7 +256,7 @@ internal sealed partial class SettingsPages : WorkspacePage
             string Label(string? binding) => binding == null ? "设置按键" :
                 InstanceKeybindingView.DisplayKey(PersonalOptionsRules.NormalizeBinding(binding));
             Button button = null!;
-            button = Btn(Label(value), () => Pages.Layout.CaptureBinding(button, option.Title, binding =>
+            button = Btn(Label(value), () => Pages.Keybindings.CaptureBinding(button, option.Title, binding =>
             {
                 stage(binding);
                 button.Content = Label(binding);

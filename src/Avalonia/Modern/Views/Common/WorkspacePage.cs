@@ -13,6 +13,7 @@ internal abstract partial class WorkspacePage(WorkspacePages pages)
     internal Workbench vm => Context.Model;
     internal WorkspaceData Data => vm.Data;
     internal CancellationToken Token => Context.Token;
+    internal bool ResourceMotion => Data.Motion && Data.VisualMode != 2;
     internal Grid deck => SurfaceSlots.Deck;
     internal SemaphoreSlim iconSlots => SurfaceSlots.IconSlots;
     internal void Go(Route target) => Context.Go(target);
