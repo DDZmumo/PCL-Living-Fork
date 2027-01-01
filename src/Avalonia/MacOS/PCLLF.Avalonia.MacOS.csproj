@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>PCLLF.Desktop.MacOS</AssemblyName>
+    <RootNamespace>PCLLF.Desktop.MacOS</RootNamespace>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Modern/PCLLF.Avalonia.Modern.csproj" />
+    <PackageReference Include="Avalonia.Native" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />
+  </ItemGroup>
+</Project>

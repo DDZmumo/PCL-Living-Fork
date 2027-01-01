@@ -458,14 +458,16 @@ def main():
         migration(args.group, links)
     if "history" in suites:
         history(links)
+    if suites & {"avalonia", "avalonia-desktop"}:
+        run("avalonia-layout", sys.executable, "scripts/Check-AvaloniaLayout.py")
     for cfg in configs:
         if suites & {"avalonia", "avalonia-desktop"}:
-            run(cfg+"-avalonia-build", "dotnet", "build", "avalonia/PCLLF.Linux.slnx", "-c", cfg,
+            run(cfg+"-avalonia-build", "dotnet", "build", "src/Avalonia/PCLLF.Avalonia.slnx", "-c", cfg,
                 "-p:ShouldUnsetParentConfigurationAndPlatform=false")
         if "avalonia" in suites:
-            run(cfg+"-avalonia-tests", "dotnet", "test", "avalonia/Tests", "-c", cfg, "--no-build")
+            run(cfg+"-avalonia-tests", "dotnet", "test", "tests/Avalonia/Backend", "-c", cfg, "--no-build")
         if "avalonia-desktop" in suites:
-            run(cfg+"-avalonia-desktop", "dotnet", "run", "--project", "avalonia/Tests.Desktop", "-c", cfg, "--no-build")
+            run(cfg+"-avalonia-desktop", "dotnet", "run", "--project", "tests/Avalonia/Windows", "-c", cfg, "--no-build")
         if "headless" in suites:
             headless(cfg)
         if "portable" in suites:

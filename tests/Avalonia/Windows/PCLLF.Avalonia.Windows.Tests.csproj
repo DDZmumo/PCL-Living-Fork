@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>PCLLF.Desktop.Tests</AssemblyName>
+    <RootNamespace>PCLLF.Desktop.Tests</RootNamespace>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Avalonia/Windows/PCLLF.Avalonia.Windows.csproj" />
+    <Compile Include="../Fixtures/ManagedInstanceFixture.cs" Link="ManagedInstanceFixture.cs" />
+    <None Update="Main.java" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

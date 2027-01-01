@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>PCLLF.Desktop.Windows</AssemblyName>
+    <RootNamespace>PCLLF.Desktop.Windows</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);AVALONIA_WIN32</DefineConstants>
+    <OutputType>WinExe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PCLLF.Desktop.Tests" />
+    <Compile Include="../../../desktop/Shared/Main/Application/WindowsGameResourceSampler.cs" Link="Diagnostics/WindowsGameResourceSampler.cs" />
+    <!-- Link only the shared D3D11 device. The offscreen
+         entry point returns pixels and never creates a WPF/D3D9 surface. -->
+    <Compile Include="../../../PCLLF.WorldPreview.Wpf/Gpu/D3D11Native.cs" Link="Graphics/D3D11Native.cs" />
+    <EmbeddedResource Include="../../../native/world_d3d11/world_d3d11.dll.bin" LogicalName="world_d3d11.dll" />
+    <!-- Share installer trust and the detachable helper process group with the Windows shells. -->
+    <ProjectReference Include="../../../PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj" />
+    <!-- Only the Win32 host compiles the native compositor. No WPF assembly or WindowsDesktop runtime. -->
+    <Compile Include="../../../PCLLF.WPF.Core/Glass/GlassCompositionHost.cs;../../../PCLLF.WPF.Core/Glass/GlassDesktopComposition.cs;../../../PCLLF.WPF.Core/Glass/GlassWin10AccentHost.cs;../../../PCLLF.WPF.Core/Glass/GlassWindowCloakWatch.cs;../../../PCLLF.WPF.Core/Glass/GlassBackdropRecovery.cs" Link="Backdrop/%(Filename)%(Extension)" />
+    <ProjectReference Include="../Modern/PCLLF.Avalonia.Modern.csproj" />
+    <PackageReference Include="Avalonia.Win32" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />
+  </ItemGroup>
+  <Target Name="PublishWindowsRuntimeNotices" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true' and '$(RuntimeIdentifier)' == 'win-x64'">
+    <ItemGroup>
+      <_RuntimeNotice Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT;%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT"
+                      Condition="'%(ResolvedRuntimePack.NuGetPackageId)' == 'Microsoft.NETCore.App.Runtime.win-x64'" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_RuntimeNotice)" DestinationFolder="$(PublishDir)Licenses/dotnet-runtime" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

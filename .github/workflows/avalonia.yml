@@ -4,7 +4,10 @@ on:
   pull_request:
     branches: [avalonia-migration, main]
     paths:
-      - "avalonia/**"
+      - "src/Avalonia/**"
+      - "tests/Avalonia/**"
+      - "presentation/Shell/**"
+      - "scripts/Check-AvaloniaLayout.py"
       - "desktop/Shared/**"
       - "modern/Core/**"
       - "modern/ThirdParty/**"
@@ -60,4 +63,4 @@ jobs:
           $env:PCLLF_MMC_TEST_JAVA = Join-Path $env:JAVA_HOME 'bin/java.exe'
           python scripts/Test-LocalCi.py --suite avalonia --config Release
       - name: Verify the Windows package and runtime graph
-        run: python avalonia/package.py --rid win-x64 --windows-self-contained
+        run: python src/Avalonia/package.py --rid win-x64 --windows-self-contained
