@@ -173,7 +173,7 @@
                   <Grid x:Name="LaunchSlot" Grid.Row="1" ClipToBounds="True" IsEnabled="{Binding !Launching}">
                     <StackPanel x:Name="PrimaryCard" VerticalAlignment="Center" RenderTransformOrigin="50%,100%">
                       <Border x:Name="PrimaryIcon" HorizontalAlignment="Center" Width="64" Height="64"/>
-                      <TextBlock Text="{Binding GameName}" ToolTip.Tip="{Binding GameName}" MaxWidth="245" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" Margin="0,14,0,0"/>
+                      <TextBlock Text="{Binding GameName}" FontFamily="Segoe UI Variable Display, Microsoft YaHei UI, Segoe UI, PingFang SC, Noto Sans CJK SC" ToolTip.Tip="{Binding GameName}" MaxWidth="245" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" Margin="0,14,0,0"/>
                       <TextBlock IsVisible="{Binding !Launching}" Text="{Binding GameDetail}" MaxWidth="245" ToolTip.Tip="{Binding GameDetail}" Classes="muted" TextAlignment="Center" Margin="0,4,0,0"/>
                       <Button x:Name="LaunchButton" Classes="primary launch" Command="{Binding PlayCommand}" IsEnabled="{Binding !Scanning}" IsVisible="{Binding !Running}" Margin="0,22,0,0" ToolTip.Tip="{Binding AccountMethod}" AutomationProperties.Name="{Binding LaunchLabel}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
@@ -322,12 +322,15 @@
               </Grid>
             </local:GlassPanel>
           </Border>
+          <ContentControl x:Name="StartupSlot" IsVisible="False" HorizontalContentAlignment="Stretch"
+                          VerticalContentAlignment="Stretch" Focusable="False"/>
           <StackPanel x:Name="ToastPanel" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                       Margin="0,0,34,24" MaxWidth="380" AutomationProperties.LiveSetting="Polite"/>
           <Border CornerRadius="11" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" IsHitTestVisible="False"/>
         </Grid>
       </Border>
     </Grid>
+    <Grid x:Name="GuideLayer" IsVisible="False" KeyboardNavigation.TabNavigation="Cycle"/>
     <Border x:Name="WindowTools" Classes="glass" Background="Transparent" HorizontalAlignment="Right" VerticalAlignment="Top" Height="48" Width="128">
       <Grid>
         <local:GlassPanel x:Name="CaptionFrost" Backdrop="Caption" Edge="False" IsHitTestVisible="False"/>

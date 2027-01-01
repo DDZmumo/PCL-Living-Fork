@@ -25,7 +25,7 @@ public static class WpfSettingsSource
         "LaunchArgumentVisible", "LaunchArgumentPriority", "LaunchArgumentRam",
         "ToolDownloadThread", "ToolDownloadSpeed", "ToolDownloadSource", "ToolDownloadVersion",
         "ToolDownloadTranslate", "ToolDownloadTranslateV2", "ToolDownloadMod", "ToolModLocalNameStyle",
-        "SystemDebugMode", "SystemDebugAnim"
+        "SystemDebugMode", "SystemDebugAnim", "ToolHelpChinese"
     ];
     private static readonly string[] ForkPreferences = [
         "UiLanguage", "UiGlassSidebarCustomColors", "UiLaunchMoreSettings",
@@ -41,7 +41,7 @@ public static class WpfSettingsSource
         "UiMusicVisualizerStyle"
     ];
     private static readonly string[] General = [
-        "WindowWidth", "WindowHeight",
+        "WindowWidth", "WindowHeight", "SystemSystemActivity",
         "LaunchArgumentTitle", "LaunchArgumentInfo", "LaunchArgumentIndieV2", "LaunchArgumentWindowWidth",
         "LaunchArgumentWindowHeight", "LaunchArgumentWindowType", "LaunchRamType", "LaunchRamCustom",
         "LaunchWorldBackupAutoEnabled", "LaunchWorldBackupRetention", "LaunchWorldBackupKeepAll",

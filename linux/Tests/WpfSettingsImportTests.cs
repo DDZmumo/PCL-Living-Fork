@@ -45,6 +45,8 @@ public sealed class WpfSettingsImportTests : IDisposable
             UiLauncherColorMode:0
             UiPanelOpacity:200
             GlassUiPanelOpacity:735
+            SystemSystemActivity:1
+            UiShowModUpdateBanner:False
             WindowWidth:1210
             WindowHeight:710
             LaunchRamCustom:17
@@ -65,6 +67,7 @@ public sealed class WpfSettingsImportTests : IDisposable
                 ("PCL Living Fork", "UiLanguage") => "en-US",
                 ("PCL", "LaunchFolders") => "Main>" + game.FullName,
                 ("PCL", "LaunchArgumentVisible") => "4",
+                ("PCL", "ToolHelpChinese") => "0",
                 ("PCL", "ToolDownloadThread") => "63",
                 ("PCL", "ToolDownloadSpeed") => "19",
                 _ => null
@@ -87,6 +90,9 @@ public sealed class WpfSettingsImportTests : IDisposable
         Assert.Equal("My game", saved.Selections[game.FullName]);
         Assert.Equal("en-US", saved.Language);
         Assert.Equal(.735, saved.Opacity);
+        Assert.Equal(1, saved.AnnouncementPreference);
+        Assert.False(saved.DefaultChinese);
+        Assert.False(saved.ShowModUpdateBanner);
         Assert.Equal((1210, 710), (saved.LauncherWidth, saved.LauncherHeight));
         Assert.Equal(wallpaper, saved.Wallpaper);
         Assert.False(saved.AutomaticMemory);

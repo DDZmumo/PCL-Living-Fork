@@ -102,13 +102,20 @@ internal static partial class Program
             await Until(() => lifetime.MainWindow is { IsVisible: true, DataContext: Workbench }, "open Win32 window");
             var window = lifetime.MainWindow!;
             var vm = (Workbench)window.DataContext!;
-            await Until(() => !vm.Scanning && vm.Selected != null && window.Bounds.Width > 0, "scan instance");
+            if (((MainWindow)window).Starting)
+            {
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Loaded);
+                if (((MainWindow)window).Starting) Snapshot(window, "windows-startup");
+            }
+            await Until(() => !vm.Scanning && vm.Selected != null && window.Bounds.Width > 0 && !((MainWindow)window).Starting,
+                "scan instance and release startup feedback");
             Console.WriteLine($"Win32 main window and selection {Elapsed.ElapsedMilliseconds} ms, scaling {window.RenderScaling:P0}");
             Check(vm.Selected is { Id: "1.21.1", Problem: null } && vm.Root == Path.Combine(profile, "game"), "empty profile selection");
             await Task.Delay(800);
             Snapshot(window, "windows-home");
             await CheckShell(window, vm);
             await CheckCustomHome(window, vm);
+            await CheckModernGuide((MainWindow)window, vm);
             await CheckAppearance(window, vm);
             await CheckGlassParity(window, vm);
             await CheckSettings(window, vm, jdk);
@@ -119,6 +126,7 @@ internal static partial class Program
             await CheckMenuParity(window, vm);
             await CheckMessageDialog(window, vm);
             await CheckLaunchDecisions(window, vm);
+            await CheckManagedInstances((MainWindow)window, vm);
             await CheckPanelParity(window, vm);
             await CheckToastParity(window, vm);
             await CheckWindowsMultiplayer(window, vm);
@@ -219,10 +227,10 @@ internal static partial class Program
             await CheckInstanceFolders(window, vm);
             await CheckModernPages(window, vm);
             await CheckWorldPreviewParity(window, vm);
-            await CheckLists(window, vm);
-            await CheckGallery(window);
             if (Environment.GetEnvironmentVariable("PCLLF_AVA_CAPTURE_MATRIX") == "1")
                 await CaptureModernWindows(window, vm);
+            await CheckLists(window, vm);
+            await CheckGallery(window);
             await CheckWpfSettings(window, vm, profile);
             result = 0;
         }

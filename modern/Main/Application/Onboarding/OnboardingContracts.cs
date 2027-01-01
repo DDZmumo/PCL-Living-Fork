@@ -16,35 +16,6 @@ namespace PCL;
 // (Application/Onboarding/OnboardingBackend.cs). The front end only talks to IOnboardingBackend through
 // OnboardingServices.Backend; it never reads settings, accounts or downloads directly.
 
-/// <summary>Where the guide stands. Saved after every step so that a launcher closed half-way resumes there.</summary>
-internal enum OnboardingStep
-{
-    /// <summary>Never offered: after the next startup loading, ask whether to start the guide.</summary>
-    NotOffered = 0,
-    /// <summary>Step 0: the launcher introduces itself (startup splash pages).</summary>
-    Introduction = 1,
-    /// <summary>Step 1: signing in (startup splash pages).</summary>
-    SignIn = 2,
-    /// <summary>Step 2: installing a game version or a modpack, or skipping it (startup splash pages).</summary>
-    Install = 3,
-    /// <summary>Step 3: a tour of the real pages; <see cref="OnboardingProgress.TourIndex"/> is the stop reached.</summary>
-    Tour = 4,
-    /// <summary>Step 4: the farewell greeting before the main interface.</summary>
-    Farewell = 5,
-    /// <summary>Finished: never shown again.</summary>
-    Completed = 6,
-    /// <summary>Declined at the offer: never shown again.</summary>
-    Skipped = 7
-}
-
-/// <summary>The guide's saved position.</summary>
-internal sealed record OnboardingProgress(OnboardingStep Step, int TourIndex = 0, bool InterfaceTourOnly = false)
-{
-    /// <summary>The guide still has something to show (it was never offered, or it was left half-way).</summary>
-    public bool Pending => Step is not (OnboardingStep.Completed or OnboardingStep.Skipped);
-    public OnboardingStep StepAfterIntroduction => InterfaceTourOnly ? OnboardingStep.Tour : OnboardingStep.SignIn;
-}
-
 /// <summary>The account in use, for the sign-in step and the greeting.</summary>
 /// <param name="Method">"正版登录", "离线登录", "统一通行证" or the external server's name.</param>
 internal sealed record OnboardingAccount(bool SignedIn, string Name, string Method, ImageSource? Avatar);

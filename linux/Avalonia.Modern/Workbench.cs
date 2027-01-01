@@ -126,13 +126,17 @@ public partial class Workbench : ObservableObject
         }, TimeSpan.FromMilliseconds(100), Avalonia.Threading.DispatcherPriority.Background);
     });
 
-    public async Task InitializeAsync()
+    public async Task InitializeAsync(Action<bool, bool, bool>? progress = null)
     {
+        progress?.Invoke(false, false, false);
         await ImportWpfAsync(null, true, Lifetime.Token);
         if (Lifetime.IsCancellationRequested) return;
+        progress?.Invoke(true, false, false);
         await RefreshAsync();
         if (Lifetime.IsCancellationRequested) return;
+        progress?.Invoke(true, true, false);
         await DetectAsync();
+        if (!Lifetime.IsCancellationRequested) progress?.Invoke(true, true, true);
     }
 
     partial void OnSelectedJavaChanged(JavaRuntime? value)
@@ -493,7 +497,8 @@ public partial class Workbench : ObservableObject
                 }
             });
             Task<int> Launch() => runtime.LaunchAsync(JavaPath, Player, Account, world, server, LauncherSize(),
-                lines, stages, stop.Token, access, External, javaCandidates: Runtimes, reviewMods: ReviewLaunchMods);
+                lines, stages, stop.Token, access, External, javaCandidates: Runtimes, reviewMods: ReviewLaunchMods,
+                reviewManaged: ReviewManagedLaunch);
             int code;
             try { code = await Launch(); }
             catch (JavaReselectionRequiredException stale) when (automatic && !rediscovered)

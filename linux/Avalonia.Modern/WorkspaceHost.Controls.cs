@@ -18,7 +18,7 @@ public sealed partial class WorkspaceHost
 
     private static GlassPanel Badge(string title) => new()
     {
-        Backdrop = GlassBackdrop.Section, Edge = false, CornerRadius = new(8),
+        Backdrop = GlassBackdrop.Section, Edge = true, CornerRadius = new(8),
         Padding = new Thickness(10, 0), Height = 27, HorizontalAlignment = HorizontalAlignment.Left,
         Child = Text(title, 15, true)
     };
@@ -257,7 +257,13 @@ public sealed partial class WorkspaceHost
                 Data.DownloadLimitKiB = defaults.DownloadLimitKiB;
                 DownloadBandwidth.Shared.SetLimit(Data.DownloadLimitKiB);
                 break;
-            case Route.System: Data.DebugDetails = false; break;
+            case Route.System:
+                Data.DebugDetails = defaults.DebugDetails;
+                Data.ShowModUpdateBanner = defaults.ShowModUpdateBanner;
+                Data.DefaultChinese = defaults.DefaultChinese;
+                Data.AnnouncementPreference = defaults.AnnouncementPreference;
+                Data.CacheFolder = defaults.CacheFolder;
+                break;
             case Route.Experiments: Data.Timing = Data.FastPrepare = false; break;
             default: return;
         }

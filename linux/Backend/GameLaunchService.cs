@@ -160,6 +160,14 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
                 LaunchPlan.ValidateAccount(options, stop.Token);
                 temporary.Validate();
                 status?.Report(new(LaunchPhase.Preparing));
+                if (options.DefaultChinese)
+                {
+                    try { DesktopPersonalSettings.ApplyFirstLanguage(instance, stop.Token); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                        InvalidDataException or ArgumentException or FormatException)
+                    { log.Report("已跳过游戏语言初始化：" + error.Message); }
+                    ValidateTarget();
+                }
                 if (options.Personal != null)
                 {
                     try

@@ -85,7 +85,13 @@ public sealed partial class WorkspaceHost
             report.IsVisible = false;
             host.ResourceUpdateBanner(updateBanner, updateCount, updateAll,
                 () => { filter = Filter.Update; Fill(true); },
-                () => { dismissed = true; updateBanner.IsVisible = false; });
+                () =>
+                {
+                    dismissed = true;
+                    updateBanner.IsVisible = false;
+                    Model.Data.ShowModUpdateBanner = false;
+                    if (!Model.TrySave()) Model.Data.ShowModUpdateBanner = true;
+                });
             var tabs = new WrapPanel();
             foreach (var key in Enum.GetValues<Filter>())
             {
@@ -244,7 +250,7 @@ public sealed partial class WorkspaceHost
             selectAll.IsEnabled = rows.IsVisible;
             int available = updates.Keys.Count(CanUpdate);
             updateCount.Text = $"{available} 个 Mod 有可用更新";
-            updateBanner.IsVisible = ShowUpdates && !dismissed && available > 0;
+            updateBanner.IsVisible = ShowUpdates && Model.Data.ShowModUpdateBanner && !dismissed && available > 0;
             status.IsVisible = checkedUpdates && available == 0;
             status.Text = "Modrinth 未找到可用的更新。";
             RefreshSelection();

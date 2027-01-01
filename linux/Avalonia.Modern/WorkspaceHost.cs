@@ -365,6 +365,7 @@ public sealed partial class WorkspaceHost : UserControl
         var pane = new Grid { RowDefinitions = new("64,*") };
         var title = Text(heading, 24, true);
         title.Classes.Add("pageTitle");
+        title.FontFamily = new FontFamily("Segoe UI Variable Display, Microsoft YaHei UI, Segoe UI, PingFang SC, Noto Sans CJK SC");
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         title.MaxLines = 1;
         title.Height = 32;
@@ -379,7 +380,7 @@ public sealed partial class WorkspaceHost : UserControl
                 plain ? new Thickness(-7, 0) : new Thickness(-14, -6, -16, -6),
             Effect = plain ? null : new BlurEffect { Radius = 10 }
         };
-        var backing = new Grid { VerticalAlignment = VerticalAlignment.Center,
+        var backing = new Grid { VerticalAlignment = VerticalAlignment.Center, ZIndex = 1,
             Children = { Frost(false), title } };
         var headerRow = new Grid { Tag = heading, Height = 36, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 16, 32, 0), ColumnDefinitions = new("Auto,*"), HorizontalAlignment = HorizontalAlignment.Left };
@@ -388,8 +389,17 @@ public sealed partial class WorkspaceHost : UserControl
         if (InHelpDetail || ShellNavigation.HasBack(vm.Page))
         {
             var back = Symbol("M14,5 L7,12 14,19", "返回", () => { if (!BackFromWorldPreview() && !BackFromHelp()) vm.Back(); });
+            // The feathered edge extends beyond the 36 DIP button. Keep both
+            // overlays below the text, and the actual hit target above the frost.
             back.Width = back.Height = 36;
-            headerRow.Children.Add(new Grid { Margin = new Thickness(0, 0, 4, 0), Children = { Frost(true), back } });
+            back.Margin = new Thickness(0, 0, 4, 0);
+            back.ZIndex = 2;
+            Avalonia.Automation.AutomationProperties.SetAutomationId(back, "Page.Back");
+            var backGlass = Frost(true);
+            backGlass.Classes.Add("backFrost");
+            headerRow.Children.Add(new Grid { Width = 36, Margin = back.Margin, IsHitTestVisible = false,
+                Children = { backGlass } });
+            headerRow.Children.Add(back);
         }
         pane.Children.Add(headerRow);
         body = Stack();

@@ -80,7 +80,14 @@ public sealed partial class WorkspaceHost
             bar.Margin = new Thickness(0, 0, 0, 15);
             host.RowDefinitions = new("Auto,*");
             Grid.SetRow(scroller, 1);
-            host.Children.Add(bar);
+            if (OperatingSystem.IsWindows())
+            {
+                var guide = Btn("开始界面导览", () => (TopLevel.GetTopLevel(this) as MainWindow)?.StartGuide(vm, true));
+                guide.Margin = new Thickness(0, 0, 0, 15);
+                guide.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+                host.Children.Add(Pair(bar, guide));
+            }
+            else host.Children.Add(bar);
             query.TextChanged += (_, _) =>
             {
                 if (token.IsCancellationRequested) return;

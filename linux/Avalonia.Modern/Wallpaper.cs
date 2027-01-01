@@ -346,8 +346,10 @@ internal sealed class WallpaperScene : IDisposable
         // contrast floor. Its performance fallback uses the secondary card.
         Heading = plain ? new SolidColorBrush(ApplyPanelTint(secondary), .85 * sideAlpha / 255)
             : new SolidColorBrush(secondary, Palette.PanelFloor(dark, density));
-        Section = plain ? SubtlePanel : new SolidColorBrush(ApplyPanelTint(dark ? Colors.Black : Colors.White),
-            Math.Max(Palette.PanelFloor(dark, density), (dark ? 72 : 140) / 255d * density));
+        // Section labels use the same pre-blurred, window-aligned scene and
+        // adaptive card tint. Pure black used to obscure the sample on dark themes.
+        Section = plain ? SubtlePanel : new SolidColorBrush(ApplyPanelTint(card),
+            Math.Max(floor, (dark ? .57 : .67) * body * body));
 
         double low = Math.Max(0, 1 - density * 2);
         double minimum = dark ? .83 + .02 * density - .11 * low : .70 + .04 * density - .10 * low;

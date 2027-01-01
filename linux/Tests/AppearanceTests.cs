@@ -80,6 +80,30 @@ public sealed class AppearanceTests
     }
 
     [Fact]
+    public void GeneralOptionsRoundTripWithoutImportingCachePaths()
+    {
+        using var files = new TemporaryWorkspace();
+        var data = WorkspaceData.Load(files.Path);
+        Assert.True(data.DefaultChinese && data.ShowModUpdateBanner);
+        Assert.Equal(0, data.AnnouncementPreference);
+        data.AnnouncementPreference = 2;
+        data.ShowModUpdateBanner = data.DefaultChinese = false;
+        data.CacheFolder = Path.GetDirectoryName(files.Path)!;
+        Assert.True(PCLLF.Desktop.Platform.DesktopPaths.ValidCacheParent(""));
+        Assert.True(PCLLF.Desktop.Platform.DesktopPaths.ValidCacheParent(data.CacheFolder));
+        Assert.False(PCLLF.Desktop.Platform.DesktopPaths.ValidCacheParent("relative/to/cache"));
+        data.Save();
+        Assert.False(PCLLF.Desktop.Platform.DesktopPaths.ValidCacheParent(files.Path));
+        var settings = PortableSettings.Capture(WorkspaceData.Load(files.Path));
+        using var input = new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(settings));
+        var other = new WorkspaceData();
+        PortableSettings.Read(input).Apply(other);
+        Assert.Equal("", other.CacheFolder);
+        Assert.False(other.DefaultChinese || other.ShowModUpdateBanner);
+        Assert.Equal(2, other.AnnouncementPreference);
+    }
+
+    [Fact]
     public void WindowPreferencesUseIndependentWpfSizes()
     {
         using var files = new TemporaryWorkspace();

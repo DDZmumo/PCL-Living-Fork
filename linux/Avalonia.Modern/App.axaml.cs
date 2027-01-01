@@ -27,7 +27,7 @@ public sealed partial class App : Application
             async void InitializeWindow(object? sender, EventArgs e)
             {
                 window.Opened -= InitializeWindow;
-                await vm.InitializeAsync();
+                await window.OpenWorkspaceAsync(vm);
             }
             window.Closing += (_, e) => {
                 if (!vm.MayExitWithGame && (vm.Running || vm.Working || runtime.HasActiveWork))

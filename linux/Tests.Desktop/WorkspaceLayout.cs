@@ -81,7 +81,21 @@ internal static partial class Program
                 }
                 Near(Box(title).X, 124, "secondary title left");
                 Near(Box(sidebar).Top, 105.6, "sidebar viewport");
-                Near(Box(Part<TextBlock>("pageTitle")).Center.Y, 68.4, "heading baseline");
+                var heading = Part<TextBlock>("pageTitle");
+                Near(Box(heading).Center.Y, 68.4, "heading baseline");
+                if (page == Route.GameOptions)
+                {
+                    var back = host.GetVisualDescendants().OfType<Button>().Single(b =>
+                        b.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetAutomationId(b) == "Page.Back");
+                    var backing = (Grid)heading.Parent!;
+                    var arrow = (Grid)Part<GlassPanel>("backFrost").Parent!;
+                    Check(backing.Parent == arrow.Parent && arrow.ZIndex < backing.ZIndex && back.ZIndex > backing.ZIndex &&
+                        !arrow.IsHitTestVisible && Box(back).Right <= Box(heading).Left && heading.Effect == null,
+                        "return button's shadow must never paint over the title or block its hit target");
+                    var label = column.GetVisualDescendants().OfType<GlassPanel>().First(c => c.Backdrop == GlassBackdrop.Section);
+                    Check(label.Edge && label.Child is TextBlock { Effect: null } && label.Effect == null,
+                        "section glass tints only the background, never the label");
+                }
                 Near(bounds.Top, 98.4, "page top");
                 var fullWidth = page == Route.Export ? Math.Min(830, size.Full) : size.Full;
                 Near(bounds.Width, fullWidth, "page width");

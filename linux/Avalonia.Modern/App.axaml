@@ -13,6 +13,12 @@
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="StartupBase" Color="#161618"/>
+          <RadialGradientBrush x:Key="StartupGlow">
+            <GradientStop Color="#2EFFFFFF" Offset="0"/>
+            <GradientStop Color="#10FFFFFF" Offset=".45"/>
+            <GradientStop Color="#00FFFFFF" Offset="1"/>
+          </RadialGradientBrush>
           <SolidColorBrush x:Key="TipBase" Color="#202020"/>
           <SolidColorBrush x:Key="TipFill" Color="#B0202020"/>
           <SolidColorBrush x:Key="TipEdge" Color="#20FFFFFF"/>
@@ -65,6 +71,12 @@
           <SolidColorBrush x:Key="Good" Color="#8CE1BB"/>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="StartupBase" Color="#F4F5F8"/>
+          <RadialGradientBrush x:Key="StartupGlow">
+            <GradientStop Color="#2E171B24" Offset="0"/>
+            <GradientStop Color="#10171B24" Offset=".45"/>
+            <GradientStop Color="#00171B24" Offset="1"/>
+          </RadialGradientBrush>
           <SolidColorBrush x:Key="TipBase" Color="#F6F8FC"/>
           <SolidColorBrush x:Key="TipFill" Color="#C8F6F8FC"/>
           <SolidColorBrush x:Key="TipEdge" Color="#24172330"/>

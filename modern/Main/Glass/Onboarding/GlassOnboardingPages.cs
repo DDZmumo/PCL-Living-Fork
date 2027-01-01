@@ -36,7 +36,7 @@ internal sealed partial class GlassOnboardingFlow
     private Grid? _pageRoot;
 
     private const string MicrosoftGlyph = "M3,3 H11 V11 H3 Z M13,3 H21 V11 H13 Z M3,13 H11 V21 H3 Z M13,13 H21 V21 H13 Z";
-    private const string OfflineGlyph = "M12,4 A4,4 0 1 1 11.99,4 M4.5,21 C4.5,16.5 8,14.5 12,14.5 C16,14.5 19.5,16.5 19.5,21";
+    private const string OfflineGlyph = ModernGuide.OfflineGlyph;
     private const string ExternalGlyph = "M12,3 A9,9 0 1 1 11.99,3 M3,12 H21 M12,3 C8,7.5 8,16.5 12,21 M12,3 C16,7.5 16,16.5 12,21";
 
     private void CancelWork()
@@ -105,9 +105,7 @@ internal sealed partial class GlassOnboardingFlow
     private FrameworkElement IntroductionPage()
     {
         var cards = new UniformGrid { Columns = 3, Margin = new Thickness(-6, 0, -6, 0) };
-        cards.Children.Add(Feature("M8,5 L19,12 L8,19 Z", "一键启动", "管理多个实例，选好就能开玩，启动前会自动检查并补全依赖。"));
-        cards.Children.Add(Feature("M12,4 V15 M7,10 L12,15 L17,10 M5,19 H19", "资源中心", "游戏版本、模组、整合包、资源包和光影，在一处搜索与安装。"));
-        cards.Children.Add(Feature("M7,12 A3,3 0 1 1 7,12.01 M17,7 A3,3 0 1 1 17,7.01 M17,17 A3,3 0 1 1 17,17.01 M9.6,10.6 L14.4,8.4 M9.6,13.4 L14.4,15.6", "联机与个性化", "陶瓦联机和朋友同玩；壁纸、配色和主页都能按你的喜好来。"));
+        foreach (var feature in ModernGuide.Features) cards.Children.Add(Feature(feature.Glyph, feature.Title, feature.Text));
         bool tourOnly = _progress.InterfaceTourOnly;
         var next = Kit.Button(tourOnly ? LauncherText.Get("开始界面导览") : LauncherText.Get("下一步"), Kit.Kind.Primary, () => Go(_progress.StepAfterIntroduction, +1));
         var actions = tourOnly ? new[] { next } :

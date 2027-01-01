@@ -74,7 +74,7 @@ internal sealed class WindowMotion {
     }
 
     internal static double LoadingProgress(bool folders, bool selection, bool workspace) =>
-        selection && workspace ? 1 : (folders ? .25 : 0) + (selection ? .5 : 0) + (workspace ? .25 : 0);
+        PCLCS.Startup.LauncherStartupProgress.Fraction(folders, selection, workspace);
 
     // The percentage uses vector glyph outlines. Only rebuild it at displayable precision
     // and at most 60 times per second. Completion and resets still appear immediately.

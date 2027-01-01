@@ -31,17 +31,18 @@ internal sealed partial class GlassOnboardingFlow
     private sealed record Stop(int SavedIndex, FormMain.PageType Page, Func<FrameworkElement?> Target, string Glyph, string Title, string Text);
 
     private Stop[]? _stops;
-    private Stop[] Stops => _stops ??= new Stop[] {
-        new(0, FormMain.PageType.Launch, () => _view.PrimaryCard, "M8,5 L19,12 L8,19 Z", "主页", "这里是当前的实例。点「启动游戏」就能开玩，启动的进度也会显示在这里。"),
-        new(8, FormMain.PageType.Launch, () => _view.ExpandButton, "M12,4 V20 M4,12 H20", "更多启动选项", "游戏启动前，点主页右上角的「＋」展开启动选项。你可以在这里检查模组依赖，也可以开启自动补全依赖。"),
-        new(1, FormMain.PageType.Launch, () => _view.SelectInstanceButton, "M4,4 H10 V10 H4 Z M14,4 H20 V10 H14 Z M4,14 H10 V20 H4 Z M14,14 H20 V20 H14 Z", "切换实例", "在这里挑选或管理实例；右边的齿轮是这个实例自己的设置。"),
-        new(2, FormMain.PageType.Launch, () => _view.HomeIdentityElement, OfflineGlyph, "你的账号", "头像、名字和登录方式都在这里，点它可以管理账号、皮肤和披风。"),
-        new(3, FormMain.PageType.Download, () => _view.NavDownload, "M12,4 V15 M7,10 L12,15 L17,10 M5,19 H19", "下载", "资源中心：游戏版本、模组、整合包、资源包和光影，都在这里搜索和安装。"),
-        new(4, FormMain.PageType.Favorites, () => _view.NavFavorites, "M12,20 C5,15 3,11 3,8 A4.5,4.5 0 0 1 12,6 A4.5,4.5 0 0 1 21,8 C21,11 19,15 12,20 Z", "收藏", "喜欢的模组和资源收藏起来，下次一下就能找到。"),
-        new(5, FormMain.PageType.Link, () => _view.NavLink, "M10,14 L14,10 M8.5,11.5 L6.5,13.5 A3.2,3.2 0 0 0 11,18 L13,16 M15.5,12.5 L17.5,10.5 A3.2,3.2 0 0 0 13,6 L11,8", "联机", "陶瓦联机：创建或加入房间，和朋友一起玩。"),
-        new(6, FormMain.PageType.Setup, () => _view.NavSettings, "M12,9 A3,3 0 1 1 11.99,9 M12,2.5 V5 M12,19 V21.5 M2.5,12 H5 M19,12 H21.5 M5.3,5.3 L7,7 M17,17 L18.7,18.7 M5.3,18.7 L7,17 M17,7 L18.7,5.3", "设置", "启动、Java、个性化和更新，启动器的设置都在这里。"),
-        new(7, FormMain.PageType.Other, () => _view.NavOther, "M6,12 H6.01 M12,12 H12.01 M18,12 H18.01", "更多", "帮助文档、关于和一些实用小工具。")
-    };
+    private Stop[] Stops => _stops ??= ModernGuide.Stops.Select(item => item.SavedIndex switch {
+        0 => new Stop(item.SavedIndex, FormMain.PageType.Launch, () => _view.PrimaryCard, item.Glyph, item.Title, item.Text),
+        8 => new Stop(item.SavedIndex, FormMain.PageType.Launch, () => _view.ExpandButton, item.Glyph, item.Title, item.Text),
+        1 => new Stop(item.SavedIndex, FormMain.PageType.Launch, () => _view.SelectInstanceButton, item.Glyph, item.Title, item.Text),
+        2 => new Stop(item.SavedIndex, FormMain.PageType.Launch, () => _view.HomeIdentityElement, item.Glyph, item.Title, item.Text),
+        3 => new Stop(item.SavedIndex, FormMain.PageType.Download, () => _view.NavDownload, item.Glyph, item.Title, item.Text),
+        4 => new Stop(item.SavedIndex, FormMain.PageType.Favorites, () => _view.NavFavorites, item.Glyph, item.Title, item.Text),
+        5 => new Stop(item.SavedIndex, FormMain.PageType.Link, () => _view.NavLink, item.Glyph, item.Title, item.Text),
+        6 => new Stop(item.SavedIndex, FormMain.PageType.Setup, () => _view.NavSettings, item.Glyph, item.Title, item.Text),
+        7 => new Stop(item.SavedIndex, FormMain.PageType.Other, () => _view.NavOther, item.Glyph, item.Title, item.Text),
+        _ => throw new InvalidOperationException("Unknown guide stop")
+    }).ToArray();
 
     private Grid? _tourLayer;
     private Path? _scrim, _brackets, _connector;

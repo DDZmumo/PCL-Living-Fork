@@ -45,23 +45,65 @@ public sealed partial class WorkspaceHost
             vm.Notify("设置已导入。界面语言将在重启后生效。");
         }
 
-        Add(SectionBox("启动器",
-            Setting("缓存文件夹", DesktopPaths.Cache, Btn("打开文件夹", () => Open(DesktopPaths.Cache))),
-            Setting("设置文件", "导出通用偏好或从 JSON 导入。不包含账号、路径或密钥。",
-                Row(AsyncBtn("导出设置", Export), AsyncBtn("导入设置", Import))),
-            Setting("启动器目录", DesktopPaths.Data, Row(Btn("配置", () => Open(DesktopPaths.Config)),
-                Btn("数据", () => Open(DesktopPaths.Data))))));
+        // Keep the WPF launcher page's two groups. Platform-specific import
+        // methods are alternatives for the same command, not another panel.
+        var import = AsyncBtn("导入设置", Import);
         if (OperatingSystem.IsWindows())
         {
-            var read = AsyncBtn("读取本机", async () => { await vm.ImportWpfAsync(null, false, token); });
-            var browse = AsyncBtn("选择文件", async () =>
+            var files = new ContextMenu
             {
-                if (await Pick("选择 PCL/Setup.ini 或 WPF 启动器", "Setup.ini", "*.exe") is { } path)
-                    await vm.ImportWpfAsync(path, false, token);
-            });
-            Add(SectionBox("WPF 设置", Setting("从 PCL-LF 导入",
-                "读取本机注册表和同目录设置。原启动器在其他目录时，可选择它的程序或 PCL/Setup.ini。", Row(read, browse))));
+                Classes = { "folderMenu" },
+                Placement = PlacementMode.Bottom,
+                Items = {
+                    Menu("从 JSON 文件导入", Icon(Route.Backups), Import),
+                    new Separator(),
+                    Menu("从本机 PCL-LF 导入", ReloadIcon, async () => await vm.ImportWpfAsync(null, false, token)),
+                    Menu("选择原启动器或 Setup.ini", Icon(Route.Instances), async () =>
+                    {
+                        if (await Pick("选择 PCL/Setup.ini 或 WPF 启动器", "Setup.ini", "*.exe") is { } path)
+                            await vm.ImportWpfAsync(path, false, token);
+                    })
+                }
+            };
+            import = Btn("导入设置", () => files.Open(import));
+            import.ContextMenu = files;
         }
+        Avalonia.Automation.AutomationProperties.SetAutomationId(import, "System.Import");
+
+        var chinese = Toggle("游戏语言自动设为中文", Data.DefaultChinese, v => Data.DefaultChinese = v);
+        var reminders = Toggle("模组更新提醒", Data.ShowModUpdateBanner, v => Data.ShowModUpdateBanner = v);
+        var activity = Choice(["显示所有公告", "仅在有重要通知时显示公告", "关闭所有公告"],
+            Data.AnnouncementPreference, v => Data.AnnouncementPreference = v);
+        var cache = Edit("默认", Data.CacheFolder);
+        cache.MaxLength = 512;
+        Avalonia.Automation.AutomationProperties.SetName(cache, PCLCS.LauncherText.Get("缓存文件夹"));
+        ToolTip.SetTip(cache, DesktopPaths.Cache);
+        void StoreCache()
+        {
+            var path = (cache.Text ?? "").Trim();
+            if (path == Data.CacheFolder || token.IsCancellationRequested) return;
+            if (!DesktopPaths.ValidCacheParent(path))
+            {
+                cache.Text = Data.CacheFolder;
+                vm.Notify("缓存文件夹不可用");
+                return;
+            }
+            string old = Data.CacheFolder;
+            Data.CacheFolder = path;
+            if (vm.TrySave()) vm.Notify("缓存文件夹将在重启启动器后生效。");
+            else cache.Text = Data.CacheFolder = old;
+        }
+        cache.LostFocus += (_, _) => StoreCache();
+        Enter(cache, () => { StoreCache(); return Task.CompletedTask; });
+        var actions = Row(AsyncBtn("导出设置", Export), import);
+        actions.Spacing = 8;
+        Add(SectionBox("辅助功能",
+                Setting("游戏语言自动设为中文", "首次启动游戏时把语言设置为简体中文。", chinese),
+                Setting("模组更新提醒", "在实例管理的模组页显示可用更新的提醒。", reminders)),
+            SectionBox("启动器",
+                Setting("启动器公告", "预留的公告显示偏好，当前版本暂未接入联网公告。", activity),
+                Setting("缓存文件夹", "留空则使用默认位置，重启启动器后生效。", cache),
+                Setting("设置文件", "导出当前设置以便备份或迁移，或从文件导入。", actions)));
         string os = System.Runtime.InteropServices.RuntimeInformation.OSDescription;
         var platform = SingleLine(os);
         platform.MaxWidth = 220;
@@ -72,6 +114,9 @@ public sealed partial class WorkspaceHost
             Setting("调试模式", "在操作失败的提示中显示异常类型。", Toggle("调试模式", Data.DebugDetails, value => Data.DebugDetails = value)),
             Divider(),
             session,
+            Divider(),
+            Setting("启动器目录", "打开配置、数据或缓存文件夹。", Row(Btn("配置", () => Open(DesktopPaths.Config)),
+                Btn("数据", () => Open(DesktopPaths.Data)), Btn("缓存", () => Open(DesktopPaths.Cache)))),
             Divider(),
             Setting("应用日志", DesktopPaths.Logs, vm.IsPageHidden(Route.Logs)
                 ? Btn("打开文件夹", () => Open(DesktopPaths.Logs)) : Nav("查看日志", Route.Logs)));

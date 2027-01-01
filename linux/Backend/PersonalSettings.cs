@@ -159,6 +159,29 @@ public sealed class DesktopPersonalSettings : IPersonalOptionsInstance
         }
     }
 
+    internal static bool ApplyFirstLanguage(Instance game, CancellationToken token)
+    {
+        if (!game.HasDataDirectory) return false;
+        lock (Gate)
+        {
+            token.ThrowIfCancellationRequested();
+            var metadata = DesktopGameProfile.Reopen(game, token);
+            var path = LibraryFiles.Child(game.Data, "options.txt");
+            if (!File.Exists(path)) path = LibraryFiles.Child(game.Data, "config/yosbr/options.txt");
+            CheckFile(path);
+            CheckFile(path + ".pcl-backup");
+            if (PersonalOptionsFiles.Read(path) is { } raw)
+            {
+                var current = PersonalOptionsRules.Parse(PersonalOptionsRules.Decode(raw)).GetValueOrDefault("lang");
+                if (!string.IsNullOrWhiteSpace(current) && current != "none") return false;
+            }
+            token.ThrowIfCancellationRequested();
+            PersonalOptionsFiles.ApplyDefaultLanguage(game.Data, true, metadata.Minecraft, static _ => { },
+                () => metadata.Metadata["world_version"]?.Value<int?>());
+            return true;
+        }
+    }
+
     internal bool Prepare()
     {
         lock (Gate)

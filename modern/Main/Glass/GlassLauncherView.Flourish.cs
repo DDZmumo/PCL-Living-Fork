@@ -23,11 +23,11 @@ namespace PCLLF.Wpf.Glass;
 /// </summary>
 public partial class GlassLauncherView
 {
-    private const double RingRadius = 66;
+    private const double RingRadius = PCL.StartupDecoration.RingRadius;
     private Canvas? _splashDecor;
     private Ellipse? _splashHalo, _splashTrack;
     private Path? _splashArc;
-    private readonly (Ellipse Dot, double X, double Speed, double Sway, double Phase, double Peak)[] _motes = new (Ellipse, double, double, double, double, double)[16];
+    private readonly (Ellipse Dot, PCL.StartupDecoration.Mote Data)[] _motes = new (Ellipse, PCL.StartupDecoration.Mote)[PCL.StartupDecoration.Count];
     private readonly ScaleTransform _haloScale = new(1, 1);
     private readonly ScaleTransform _workspaceZoom = new(1, 1);
 
@@ -42,7 +42,7 @@ public partial class GlassLauncherView
             Color ink = DecorColor;
             _splashDecor = new Canvas { IsHitTestVisible = false };
             _splashHalo = new Ellipse {
-                Width = 300, Height = 300, RenderTransformOrigin = new Point(.5, .5), RenderTransform = _haloScale,
+                Width = 2 * PCL.StartupDecoration.HaloRadius, Height = 2 * PCL.StartupDecoration.HaloRadius, RenderTransformOrigin = new Point(.5, .5), RenderTransform = _haloScale,
                 Fill = new RadialGradientBrush(new GradientStopCollection {
                     new(Color.FromArgb(46, ink.R, ink.G, ink.B), 0), new(Color.FromArgb(16, ink.R, ink.G, ink.B), .45), new(Color.FromArgb(0, ink.R, ink.G, ink.B), 1) }) };
             _splashTrack = new Ellipse { StrokeThickness = 1, Opacity = 0 };
@@ -53,11 +53,12 @@ public partial class GlassLauncherView
             var random = new Random();
             for (int index = 0; index < _motes.Length; index++)
             {
-                var dot = new Ellipse { Width = 1.6 + 2.4 * random.NextDouble(), Height = 0, Opacity = 0 };
+                var mote = PCL.StartupDecoration.Create(random);
+                var dot = new Ellipse { Width = mote.Diameter, Height = 0, Opacity = 0 };
                 dot.Height = dot.Width;
                 dot.SetResourceReference(Shape.FillProperty, "GlassTextBrush");
                 _splashDecor.Children.Add(dot);
-                _motes[index] = (dot, random.NextDouble(), 7 + 16 * random.NextDouble(), 6 + 14 * random.NextDouble(), random.NextDouble() * Math.PI * 2, .18 + .32 * random.NextDouble());
+                _motes[index] = (dot, mote);
             }
             _splashDecor.Children.Add(_splashTrack);
             _splashDecor.Children.Add(_splashArc);
@@ -83,7 +84,7 @@ public partial class GlassLauncherView
         catch (InvalidOperationException) { return; }
 
         // The halo breathes behind the logo and swells away with it.
-        _haloScale.ScaleX = _haloScale.ScaleY = (.85 + .15 * logo) * (1 + .05 * Math.Sin(t * 1.7)) * (1 + .9 * wave);
+        _haloScale.ScaleX = _haloScale.ScaleY = PCL.StartupDecoration.Scale(t, logo, wave);
         double guide = IsSplashHeld ? 0 : 1; // the guide's pages replace the logo, and the halo and ring with it
         _splashHalo.Opacity = logo * (1 - wave) * guide;
         Canvas.SetLeft(_splashHalo, centre.X - _splashHalo.Width / 2);
@@ -103,14 +104,11 @@ public partial class GlassLauncherView
         // Motes of light drift up the glass, swaying; they scatter when the splash leaves.
         for (int index = 0; index < _motes.Length; index++)
         {
-            var (dot, x, speed, sway, phase, peak) = _motes[index];
-            double travel = height + 40;
-            double rise = (t * speed * (1 + 3 * wave) + phase / (Math.PI * 2) * travel) % travel;
-            double y = height + 20 - rise;
-            double fade = Math.Clamp(rise / 60, 0, 1) * Math.Clamp((travel - rise) / 80, 0, 1);
-            Canvas.SetLeft(dot, x * width + sway * Math.Sin(phase + t * .9));
-            Canvas.SetTop(dot, y);
-            dot.Opacity = peak * fade * SplashSegment(t, .3, 1.4) * (1 - wave);
+            var (dot, mote) = _motes[index];
+            var location = PCL.StartupDecoration.Position(mote, width, height, t, wave);
+            Canvas.SetLeft(dot, location.Left);
+            Canvas.SetTop(dot, location.Top);
+            dot.Opacity = location.Opacity;
         }
 
         // The workspace comes in from slightly enlarged, settling as it appears.

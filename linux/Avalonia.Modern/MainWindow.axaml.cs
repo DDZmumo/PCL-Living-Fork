@@ -51,6 +51,7 @@ public sealed partial class MainWindow : Window
         vm.Confirm = (title, message) => WorkspaceHost.ConfirmAsync(this, title, message);
         vm.ConfirmDemo = () => WorkspaceHost.ConfirmDemoAsync(this);
         vm.ReviewLaunchMods = ReviewLaunchMods;
+        vm.ReviewManagedLaunch = ReviewManagedLaunch;
         Window? output = null;
         vm.GameLogRequested += () =>
         {
@@ -103,6 +104,7 @@ public sealed partial class MainWindow : Window
                     e.Handled = true;
                 return;
             }
+            if (HandleGuideKey(e)) return;
             if (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt) { NavigateBack(vm, false); e.Handled = true; return; }
             if (!e.Handled && Host.InWorldPreview && e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
                 e.Source is not TextBox && Host.BackFromWorldPreview()) { e.Handled = true; return; }

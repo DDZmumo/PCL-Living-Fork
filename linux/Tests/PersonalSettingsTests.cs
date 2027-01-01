@@ -28,6 +28,26 @@ public sealed class PersonalSettingsTests : IDisposable
     public void Dispose() => root.Delete(true);
 
     [Fact]
+    public void FirstLanguageUsesTheSharedWriterWithoutClobberingAChosenLanguage()
+    {
+        var profile = new Newtonsoft.Json.Linq.JObject
+        {
+            ["id"] = game.Version, ["clientVersion"] = game.Version, ["libraries"] = new Newtonsoft.Json.Linq.JArray(),
+            ["pcllfIsolated"] = true, ["mainClass"] = "net.minecraft.client.main.Main",
+            ["arguments"] = new Newtonsoft.Json.Linq.JObject { ["jvm"] = new Newtonsoft.Json.Linq.JArray() }
+        };
+        File.WriteAllText(Path.Combine(game.Folder, game.Id + ".json"), profile.ToString());
+        var actual = Assert.Single(new InstanceService().Scan(root.FullName, default));
+        Assert.True(DesktopPersonalSettings.ApplyFirstLanguage(actual, default));
+        Assert.Contains("lang:zh_cn", File.ReadAllText(Options));
+        File.WriteAllText(Options, "lang:ja_jp\nrenderDistance:18\n");
+        Assert.False(DesktopPersonalSettings.ApplyFirstLanguage(actual, default));
+        Assert.Equal("lang:ja_jp\nrenderDistance:18\n", File.ReadAllText(Options));
+        Assert.Throws<OperationCanceledException>(() =>
+            DesktopPersonalSettings.ApplyFirstLanguage(actual, new CancellationToken(true)));
+    }
+
+    [Fact]
     public void ImportIsExplicitAndPreparingAnOptedOutInstanceCannotWriteOptions()
     {
         Assert.False(data.PersonalSync);

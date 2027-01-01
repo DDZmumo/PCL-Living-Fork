@@ -94,7 +94,6 @@ public static class LaunchScriptExport
             throw new IOException("请使用 Windows 独立宿主 PCLLF.Desktop.Windows.exe 打开后导出。");
         Local(DesktopPaths.Config);
         Local(DesktopPaths.Data);
-        Local(DesktopPaths.Cache);
         Local(DesktopPaths.Logs);
         var preferences = Path.Combine(DesktopPaths.Config, "settings.json");
         var workspace = Path.Combine(DesktopPaths.Config, "workspace.json");
@@ -102,6 +101,8 @@ public static class LaunchScriptExport
         var dataHash = await Digest(workspace, token);
         var settings = Preferences.Load();
         var data = WorkspaceData.Load();
+        DesktopPaths.ConfigureCache(data.CacheFolder);
+        Local(DesktopPaths.Cache);
         string root = settings.GameRoot;
         Local(root);
         if (!data.Selections.TryGetValue(root, out var id)) throw new IOException(Stale);
@@ -136,6 +137,7 @@ public static class LaunchScriptExport
             Advanced = data.LaunchSettings(local, memory),
             InstanceFolderJava = local.EffectiveJavaMode == 2,
             FastPrepare = data.FastPrepare,
+            DefaultChinese = data.DefaultChinese,
             MaximizeWindow = data.WindowMode == 4 && !(local.Fullscreen ?? data.Fullscreen),
             Backups = data.BackupPolicy(local),
             Personal = data.PersonalSync && !local.PersonalIndependent ? new DesktopPersonalSettings(data, game) : null

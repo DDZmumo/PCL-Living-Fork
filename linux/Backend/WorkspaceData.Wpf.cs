@@ -60,6 +60,9 @@ public sealed partial class WorkspaceData
         Number("WindowWidth", 760, 16384, n => LauncherWidth = n);
         Number("WindowHeight", 540, 16384, n => LauncherHeight = n);
         Flag("UiSkipWindowAnimations", b => SkipWindowAnimations = b);
+        Flag("ToolHelpChinese", b => DefaultChinese = b);
+        Flag("UiShowModUpdateBanner", b => ShowModUpdateBanner = b);
+        Number("SystemSystemActivity", 0, 2, n => AnnouncementPreference = n);
         Number("UiPanelOpacity", 0, 1000, n => Opacity = n / 1000d);
         if (values.ContainsKey(VisualProfiles.Key))
             Number(VisualProfiles.Key, 0, 2, SetProfile);

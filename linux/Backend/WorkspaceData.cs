@@ -113,6 +113,10 @@ public sealed partial class WorkspaceData
     public string Wallpaper { get; set; } = "";
     // Same defaults as LegacySettingsDefinitions. Stored user choices keep precedence.
     public double Opacity { get; set; } = 0.85;
+    public bool DefaultChinese { get; set; } = true;
+    public bool ShowModUpdateBanner { get; set; } = true;
+    public int AnnouncementPreference { get; set; }
+    public string CacheFolder { get; set; } = "";
     public string? ProfileName { get; set; }
 
     public GameSettings For(Instance game)

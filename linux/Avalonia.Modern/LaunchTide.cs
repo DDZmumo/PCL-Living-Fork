@@ -30,7 +30,8 @@ public sealed class LaunchTide : Control
     private double shown;
     private bool pending;
     private double phase;
-    private bool Active => DataContext is Workbench { IsHome: true, Launching: true };
+    internal bool Startup { get; init; }
+    private bool Active => Startup || DataContext is Workbench { IsHome: true, Launching: true };
     private bool Stepped => Active && DataContext is Workbench { Data.VisualMode: 2 } && IsEffectivelyVisible;
     private bool Animate => Active && DataContext is Workbench { Data.Motion: true, Data.VisualMode: not 2 } &&
         TopLevel.GetTopLevel(this) is Window { IsVisible: true, WindowState: not WindowState.Minimized };

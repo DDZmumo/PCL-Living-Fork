@@ -7,6 +7,10 @@ public sealed partial class WorkspaceData
     // These values are independent of the Minecraft window preferences.
     public int LauncherWidth { get; set; } = 1005;
     public int LauncherHeight { get; set; } = 634;
+    // Stable WPF onboarding IDs. Never mix these with login or layout preferences.
+    public int GuideStep { get; set; }
+    public int GuideStop { get; set; }
+    public bool GuideOnly { get; set; }
     public bool SkipWindowAnimations { get; set; }
     public int BackgroundSuit { get; set; }
     public int BackgroundOpacity { get; set; } = 748;
