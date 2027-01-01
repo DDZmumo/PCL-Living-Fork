@@ -11,6 +11,7 @@
     <AvaloniaResource Include="../../desktop/Shared/Main/Images/Branding/DefaultBackground*.png;../../modern/Main/Images/Branding/PCLLF.png" Link="Assets/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../modern/Main/Images/Branding/PCLLF.Logo.xaml" LogicalName="PCLLF.Logo" />
     <Compile Include="../../desktop/Shared/Main/Glass/StartupDecoration.cs" Link="Shared/StartupDecoration.cs" />
+    <Compile Include="../../desktop/Shared/Main/Glass/AccountCarousel.cs" Link="Shared/AccountCarousel.cs" />
     <Compile Include="../../desktop/Shared/Main/Glass/ModernGuide.cs" Link="Shared/ModernGuide.cs" />
     <Compile Include="../../desktop/Shared/Main/Glass/SidebarRowLayout.cs" Link="Shared/SidebarRowLayout.cs" />
     <Compile Include="../../desktop/Shared/Features/Controls/GlassSidebarIcons.cs" Link="Shared/GlassSidebarIcons.cs" />

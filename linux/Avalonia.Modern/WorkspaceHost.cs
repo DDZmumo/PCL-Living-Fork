@@ -20,6 +20,19 @@ public sealed class TrExtension(string source) : Avalonia.Markup.Xaml.MarkupExte
 // Keep the stage, rail and running tasks alive while replacing the current document.
 public sealed partial class WorkspaceHost : UserControl
 {
+    private GlassPanel Frost(bool arrow = false)
+    {
+        bool plain = Data.VisualMode == 2;
+        return new GlassPanel
+        {
+            Backdrop = GlassBackdrop.Heading, Edge = false, IsHitTestVisible = false,
+            CornerRadius = new CornerRadius(arrow ? plain ? 18 : 26 : plain ? 9 : 14),
+            Margin = arrow ? new Thickness(plain ? 0 : -8) :
+                plain ? new Thickness(-7, 0) : new Thickness(-14, -6, -16, -6),
+            Effect = plain ? null : new BlurEffect { Radius = 10 }
+        };
+    }
+
     private Workbench vm = null!;
     private StackPanel body = null!;
     private CancellationTokenSource? document;
@@ -371,15 +384,6 @@ public sealed partial class WorkspaceHost : UserControl
         title.Height = 32;
         // Feather only the wallpaper sample. The text and the back button
         // remain sharp and contribute the same dimensions to the header.
-        bool plain = Data.VisualMode == 2;
-        GlassPanel Frost(bool arrow) => new()
-        {
-            Backdrop = GlassBackdrop.Heading, Edge = false, IsHitTestVisible = false,
-            CornerRadius = new CornerRadius(arrow ? plain ? 18 : 26 : plain ? 9 : 14),
-            Margin = arrow ? new Thickness(plain ? 0 : -8) :
-                plain ? new Thickness(-7, 0) : new Thickness(-14, -6, -16, -6),
-            Effect = plain ? null : new BlurEffect { Radius = 10 }
-        };
         var backing = new Grid { VerticalAlignment = VerticalAlignment.Center, ZIndex = 1,
             Children = { Frost(false), title } };
         var headerRow = new Grid { Tag = heading, Height = 36, VerticalAlignment = VerticalAlignment.Top,

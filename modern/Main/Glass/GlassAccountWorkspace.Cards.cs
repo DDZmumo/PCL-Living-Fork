@@ -124,8 +124,8 @@ internal sealed partial class GlassAccountWorkspace
 
     private readonly Dictionary<FrameworkElement, (string Key, Action<bool, ImageSource?> Update)> _inUse = new(ReferenceEqualityComparer.Instance);
 
-    private const double DeckAvatarSize = 84;
-    private const double CardSidePadding = 22, UuidInset = 16;
+    private const double DeckAvatarSize = PCLLF.AccountCarousel.AvatarSize;
+    private const double CardSidePadding = 22, UuidInset = PCLLF.AccountCarousel.UuidInset;
 
     // Account and role cards: portrait, name and kind, then the action, centred together.
     private sealed class DeckProfile : StackPanel

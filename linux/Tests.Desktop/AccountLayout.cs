@@ -60,6 +60,14 @@ internal static partial class Program
             var copy = Part<Button>("Account.CopyUuid");
             var edit = Part<Button>("Account.EditUuid");
             var face = copy.GetVisualAncestors().OfType<Border>().First(b => b.ClipToBounds && b.Height >= 200);
+            var glass = face.GetVisualDescendants().OfType<GlassPanel>().Single(c =>
+                AutomationProperties.GetAutomationId(c) == "Account.CardFrost");
+            var title = Part<GlassPanel>("Account.TitleFrost");
+            Check(!glass.IsHitTestVisible && glass.Bounds.Width >= face.Bounds.Width - 3 &&
+                glass.Bounds.Height >= face.Bounds.Height - 3 && glass.CornerRadius.TopLeft == 18 && glass.Edge &&
+                face.Background is Avalonia.Media.ISolidColorBrush { Color.A: 0 }, $"account card lost backdrop or target: {label}, {glass.Bounds} in {face.Bounds}, {face.Background}");
+            Check(title.Backdrop == GlassBackdrop.Heading && title.Child == null && !title.IsHitTestVisible &&
+                (vm.Data.VisualMode == 2 || title.Effect is Avalonia.Media.BlurEffect), "account title should only feather its backdrop");
             Inside(copy, face);
             Inside(edit, face);
             Check(Box(copy).Right <= Box(edit).Left && Box(Named("上一个")).Right <= Box(face).Left + 1 &&

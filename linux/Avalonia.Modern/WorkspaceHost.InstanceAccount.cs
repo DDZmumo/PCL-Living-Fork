@@ -111,9 +111,8 @@ public sealed partial class WorkspaceHost
             catch { vm.PickingAccount = null; throw; }
         }
 
-        var heading = new GlassPanel { Child = SingleLine("登录方式", 15, true), Edge = false,
-            CornerRadius = new(8), HorizontalAlignment = HorizontalAlignment.Left,
-            Padding = new Thickness(10, 3, 10, 4), Margin = new Thickness(0, 0, 0, 8) };
+        var heading = Badge("登录方式");
+        heading.Margin = new Thickness(0, 0, 0, 8);
         var choices = new UniformGrid { Columns = 2, Margin = new Thickness(-5, -5, -5, 9) };
         choices.SizeChanged += (_, e) => choices.Columns = e.NewSize.Width < 530 ? 1 : 2;
         string group = "InstanceLogin" + Guid.NewGuid().ToString("N");

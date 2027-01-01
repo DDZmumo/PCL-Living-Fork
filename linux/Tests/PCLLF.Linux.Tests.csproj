@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <Compile Include="../Avalonia.Modern/ShellNavigation.cs" Link="ShellNavigation.cs" />
-    <Compile Include="../Avalonia.Modern/AccountCarousel.cs" Link="AccountCarousel.cs" />
+    <Compile Include="../../desktop/Shared/Main/Glass/AccountCarousel.cs" Link="AccountCarousel.cs" />
     <Compile Include="../../desktop/Shared/Features/Multiplayer/TerracottaDiagnostics.cs" Link="TerracottaDiagnostics.cs" />
     <PackageReference Include="Stun.Net.Protocol" Version="11.0.0" />
     <ProjectReference Include="../Backend/PCLLF.Desktop.Backend.csproj" />

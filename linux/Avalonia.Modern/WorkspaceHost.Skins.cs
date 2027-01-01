@@ -128,7 +128,7 @@ public sealed partial class WorkspaceHost
         {
             var header = new Grid { ColumnDefinitions = new("Auto,Auto,*,Auto"), RowDefinitions = new("Auto,Auto"),
                 Margin = new Thickness(4, 6, 4, 14) };
-            var title = AccountHeading("皮肤库");
+            var title = host.AccountHeading("皮肤库");
             title.Margin = new Thickness(0, 0, 6, 0);
             tabs.Spacing = 6;
             importButton = host.RoundAction(ImportIcon, "导入 PNG", () => _ = host.Guard(PickFiles), 34);

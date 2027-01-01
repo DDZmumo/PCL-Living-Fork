@@ -17,6 +17,8 @@ using System.Windows.Shapes;
 using PCLLF.Wpf.Glass;
 using PCLLF.Wpf.Motion;
 
+using AccountCarousel = PCLLF.AccountCarousel;
+
 namespace PCL;
 
 internal sealed partial class GlassAccountWorkspace
@@ -341,11 +343,7 @@ internal sealed partial class GlassAccountWorkspace
         _deckMotion.Retarget(_front, !MotionPreferences.AllowsAnimation);
     }
 
-    // The deck curves away on both sides like a shallow arc seen from its centre.
-    // Every step back shrinks a card, by less each time, and the strip it shows beyond
-    // its inner neighbour narrows by StripRatio: the two nearest accounts lie almost
-    // side by side, while the outer layers stack up ever more tightly.
-    private const double DeckDepth = 4, StripRatio = .4, FarScale = .6, ScaleRatio = .65;
+    private const double DeckDepth = AccountCarousel.Depth;
     private static readonly DropShadowEffect DeckShadow = CreateDeckShadow();
 
     private static DropShadowEffect CreateDeckShadow()
@@ -356,7 +354,7 @@ internal sealed partial class GlassAccountWorkspace
         return shadow;
     }
     // The front card takes about two fifths of the deck, up to 380 × 540.
-    private const double DeckMaxWidth = 380, DeckMaxHeight = 540, DeckInset = 12;
+    private const double DeckMaxHeight = AccountCarousel.MaxHeight, DeckInset = AccountCarousel.Inset;
 
     // Measure the actual copy button, its padding and the optional offline edit button. Reserve
     // the same space on both sides so swiping between account types never moves the arc.
@@ -369,40 +367,15 @@ internal sealed partial class GlassAccountWorkspace
         LayoutDeck();
     }
 
-    private static double DepthScale(double depth) => FarScale + (1 - FarScale) * Math.Pow(ScaleRatio, depth);
-
-    /// <summary>
-    /// Distance from the deck centre to the centre of a card at <paramref name="depth"/>. <paramref name="first"/>
-    /// is the strip the nearest layer shows beyond the front card; the outermost layer reaches <paramref name="spread"/>.
-    /// </summary>
-    private static double DepthShift(double depth, double width, double first, double spread)
-    {
-        double edge = depth <= 1
-            ? first * (1 - Math.Pow(StripRatio, depth)) / (1 - StripRatio)
-            : first + (spread - first) * (1 - Math.Pow(StripRatio, depth - 1)) / (1 - Math.Pow(StripRatio, DeckDepth - 1));
-        return width / 2 + edge - DepthScale(depth) * width / 2;
-    }
-
     private void LayoutDeck()
     {
         if (_arrangingCards) return;
         double available = _deck.ActualWidth;
         if (available < 1 || _deck.ActualHeight < 1) return;
-        // The viewport alone determines the size, including during account changes.
-        double width = Math.Min(available, Math.Clamp((available - 12) / 2.5, 192, DeckMaxWidth));
-        double height = Math.Min(_deck.ActualHeight, Math.Clamp(width * 1.45, 388, DeckMaxHeight));
-        double centre = (available - width) / 2;
-        double spread = Math.Clamp(available / 2 - width / 2 - 6, 0, width * 1.2);
-        // Preserve both the centred portrait and the edge-aligned UUID commands on the nearest
-        // layer. Their natural widths scale with the card, the gap from the front card does not.
-        double near = DepthScale(1);
-        double portraitStrip = near * (width + DeckAvatarSize) / 2 + 8;
-        double footerStrip = near * (UuidInset + _widestUuidActions) + 4;
-        double taper = spread * (1 - StripRatio) / (1 - Math.Pow(StripRatio, DeckDepth));
-        double nearStrip = Math.Min(spread, Math.Max(taper, Math.Max(portraitStrip, footerStrip)));
-        double neighbour = DepthShift(1, width, nearStrip, spread);
-        _dragStep = Math.Clamp(neighbour, 92, 266);
-        int foregroundIndex = (int)Math.Clamp(Math.Round(_deckPosition, MidpointRounding.AwayFromZero), 0, Math.Max(0, _cards.Count - 1));
+        var layout = AccountCarousel.Fit(available, _deck.ActualHeight, _widestUuidActions);
+        double width = layout.Width, height = layout.Height, centre = (available - width) / 2;
+        _dragStep = layout.DragStep;
+        int foregroundIndex = AccountCarousel.Front(_deckPosition, Math.Max(0, _cards.Count - 1));
         for (int index = 0; index < _cards.Count; index++)
         {
             FrameworkElement card = _cards[index];
@@ -423,9 +396,9 @@ internal sealed partial class GlassAccountWorkspace
             double depth = Math.Min(distance, DeckDepth);
             var transforms = ((TransformGroup)card.RenderTransform).Children;
             var scale = (ScaleTransform)transforms[0];
-            scale.ScaleX = scale.ScaleY = DepthScale(depth);
+            scale.ScaleX = scale.ScaleY = AccountCarousel.Scale(depth);
             var shift = (TranslateTransform)transforms[1];
-            shift.X = centre + Math.Sign(rank) * DepthShift(depth, width, nearStrip, spread);
+            shift.X = centre + Math.Sign(rank) * layout.Shift(depth);
             ((TranslateTransform)transforms[2]).Y = 120 * (1 - presence);
             if (card.Visibility != Visibility.Visible) card.Visibility = Visibility.Visible;
             if (card.Opacity != opacity) card.Opacity = opacity;
@@ -445,7 +418,7 @@ internal sealed partial class GlassAccountWorkspace
             if (card.Tag is Grid body)
             {
                 body.IsHitTestVisible = index == foregroundIndex;
-                UpdatePreviewOpacity(body, rank, neighbour - width / 2);
+                UpdatePreviewOpacity(body, rank, layout.Preview(distance));
             }
         }
         _previousCard.IsEnabled = _front > 0;
@@ -466,18 +439,16 @@ internal sealed partial class GlassAccountWorkspace
     // Never move an identity relative to its own card. Fade it out when the
     // foreground card would cover most of the portrait in a narrow window.
     // Rank is the signed distance from the front (negative on the left).
-    private static void UpdatePreviewOpacity(Grid content, double rank, double clearance)
+    private static void UpdatePreviewOpacity(Grid content, double rank, double preview)
     {
         if (content.Children.Count == 0) return;
         FrameworkElement root = (FrameworkElement)content.Children[0];
         var profile = root as StackPanel ?? root.Tag as StackPanel;
         if (profile is null) return;
         double distance = Math.Abs(rank);
-        double side = Math.Min(1, distance);
         double focus = Math.Clamp(1 - distance * 2, 0, 1);
-        double room = Math.Clamp(clearance / (DeckAvatarSize / 2), 0, 1);
         if (profile is not DeckProfile) profile.Children[2].Opacity = focus;
-        profile.Opacity = Math.Clamp(3 - 2 * distance, 0, 1) * (1 - side * (1 - room));
+        profile.Opacity = preview;
         // All three card types begin with a portrait, name and subtitle.
         for (int i = 3; i < profile.Children.Count; i++) profile.Children[i].Opacity = focus;
         if (root is not Grid layers) return;

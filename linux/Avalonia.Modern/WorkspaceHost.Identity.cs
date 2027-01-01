@@ -75,7 +75,7 @@ public sealed partial class WorkspaceHost
             _ => vm.PickingAccount != null ? "选择账号" : "切换账号"
         };
         var title = AccountHeading(label);
-        title.Margin = new Thickness(-6, 0, 0, 12);
+        title.Margin = new Thickness(4, 6, 0, 18);
         heading.Children.Add(title);
         Control stage = vm.Page switch
         {
@@ -94,12 +94,17 @@ public sealed partial class WorkspaceHost
         Switch(new Scene(grid, side, heading, stage, group, vm.Page));
     }
 
-    private static GlassPanel AccountHeading(string text) => new()
+    private Grid AccountHeading(string text)
     {
-        Child = SingleLine(text, 22, true), HorizontalAlignment = HorizontalAlignment.Left,
-        VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(10, 4),
-        CornerRadius = new(10), Edge = false
-    };
+        var title = SingleLine(text, 22, true);
+        var backdrop = Frost();
+        AutomationProperties.SetAutomationId(backdrop, "Account.TitleFrost");
+        return new Grid
+        {
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            Children = { backdrop, title }
+        };
+    }
 
     private static Button ShapePill(Button b, bool chosen)
     {
@@ -141,7 +146,7 @@ public sealed partial class WorkspaceHost
 
     private static Control PixelHead(Profile? local, MicrosoftSession? account)
     {
-        var head = new Grid { Width = 84, Height = 84, HorizontalAlignment = HorizontalAlignment.Center };
+        var head = new Grid { Width = AccountCarousel.AvatarSize, Height = AccountCarousel.AvatarSize, HorizontalAlignment = HorizontalAlignment.Center };
         using var stream = account?.OpenSkin();
         void Layer(CroppedBitmap face, int size)
         {

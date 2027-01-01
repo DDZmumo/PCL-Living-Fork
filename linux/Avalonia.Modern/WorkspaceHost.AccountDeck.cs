@@ -32,10 +32,17 @@ public sealed partial class WorkspaceHost
             Body.Spacing = 0;
             Body.Margin = new Thickness(22, 25);
             Content.Children.Add(Body);
-            Frame = Surface(new Grid { Children = { Content, Shade } }, "Sheet", 18);
+            // The optional card picture sits over a window-aligned glass sample.
+            var frost = new GlassPanel { CornerRadius = new(18), IsHitTestVisible = false };
+            AutomationProperties.SetAutomationId(frost, "Account.CardFrost");
+            Frame = new Border
+            {
+                Background = Brushes.Transparent, CornerRadius = new(18),
+                Child = new Grid { Children = { frost, Content, Shade } }
+            };
             Frame.UseLayoutRounding = false;
             Frame.ClipToBounds = true;
-            Frame.BoxShadow = BoxShadows.Parse("0 8 18 0 #42000000");
+            Frame.BoxShadow = BoxShadows.Parse("0 6 24 0 #38000000");
             Frame.HorizontalAlignment = HorizontalAlignment.Center;
             Frame.VerticalAlignment = VerticalAlignment.Center;
             Pose = new Pose(Frame);
@@ -63,7 +70,7 @@ public sealed partial class WorkspaceHost
             Body.Opacity = layout.Preview(distance);
             if (Footer != null)
             {
-                double inset = compact ? 6 : 16;
+                double inset = compact ? 6 : AccountCarousel.UuidInset;
                 Footer.Margin = new Thickness(inset, 0, inset, 9);
                 FooterShift.X = Motion.Unit(rank) * Math.Max(0, layout.Width - Footer.Bounds.Width - 2 * inset);
                 Footer.Opacity = Body.Opacity;
@@ -87,13 +94,13 @@ public sealed partial class WorkspaceHost
                 x.Server == vm.DefaultExternal?.Server && x.Id == vm.DefaultExternal?.Id);
         if (selected < 0) selected = Math.Max(0, entries.FindIndex(x => x.Current(vm)));
         var cards = entries.Select(ProfileCard).Append(site == null ? NewAccountCard() : SiteCard()).ToArray();
-        var stage = new Grid { ColumnDefinitions = new("50,*,50"), MaxHeight = 564 };
+        var stage = new Grid { ColumnDefinitions = new("50,*,50"), MaxHeight = AccountCarousel.MaxHeight + 2 * AccountCarousel.Inset };
         stage.SizeChanged += (_, e) =>
         {
             var gutter = new GridLength(e.NewSize.Width < 292 ? 42 : 50);
             stage.ColumnDefinitions[0].Width = stage.ColumnDefinitions[2].Width = gutter;
         };
-        var lane = new Grid { Background = Brushes.Transparent, Focusable = true, Margin = new Thickness(0, 12) };
+        var lane = new Grid { Background = Brushes.Transparent, Focusable = true, Margin = new Thickness(0, AccountCarousel.Inset) };
         Grid.SetColumn(lane, 1);
         double position = selected;
         var deckKey = (accountKind, site?.Server);
