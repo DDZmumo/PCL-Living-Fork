@@ -602,7 +602,9 @@ public sealed partial class WorkspaceHost
                 var game = Vm.Selected;
                 var tools = game == null ? null : AgentLocalTools.ForTurn(Settings, game,
                     new SessionScopedApprovalGate((action, token) => ApproveTool(action, provider, game, token)),
-                    Limit - UsedTokens - Estimate(Settings.AgentInstructions));
+                    Limit - UsedTokens - Estimate(Settings.AgentInstructions),
+                    async () => await Dispatcher.UIThread.InvokeAsync(() =>
+                        Settings.ResolveMemory(Settings.Games.GetValueOrDefault(game.Folder))));
                 var transport = host.AgentClientFactory?.Invoke(provider) ?? AgentProviderFactory.CreateChatClient(provider);
                 using var client = tools?.Connect(transport, options) ?? transport;
                 var input = new List<ChatMessage>();

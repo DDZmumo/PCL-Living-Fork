@@ -58,9 +58,16 @@ public static class AgentInspection
     {
         var latest = LibraryFiles.Child(game.Data, "logs/latest.log");
         var crashes = LibraryFiles.DataFolder(game, "crash-reports");
-        var report = Directory.Exists(crashes) ? new DirectoryInfo(crashes).EnumerateFiles("crash-*.txt")
-            .Take(1000).Where(f => f.LinkTarget == null && !AgentWorkspaceGuard.IsSensitivePath(f.FullName))
-            .MaxBy(f => f.LastWriteTimeUtc) : null;
+        FileInfo? report = null;
+        if (Directory.Exists(crashes))
+        {
+            foreach (var candidate in new DirectoryInfo(crashes).EnumerateFiles("crash-*.txt"))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (candidate.LinkTarget != null || AgentWorkspaceGuard.IsSensitivePath(candidate.FullName)) continue;
+                if (report == null || candidate.LastWriteTimeUtc > report.LastWriteTimeUtc) report = candidate;
+            }
+        }
         bool found = false;
         var crash = report != null ? Extract(LibraryFiles.Child(crashes, report.Name), true) : [];
         var log = File.Exists(latest) ? Extract(latest, false) : [];

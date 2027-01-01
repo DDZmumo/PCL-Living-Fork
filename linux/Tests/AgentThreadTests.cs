@@ -156,18 +156,34 @@ public sealed class AgentThreadTests
         Assert.Equal("image/png", image.MediaType);
     }
 
+    private static async Task<MemoryStream> Zip(byte[] bytes)
+    {
+        var compressed = new MemoryStream();
+        await using (var writer = new GZipStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
+            await writer.WriteAsync(bytes);
+        compressed.Position = 0;
+        return compressed;
+    }
+
+    [Theory]
+    [InlineData(false, "accessToken:\n")]
+    [InlineData(true, "accessToken:\n")]
+    [InlineData(false, "Authorization: Bearer value\n first folded line\n\t")]
+    [InlineData(true, "Authorization: Bearer value\n first folded line\n\t")]
+    public async Task LogExcerptRedactsValuesWhoseCredentialHeaderWasOmitted(bool gzip, string header)
+    {
+        var bytes = Encoding.UTF8.GetBytes(new string('z', 8400) + "\n" + header + "TEST_MARKER_123\n" +
+            new string('x', header.EndsWith('\t') ? 23982 : 23983));
+        using var stream = gzip ? await Zip(bytes) : new MemoryStream(bytes);
+        var log = await AgentAttachment.ReadAsync(gzip ? "latest.log.gz" : "latest.log", stream);
+        Assert.DoesNotContain("TEST_MARKER_123", log.Text);
+        Assert.Contains("已省略中间内容", log.Text);
+        Assert.EndsWith("xxxxxxxx", log.Text);
+    }
+
     [Fact]
     public async Task CompressedLogsAreBoundedAndLongLogsKeepSanitizedHeadAndTail()
     {
-        static async Task<MemoryStream> Zip(byte[] bytes)
-        {
-            var compressed = new MemoryStream();
-            await using (var writer = new GZipStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
-                await writer.WriteAsync(bytes);
-            compressed.Position = 0;
-            return compressed;
-        }
-
         using var stream = await Zip(Encoding.UTF8.GetBytes("start\n" + new string('a', 140000) +
             "\nAuthorization: Bearer hide-me\nend"));
         var log = await AgentAttachment.ReadAsync("2027-01-01.log.gz", stream);

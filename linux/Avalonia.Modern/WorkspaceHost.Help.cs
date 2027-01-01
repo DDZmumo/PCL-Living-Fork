@@ -220,7 +220,12 @@ public sealed partial class WorkspaceHost
                 await ConfirmAsync(owner, message[0], (message.ElementAtOrDefault(1) ?? "").Replace(@"\n", "\n"), false);
                 break;
             case "下载文件":
-                if (!LauncherLinks.TryOpen(data, _ => { }) || LegacyToolboxDownloadSession.SuggestName(data).Length == 0)
+                // The bundled XAML example has a Unicode path and an escaped space.
+                // Validate it with the downloader, while keeping browser links separate.
+                var decoded = Uri.UnescapeDataString(data);
+                if (decoded.Any(char.IsControl) || decoded.Contains('\\') ||
+                    !LauncherContentDownload.IsHttps(LegacyToolboxDownloadSession.ParseUrl(data)) ||
+                    LegacyToolboxDownloadSession.SuggestName(data).Length == 0)
                     throw new IOException("地址无效。");
                 helpDownload = data;
                 Go(Route.Tools);

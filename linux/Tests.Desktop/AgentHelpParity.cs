@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.AI;
 using PCLCS;
+using PCLLF.Desktop.Backend;
 using PCLLF.Modern;
 
 namespace PCLLF.Desktop.Tests;
@@ -63,15 +64,34 @@ internal static partial class Program
             await host.HelpAction("启动游戏", "1.16.3|example.invalid");
             Check(vm.Page == Route.Instances && vm.Selected == selected && !vm.Running, "no automatic game launch");
             vm.Go(Route.Help);
-            const string address = "https://example.invalid/help/fixture.png";
-            await host.HelpAction("下载文件", address);
-            await Until(() => Visible<TextBox>().Any(box => box.Text == address) &&
-                Visible<TextBox>().Any(box => box.Text == "fixture.png"), "help download form");
-            Check(vm.Page == Route.Tools && !vm.Working, "help prefill requires explicit start");
-            vm.Go(Route.Help);
-            vm.Go(Route.Tools);
-            await Until(() => Find("开始下载") != null, "second toolbox visit");
-            Check(Visible<TextBox>().All(box => box.Text != address), "one-use download prefill");
+            // Read the real bundled examples as XML data. Rendering the entire document
+            // would request its illustrations, and this fixture must stay offline.
+            var examples = InformationCatalog.Load(vm.Lifetime.Token).Resolve("个性化/XAML 格式.json")!.Document()
+                .Descendants().Where(node => (string?)node.Attribute("EventType") == "下载文件")
+                .Select(node => (string)node.Attribute("EventData")!).ToArray();
+            Check(examples.Length == 2 && examples.Any(url => url.EndsWith("个性化/XAML%20格式.xaml")),
+                "bundled download examples include the Unicode markup path");
+            foreach (var address in examples)
+            {
+                var name = LegacyToolboxDownloadSession.SuggestName(address);
+                await host.HelpAction("下载文件", address);
+                await Until(() => Visible<TextBox>().Any(box => box.Text == address) &&
+                    Visible<TextBox>().Any(box => box.Text == name), "help download form");
+                Check(vm.Page == Route.Tools && name.Length > 0 && !vm.Working, "help prefill requires explicit start");
+                vm.Go(Route.Help);
+                vm.Go(Route.Tools);
+                await Until(() => Find("开始下载") != null, "second toolbox visit");
+                Check(Visible<TextBox>().All(box => box.Text != address), "one-use download prefill");
+                vm.Go(Route.Help);
+            }
+            foreach (var invalid in new[] { "http://example.invalid/file.txt", "https://user@example.invalid/file.txt",
+                "https://example.invalid\\folder/file.txt", "https://example.invalid/\r\n/file.txt",
+                "https://example.invalid/file%5Cother.txt", "https://example.invalid/" })
+            {
+                try { await host.HelpAction("下载文件", invalid); throw new InvalidOperationException("accepted " + invalid); }
+                catch (Exception ex) when (ex is ArgumentException or IOException) { }
+                Check(vm.Page == Route.Help && !vm.Working, "reject unsafe help prefill");
+            }
 
             host.AgentClientFactory = _ =>
             {

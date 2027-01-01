@@ -87,6 +87,34 @@ public sealed class AgentLocalToolTests : IDisposable
         Assert.DoesNotContain(root.FullName, analysis);
     }
 
+    [Fact]
+    public async Task SystemInfoReadsHeapOnlyAfterApproval()
+    {
+        var model = new Model("sys_info");
+        await Run(model, Gate(request =>
+        {
+            if (request.Tier == AgentApprovalTier.L0ReadOnly)
+                data.Games[Game.Folder] = new GameSettings { Memory = 3456 };
+            return Once;
+        }));
+        Assert.Contains("3456 MiB", model.Sent);
+        Assert.Equal(requests[1].Detail, model.Sent);
+    }
+
+    [Fact]
+    public void NewestCrashAfterTheFirstThousandEntriesIsStillSelected()
+    {
+        var reports = root.CreateSubdirectory("crash-reports");
+        for (int i = 0; i <= 1000; i++)
+            File.WriteAllText(Path.Combine(reports.FullName, $"crash-{i:D4}.txt"), "ERROR obsolete");
+        var last = reports.EnumerateFiles("crash-*.txt").Last();
+        File.WriteAllText(last.FullName, "ERROR selected latest");
+        File.SetLastWriteTimeUtc(last.FullName, DateTime.UtcNow.AddMinutes(1));
+        var evidence = AgentInspection.Inspect(Game, InspectionKind.Errors);
+        Assert.Contains("selected latest", evidence);
+        Assert.DoesNotContain("obsolete", evidence);
+    }
+
     [Theory]
     [InlineData(AgentApprovalTier.L0ReadOnly)]
     [InlineData(AgentApprovalTier.Network)]

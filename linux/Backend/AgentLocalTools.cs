@@ -23,23 +23,24 @@ public sealed class AgentLocalTools
     private const string Failed = """{"ok":false}""";
     private readonly IAgentApprovalGate gate;
     private readonly Instance game;
-    private readonly int memory;
+    private readonly Func<Task<int>> readHeap;
     private readonly bool skills;
     private long remaining;
     private readonly HashSet<string> attempted = new(StringComparer.Ordinal);
 
-    private AgentLocalTools(WorkspaceData data, Instance game, IAgentApprovalGate gate, long remaining)
+    private AgentLocalTools(WorkspaceData data, Instance game, IAgentApprovalGate gate, long remaining, Func<Task<int>>? readHeap)
     {
         this.game = game;
         this.gate = gate;
         this.remaining = remaining;
         skills = data.AgentSkills;
-        memory = data.ResolveMemory(data.Games.GetValueOrDefault(game.Folder));
+        this.readHeap = readHeap ?? (() => Task.FromResult(data.ResolveMemory(data.Games.GetValueOrDefault(game.Folder))));
     }
 
-    public static AgentLocalTools? ForTurn(WorkspaceData data, Instance? game, IAgentApprovalGate gate, long remaining) =>
+    public static AgentLocalTools? ForTurn(WorkspaceData data, Instance? game, IAgentApprovalGate gate, long remaining,
+        Func<Task<int>>? readHeap = null) =>
         data.AgentEnabled && data.AgentLocalToolsEnabled && data.AgentInspectionEnabled && data.AgentFiles &&
-        game is { HasDataDirectory: true } ? new(data, game, gate, remaining) : null;
+        game is { HasDataDirectory: true } ? new(data, game, gate, remaining, readHeap) : null;
 
     public IChatClient Connect(IChatClient client, ChatOptions options)
     {
@@ -73,10 +74,10 @@ public sealed class AgentLocalTools
         }, token => Task.Run(() => AgentInspection.Inspect(game, kind, token), token), ct);
 
     private Task<string> SystemInfo(CancellationToken ct) =>
-        Review("sys_info", "查看系统架构、处理器数量、内存和所需 Java 版本", _ => Task.FromResult(
+        Review("sys_info", "查看系统架构、处理器数量、内存和所需 Java 版本", async token =>
             $"{RuntimeInformation.OSDescription} · {RuntimeInformation.OSArchitecture}\n" +
             $"CPU · {Environment.ProcessorCount}\n.NET memory limit · {GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1048576} MiB\n" +
-            $"Minecraft heap · {memory} MiB\nRequired Java · {game.Java}"), ct);
+            $"Minecraft heap · {await readHeap().WaitAsync(token).ConfigureAwait(false)} MiB\nRequired Java · {game.Java}", ct);
 
     private Task<string> LoadSkill(string name, CancellationToken ct)
     {

@@ -73,8 +73,18 @@ public sealed record AgentAttachment(string Name, string? Text, byte[]? Image, s
             var text = new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF');
             if (string.IsNullOrWhiteSpace(text)) throw new IOException("所选文件为空，无法添加。");
             var sanitizer = new LogExportBackend.LineSanitizer();
-            // Only share a sanitized excerpt of a large log. Keep the first and last
-            // complete lines of the retained windows to avoid exposing partial credentials.
+            // A credential header can lie outside both excerpt windows. Preserve the same
+            // sanitizer state through all lines, including folded Authorization values.
+            var clean = new StringBuilder(text.Length);
+            bool first = true;
+            foreach (var line in text.AsSpan().EnumerateLines())
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!first) clean.Append('\n');
+                clean.Append(sanitizer.Clean(line.ToString()));
+                first = false;
+            }
+            text = clean.ToString();
             if (log && text.Length > 32000)
             {
                 int head = text.LastIndexOf('\n', 7999);
@@ -83,7 +93,6 @@ public sealed record AgentAttachment(string Name, string? Text, byte[]? Image, s
                 text = (head < 0 ? "" : text[..head]) + "\n… 已省略中间内容 …\n" +
                     (tail < 0 ? "" : text[(tail + 1)..]);
             }
-            text = sanitizer.Clean(text).ReplaceLineEndings("\n");
             ct.ThrowIfCancellationRequested();
             return new(file, text, null, null);
         }
