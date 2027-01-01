@@ -171,6 +171,23 @@ public sealed class ModDownloadStage : IDisposable {
         return Path.Combine(owner.PhysicalPath, index + Path.GetExtension(target));
     }
 
+    /// <summary>Retire a published file only through the verified handle. Unix can recheck the stream after isolation.</summary>
+    public static void RollbackPublishedFile(DirectoryBinding directory, string name, Func<Stream, bool> verify) {
+        ArgumentNullException.ThrowIfNull(verify);
+        if (!LauncherContentDownload.IsFileName(name)) throw new IOException("资源文件名无效。");
+        string path = Path.Combine(directory.PhysicalPath, InstanceResourceNameRules.SafeName(name));
+        directory.Validate();
+        var status = SafeHandleDeletion.TryVerifyAndDelete(path, input => {
+            bool matches = verify(input);
+            directory.Validate();
+            return matches;
+        }, out string? reason);
+        // Missing or changed entries belong to the concurrent writer. An isolation
+        // conflict is an IO failure and includes the path preserved for recovery.
+        if (status is not (HandleDeleteStatus.Deleted or HandleDeleteStatus.NotFound or HandleDeleteStatus.ContentMismatch))
+            throw new IOException($"无法安全回滚 {name}。{reason}");
+    }
+
     public void Dispose() {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         owner.Validate();

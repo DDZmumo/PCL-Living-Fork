@@ -41,12 +41,13 @@ public static class LaunchPlan
     private static IEnumerable<string> Arguments(JArray array, Dictionary<string, string> values, bool demo, DesktopTarget target) =>
         Rules(target, demo).Tokens(array).Select(arg => GameManifestRules.Expand(arg, values));
 
-    internal static void ValidateIsolation(Instance instance)
+    internal static JObject ValidateIsolation(Instance instance)
     {
         var metadata = InstanceService.Read(instance.Folder, instance.Id);
         var isolated = InstanceCatalogService.ResolveInstanceIsolation(instance.Folder, metadata.Value<bool?>("pcllfIsolated"));
         if (isolated != instance.Isolated)
             throw new IOException("版本隔离设置已更改，请刷新并重新选择实例。");
+        return metadata;
     }
 
     internal static void ValidateAccount(LaunchOptions options, CancellationToken token)
