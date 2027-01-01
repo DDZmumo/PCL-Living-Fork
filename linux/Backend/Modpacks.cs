@@ -19,11 +19,46 @@ public static class Modpacks
             var manifest = await Read(temp, token);
             var dependencies = (JObject)manifest["dependencies"]!;
             var version = (string)dependencies["minecraft"]!;
-            var loader = (string?)dependencies["fabric-loader"];
+            var loader = ReadLoader(dependencies);
             progress.Report(new(0, 0, "准备 Minecraft " + version) { Stage = "准备 Minecraft" });
-            await Downloads.Install(root, Leaf(name), version, loader, workers, progress, token, pack: temp);
+            await Downloads.Install(root, Leaf(name), version, loader?.Name == "Fabric" ? loader.Version : null,
+                workers, progress, token, pack: temp, component: loader?.Name == "Fabric" ? null : loader);
         }
         finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+    }
+
+    internal static bool SupportsGame(string version) => InstanceService.SupportedRelease(version) || Release.SupportedSnapshot(version);
+
+    internal static string? Key(string? name) => name switch
+    {
+        "Fabric" => "fabric-loader", "Quilt" => "quilt-loader", "Forge" => "forge",
+        "NeoForge" => "neoforge", _ => null
+    };
+
+    internal static LoaderComponent? ReadLoader(JObject dependencies)
+    {
+        if (dependencies["minecraft"]?.Type != JTokenType.String || dependencies.Value<string>("minecraft") is not { } game ||
+            !SupportsGame(game)) throw new InvalidDataException("整合包未指定受支持的 Minecraft 版本。");
+        if (dependencies.Count == 1) return null;
+        if (dependencies.Count != 2) throw new InvalidDataException("整合包必须指定唯一的模组加载器。");
+        var item = dependencies.Properties().Single(row => row.Name != "minecraft");
+        var loader = item.Name switch
+        {
+            "fabric-loader" => "Fabric", "quilt-loader" => "Quilt", "forge" => "Forge", "neoforge" => "NeoForge",
+            _ => throw new InvalidDataException("不支持的整合包组件：" + item.Name)
+        };
+        if (!Downloads.SupportsComponent(game, loader) || item.Value.Type != JTokenType.String ||
+            item.Value.Value<string>() is not { } version ||
+            !System.Text.RegularExpressions.Regex.IsMatch(version, @"\A[0-9][0-9A-Za-z.+_-]{0,63}\z"))
+            throw new InvalidDataException("整合包中的加载器版本无效。");
+        var result = new LoaderComponent(loader, version);
+        if (loader is "Forge" or "NeoForge")
+        {
+            try { _ = Downloads.ForgeEntry(game, result); }
+            catch (Exception e) when (e is ArgumentException or FormatException or OverflowException)
+            { throw new InvalidDataException("整合包中的加载器版本无效。", e); }
+        }
+        return result;
     }
 
     private static async Task<JObject> Read(string temp, CancellationToken ct)
@@ -32,10 +67,10 @@ public static class Modpacks
         if (!file.Exists || file.Length > 16 << 20) throw new IOException("无效的 Modrinth 整合包。");
         var manifest = JObject.Parse(await File.ReadAllTextAsync(file.FullName, ct));
         if ((int?)manifest["formatVersion"] != 1 || (string?)manifest["game"] != "minecraft" ||
-            manifest["dependencies"] is not JObject deps || !InstanceService.IsModern((string?)deps["minecraft"] ?? "") ||
-            deps.Properties().Any(p => p.Name is not ("minecraft" or "fabric-loader")) ||
+            manifest["dependencies"] is not JObject deps ||
             manifest["files"] is not JArray { Count: <= 5000 })
-            throw new InvalidDataException("仅支持 1.19 至 1.21.x 的原版与 Fabric 整合包。");
+            throw new InvalidDataException("Modrinth 整合包清单不完整或格式不受支持。");
+        _ = ReadLoader(deps);
         return manifest;
     }
 

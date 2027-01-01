@@ -13,7 +13,8 @@ public static class SchematicResources
     {
         if (game is not { HasDataDirectory: true }) return WorldPreviewSession.OpenSchematic(file, token);
         token.ThrowIfCancellationRequested();
-        var jar = Existing(game.Root, "versions/" + Leaf(game.Id) + "/" + game.Id + ".jar");
+        var client = Leaf(game.ClientVersion ?? game.Id);
+        var jar = Existing(game.Root, "versions/" + client + "/" + client + ".jar");
         if (jar == null && game.Version != game.Id && game.Version is { Length: > 0 })
         {
             try { jar = Existing(game.Root, "versions/" + Leaf(game.Version) + "/" + game.Version + ".jar"); }

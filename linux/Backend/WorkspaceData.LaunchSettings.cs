@@ -9,6 +9,9 @@ public sealed partial class GameSettings
     public string WindowTitle { get; set; } = "";
     public string AutoServer { get; set; } = "";
     public bool DisableModUpdates { get; set; }
+    public bool? DisableJavaWrapper { get; set; }
+    public bool? DisableKeybindPatch { get; set; }
+    public bool? DisableLwjglAgent { get; set; }
 
     public static string ValidateServer(string? input)
     {
@@ -37,6 +40,9 @@ public sealed partial class WorkspaceData
     public bool RecentWorlds { get; set; } = true;
     public bool DebugDetails { get; set; }
     public bool FastPrepare { get; set; }
+    public bool DisableJavaWrapper { get; set; }
+    public bool DisableKeybindPatch { get; set; }
+    public bool DisableLwjglAgent { get; set; }
     public int GarbageCollector { get; set; } = 3;
     public string JvmArguments { get; set; } = "";
     public string GameArguments { get; set; } = "";
@@ -63,7 +69,12 @@ public sealed partial class WorkspaceData
     public AdvancedLaunchOptions LaunchSettings(GameSettings local, int memory) => new(
         local.GarbageCollector ?? GarbageCollector,
         string.IsNullOrWhiteSpace(local.JvmArguments) ? JvmArguments : local.JvmArguments,
-        string.IsNullOrWhiteSpace(local.GameArguments) ? GameArguments : local.GameArguments, memory);
+        string.IsNullOrWhiteSpace(local.GameArguments) ? GameArguments : local.GameArguments, memory)
+    {
+        DisableJavaWrapper = DisableJavaWrapper || local.DisableJavaWrapper == true,
+        DisableKeybindPatch = DisableKeybindPatch || local.DisableKeybindPatch == true,
+        DisableLwjglAgent = DisableLwjglAgent || local.DisableLwjglAgent == true
+    };
 
     public static bool IsJdk(JavaRuntime java, DesktopTarget? target = null)
     {
@@ -77,6 +88,10 @@ public sealed partial class WorkspaceData
 // options are admitted. No class loaders, agents, command files or identity fields.
 public sealed record AdvancedLaunchOptions(int Collector = 3, string Jvm = "", string Game = "", int HeapMiB = 2048)
 {
+    public bool DisableJavaWrapper { get; init; }
+    public bool DisableKeybindPatch { get; init; }
+    public bool DisableLwjglAgent { get; init; }
+
     public const string JvmHelp = "支持 -XX:+AlwaysPreTouch、-XX:+DisableExplicitGC、-XX:+UseStringDeduplication、-Dfile.encoding=UTF-8、-Djava.net.preferIPv4Stack=true。";
     public const string GameHelp = "支持 --disableMultiplayer、--disableChat、--checkGlErrors。";
 

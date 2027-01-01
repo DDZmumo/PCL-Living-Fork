@@ -118,6 +118,14 @@ public sealed partial class WorkspaceData
     {
         if (!Games.TryGetValue(game.Folder, out var result))
             Games[game.Folder] = result = new() { Pinned = game.StarredByCore, Hidden = game.HiddenByCore };
+        if (game.HasDataDirectory)
+        {
+            // Seed pre-existing WPF settings once. The desktop keeps subsequent
+            // edits in its own profile, never rewriting the source Setup.ini.
+            result.DisableJavaWrapper ??= game.DisableJavaWrapper;
+            result.DisableKeybindPatch ??= game.DisableKeybindPatch;
+            result.DisableLwjglAgent ??= game.DisableLwjglAgent;
+        }
         return result;
     }
     private ProfileFile? storage;

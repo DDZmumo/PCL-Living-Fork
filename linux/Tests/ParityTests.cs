@@ -75,10 +75,13 @@ public sealed class ParityTests
         var newer = Entry("25w12a", "snapshot", 9);
         Assert.Equal(new[] { release, newer }, Release.Pinned([preview, newer, release, Entry("20w14infinite", "snapshot", 11)]));
         Assert.True(release.Installable);
-        Assert.False(newer.Installable);
+        Assert.True(newer.Installable);
         Assert.Equal(Channel.Historic, Entry("b1.1", "old_beta", 2).Channel);
         Assert.Equal(Channel.Special, Entry("24w14potato", "snapshot", 2).Channel);
-        Assert.False(Entry("1.8.9", "release", 2).Installable);
+        Assert.True(Entry("1.8.9", "release", 2).Installable);
+        Assert.True(Entry("26.3", "release", 2).Installable);
+        Assert.False(Entry("b1.1", "old_beta", 2).Installable);
+        Assert.False(Entry("../bad", "snapshot", 2).Installable);
     }
 
     [Fact]

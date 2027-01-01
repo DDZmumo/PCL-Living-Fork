@@ -18,12 +18,12 @@ internal sealed class LaunchNativeDirectory
         var id = Guid.NewGuid().ToString("N");
         if (authentication) return Path.Combine(game, LocalPrefix + id);
         var folder = Path.Combine(cache, "natives", id);
-        if (!windows) return folder;
+        if (!windows) return folder.Contains('=') ? Path.Combine(game, LocalPrefix + id) : folder;
 
         // java.exe has to find the bridge before it can restore Unicode. On a
         // different volume GetRelativePath returns the complete cache path.
         var relative = Path.GetRelativePath(game, folder);
-        return relative.All(char.IsAscii) && !relative.Contains(';')
+        return relative.All(char.IsAscii) && relative.IndexOfAny([';', '=']) < 0
             ? folder : Path.Combine(game, LocalPrefix + id);
     }
 
@@ -71,17 +71,21 @@ internal sealed class LaunchNativeDirectory
 
     internal FileStream PublishInjector()
     {
-        byte[] bytes = ExternalSession.VerifiedInjector();
-        WriteNew(ExternalSession.InjectorName, bytes);
+        return PublishVerified(ExternalSession.InjectorName, ExternalSession.VerifiedInjector());
+    }
+
+    internal FileStream PublishVerified(string name, byte[] bytes)
+    {
+        WriteNew(LibraryFiles.Leaf(name), bytes);
         Validate();
-        string file = LibraryFiles.Child(binding.LogicalPath, ExternalSession.InjectorName);
+        string file = LibraryFiles.Child(binding.LogicalPath, name);
         var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
             byte[] published = new byte[bytes.Length];
             input.ReadExactly(published);
             if (input.Length != bytes.Length || !published.AsSpan().SequenceEqual(bytes))
-                throw new IOException("外置登录组件在发布后发生变化。");
+                throw new IOException("启动支持组件在发布后发生变化：" + name);
             return input;
         }
         catch

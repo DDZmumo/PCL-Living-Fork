@@ -15,18 +15,49 @@ public sealed class InstallConfiguration(Release release, bool requestFabric, st
     public string? Loader { get; private set; }
     public string? PreferredApiId { get; private set; }
     public CatalogFile? Api { get; private set; }
-    public bool Ready => (!WantsFabric || Loader != null) && (PreferredApiId == null || Api != null);
+    public LoaderComponent? RequestedComponent { get; private set; }
+    public LoaderComponent? Component { get; private set; }
+    public string? PreferredOptiFine { get; private set; }
+    public string? OptiFine { get; private set; }
+    public bool HasLoader => WantsFabric || RequestedComponent != null;
+    public bool Pending => WantsFabric && Loader == null || RequestedComponent != null && Component == null;
+    public bool Ready => !Pending && (PreferredApiId == null || Api != null) &&
+        (PreferredOptiFine == null || OptiFine != null);
+
+    public void SelectComponent(LoaderComponent? item, bool confirm = true)
+    {
+        if (item != null)
+        {
+            if (item.Name is not ("NeoForge" or "Forge" or "Quilt" or "LiteLoader"))
+                throw new ArgumentException("所选组件不是可安装的加载器。");
+            SelectFabric(null);
+        }
+        if (RequestedComponent != item && PreferredOptiFine != null) OptiFine = null;
+        RequestedComponent = item;
+        Component = confirm ? item : null;
+    }
+
+    public void SelectOptiFine(string? file)
+    {
+        if (file != null && (WantsFabric || Pending || Component?.Name == "Quilt"))
+            throw new InvalidOperationException("已选加载器不支持直接安装 OptiFine。");
+        PreferredOptiFine = OptiFine = file;
+    }
 
     public void ChangeMinecraft(Release next)
     {
         if (!next.Installable) throw new ArgumentException("请选择可安装的 Minecraft 版本。");
         Minecraft = next;
+        Component = null;
+        OptiFine = null;
         Loader = null;
         Api = null;
     }
 
     public void RequestFabric(string? preferred)
     {
+        SelectComponent(null);
+        SelectOptiFine(null);
         WantsFabric = true;
         PreferredLoader = preferred;
         Loader = null;
@@ -44,6 +75,11 @@ public sealed class InstallConfiguration(Release release, bool requestFabric, st
 
     public void SelectFabric(string? loader)
     {
+        if (loader != null)
+        {
+            SelectComponent(null);
+            SelectOptiFine(null);
+        }
         WantsFabric = loader != null;
         PreferredLoader = Loader = loader;
         if (loader == null) SelectApi(null);

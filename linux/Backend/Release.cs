@@ -22,8 +22,12 @@ public sealed record Release(string Id, DateTimeOffset Time, Channel Channel, st
             "release" => Channel.Stable, "snapshot" => Snapshot(id.ToLowerInvariant(), time),
             "special" => Channel.Special, _ => Channel.Historic
         };
-        return new(id, time, group, (string)entry["url"]!, (string)entry["sha1"]!, type == "release" && InstanceService.IsModern(id));
+        return new(id, time, group, (string)entry["url"]!, (string)entry["sha1"]!, type == "release" && InstanceService.SupportedRelease(id) ||
+            type == "snapshot" && group == Channel.Preview && SupportedSnapshot(id));
     }
+
+    internal static bool SupportedSnapshot(string id) => System.Text.RegularExpressions.Regex.IsMatch(id,
+        @"\A(?:(?:1[4-9]|[2-9][0-9])w[0-9]{2}[a-z]|(?:1\.[0-9]{1,2}|[2-9][0-9]\.[0-9]{1,2})(?:\.[0-9]{1,3})?-(?:pre|rc|snapshot-)[0-9]{1,3})\z");
 
     private static Channel Snapshot(string id, DateTimeOffset time)
     {

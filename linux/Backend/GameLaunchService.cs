@@ -5,16 +5,13 @@ using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Backend;
 
-public enum LaunchPhase { Dependencies, Checking, Created, Window, Resources, Ready }
-public readonly record struct LaunchProgress(LaunchPhase Phase, Transfer? Transfer = null);
-
 public interface IGameLaunchService
 {
     Task<int> RunAsync(Instance instance, string javaPath, string player, IProgress<string> log,
         CancellationToken token, LaunchOptions? options = null, IProgress<LaunchProgress>? status = null);
 }
 
-public sealed class GameLaunchService(LauncherSession session, IJavaDiscoveryService discovery, DesktopLogs? logs = null) : IGameLaunchService
+public sealed partial class GameLaunchService(LauncherSession session, IJavaDiscoveryService discovery, DesktopLogs? logs = null) : IGameLaunchService
 {
     internal string CacheDirectory { get; init; } = DesktopPaths.Cache;
 
@@ -23,6 +20,8 @@ public sealed class GameLaunchService(LauncherSession session, IJavaDiscoverySer
     {
         options ??= new();
         LaunchPlan.ValidateAccount(options, token);
+        if (instance.ManagedId != null)
+            return await RunManagedAsync(instance, javaPath, player, log, token, options, status).ConfigureAwait(false);
         var target = new LaunchLocation(instance.Folder, instance.Data);
         var lifetime = session.TryBeginLaunch(target) ?? throw new IOException("实例正在使用，或有其他启动任务正在进行。");
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -52,8 +51,8 @@ public sealed class GameLaunchService(LauncherSession session, IJavaDiscoverySer
                 // external isolation change. Never switch to a different lease.
                 LaunchPlan.ValidateIsolation(instance);
             }
-            ValidateReservation();
             status?.Report(new(LaunchPhase.Checking));
+            await Task.Run(ValidateReservation, stop.Token).ConfigureAwait(false);
             log.Report("检查 Java 和实例依赖…");
             if (options.InstanceFolderJava)
                 await Task.Run(() => GameSettings.CheckInstanceJava(instance, javaPath), stop.Token);
@@ -61,42 +60,73 @@ public sealed class GameLaunchService(LauncherSession session, IJavaDiscoverySer
             if (options.JavaRange is { } range && !GameSettings.JavaInRange(range, java))
                 throw new IOException("当前 Java 已不符合实例指定的版本范围，请重新选择。");
             ValidateTarget();
+            if (options.CompleteGameFiles)
+            {
+                var files = new LaunchTransfer(status, LaunchPhase.Files);
+                await Task.Run(() => GameFilePreparation.PrepareAsync(instance, options.DownloadWorkers,
+                    files, stop.Token), stop.Token);
+                ValidateTarget();
+            }
             if (options.External != null)
             {
                 await options.External.ValidateAsync(stop.Token);
                 ValidateTarget();
             }
+            AutomaticBackups.RecoverBeforeLaunch(target.Game, DesktopPaths.Data, log, stop.Token);
+            ValidateTarget();
             if (options.Backups.Enabled)
             {
+                status?.Report(new(LaunchPhase.Backups));
                 log.Report("正在创建启动前备份…");
                 await Task.Run(() => AutomaticBackups.RunAsync(instance, options.Backups, log,
                     stop.Token, ValidateTarget), stop.Token);
                 ValidateTarget();
             }
-            if (options.CheckMods && instance.Fabric != null)
+            if (options.CheckMods && instance.HasLoader)
             {
                 status?.Report(new(LaunchPhase.Dependencies));
                 if (options.AutoFill)
                 {
-                    var download = new Progress<Transfer>(p => status?.Report(new(LaunchPhase.Dependencies, p)));
+                    var download = new LaunchTransfer(status, LaunchPhase.Dependencies);
                     await Catalog.Fill(instance, download, stop.Token, validateTarget: ValidateTarget);
                 }
-                log.Report(await Task.Run(() => Dependencies.Inspect(instance, stop.Token, true, java.ProbedVersion), stop.Token));
+                var report = Dependencies.Review(instance, target.Game, stop.Token, java.ProbedVersion);
+                log.Report(Dependencies.Describe(report));
+                await Dependencies.RequireDecision(report, options.ReviewMods, stop.Token).ConfigureAwait(false);
                 ValidateTarget();
             }
-            var natives = LaunchNativeDirectory.Plan(target.Game, CacheDirectory, OperatingSystem.IsWindows(), options.External != null);
+            status?.Report(new(LaunchPhase.Arguments));
+            bool localSupport = options.External != null || LaunchSupport.NeedsKeybind(instance, java.Major, options.Advanced) ||
+                LaunchSupport.UsesWrapper(options.Advanced);
+            var natives = LaunchNativeDirectory.Plan(target.Game, CacheDirectory, OperatingSystem.IsWindows(), localSupport);
             byte[]? bridge = null;
+            var components = new Dictionary<string, byte[]>();
+            IReadOnlyList<PCLCS.LegacyMinecraftLibrary> libraries = [];
             var start = await Task.Run(() => LaunchPlan.CreateAsync(instance, java, player, natives, stop.Token, options,
-                supportJar: bytes => bridge = bytes), stop.Token);
+                supportJar: bytes => bridge = bytes, resolvedLibraries: files => libraries = files,
+                runtimeComponent: components.Add), stop.Token);
             ValidateTarget();
             var temporary = LaunchNativeDirectory.Create(natives);
+            var held = new List<FileStream>();
             try
             {
-                if (bridge != null) temporary.Publish(bridge);
+                status?.Report(new(LaunchPhase.Natives));
+                await InstalledGameService.ExtractNatives(natives, libraries, stop.Token);
+                temporary.Validate();
+                InstalledGameService.VerifyNativeOverrides(libraries, natives);
+                if (bridge != null) held.Add(temporary.PublishVerified(InstalledGameService.BridgeName, bridge));
+                bridge = null;
+                foreach (var component in components) held.Add(temporary.PublishVerified(component.Key, component.Value));
+                log.Report($"启动支持 · JLW {(components.ContainsKey(LaunchSupport.WrapperName) ? "开启" : "关闭")} · " +
+                    $"键位保护 {(components.ContainsKey(PCLCS.ModKeybindPatch.FileName) ? "开启" : "关闭")} · " +
+                    $"LWJGL 补丁 {(components.ContainsKey(LaunchSupport.LwjglName) ? "开启" : "关闭")}");
+                components.Clear();
+                libraries = [];
                 using var injector = options.External != null ? temporary.PublishInjector() : null;
                 ValidateTarget();
                 LaunchPlan.ValidateAccount(options, stop.Token);
                 temporary.Validate();
+                status?.Report(new(LaunchPhase.Preparing));
                 if (options.Personal != null)
                 {
                     try
@@ -109,6 +139,7 @@ public sealed class GameLaunchService(LauncherSession session, IJavaDiscoverySer
                     LaunchPlan.ValidateAccount(options, stop.Token);
                     temporary.Validate();
                 }
+                status?.Report(new(LaunchPhase.Starting));
                 var exitCode = await RunProcess(lifetime, start, instance, player, java, options, log, status, stop.Token);
                 if (exitCode == 0 && !stop.IsCancellationRequested && options.Personal != null)
                 {
@@ -119,6 +150,7 @@ public sealed class GameLaunchService(LauncherSession session, IJavaDiscoverySer
             }
             finally
             {
+                foreach (var handle in held) handle.Dispose();
                 // A detached Unix child can still own a pipe and use the native files.
                 if (!lifetime.PreserveNativeDirectory)
                 {
@@ -130,19 +162,19 @@ public sealed class GameLaunchService(LauncherSession session, IJavaDiscoverySer
         finally { lifetime.EndLaunch(); }
     }
 
-    private async Task<int> RunProcess(LaunchLifetime lifetime, ProcessStartInfo start, Instance instance,
+    private async Task<int> RunProcess(LaunchLifetime? lifetime, ProcessStartInfo? start, Instance instance,
         string player, JavaRuntime java, LaunchOptions options, IProgress<string> log,
         IProgress<LaunchProgress>? status, CancellationToken token)
     {
         using var titleStop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var packet = start.ArgumentList.Count >= 2 && start.ArgumentList[^2] == PCLCS.MmcRuntimeBridgeTransport.EntryPoint
+        var packet = start?.ArgumentList.Count >= 2 && start.ArgumentList[^2] == PCLCS.MmcRuntimeBridgeTransport.EntryPoint
             ? start.ArgumentList[^1] : null;
         using var output = new DesktopGameOutput(log, status, options.Account?.Token, options.External?.Token,
             options.External?.ClientId, options.External?.Server, options.External?.MetadataBase64, packet);
         Task rename = Task.CompletedTask;
         void Changed(GameProcessSnapshot snapshot)
         {
-            if (snapshot.SessionId != lifetime.SessionId) return;
+            if (lifetime == null || snapshot.SessionId != lifetime.SessionId) return;
             if (snapshot.Change == GameProcessChange.Created && logs != null)
             {
                 logs.Write("选择的 Java：" + java);
@@ -174,11 +206,26 @@ public sealed class GameLaunchService(LauncherSession session, IJavaDiscoverySer
                     .Replace("{name}", instance.Id).Replace("{user}", player), log, titleStop.Token, java.Path,
                     () => session.Games.Any(g => g.SessionId == lifetime.SessionId && g.ProcessId == pid && !g.ProcessesExited));
         }
-        session.GameChanged += Changed;
-        var journal = logs?.ObserveRun(session, lifetime.SessionId, instance.Data, instance.Version, java.Path, token);
+        Action<GameProcessSnapshot>? journal = null;
+        void Bind(LaunchLifetime reserved)
+        {
+            lifetime = reserved;
+            journal = logs?.ObserveRun(session, reserved.SessionId, reserved.Target.Game, instance.Version, java.Path, token);
+            session.GameChanged += Changed;
+        }
         try
         {
-            var result = await GameProcessRunner.RunAsync(lifetime, start, token, output.Receive).ConfigureAwait(false);
+            GameProcessResult result;
+            if (start == null)
+                result = await LaunchManagedAsync(instance, player, java, options, output, log, Bind, token).ConfigureAwait(false);
+            else
+            {
+                Bind(lifetime!);
+                result = await GameProcessRunner.RunAsync(lifetime!, start, token, output.Receive).ConfigureAwait(false);
+            }
+            if (output.DemoRejected && options.Account == null && options.Access == PCLCS.LaunchAccess.Demo &&
+                (!result.Ready || result.ExitCode != 0))
+                throw new IOException("此版本的 Forge 不支持试玩模式。请登录拥有 Minecraft 的正版账号后再启动。");
             if (!result.Ready && result.ExitCode == 0)
                 throw new IOException("游戏在就绪前退出，请查看启动日志。");
             return result.ExitCode;
@@ -187,7 +234,7 @@ public sealed class GameLaunchService(LauncherSession session, IJavaDiscoverySer
         {
             session.GameChanged -= Changed;
             // No Exited event will arrive if the JVM could not be created.
-            if (!lifetime.IsWatchingGame && journal != null) session.GameChanged -= journal;
+            if (lifetime?.IsWatchingGame != true && journal != null) session.GameChanged -= journal;
             titleStop.Cancel();
             await rename.ConfigureAwait(false);
         }

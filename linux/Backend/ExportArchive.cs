@@ -60,7 +60,7 @@ public sealed partial class ExportCatalog
                 .Select(pair => pair.file).ToArray(), progress, ct, lookup)
             : new Dictionary<string, JObject>();
         var deps = new JObject { ["minecraft"] = game.Version };
-        if (game.Fabric != null) deps["fabric-loader"] = game.Fabric;
+        if (game.HasLoader) deps[Modpacks.Key(game.LoaderName)!] = game.LoaderVersion;
         var manifest = new JObject
         {
             ["formatVersion"] = 1, ["game"] = "minecraft", ["name"] = options.Name.Trim(),

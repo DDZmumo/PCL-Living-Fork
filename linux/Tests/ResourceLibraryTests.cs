@@ -96,9 +96,12 @@ public sealed class ResourceLibraryTests
         Assert.Throws<IOException>(() => ProjectCompatibility.PackCache(cache, pack with { Hash = "../" }));
         Assert.True(ProjectCompatibility.SupportsPack(pack with { Loaders = [] }));
         Assert.False(ProjectCompatibility.SupportsPack(pack with { Loaders = ["Fabric", "Forge"] }));
-        Assert.False(ProjectCompatibility.SupportsPack(pack with { Loaders = ["NeoForge"] }));
+        Assert.True(ProjectCompatibility.SupportsPack(pack with { Loaders = ["NeoForge"] }));
+        Assert.True(ProjectCompatibility.SupportsPack(pack with { Loaders = ["Quilt"] }));
+        Assert.True(ProjectCompatibility.SupportsPack(pack with { Loaders = ["Forge"] }));
+        Assert.False(ProjectCompatibility.SupportsPack(pack with { Loaders = ["NeoForge"], GameVersions = ["1.18.2"] }));
         Assert.False(ProjectCompatibility.SupportsPack(pack with { Loaders = ["unsupported"] }));
-        Assert.False(ProjectCompatibility.SupportsPack(pack with { GameVersions = ["1.18.2"] }));
+        Assert.True(ProjectCompatibility.SupportsPack(pack with { GameVersions = ["1.18.2"] }));
         Assert.False(ProjectCompatibility.SupportsPack(pack with { Name = "pack.zip" }));
     }
 }

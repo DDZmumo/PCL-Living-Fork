@@ -6,8 +6,7 @@ using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Backend;
 
-// 1.20.1 ships LWJGL natives as classpath JARs. LWJGL extracts them at runtime.
-public static class LaunchPlan
+public static partial class LaunchPlan
 {
     private static GameManifestRules Rules(DesktopTarget target, bool demo) =>
         new(target.MinecraftOS, target.JavaArch, demo);
@@ -21,7 +20,7 @@ public static class LaunchPlan
         if (string.IsNullOrEmpty(relative) || relative.Contains('\\') || relative.Contains(':') ||
             relative.Split('/').Any(part => part is "" or ".." or "."))
             throw new InvalidDataException($"无效的依赖路径：{relative}");
-        var file = new FileInfo(Path.Combine(folder, relative));
+        var file = new FileInfo(LibraryFiles.Child(folder, relative));
         if (!file.Exists || file.Length == 0) throw new FileNotFoundException($"缺少文件：{file.FullName}");
         try
         {
@@ -41,13 +40,9 @@ public static class LaunchPlan
     private static IEnumerable<string> Arguments(JArray array, Dictionary<string, string> values, bool demo, DesktopTarget target) =>
         Rules(target, demo).Tokens(array).Select(arg => GameManifestRules.Expand(arg, values));
 
-    internal static JObject ValidateIsolation(Instance instance)
+    public static JObject ValidateIsolation(Instance instance)
     {
-        var metadata = InstanceService.Read(instance.Folder, instance.Id);
-        var isolated = InstanceCatalogService.ResolveInstanceIsolation(instance.Folder, metadata.Value<bool?>("pcllfIsolated"));
-        if (isolated != instance.Isolated)
-            throw new IOException("版本隔离设置已更改，请刷新并重新选择实例。");
-        return metadata;
+        return DesktopGameProfile.Reopen(instance).Metadata;
     }
 
     internal static void ValidateAccount(LaunchOptions options, CancellationToken token)
@@ -63,7 +58,8 @@ public static class LaunchPlan
 
     public static async Task<ProcessStartInfo> CreateAsync(Instance instance, JavaRuntime runtime, string player,
         string natives, CancellationToken token = default, LaunchOptions? options = null, DesktopTarget? target = null,
-        Action<byte[]>? supportJar = null)
+        Action<byte[]>? supportJar = null, Action<IReadOnlyList<PCLCS.LegacyMinecraftLibrary>>? resolvedLibraries = null,
+        Action<string, byte[]>? runtimeComponent = null)
     {
         options ??= new();
         ValidateAccount(options, token);
@@ -71,7 +67,7 @@ public static class LaunchPlan
         var account = options.Account;
         var external = options.External;
         bool demo = account == null && options.Access == PCLCS.LaunchAccess.Demo;
-        if (!runtime.Supports(instance.Java, target))
+        if (!instance.Accepts(runtime, target))
             throw new InvalidDataException($"请使用 {target.Label} {target.JavaArch} Java {instance.Java}。");
         if (instance.Problem != null) throw new InvalidDataException(instance.Problem);
         player = account?.Name ?? external?.Name ?? player.Trim();
@@ -82,14 +78,16 @@ public static class LaunchPlan
         var root = instance.Root;
         if (root.Contains(target.ClasspathSeparator) || instance.Id.Contains(target.ClasspathSeparator))
             throw new IOException($"游戏路径不能含有 Java 类路径分隔符 {target.ClasspathSeparator}。");
-        var json = InstanceService.Read(instance.Folder, instance.Id);
-        string main = instance.Fabric == null ? "net.minecraft.client.main.Main" : "net.fabricmc.loader.impl.launch.knot.KnotClient";
-        if (!InstanceService.IsModern(instance.Version) || (string?)json["id"] != instance.Version || json["inheritsFrom"] != null ||
-            (string?)json["mainClass"] != main || json["arguments"]?["jvm"] is not JArray jvm ||
-            json["arguments"]?["game"] is not JArray game || json["assetIndex"]?["id"] is not JValue index)
-            throw new InvalidDataException("版本配置不完整，或主类不受支持。");
-
-        var version = new PCLCS.McVersion(instance.Id, json);
+        var profile = DesktopGameProfile.Reopen(instance, token, checkIsolation: false);
+        var json = profile.Metadata;
+        string main = profile.MainClass();
+        string? legacy = (string?)json["minecraftArguments"];
+        var jvm = json["arguments"]?["jvm"] as JArray;
+        var game = json["arguments"]?["game"] as JArray;
+        string index = await GameFilePreparation.IndexNameAsync(root, json, token).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(legacy) && (jvm == null || game == null))
+            throw new InvalidDataException("版本配置缺少游戏参数。");
+        var version = profile.Minecraft;
         var offline = account == null && external == null ? OfflineLoginPolicy.Authorize(player, version.Vanilla, false) : null;
         var java = new JavaInstallation(runtime.Path, runtime.ProbedVersion ?? new Version(runtime.Major, 0),
             runtime.Arch, runtime.Machine);
@@ -97,40 +95,27 @@ public static class LaunchPlan
             throw new InvalidDataException("当前 Java 不符合此实例及加载器的版本要求。");
         var assets = Path.Combine(root, "assets");
         await RequiredFileAsync(Path.Combine(assets, "indexes"), index + ".json", json["assetIndex"], token);
-        var libraries = new List<(string? Path, JToken? Metadata)>();
-        foreach (var library in json["libraries"]!)
-        {
-            token.ThrowIfCancellationRequested();
-            if (!IncludesLibrary(library, target)) continue;
-            var artifact = library["downloads"]?["artifact"];
-            var path = (string?)artifact?["path"];
-            if (path?.Contains(target.ClasspathSeparator) == true) throw new InvalidDataException("依赖路径含有类路径分隔符。");
-            libraries.Add((path, artifact));
-        }
-        // Classpath order is significant even when independent hashes finish out of order.
-        var files = new string[libraries.Count + 1];
         string libraryRoot = Path.Combine(root, "libraries");
-        async ValueTask VerifyLibrary(int i, CancellationToken ct)
-        {
-            var (path, metadata) = libraries[i];
-            files[i] = await RequiredFileAsync(libraryRoot, path, metadata, ct).ConfigureAwait(false);
-        }
-        if (options.FastPrepare && libraries.Count > 1)
-            await Parallel.ForEachAsync(Enumerable.Range(0, libraries.Count),
-                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token }, VerifyLibrary).ConfigureAwait(false);
-        else
-            for (int i = 0; i < libraries.Count; i++) await VerifyLibrary(i, token).ConfigureAwait(false);
-        files[^1] = await RequiredFileAsync(instance.Folder, instance.Id + ".jar", json["downloads"]?["client"], token);
+        var libraries = ResolveLibraries(profile, target, token);
+        await VerifyLibraries(libraries, options.FastPrepare, token).ConfigureAwait(false);
+        var client = await RequiredFileAsync(instance.ClientFolder, (instance.ClientVersion ?? instance.Id) + ".jar",
+            json["downloads"]?["client"], token).ConfigureAwait(false);
+        var files = libraries.Where(l => !l.IsNatives).Select(l => l.LocalPath).Append(client).ToArray();
+        resolvedLibraries?.Invoke(libraries);
         var values = new Dictionary<string, string> {
             ["natives_directory"] = natives, ["launcher_name"] = "PCLLF", ["launcher_version"] = "modern-preview",
             ["classpath"] = string.Join(target.ClasspathSeparator, files), ["classpath_separator"] = target.ClasspathSeparator.ToString(), ["version_name"] = instance.Id,
-            ["assets_root"] = assets, ["assets_index_name"] = index.ToString(), ["game_directory"] = instance.Data,
+            ["assets_root"] = assets, ["assets_index_name"] = index, ["game_directory"] = instance.Data,
+            ["library_directory"] = libraryRoot, ["libraries_directory"] = libraryRoot, ["primary_jar"] = client,
+            ["game_assets"] = Path.Combine(assets, "virtual", "legacy"), ["user_properties"] = "{}",
             ["auth_player_name"] = player, ["auth_uuid"] = account?.Id ?? external?.Id ??
                 (PCLCS.OfflinePlayerUuid.TryNormalize(options.OfflineUuid, out var id) ? id : offline!.Uuid),
             ["auth_access_token"] = account?.Token ?? external?.Token ?? "0", ["auth_xuid"] = account?.Xuid ?? "0", ["clientid"] = account?.ClientId ?? "0",
             ["user_type"] = account != null ? "msa" : external != null ? "mojang" : "legacy", ["version_type"] = string.IsNullOrWhiteSpace(options.Information) || options.Information.StartsWith('-')
                 ? "release" : options.Information
         };
+        values["auth_session"] = values["access_token"] = values["auth_access_token"];
+        values["client_id"] = values["clientid"];
         var start = new ProcessStartInfo(runtime.Path) {
             WorkingDirectory = instance.Data, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true
@@ -139,20 +124,7 @@ public static class LaunchPlan
         args.Add("-Xms256M");
         args.Add($"-Xmx{Math.Clamp(options.Memory, WorkspaceData.MinimumMemoryMiB, WorkspaceData.MaximumMemoryMiB)}M");
         foreach (var arg in options.Advanced.JvmArguments(runtime)) args.Add(arg);
-        foreach (var arg in Arguments(jvm, values, demo, target))
-        {
-            bool platformArgument = target.Family == DesktopFamily.MacOS && arg == "-XstartOnFirstThread" ||
-                target.Windows && arg == "-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump";
-            if (arg.StartsWith("-Dauthlibinjector.", StringComparison.OrdinalIgnoreCase) ||
-                external != null && (arg.StartsWith("-Duser.dir=", StringComparison.Ordinal) ||
-                    arg.StartsWith("-Djava.system.class.loader=", StringComparison.Ordinal)) ||
-                !platformArgument && !arg.StartsWith("-D", StringComparison.Ordinal) && arg != "-cp" && arg != values["classpath"])
-                throw new InvalidDataException("检测到非原版 JVM 参数。");
-            args.Add(arg);
-        }
-        int cp = args.IndexOf("-cp");
-        if (cp < 0 || cp + 1 >= args.Count || args[cp + 1] != values["classpath"])
-            throw new InvalidDataException("版本信息缺少 Java 类路径。");
+        AddJvmArguments(args, profile, jvm, values, files, demo, external != null, target);
         if (json["logging"]?["client"]?["file"] is JObject log)
         {
             var config = await RequiredFileAsync(Path.Combine(assets, "log_configs"), (string?)log["id"], log, token);
@@ -173,7 +145,14 @@ public static class LaunchPlan
             args.Add("-Dauthlibinjector.noLogFile=true");
             args.Add("-Dauthlibinjector.yggdrasil.prefetched=" + external.MetadataBase64);
         }
-        var gameArgs = Arguments(game, values, demo, target).ToList();
+        LaunchSupport? support = null;
+        if (runtimeComponent != null && supportJar != null)
+        {
+            support = LaunchSupport.Resolve(profile, runtime.Major, libraries, options.Advanced);
+            support.Prepare(instance.Data, natives, args, runtimeComponent);
+        }
+        var gameArgs = string.IsNullOrWhiteSpace(legacy) ? Arguments(game!, values, demo, target).ToList()
+            : PCLLF.MMCC.Core.MmcArgumentTokenizer.Tokenize(legacy).Select(a => GameManifestRules.Expand(a, values)).ToList();
         gameArgs.AddRange(options.Advanced.GameArguments());
         if (demo)
         {
@@ -185,8 +164,8 @@ public static class LaunchPlan
         {
             gameArgs.AddRange(["--width", options.Width.ToString(), "--height", options.Height.ToString()]);
         }
-        if (options.World != null) gameArgs.AddRange(["--quickPlaySingleplayer", LibraryFiles.Leaf(options.World)]);
-        if (options.Server != null) gameArgs.AddRange(["--quickPlayMultiplayer", options.Server]);
+        PCLCS.QuickPlayWorldRules.ApplyTarget(gameArgs, version,
+            options.World == null ? null : LibraryFiles.Leaf(options.World), options.Server);
         if (supportJar == null)
         {
             // Read-only plans expose their expanded arguments without any machine-specific transport.
@@ -196,7 +175,7 @@ public static class LaunchPlan
         else if (InstalledGameService.AppendGameArguments(start, runtime.Major, main, gameArgs, natives, path =>
         {
             if (!files.Contains(path, StringComparer.OrdinalIgnoreCase)) throw new IOException("Java 类路径已更改。");
-        }) is { } bridge) supportJar(bridge);
+        }, useJavaWrapper: support?.Wrapper == true) is { } bridge) supportJar(bridge);
         if (target.Windows && supportJar != null) PCLCS.MmcRuntimeWindowsCommandLine.Validate(start.FileName, args);
         return start;
     }

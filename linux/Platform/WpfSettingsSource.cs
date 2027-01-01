@@ -45,6 +45,7 @@ public static class WpfSettingsSource
         "LaunchArgumentWindowHeight", "LaunchArgumentWindowType", "LaunchRamType", "LaunchRamCustom",
         "LaunchWorldBackupAutoEnabled", "LaunchWorldBackupRetention", "LaunchWorldBackupKeepAll",
         "LaunchModDependencyCheck", "LaunchModDependencyAutoFill", "LaunchShowLog", "LaunchFastPrepare",
+        "LaunchAdvanceDisableJLW", "LaunchAdvanceDisableKeybindPatch", "LaunchAdvanceDisableLUA",
         "LaunchTiming", "LaunchLogWrap", "LaunchLogAutoScroll", "LaunchAdvanceGC", "ToolDownloadModCompatibility",
         "ToolDownloadModDependencies", "ToolDownloadResourcePageSize", "ToolLocalModPageSize",
         "ToolLauncherUpdateAutoCheck", "ToolLauncherUpdateSource", "ToolLauncherUpdateChannel",

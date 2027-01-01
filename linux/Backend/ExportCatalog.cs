@@ -135,9 +135,11 @@ public sealed partial class ExportCatalog
     public static ExportCatalog Scan(Instance game, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (!game.HasDataDirectory || !InstanceService.IsModern(game.Version) ||
-            game.Fabric is { } loader && !Regex.IsMatch(loader, @"\A[0-9][0-9A-Za-z.+_-]{0,63}\z"))
-            throw new IOException("此实例无法导出为可导入的原版或 Fabric 整合包。");
+        if (!game.HasDataDirectory || !Modpacks.SupportsGame(game.Version) ||
+            game.OptiFine != null && !game.HasLoader || game.LiteLoader != null ||
+            game.HasLoader && (Modpacks.Key(game.LoaderName) == null || !Downloads.SupportsComponent(game.Version, game.LoaderName)) ||
+            game.LoaderVersion is { } loader && !Regex.IsMatch(loader, @"\A[0-9][0-9A-Za-z.+_-]{0,63}\z"))
+            throw new IOException("此实例的加载器无法写入标准 Modrinth 整合包清单。");
         var result = new ExportCatalog(game);
         var groups = new Dictionary<string, ExportGroup>(StringComparer.Ordinal);
         var root = result.SourceRoot();

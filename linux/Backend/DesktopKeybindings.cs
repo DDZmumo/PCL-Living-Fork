@@ -69,11 +69,7 @@ public sealed class DesktopKeybindings
             using var stream = LauncherWorkspace.OpenRegularFile(setup);
             if (stream.Length > MmcManagementReader.MaximumDocumentBytes) throw new IOException("实例设置文件过大。");
         }
-        var json = InstanceService.Read(instance.Folder, instance.Id);
-        if ((string?)json["id"] != instance.Version || json["inheritsFrom"] != null ||
-            (string?)json["pcllfFabric"] != instance.Fabric ||
-            InstanceCatalogService.ResolveInstanceIsolation(instance.Folder, (bool?)json["pcllfIsolated"]) != instance.Isolated)
-            throw new IOException("版本配置或隔离设置已变化，请重新选择实例。");
+        LaunchPlan.ValidateIsolation(instance);
     }
 
     private string? OptionsSnapshot()

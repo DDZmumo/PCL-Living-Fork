@@ -67,7 +67,7 @@ public sealed class CloneCatalog
                 3 => "常规版本",
                 4 => "不常用版本",
                 5 => "愚人节版本",
-                _ => g.Fabric == null ? "常规版本" : "Fabric 版本"
+                _ => g.HasLoader ? g.LoaderName + " 版本" : "常规版本"
             });
         return categories;
 

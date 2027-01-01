@@ -233,8 +233,8 @@ public static class Catalog
             throw new IOException("资源版本与所选项目不匹配。");
         if (string.IsNullOrWhiteSpace(game.Version) || !file.GameVersions.Contains(game.Version))
             throw new IOException($"{file.Name} 不兼容 Minecraft {game.Version}。");
-        if (kind == "mod" && (string.IsNullOrWhiteSpace(game.Fabric) || !file.Loaders.Contains("Fabric")))
-            throw new IOException($"{file.Name} 与目标实例的 Fabric 加载器不匹配。");
+        if (kind == "mod" && !game.MatchesLoader(file.Loaders))
+            throw new IOException($"{file.Name} 与目标实例的 {game.LoaderName} 加载器不匹配。");
         var extension = kind switch { "mod" => ".jar", "modpack" => ".mrpack", _ => ".zip" };
         if (!Leaf(file.Name).EndsWith(extension, StringComparison.OrdinalIgnoreCase))
             throw new IOException("文件扩展名与资源类型不符。");
@@ -276,7 +276,7 @@ public static class Catalog
                 ["updated"] = DateTime.UnixEpoch, ["downloads"] = 0 }, services);
             var aggregate = new ResourceVersionModel(new()) {
                 ProjectId = root.Id, Id = root.Id, ResourceType = ResourceTypes.Mod, FileName = ".batch.jar",
-                DownloadUrls = [], GameVersions = [game.Version], ModLoaders = ModLoaders.Fabric,
+                DownloadUrls = [], GameVersions = [game.Version], ModLoaders = game.LoaderFlags,
                 RequiredDependencyReferences = required
             };
             var resolver = new ModDownloadDependencyResolver<ResourceVersionModelData>
@@ -301,13 +301,13 @@ public static class Catalog
                 {
                     if (fixedFiles.TryGetValue(project, out var file)) return [byVersion[file.VersionId]];
                     if (lists.TryGetValue(project, out var versions)) return versions;
-                    var rows = read(FileQuery(project, game.Version, "Fabric"), ct);
-                    return lists[project] = ReadFiles(rows, project, game.Version, "Fabric").Select(f => new ModVersion(f)).ToArray();
+                    var rows = read(FileQuery(project, game.Version, game.LoaderName), ct);
+                    return lists[project] = ReadFiles(rows, project, game.Version, game.LoaderName).Select(f => new ModVersion(f)).ToArray();
                 },
                 Installed = (version, _) => present.Contains(version.ProjectId!) &&
                     fixedFiles[version.ProjectId!].VersionId == version.Id
             };
-            var plan = resolver.Resolve(root, aggregate, game.Version, ModLoaders.Fabric, token);
+            var plan = resolver.Resolve(root, aggregate, game.Version, game.LoaderFlags, token);
             token.ThrowIfCancellationRequested();
             if (!plan.CanInstall)
                 throw new IOException(string.Join(Environment.NewLine, plan.Problems.Concat(plan.Dependencies
@@ -351,7 +351,14 @@ public static class Catalog
             Size = file.Size;
             Hash = file.Hash;
             GameVersions = [.. file.GameVersions];
-            ModLoaders = file.Loaders.Contains("Fabric") ? ModLoaders.Fabric : ModLoaders.None;
+            ModLoaders = file.Loaders.Aggregate(ModLoaders.None, (flags, loader) => flags | (loader switch
+            {
+                "Fabric" or "Quilt" => ModLoaders.Fabric,
+                "Forge" => ModLoaders.Forge,
+                "NeoForge" => ModLoaders.NeoForge,
+                "LiteLoader" => ModLoaders.LiteLoader,
+                _ => ModLoaders.None
+            }));
             ReleaseDate = file.Published?.UtcDateTime ?? DateTime.MinValue;
             ReleaseType = file.Channel switch { "Beta" => ResourceReleaseTypes.Beta, "Alpha" => ResourceReleaseTypes.Alpha, _ => ResourceReleaseTypes.Release };
             RequiredDependencyReferences = [.. file.Dependencies];

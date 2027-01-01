@@ -41,7 +41,7 @@ public sealed class LocalModUpdateChecks : IDisposable
         var bytes = Jar(name);
         File.WriteAllBytes(path, bytes);
         var file = new CatalogFile("new", "2.0", target, "https://cdn.modrinth.com/data/abc/versions/new/file.jar",
-            Hash(incoming), incoming.Length, []);
+            Hash(incoming), incoming.Length, []) { Loaders = ["Fabric"], GameVersions = [game.Version] };
         return new(path, Hash(bytes), file, game.Version, DirectoryBinding.Capture(Mods));
     }
 
@@ -125,6 +125,18 @@ public sealed class LocalModUpdateChecks : IDisposable
         Assert.False(File.Exists(update.Path));
         Assert.Equal(incoming, File.ReadAllBytes(Path.Combine(Mods, update.Name)));
         Assert.Empty(Directory.EnumerateDirectories(Mods));
+    }
+
+    [Fact]
+    public async Task ReplacingTheLoaderInvalidatesAnEarlierReview()
+    {
+        var item = Create("before.jar", "after.jar");
+        var changed = game with { Fabric = null, Component = new("Forge", "47.4.10") };
+        await Assert.ThrowsAnyAsync<IOException>(() =>
+            LocalModUpdates.Apply(changed, [item], progress, default, (_, _) => throw new InvalidOperationException(),
+                new TestResourceTrash(game.Root).Move));
+        Assert.Equal(item.OriginalHash, Hash(File.ReadAllBytes(item.Path)));
+        Assert.False(File.Exists(Path.Combine(Mods, item.Name)));
     }
 
     [Fact]

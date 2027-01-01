@@ -72,13 +72,9 @@ internal sealed class CatalogTarget
     {
         version.Validate();
         _ = Child(instance.Root, $"versions/{Leaf(instance.Id)}/{instance.Id}.json");
-        var metadata = LaunchPlan.ValidateIsolation(instance);
-        // InstanceService only accepts a complete version profile for this
-        // operation. The folder's display name is not a Minecraft version.
-        if (metadata["inheritsFrom"] != null || (string?)metadata["id"] != instance.Version ||
-            (string?)metadata["pcllfFabric"] != instance.Fabric)
-            throw new IOException("实例版本或加载器已更改，请刷新并重新选择实例。");
-        return metadata;
+        // Reopen verifies the effective loader and upstream Minecraft version,
+        // including a WPF display id or inherited parent.
+        return LaunchPlan.ValidateIsolation(instance);
     }
 
     internal void ValidateDirectory()

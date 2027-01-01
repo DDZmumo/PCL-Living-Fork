@@ -140,8 +140,8 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
         if (archive.GetEntry("manifest.json") != null || (int?)manifest["formatVersion"] != 1 || (string?)manifest["game"] != "minecraft" ||
             manifest["dependencies"] is not JObject dependencies || manifest["files"] is not JArray { Count: <= 5000 })
             throw new InvalidDataException("整合包清单格式无效。");
-        supported = InstanceService.IsModern((string?)dependencies["minecraft"] ?? "") &&
-            dependencies.Properties().All(p => p.Name is "minecraft" or "fabric-loader");
+        try { _ = Modpacks.ReadLoader(dependencies); supported = true; }
+        catch (InvalidDataException) { supported = false; }
         return engine.ReadPackage(path, Child(stage.LogicalPath, name), ct);
     }
 
@@ -155,9 +155,12 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
             ((bool?)old["optional"] ?? false) == file.OptionalFile);
     }
 
-    private bool SameRuntime(DesktopPack pack) => pack.Minecraft == source.Game.Version &&
-        (source.Game.Fabric == null ? pack.Loaders.Count == 0 :
-            pack.Loaders.Count == 1 && pack.Loaders.GetValueOrDefault(ModLoaders.Fabric) == source.Game.Fabric);
+    // The shared update planner has no Quilt dependency resolver yet. Never
+    // substitute Fabric or apply an unverified Quilt change in place.
+    private bool SameRuntime(DesktopPack pack) => pack.QuiltVersion == null && source.Game.LoaderKey != "quilt" &&
+        pack.Minecraft == source.Game.Version &&
+        (!source.Game.HasLoader ? pack.Loaders.Count == 0 :
+            pack.Loaders.Count == 1 && pack.Loaders.GetValueOrDefault(source.Game.LoaderFlags) == source.Game.LoaderVersion);
 
     internal static bool ContentPath(string relative)
     {
@@ -227,10 +230,8 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
         var game = source.Game;
         source.Validate(ct);
         InstalledGameService.VerifyOrdinaryInstance(game.Folder, ct);
-        var profile = InstanceService.Read(game.Folder, game.Id);
-        if (!game.Isolated || !InstanceCatalogService.ResolveInstanceIsolation(game.Folder, profile.Value<bool?>("pcllfIsolated")) ||
-            profile.Value<string>("id") != game.Version || profile.Value<string>("pcllfFabric") != game.Fabric)
-            throw new IOException("实例环境或隔离设置不一致。");
+        LaunchPlan.ValidateIsolation(game);
+        if (!game.Isolated) throw new IOException("实例环境或隔离设置不一致。");
         var changes = plan.Changes.Concat(plan.PreviewChanges).Where(change => change.ApplyAuthor).ToArray();
         if (changes.Any(change => change.Operation != PackUpdateOperation.AuthorChange || change.Conflict ||
             change.Ownership is not (PackUpdateOwnership.AuthorUnchanged or PackUpdateOwnership.AuthorRenamed) ||

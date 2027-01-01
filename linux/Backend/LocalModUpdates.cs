@@ -71,7 +71,7 @@ public static class LocalModUpdates
     {
         token.ThrowIfCancellationRequested();
         if (files.Count == 0) return [];
-        if (string.IsNullOrWhiteSpace(game.Fabric)) throw new IOException("请先为此实例安装 Fabric，再检查模组更新。");
+        if (!game.HasLoader) throw new IOException("请先为此实例安装模组加载器，再检查模组更新。");
         var mods = DirectoryBinding.Capture(LocalMods.Folder(game));
         var target = Directory.Exists(game.Folder) ? new ModDownloadTarget(mods.LogicalPath, game.Folder, game.Data) : null;
         var byHash = new Dictionary<string, List<string>>();
@@ -101,7 +101,7 @@ public static class LocalModUpdates
                 var newer = await post("version_files/update_individual", new
                 {
                     algorithm = "sha512",
-                    hashes = known.Select(hash => new { hash, loaders = new[] { "fabric" }, game_versions = new[] { game.Version } })
+                    hashes = known.Select(hash => new { hash, loaders = new[] { game.LoaderKey }, game_versions = new[] { game.Version } })
                 }, token).ConfigureAwait(false);
                 foreach (string hash in known)
                 {
@@ -131,7 +131,7 @@ public static class LocalModUpdates
         var file = Catalog.Parse(next);
         if (file.ProjectId != project || file.VersionId == (string?)old["id"] || string.IsNullOrWhiteSpace(file.VersionId) ||
             file.Published is not { } published || published <= installed ||
-            !file.GameVersions.Contains(game.Version) || !file.Loaders.Contains("Fabric") ||
+            !file.GameVersions.Contains(game.Version) || !game.MatchesLoader(file.Loaders) ||
             string.IsNullOrWhiteSpace(file.Version) || !LauncherContentDownload.IsFileName(file.Name) ||
             !file.Name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) || file.Size is <= 0 or > (1L << 30) ||
             file.Hash is not { Length: 128 } || !file.Hash.All(char.IsAsciiHexDigit) ||
@@ -212,7 +212,8 @@ public static class LocalModUpdates
                         !update.File.Hash.Equals(await Digest(change.Temp, token).ConfigureAwait(false), StringComparison.OrdinalIgnoreCase))
                         throw new IOException("模组更新文件校验失败。");
                     using (var jar = ZipFile.OpenRead(change.Temp))
-                        if (jar.GetEntry("fabric.mod.json") == null) throw new InvalidDataException("更新文件缺少 Fabric 模组信息。");
+                        if (!HasMetadata(jar, game.LoaderKey))
+                            throw new InvalidDataException($"更新文件缺少 {game.LoaderName} 模组信息。");
                     if (await Digest(update.Path, token).ConfigureAwait(false) != update.OriginalHash)
                         throw new IOException("原模组已变化，请重新检查更新。");
                     owner.Validate();
@@ -268,7 +269,7 @@ public static class LocalModUpdates
 
         void CheckPaths(LocalModUpdate update, string target)
         {
-            if (string.IsNullOrWhiteSpace(game.Fabric) || game.Version != update.GameVersion || LocalMods.IsLocked(game, update.Path))
+            if (!game.MatchesLoader(update.File.Loaders) || game.Version != update.GameVersion || LocalMods.IsLocked(game, update.Path))
                 throw new IOException("模组已锁定或实例版本已变化，请重新检查更新。");
             string enabled = ModFileNames.EnabledPath(target);
             foreach (string sibling in new[] { enabled, enabled + ".disabled", enabled + ".old", target }.Distinct())
@@ -277,6 +278,16 @@ public static class LocalModUpdates
                     throw new IOException("已存在同名模组，未覆盖：" + Path.GetFileName(sibling));
         }
     }
+
+    internal static bool HasMetadata(ZipArchive jar, string? loader) => loader switch
+    {
+        "fabric" => jar.GetEntry("fabric.mod.json") != null,
+        "quilt" => jar.GetEntry("quilt.mod.json") != null || jar.GetEntry("fabric.mod.json") != null,
+        "forge" => jar.GetEntry("META-INF/mods.toml") != null || jar.GetEntry("mcmod.info") != null,
+        "neoforge" => jar.GetEntry("META-INF/neoforge.mods.toml") != null || jar.GetEntry("META-INF/mods.toml") != null,
+        "liteloader" => jar.GetEntry("litemod.json") != null,
+        _ => false
+    };
 
     private static async Task Restore(Change change)
     {

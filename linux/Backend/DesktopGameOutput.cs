@@ -19,6 +19,8 @@ internal sealed class DesktopGameOutput : IDisposable
     private IProgress<LaunchProgress>? status;
     private string[] secrets;
     internal TextWriter? Writer { get; set; }
+    internal Func<string, string>? Redact { get; set; }
+    internal bool DemoRejected { get; private set; }
 
     public DesktopGameOutput(IProgress<string> log, IProgress<LaunchProgress>? status, string? secret)
         : this(log, status, secret, []) { }
@@ -58,6 +60,10 @@ internal sealed class DesktopGameOutput : IDisposable
         string text = line.Overflow ? "[已省略过长的游戏日志行]" : line.Text.ToString();
         line.Text.Clear();
         line.Overflow = false;
+        if (text.Contains("DEMO MODE DETECTED, FML will not work.", StringComparison.Ordinal) ||
+            text.Contains("FML will not run in demo mode", StringComparison.Ordinal))
+            DemoRejected = true;
+        if (Redact != null) text = Redact(text);
         foreach (var secret in secrets) text = text.Replace(secret, "[已隐藏]", StringComparison.Ordinal);
         try { Writer?.WriteLine(text); }
         catch (IOException) { /* The real-time view remains usable if the disk fills up. */ }

@@ -141,6 +141,9 @@ public sealed partial class WorkspaceData
         Flag("LaunchModDependencyAutoFill", b => AutoFill = b);
         Flag("LaunchShowLog", b => ShowLog = b);
         Flag("LaunchTiming", b => Timing = b);
+        Flag("LaunchAdvanceDisableJLW", b => DisableJavaWrapper = b);
+        Flag("LaunchAdvanceDisableKeybindPatch", b => DisableKeybindPatch = b);
+        Flag("LaunchAdvanceDisableLUA", b => DisableLwjglAgent = b);
         Flag("LaunchWorldBackupAutoEnabled", b => BackupWorlds = b);
         Flag("LaunchWorldBackupKeepAll", b => KeepAllWorlds = b);
         Number("LaunchWorldBackupRetention", 1, 50, n => WorldBackupRetention = n);

@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: MPL-2.0
+namespace PCLLF.Desktop.Backend;
+
+// Both JVM pipes report directly after line assembly and redaction. Keep a
+// small live tail even when the panel is hidden, without a dispatcher post per
+// line. The full log still goes to DesktopLogs independently.
+public sealed class GameLogBuffer : IProgress<string>
+{
+    private const int MaxLines = 180, MaxLineLength = 1500;
+    private readonly Queue<string> entries = new(MaxLines);
+    private string? rendered;
+    private Action? invalidate;
+    private bool pending;
+
+    public void Observe(Action? callback)
+    {
+        lock (entries)
+        {
+            invalidate = callback;
+            pending = false;
+            if (callback == null) rendered = null;
+        }
+    }
+
+    public void Report(string value)
+    {
+        if (value.Contains("<log4j:Event", StringComparison.Ordinal) ||
+            value.Contains("</log4j:Event>", StringComparison.Ordinal)) return;
+        Append(value.Trim().Replace("<log4j:Message><![CDATA[", "").Replace("]]></log4j:Message>", ""));
+    }
+
+    public void Append(string value)
+    {
+        Action? request = null;
+        lock (entries)
+        {
+            if (entries.Count == MaxLines) entries.Dequeue();
+            entries.Enqueue(value.Length > MaxLineLength ? value[..MaxLineLength] : value);
+            rendered = null;
+            if (!pending && invalidate != null)
+            {
+                pending = true;
+                request = invalidate;
+            }
+        }
+        request?.Invoke();
+    }
+
+    public string Snapshot()
+    {
+        lock (entries)
+        {
+            pending = false;
+            return rendered ??= string.Join(Environment.NewLine, entries);
+        }
+    }
+}

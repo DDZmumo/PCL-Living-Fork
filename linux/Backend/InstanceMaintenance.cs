@@ -31,7 +31,7 @@ public static class InstanceMaintenance
     private static Action Prepare(Instance game, Instance next, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (!game.HasDataDirectory || !InstanceService.IsModern(game.Version))
+        if (!game.HasDataDirectory || !InstanceService.SupportedRelease(game.Version))
             throw new IOException("仅能修改已识别的普通实例。请先检查实例状态或使用 MMC 管理。");
         var folder = Child(game.Root, "versions/" + Leaf(game.Id));
         CloneService.NoLinks(folder);
@@ -47,10 +47,7 @@ public static class InstanceMaintenance
             CloneService.NoLinks(next.Folder);
             try { InstalledGameService.VerifyOrdinaryInstance(folder, ct); }
             catch (InvalidOperationException e) { throw new IOException(e.Message, e); }
-            var json = ReadObject(Child(folder, game.Id + ".json"), 16 << 20);
-            if ((string?)json["id"] != game.Version || json["libraries"] is not JArray || json["inheritsFrom"] != null ||
-                (string?)json["pcllfFabric"] != game.Fabric)
-                throw new IOException("版本配置已改变，请刷新实例列表。");
+            var json = DesktopGameProfile.Reopen(game, ct).Metadata;
             var setup = Child(folder, "PCL/Setup.ini");
             if (Exists(setup))
             {

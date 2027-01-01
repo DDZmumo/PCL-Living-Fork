@@ -109,7 +109,6 @@ public static class LaunchScriptExport
         string folder = LibraryFiles.Child(root, "versions/" + id);
         Local(folder);
         Local(Path.Combine(folder, id + ".json"));
-        Local(Path.Combine(folder, id + ".jar"));
         var binding = DirectoryBinding.Capture(folder);
         var game = new InstanceService().Scan(root, token).SingleOrDefault(item => item.Id == id) ?? throw new IOException(Stale);
         var profile = OfflinePlayer(game, settings, data, access);
@@ -125,8 +124,8 @@ public static class LaunchScriptExport
         if (data.WindowMode == 2 && !(local.Fullscreen ?? data.Fullscreen))
             throw new IOException("启动脚本没有启动器窗口，请先改用默认或自定义游戏窗口大小。");
         InstalledGameService.VerifyOrdinaryInstance(folder, token);
-        LaunchPlan.ValidateIsolation(game);
-        CheckLocalInputs(game, token);
+        var metadata = DesktopGameProfile.Reopen(game, token);
+        await CheckLocalInputs(game, metadata, token).ConfigureAwait(false);
         int memory = data.ResolveMemory(local);
         var options = new LaunchOptions(memory, local.Fullscreen ?? data.Fullscreen, Information:
             string.IsNullOrWhiteSpace(local.Information) ? data.Information : local.Information,
@@ -143,10 +142,12 @@ public static class LaunchScriptExport
         var identity = JsonSerializer.SerializeToUtf8Bytes(new {
             Schema = 1, Access = access, Environment.MachineName, Environment.UserDomainName, Environment.UserName,
             Host = host, Build = typeof(LaunchScriptExport).Assembly.ManifestModule.ModuleVersionId,
-            DesktopPaths.Config, game.Folder, game.Data, game.Version, game.Fabric, game.Java, profile.Name, profile.PlayerId,
+            DesktopPaths.Config, game.Folder, game.Data, game.Version, game.Fabric, game.Component, game.LiteLoader, game.OptiFine, game.Java, profile.Name, profile.PlayerId,
             Created = Directory.GetCreationTimeUtc(folder).Ticks, Executable = java, JavaDigest = await Digest(java, token),
             Manifest = await Digest(Path.Combine(folder, id + ".json"), token),
-            Client = await Digest(Path.Combine(folder, id + ".jar"), token),
+            EffectiveManifest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                metadata.Metadata.ToString(Newtonsoft.Json.Formatting.None)))),
+            Client = await Digest(game.ClientFile, token),
             Settings = prefHash, Workspace = dataHash
         });
         binding.Validate();
@@ -155,17 +156,17 @@ public static class LaunchScriptExport
         return new(game, profile.Name, java, options, host, Ticket(access, Convert.ToHexString(SHA256.HashData(identity))));
     }
 
-    private static void CheckLocalInputs(Instance game, CancellationToken token)
+    private static async Task CheckLocalInputs(Instance game, DesktopGameProfile profile, CancellationToken token)
     {
-        var metadata = InstanceService.Read(game.Folder, game.Id);
-        foreach (var library in metadata["libraries"]!)
+        var metadata = profile.Metadata;
+        Local(game.ClientFile);
+        foreach (var library in LaunchPlan.ResolveLibraries(profile, DesktopTarget.Current, token))
         {
             token.ThrowIfCancellationRequested();
-            if (!LaunchPlan.IncludesLibrary(library, DesktopTarget.Current)) continue;
-            var path = (string?)library["downloads"]?["artifact"]?["path"] ?? "";
-            _ = LibraryFiles.Child(game.Root, "libraries/" + path);
+            Local(library.LocalPath);
         }
-        _ = LibraryFiles.Child(game.Root, "assets/indexes/" + metadata["assetIndex"]?["id"] + ".json");
+        var index = await GameFilePreparation.IndexNameAsync(game.Root, metadata, token).ConfigureAwait(false);
+        _ = LibraryFiles.Child(game.Root, "assets/indexes/" + index + ".json");
         if ((string?)metadata["logging"]?["client"]?["file"]?["id"] is { } file)
             _ = LibraryFiles.Child(game.Root, "assets/log_configs/" + file);
         _ = LibraryFiles.Child(game.Data, "mods");
@@ -180,10 +181,10 @@ public static class LaunchScriptExport
         if (Path.Exists(target)) throw new IOException("文件已存在，请选择新的脚本名称。");
         var plan = await ReadAsync(access, token);
         if (game.Folder != plan.Game.Folder || game.Data != plan.Game.Data || game.Version != plan.Game.Version ||
-            game.Fabric != plan.Game.Fabric || player != plan.Player || javaPath != plan.Java)
+            game.Loader != plan.Game.Loader || player != plan.Player || javaPath != plan.Java)
             throw new IOException(Stale);
         var runtime = await new JavaDiscovery().ProbeAsync(plan.Java, token);
-        if (plan.Options.CheckMods && game.Fabric != null)
+        if (plan.Options.CheckMods && game.HasLoader)
             Dependencies.Inspect(game, token, true, runtime.ProbedVersion);
         var natives = LaunchNativeDirectory.Plan(game.Data, DesktopPaths.Cache, windows: true);
         _ = await LaunchPlan.CreateAsync(game, runtime, player, natives, token, plan.Options, supportJar: _ => { });

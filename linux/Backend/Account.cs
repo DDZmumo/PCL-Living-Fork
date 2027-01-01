@@ -181,6 +181,9 @@ public record LaunchOptions(int Memory = 2048, bool Fullscreen = false, Microsof
     public string? JavaRange { get; init; }
     public bool InstanceFolderJava { get; init; }
     public bool FastPrepare { get; init; }
+    public bool CompleteGameFiles { get; init; }
+    public int DownloadWorkers { get; init; } = 4;
     public AutomaticBackupPolicy Backups { get; init; } = new();
     internal DesktopPersonalSettings? Personal { get; init; }
+    internal Func<PCLCS.Applications.DependencyReport, CancellationToken, Task<PCLCS.Applications.DependencyAction>>? ReviewMods { get; init; }
 }

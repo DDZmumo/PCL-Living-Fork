@@ -19,7 +19,7 @@ public sealed record Transfer(int Done, int Total, string Label)
 }
 public sealed record Fetch(string Url, string Target, string Hash, long? Size = null);
 
-public static class Downloads
+public static partial class Downloads
 {
     static readonly HttpClient Client = new(new SocketsHttpHandler
     {
@@ -37,7 +37,12 @@ public static class Downloads
         if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length > 0 ||
             uri.Host is not ("piston-meta.mojang.com" or "piston-data.mojang.com" or "libraries.minecraft.net" or
                 "resources.download.minecraft.net" or "meta.fabricmc.net" or "maven.fabricmc.net" or
-                "api.modrinth.com" or "cdn.modrinth.com" or "api.github.com" or "launcher.mojang.com"))
+                "meta.quiltmc.org" or "launchermeta.mojang.com" or
+                "bmclapi2.bangbang93.com" or "optifine.net" or
+                "api.modrinth.com" or "cdn.modrinth.com" or "api.github.com" or "launcher.mojang.com") &&
+            !MavenLibrary.IsRepository(uri) &&
+            !(uri.Host == "bmclapi2.mcsw.io" && Regex.IsMatch(uri.AbsolutePath, @"\A/download/[a-f0-9]{40}\z") &&
+                uri.Query == "" && uri.Fragment == ""))
             throw new IOException("下载地址不属于受支持的来源。");
         return uri;
     }
@@ -48,7 +53,8 @@ public static class Downloads
         {
             token.ThrowIfCancellationRequested();
             try { return await read().ConfigureAwait(false); }
-            catch (Exception error) when (InstanceInstaller.CanRetryDownload(error, attempt, token))
+            catch (Exception error) when (InstanceInstaller.CanRetryDownload(error, attempt, token) ||
+                error is TimeoutException && attempt < 3 && !token.IsCancellationRequested)
             {
                 await Task.Delay(100 * attempt, token).ConfigureAwait(false);
             }
@@ -61,6 +67,9 @@ public static class Downloads
 
     public static async Task<JToken> Json(string url, CancellationToken token) =>
         JToken.Parse(await RetryTransfer(() => Content.FetchTextAsync(Trusted(url).AbsoluteUri, 32 << 20, token), token));
+
+    internal static Task<string> TextAsync(string url, int size, CancellationToken token) =>
+        RetryTransfer(() => Content.FetchTextAsync(Trusted(url).AbsoluteUri, size, token), token);
 
     public static Uri ProjectIcon(string url)
     {
@@ -183,7 +192,7 @@ public static class Downloads
     }
 
     public static async Task<JToken[]> Versions(CancellationToken token) =>
-        (await Manifest(token)).Where(v => (string?)v["type"] == "release" && InstanceService.IsModern((string)v["id"]!)).ToArray();
+        (await Manifest(token)).Where(v => (string?)v["type"] == "release" && InstanceService.SupportedRelease((string)v["id"]!)).ToArray();
 
     public static async Task<Release[]> BrowseVersions(CancellationToken token) =>
         (await Manifest(token)).Select(Release.Parse).OrderByDescending(v => v.Time).ToArray();
@@ -224,35 +233,6 @@ public static class Downloads
     private const string FabricMain = "net.fabricmc.loader.impl.launch.knot.KnotClient";
     private static bool ValidLoader(string loader) => Regex.IsMatch(loader, @"\A[0-9][0-9A-Za-z.+_-]{0,63}\z");
 
-    static Fetch FromManifest(JToken meta, string target) => new((string)meta["url"]!, target, (string)meta["sha1"]!, (long?)meta["size"]);
-
-    static async Task AddFabric(JObject json, string version, string loader, CancellationToken token)
-    {
-        if (!ValidLoader(loader)) throw new InvalidDataException("无效的 Fabric 版本。");
-        var profile = await Json($"https://meta.fabricmc.net/v2/versions/loader/{version}/{loader}/profile/json", token);
-        ValidateFabricProfile(profile, version, loader);
-        var libs = new JArray();
-        foreach (var item in profile["libraries"]!)
-        {
-            token.ThrowIfCancellationRequested();
-            var parts = ((string)item["name"]!).Split(':');
-            if (parts.Length != 3 || parts.Any(v => !Regex.IsMatch(v, @"\A[0-9A-Za-z.+_-]+\z")))
-                throw new InvalidDataException("不支持的 Fabric 依赖坐标。");
-            var path = $"{parts[0].Replace('.', '/')}/{parts[1]}/{parts[2]}/{parts[1]}-{parts[2]}.jar";
-            var url = "https://maven.fabricmc.net/" + path;
-            var hash = (string?)item["sha1"] ??
-                (await RetryTransfer(() => Client.GetStringAsync(Trusted(url + ".sha1"), token), token)).Trim();
-            libs.Add(new JObject { ["name"] = item["name"], ["downloads"] = new JObject { ["artifact"] = new JObject {
-                ["url"] = url, ["path"] = path, ["sha1"] = hash } } });
-        }
-        foreach (var lib in json["libraries"]!) libs.Add(lib);
-        json["libraries"] = libs;
-        json["mainClass"] = profile["mainClass"];
-        json["pcllfFabric"] = loader;
-        foreach (var arg in profile["arguments"]?["jvm"] as JArray ?? new JArray())
-            if (arg.ToString().StartsWith("-DFabricMcEmu=", StringComparison.Ordinal)) ((JArray)json["arguments"]!["jvm"]!).Add(arg);
-    }
-
     internal static void ValidateFabricProfile(JToken profile, string version, string loader)
     {
         if ((string?)profile["mainClass"] != FabricMain || (string?)profile["inheritsFrom"] != version ||
@@ -290,10 +270,17 @@ public static class Downloads
 
     public static async Task Install(string root, string name, string version, string? fabric, int workers,
         IProgress<Transfer> progress, CancellationToken token, bool repair = false, string? pack = null, bool isolated = true,
-        Release? selected = null, CatalogFile? fabricApi = null)
+        Release? selected = null, CatalogFile? fabricApi = null, LoaderComponent? component = null,
+        string? optiFine = null)
     {
         token.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(root)) throw new InvalidDataException("请选择游戏目录。");
+        if (fabric != null && component != null || repair && (component != null || optiFine != null) ||
+            optiFine != null && (pack != null || fabric != null || component != null && !isolated))
+            throw new InvalidDataException("组件组合无效，请重新选择。");
+        if (fabric != null) component = new("Fabric", fabric);
+        if (component != null && (!SupportsComponent(version, component.Name) || !ValidLoader(component.Version)))
+            throw new InvalidDataException("当前游戏版本不支持所选加载器。");
         if (pack != null && repair) throw new InvalidOperationException("整合包必须安装到新实例。");
         if (fabricApi != null && (fabric == null || !isolated || repair || pack != null ||
             fabricApi.ProjectId != Catalog.FabricApiProjectId || !fabricApi.GameVersions.Contains(version) ||
@@ -303,39 +290,26 @@ public static class Downloads
         var repairTarget = repair ? RepairTarget.Capture(folder, name, version, fabric, token) : null;
         progress.Report(Transfer.Phase("正在校验 Minecraft 版本信息"));
         var release = selected ?? (await BrowseVersions(token)).FirstOrDefault(v => v.Id == version) ??
-            throw new InvalidDataException("官方目录中没有这个正式版。");
-        if (!release.Installable || release.Id != version || !InstanceService.IsModern(version))
+            throw new InvalidDataException("官方目录中没有这个游戏版本。");
+        if (!release.Installable || release.Id != version ||
+            !(InstanceService.SupportedRelease(version) || Release.SupportedSnapshot(version)) ||
+            Trusted(release.Url).Host is not ("piston-meta.mojang.com" or "launchermeta.mojang.com"))
             throw new InvalidDataException("所选版本与当前安装请求不符。");
         var json = await ReadVersion(release.Url, release.Hash, token);
-        if ((string?)json["id"] != version || json["arguments"]?["jvm"] is not JArray || json["arguments"]?["game"] is not JArray)
+        if ((string?)json["id"] != version || (string?)json["mainClass"] != "net.minecraft.client.main.Main" ||
+            json["libraries"] is not JArray || (json["arguments"]?["jvm"] is not JArray || json["arguments"]?["game"] is not JArray) &&
+            string.IsNullOrWhiteSpace((string?)json["minecraftArguments"]))
             throw new InvalidDataException("无法安装此版本的启动配置。");
-        progress.Report(Transfer.Phase(fabric == null ? "正在解析游戏依赖" : "正在获取 Fabric 组件"));
-        if (fabric != null) await AddFabric(json, version, fabric, token);
-        json["pcllfIsolated"] = isolated || pack != null;
+        progress.Report(Transfer.Phase("正在解析游戏依赖"));
         var tasks = new List<Fetch>();
-        foreach (var lib in json["libraries"]!)
-        {
-            token.ThrowIfCancellationRequested();
-            if (!LaunchPlan.IncludesLibrary(lib, PCLLF.Desktop.Platform.DesktopTarget.Current)) continue;
-            var artifact = lib["downloads"]?["artifact"];
-            if (artifact != null) tasks.Add(FromManifest(artifact, Child(root, "libraries/" + (string)artifact["path"]!)));
-        }
         if (json["logging"]?["client"]?["file"] is JObject log)
-            tasks.Add(FromManifest(log, Child(root, "assets/log_configs/" + (string)log["id"]!)));
-        var index = json["assetIndex"]!;
-        var indexPath = Child(root, "assets/indexes/" + (string)index["id"]! + ".json");
+            tasks.Add(GameFilePreparation.Official(log, Child(root, "assets/log_configs/" + Leaf((string)log["id"]!))));
+        var index = json["assetIndex"] ?? throw new InvalidDataException("缺少游戏资源索引。");
+        var indexName = await GameFilePreparation.IndexNameAsync(root, json, token);
+        var indexPath = Child(root, "assets/indexes/" + indexName + ".json");
         progress.Report(Transfer.Phase("正在读取资源索引"));
-        await GetAsync(FromManifest(index, indexPath), token);
-        var assets = (JObject)JObject.Parse(await File.ReadAllTextAsync(indexPath, token))["objects"]!;
-        foreach (var pair in assets)
-        {
-            token.ThrowIfCancellationRequested();
-            if (pair.Key.Contains("/sounds/music/") || pair.Key.Contains("/sounds/records/")) continue;
-            var hash = (string)pair.Value!["hash"]!;
-            var relative = hash[..2] + "/" + hash;
-            tasks.Add(new Fetch("https://resources.download.minecraft.net/" + relative,
-                Child(root, "assets/objects/" + relative), hash, (long?)pair.Value["size"]));
-        }
+        await GetAsync(GameFilePreparation.Official(index, indexPath), token);
+        await GameFilePreparation.AddAssetsAsync(root, indexPath, tasks, true, token);
         token.ThrowIfCancellationRequested();
         var stage = Child(root, ".install-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
@@ -346,16 +320,27 @@ public static class Downloads
             if (fabricApi != null)
             {
                 progress.Report(Transfer.Phase("正在下载并检查 Fabric API"));
-                var component = new Fetch(fabricApi.Url, Child(stage, "mods/" + Leaf(fabricApi.Name)), fabricApi.Hash, fabricApi.Size);
-                await GetAsync(component, token);
+                var api = new Fetch(fabricApi.Url, Child(stage, "mods/" + Leaf(fabricApi.Name)), fabricApi.Hash, fabricApi.Size);
+                await GetAsync(api, token);
                 owner.Validate();
                 VerifyFabricApi(stage, version, fabric!, token);
             }
-            var client = FromManifest(json["downloads"]!["client"]!, Child(stage, name + ".jar"));
+            var client = GameFilePreparation.Official(json["downloads"]!["client"]!, Child(stage, name + ".jar"));
             bool missing = repairTarget == null || !File.Exists(repairTarget.Client);
-            if (missing) tasks.Add(client);
+            if (missing)
+            {
+                progress.Report(Transfer.Phase("下载 Minecraft 主文件"));
+                await GetAsync(client, token);
+            }
             else if (!await Valid(client, repairTarget!.Client, token))
                 throw new IOException($"客户端校验不符，已保留原文件，请移走后重试：{repairTarget.Client}");
+            owner.Validate();
+            var clientPath = missing ? client.Target : repairTarget!.Client;
+            if (component != null) await AddLoader(json, version, component, root, clientPath, workers, progress, token);
+            if (optiFine != null) await AddOptiFine(root, json, version, component, optiFine, stage, clientPath, workers, progress, token);
+            json["pcllfIsolated"] = isolated || pack != null;
+            progress.Report(Transfer.Phase("解析支持库与系统组件"));
+            await GameFilePreparation.AddLibrariesAsync(InstallationProfile(root, name, json), tasks, true, token);
             await Batch(tasks, workers, progress, token, "校验和下载游戏文件");
             token.ThrowIfCancellationRequested();
             owner.Validate();

@@ -35,17 +35,8 @@ public sealed class ExternalSession
         Expires = DateTimeOffset.UtcNow.AddHours(8);
     }
 
-    internal static byte[] VerifiedInjector()
-    {
-        using var resource = typeof(AuthlibEndpoint).Assembly.GetManifestResourceStream(@"Launch\authlib-injector.jar")
-            ?? throw new IOException("缺少内置外置登录组件。");
-        using var buffer = new MemoryStream();
-        resource.CopyTo(buffer);
-        var bytes = buffer.ToArray();
-        if (Convert.ToHexString(SHA256.HashData(bytes)) != "9C7F4343E6C82034958FFB48C14A2CB0C85928BE7283103CE17DA00C6D5A7B10")
-            throw new IOException("外置登录组件校验失败。");
-        return bytes;
-    }
+    internal static byte[] VerifiedInjector() =>
+        PCLCS.Applications.InstalledGameService.AuthenticationSupport().Content.ToArray();
 
     internal Task ValidateAsync(CancellationToken token) =>
         ExternalAccount.Validate(Server, Token, ClientId, token);

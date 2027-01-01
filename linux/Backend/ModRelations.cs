@@ -14,6 +14,7 @@ namespace PCLLF.Desktop.Backend;
 /// <summary>One read-only inventory for the local graph, candidate browser and replacement preview.</summary>
 public sealed class ModRelations
 {
+    public static void TrimIdleMemory() => ModRelationInspector.Index.TrimIdleMemory();
     internal sealed class Context : ModRelationInspector.ContextData;
     internal sealed class Mod : ModRelationInspector.ModData;
     internal sealed class Requirement : ModRelationInspector.DependencyData { public override ModDependencyKind KindValue { get; set; } }
@@ -41,10 +42,15 @@ public sealed class ModRelations
     {
         var context = new Context
         {
-            MinecraftVersion = game.Version, LoaderKnown = game.Fabric != null,
+            MinecraftVersion = game.Version, LoaderKnown = game.HasLoader,
             JavaVersion = runtime?.ProbedVersion?.ToString() ?? (runtime?.Major ?? game.Java).ToString()
         };
-        if (game.Fabric != null) context.LoaderVersions["fabricloader"] = game.Fabric;
+        if (game.LoaderKey is { } key)
+        {
+            string id = key switch { "fabric" => "fabricloader", "quilt" => "quilt_loader", _ => key };
+            context.LoaderVersions[id] = game.LoaderVersion!;
+        }
+        if (game.LiteLoader != null) context.LoaderVersions["liteloader"] = game.LiteLoader;
         return context;
     }
 

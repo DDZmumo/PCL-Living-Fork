@@ -34,7 +34,7 @@ public sealed class DesktopPersonalSettings : IPersonalOptionsInstance
     string IPersonalOptionsInstance.VersionPath => Game.Folder;
     string IPersonalOptionsInstance.GameFolder => Game.Data;
     bool IPersonalOptionsInstance.SyncEnabled => Enabled;
-    bool IPersonalOptionsInstance.VersionValid => InstanceService.IsModern(Game.Version);
+    bool IPersonalOptionsInstance.VersionValid => InstanceService.SupportedRelease(Game.Version);
     int IPersonalOptionsInstance.VanillaMajor => Version.Parse(Game.Version).Minor;
     private bool Enabled => data.PersonalSync && game is { HasDataDirectory: true } && !data.For(game).PersonalIndependent;
 
@@ -96,7 +96,7 @@ public sealed class DesktopPersonalSettings : IPersonalOptionsInstance
     private JObject ValidateInstance()
     {
         var target = Game;
-        if (!target.HasDataDirectory || !InstanceService.IsModern(target.Version)) throw new IOException("此实例不支持个人设置同步。");
+        if (!target.HasDataDirectory || !InstanceService.SupportedRelease(target.Version)) throw new IOException("此实例不支持个人设置同步。");
         var folder = LibraryFiles.Child(target.Root, "versions/" + LibraryFiles.Leaf(target.Id));
         CloneService.NoLinks(folder);
         (versionDirectory ??= DirectoryBinding.Capture(folder)).Validate(target.Folder);
@@ -104,11 +104,7 @@ public sealed class DesktopPersonalSettings : IPersonalOptionsInstance
         InstalledGameService.VerifyOrdinaryInstance(folder, default);
         CheckFile(Path.Combine(folder, target.Id + ".json"), 16L << 20);
         CheckFile(Path.Combine(folder, "PCL", "Setup.ini"));
-        var metadata = InstanceService.Read(folder, target.Id);
-        if ((string?)metadata["id"] != target.Version || metadata["inheritsFrom"] != null ||
-            (string?)metadata["pcllfFabric"] != target.Fabric ||
-            InstanceCatalogService.ResolveInstanceIsolation(folder, metadata.Value<bool?>("pcllfIsolated")) != target.Isolated)
-            throw new IOException("版本或隔离设置已更改，请刷新实例列表。");
+        var metadata = LaunchPlan.ValidateIsolation(target);
         CheckFile(Path.Combine(target.Data, "options.txt"));
         CheckFile(Path.Combine(target.Data, "options.txt.pcl-backup"));
         return metadata;

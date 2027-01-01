@@ -180,7 +180,8 @@ public sealed class DesktopRuntime
     public Task<int> LaunchAsync(string javaPath, string player, MicrosoftSession? account, string? world,
         string? server, (int Width, int Height) size, IProgress<string> log, IProgress<LaunchProgress> status,
         CancellationToken token, PCLCS.LaunchAccess access = PCLCS.LaunchAccess.Demo, ExternalSession? external = null,
-        IReadOnlyList<JavaRuntime>? javaCandidates = null)
+        IReadOnlyList<JavaRuntime>? javaCandidates = null,
+        Func<DependencyReport, CancellationToken, Task<DependencyAction>>? reviewMods = null)
     {
         token.ThrowIfCancellationRequested();
         if (access == PCLCS.LaunchAccess.Cancel) throw new OperationCanceledException(token);
@@ -211,10 +212,13 @@ public sealed class DesktopRuntime
             account == null && external == null ? Data.Profiles.FirstOrDefault(p => p.Name == player)?.Uuid : null,
             Data.CheckMods, Data.AutoFill, access, external)
         {
+            ReviewMods = reviewMods,
             Advanced = Data.LaunchSettings(local, memory),
             JavaRange = local.EffectiveJavaMode == 1 ? local.JavaRange : null,
             InstanceFolderJava = local.EffectiveJavaMode == 2,
             FastPrepare = Data.FastPrepare,
+            CompleteGameFiles = true,
+            DownloadWorkers = Data.Parallelism,
             Backups = Data.BackupPolicy(local),
             Personal = Data.PersonalSync && !local.PersonalIndependent ? new DesktopPersonalSettings(Data, game) : null
         };

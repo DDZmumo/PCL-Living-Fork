@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="PCLLF.Linux.Tests" />
+    <EmbeddedResource Include="LiteLoader.json" LogicalName="PCLLF.LiteLoader.json" />
     <EmbeddedResource Include="../../Plain Craft Launcher 2/Resources/Help.zip" LogicalName="PCLLF.Help.zip" />
     <!-- Same offline notices and corresponding source files as the modern WPF host. -->
     <EmbeddedResource Include="../../modern/ThirdParty/Markdig/LICENSE.txt" LogicalName="PCLLF.Licenses.Markdig.txt" WithCulture="false" />

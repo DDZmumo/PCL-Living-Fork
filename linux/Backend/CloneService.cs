@@ -117,21 +117,16 @@ public sealed class CloneService
 
     private static void Validate(Instance game)
     {
-        if (!game.HasDataDirectory || !InstanceService.IsModern(game.Version))
+        if (!game.HasDataDirectory || !InstanceService.SupportedRelease(game.Version))
             throw new IOException("此实例不支持克隆或迁回。");
         var folder = Child(game.Root, "versions/" + Leaf(game.Id));
         NoLinks(folder);
         MmcInstanceCapabilities.RequireLegacy(folder, "克隆或测试副本迁回");
         var file = Child(folder, game.Id + ".json");
         if (new FileInfo(file).Length > 16 * 1024 * 1024) throw new IOException("版本配置文件过大。");
-        var json = InstanceService.Read(folder, game.Id);
-        var version = new McVersion(game.Id, json);
-        if ((string?)json["id"] != game.Version || json["inheritsFrom"] != null || version.VanillaName != game.Version ||
-            json["arguments"]?["jvm"] is not Newtonsoft.Json.Linq.JArray || version.HasOptiFine ||
-            (version.ModLoaderVersions.Count != 0 && game.Fabric == null) ||
-            (string?)json["pcllfFabric"] != game.Fabric ||
-            InstanceCatalogService.ResolveInstanceIsolation(folder, (bool?)json["pcllfIsolated"]) != game.Isolated)
-            throw new IOException("版本配置或隔离设置已变化，请重新选择实例。");
+        var profile = DesktopGameProfile.Reopen(game);
+        if (profile.Game.Problem != null || profile.Game.ClientVersion != null)
+            throw new IOException("克隆或迁回前需要完整的独立游戏文件。");
     }
 
     private static Action<double> Progress(IProgress<Transfer>? target, string label)

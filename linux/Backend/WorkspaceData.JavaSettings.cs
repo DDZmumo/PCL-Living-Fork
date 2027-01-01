@@ -7,7 +7,7 @@ namespace PCLLF.Desktop.Backend;
 
 // The Core catalogue currently supplies Windows ZIPs. Saving an archive must
 // not register it in the WPF Java list or execute any downloaded programs.
-public static class JavaSettingsDownloads
+public static partial class JavaSettingsDownloads
 {
     private static readonly HttpClient Client = new(new SafeRedirectHandler(new HttpClientHandler
     {

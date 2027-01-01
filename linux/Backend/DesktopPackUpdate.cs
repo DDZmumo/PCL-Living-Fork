@@ -8,7 +8,10 @@ using PackEngine = PCLCS.PackUpdateEngine<PCLCS.PackUpdateFileData, PCLLF.Deskto
 
 namespace PCLLF.Desktop.Backend;
 
-internal sealed class DesktopPack : PackUpdatePackageData<PackUpdateFileData> { }
+internal sealed class DesktopPack : PackUpdatePackageData<PackUpdateFileData>, IQuiltPackPreview
+{
+    public string? QuiltVersion { get; set; }
+}
 internal sealed class DesktopPackPlan : PackUpdatePlanData<DesktopPack, PackUpdateChangeData<PackUpdateFileData>> { }
 public sealed record DesktopPackDifference(string Path, string Action, string Detail);
 

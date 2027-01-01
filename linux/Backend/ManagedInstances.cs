@@ -25,6 +25,39 @@ public sealed record ManagedView(Instance Owner, ManagedStatus Status, string? D
 /// No config owner, writable session, admission lease or ordinary game path is created here.</summary>
 public static class ManagedInstances
 {
+    internal static Instance CatalogEntry(string root, PCLCS.Applications.InstanceCatalogEntry entry, CancellationToken token)
+    {
+        var game = new Instance(root, Path.GetFileName(entry.Id), entry.MinecraftVersion ?? "", "请在实例设置中检查 MMC 管理记录。")
+            { ManagedId = entry.ManagedId };
+        if (game.ManagedId == null) return game;
+        try
+        {
+            var observed = Inspect(game, token);
+            var definition = observed.Definition;
+            if (!observed.IsConsistent || definition?.InstanceId != game.ManagedId || observed.PrimarySha256 == null ||
+                observed.Paths == null || observed.Manifest?.Components is not { } components ||
+                components.ModLoaderVersions == null || string.IsNullOrWhiteSpace(components.MinecraftVersion) ||
+                !Directory.Exists(observed.Paths.GameRoot)) return game;
+            var runtime = definition!.InstalledProjection?.RuntimeEnvironment;
+            if (runtime == null || runtime.JavaMajor <= 0)
+                return game with { Problem = "此 MMC 实例尚未发布运行环境，请在原启动器中确认。" };
+            if (!OperatingSystem.IsWindows() || runtime.OperatingSystem != "windows" || runtime.JavaBitness != 64 ||
+                !PCLLF.Desktop.Platform.DesktopTarget.Current.MatchesArchitecture(runtime.Architecture))
+                return game with { Problem = "此 MMC 实例的运行环境与本机不符，请在原平台启动或先转换环境。" };
+            var loader = components.ModLoaderVersions.FirstOrDefault();
+            return game with {
+                Version = components.MinecraftVersion, Problem = null, Java = runtime.JavaMajor, Isolated = true,
+                Component = components.ModLoaderVersions.Count == 0 ? null : new(loader.Key.ToString(), loader.Value),
+                ManagedSelection = new(root, game.Id, definition.InstanceId, definition.Generation,
+                    observed.PrimarySha256, observed.Paths.GameRootLeaf)
+            };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            return game with { Problem = "无法读取 MMC 实例，详情请在实例设置中查看。" };
+        }
+    }
+
     private static MmcInstanceInspection Inspect(Instance game, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using PCLCS.Applications;
+using JavaRuntimePackage = PCLCS.JavaRuntimePackage;
 using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Backend;
@@ -10,6 +11,7 @@ public sealed record JavaRuntime(string Path, int Major, string Arch)
     public string Vendor { get; init; } = "";
     public string Version { get; init; } = "";
     public string Machine { get; init; } = "";
+    public JavaRuntimePackage? ManagedPackage { get; init; }
     public bool Compatible => Supports(17);
     public bool Supports(int major, DesktopTarget? target = null) =>
         Major is > 4 and < 100 && Major == major && (target ?? DesktopTarget.Current).MatchesArchitecture(Arch);
@@ -66,6 +68,10 @@ public sealed class JavaDiscovery : IJavaDiscoveryService
         candidates.FirstOrDefault(j => Paths.Equals(j.Path, preferred) && j.Supports(major))
         ?? candidates.FirstOrDefault(j => j.Supports(major));
 
+    public static JavaRuntime? SelectForGame(IReadOnlyList<JavaRuntime> candidates, string? preferred, Instance game) =>
+        candidates.FirstOrDefault(j => Paths.Equals(j.Path, preferred) && game.Accepts(j))
+        ?? candidates.FirstOrDefault(j => game.Accepts(j));
+
     // A portable JDK imported by the user need not appear in PATH, JAVA_HOME or the registry.
     // Persist paths only. Re-probe missing candidates before treating them as usable runtimes.
     internal static async Task<IReadOnlyList<JavaRuntime>> DiscoverConfiguredAsync(IJavaDiscoveryService service,
@@ -115,7 +121,8 @@ public sealed class JavaDiscovery : IJavaDiscoveryService
         var seen = new HashSet<string>(Paths);
         var registered = await RegisteredJava.Homes(token).ConfigureAwait(false);
         var candidates = new List<string>();
-        foreach (var path in target.JavaCandidates(registered, token).Distinct(Paths))
+        var local = target.Windows ? JavaSettingsDownloads.ManagedExecutables(token) : [];
+        foreach (var path in target.JavaCandidates(registered, token).Concat(local).Distinct(Paths))
         {
             token.ThrowIfCancellationRequested();
             if (!File.Exists(path)) continue;
@@ -178,6 +185,8 @@ public sealed class JavaDiscovery : IJavaDiscoveryService
             ?? throw new IOException("Java 检测失败，请确认可执行权限、版本和架构。");
         token.ThrowIfCancellationRequested();
         var runtime = FromInstallation(java, ReleaseProperties(path));
+        if (OperatingSystem.IsWindows() && JavaSettingsDownloads.InStore(path))
+            runtime = runtime with { ManagedPackage = JavaSettingsDownloads.PackageFor(path) };
         // Oracle 8 commonly ships a release file without IMPLEMENTOR. Read the
         // executable's version resource only after that exact JVM was verified.
         if (OperatingSystem.IsWindows() && string.IsNullOrWhiteSpace(runtime.Vendor))

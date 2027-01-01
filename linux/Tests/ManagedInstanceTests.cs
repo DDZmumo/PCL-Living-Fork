@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Collections.Immutable;
 using System.Text.Json;
 using PCLCS;
+using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 using PCLLF.MMCC.Core;
 using Xunit;
@@ -52,6 +53,29 @@ public sealed class ManagedInstanceTests : IDisposable
     private string[] Inventory() => Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories)
         .Order(StringComparer.Ordinal).Select(path => Directory.Exists(path) ? path :
             path + " " + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))).ToArray();
+
+    [Fact]
+    public async Task DesktopAdmissionRechecksThePublicationAndNeverAdoptsAHeadlessWorkspace()
+    {
+        Publish();
+        var details = ManagedInstances.Read(Game, default).Details!;
+        var selection = new DesktopManagedSelection(root, Game.Id, id, details.Generation, details.PrimarySha256, details.GameLeaf);
+        var session = new LauncherSession();
+        var before = Inventory();
+        foreach (var stale in new[]
+        {
+            selection with { Id = Guid.NewGuid() }, selection with { Generation = details.Generation + 1 },
+            selection with { PrimarySha256 = new string('0', 64) }, selection with { GameRootLeaf = "minecraft" }
+        })
+            await Assert.ThrowsAsync<IOException>(() => InstalledGameService.InspectDesktopManagedAsync(session, stale, default));
+        await Assert.ThrowsAsync<InvalidDataException>(() => InstalledGameService.InspectDesktopManagedAsync(
+            session, selection with { Instance = "../sample" }, default));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => InstalledGameService.InspectDesktopManagedAsync(
+            session, selection, new(true)));
+        Assert.False((Game with { Problem = null, ManagedSelection = selection }).HasDataDirectory);
+        Assert.Equal(before, Inventory());
+        Assert.False(File.Exists(Path.Combine(root, ".pcllf-headless")));
+    }
 
     [Fact]
     public async Task OverviewUsesPublishedLayoutAndOpeningHistoryNeverCreatesFiles()

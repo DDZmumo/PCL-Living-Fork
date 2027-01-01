@@ -16,6 +16,16 @@ public sealed class SharedRuntimeTests
     }
 
     [Fact]
+    public void LegacyForgeReportsDemoRejectionAcrossReads()
+    {
+        using var output = new DesktopGameOutput(new Capture<string>(), null, null);
+        output.Receive(false, "DEMO MODE DETECTED, FML ");
+        Assert.False(output.DemoRejected);
+        output.Receive(false, "will not work. Finishing now.\n");
+        Assert.True(output.DemoRejected);
+    }
+
+    [Fact]
     public void PipeFragmentsStaySeparateRedactedAndBounded()
     {
         var log = new Capture<string>();

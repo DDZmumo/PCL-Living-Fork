@@ -21,18 +21,18 @@ public sealed partial class GameSettings
             case 0: return fallback;
             case 1:
                 if (!TryParseRange(JavaRange, out var range)) return "";
-                return candidates.FirstOrDefault(java => java.Supports(game.Java) && range.Contains(VersionOf(java)))?.Path ?? "";
+                return candidates.FirstOrDefault(java => game.Accepts(java) && range.Contains(VersionOf(java)))?.Path ?? "";
             case 2:
                 // Only a previously confirmed executable or an already discovered runtime.
                 // A downloaded modpack is never permission to run an arbitrary bundled binary.
                 if (InInstanceFolder(game, FolderJava)) return FolderJava;
-                return candidates.FirstOrDefault(java => java.Supports(game.Java) && InInstanceFolder(game, java.Path))?.Path ?? "";
+                return candidates.FirstOrDefault(java => game.Accepts(java) && InInstanceFolder(game, java.Path))?.Path ?? "";
             case 3: return Java ?? "";
             default: return "";
         }
     }
 
-    private static bool TryParseRange(string? text, out ValueRange<Version> range)
+    internal static bool TryParseRange(string? text, out ValueRange<Version> range)
     {
         range = default!;
         if (string.IsNullOrWhiteSpace(text) || text.Length > 128 ||
@@ -41,7 +41,7 @@ public sealed partial class GameSettings
         return true;
     }
 
-    private static Version VersionOf(JavaRuntime runtime)
+    internal static Version VersionOf(JavaRuntime runtime)
     {
         var version = runtime.ProbedVersion ?? JavaUpdates.ComparisonVersion(runtime.Version) ?? new Version(runtime.Major, 0);
         return new(version.Major, version.Minor, Math.Max(0, version.Build), Math.Max(0, version.Revision));

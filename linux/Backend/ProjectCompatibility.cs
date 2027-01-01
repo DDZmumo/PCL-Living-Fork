@@ -17,7 +17,7 @@ public static class ProjectCompatibility
             !file.GameVersions.Contains(game.Version)) return false;
         return project.Type switch
         {
-            "mod" => game.Fabric != null && file.Loaders.Contains("Fabric") &&
+            "mod" => game.MatchesLoader(file.Loaders) &&
                 file.Name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase),
             "resourcepack" or "shader" => file.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase),
             "datapack" => !string.IsNullOrWhiteSpace(world) && file.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase),
@@ -25,14 +25,18 @@ public static class ProjectCompatibility
         };
     }
 
-    public static bool SupportsPack(CatalogFile file) =>
-        file.Name.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase) &&
-        file.GameVersions.Length > 0 && file.GameVersions.All(InstanceService.IsModern) &&
-        file.Loaders.All(loader => loader is "Fabric" or "minecraft" or "vanilla");
+    public static bool SupportsPack(CatalogFile file)
+    {
+        if (!file.Name.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase) || file.GameVersions.Length == 0 ||
+            !file.GameVersions.All(Modpacks.SupportsGame)) return false;
+        var loaders = file.Loaders.Where(loader => loader is not ("minecraft" or "vanilla")).Distinct().ToArray();
+        return loaders.Length == 0 || loaders.Length == 1 && Modpacks.Key(loaders[0]) != null &&
+            file.GameVersions.Any(game => Downloads.SupportsComponent(game, loaders[0]));
+    }
 
     public static string PackCache(string cache, CatalogFile file)
     {
-        if (!SupportsPack(file)) throw new IOException("仅支持安装原版或 Fabric 的 Modrinth 整合包。");
+        if (!SupportsPack(file)) throw new IOException("请选择受支持的 Modrinth 整合包和单一加载器版本。");
         if (file.Hash is not { Length: 128 } || !file.Hash.All(Uri.IsHexDigit))
             throw new IOException("整合包缺少有效的 SHA-512 校验值。");
         return LibraryFiles.Child(cache, "packs/" + file.Hash.ToLowerInvariant() + ".mrpack");
