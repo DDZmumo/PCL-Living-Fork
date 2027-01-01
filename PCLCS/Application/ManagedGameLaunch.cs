@@ -21,7 +21,10 @@ public sealed partial class InstalledGameService {
             var game = DirectoryBinding.Capture(target.Game);
             var saved = await MmcSavedSourceStore.LoadAsync(inspection.Paths!, inspection.Definition!, token).ConfigureAwait(false);
             var preferences = ManagedPreferences.Read(inspection, saved.PackageConfiguration, token);
-            if (preferences.RequiresCommandConfirmation)
+            // A legacy user command is not a package stage. It must never inherit
+            // approval of the pack's command set. Headless and plan-only callers
+            // cannot provide interactive approval or execute commands.
+            if (preferences.RequiresCommandConfirmation && (preferences.HasUserCommand || planOnly || login?.ReviewPackageCommands == null))
                 throw new ManagedGameDecisionRequiredException(ManagedGameDecision.Commands);
             if (!OperatingSystem.IsWindows())
                 throw new PlatformNotSupportedException("受管会话需要 Windows Java 入口和进程身份检查。");
@@ -47,10 +50,7 @@ public sealed partial class InstalledGameService {
                 selected.CompiledProfile, options, target, version);
             if (login?.Access == LaunchAccess.Demo && !extra.Contains("--demo")) extra = extra.Add("--demo");
             var settings = preferences.Settings(options, extra, selected.RuntimeJava.Bitness, login);
-            if (login != null) settings = settings with {
-                Fullscreen = settings.Fullscreen || login.Fullscreen,
-                UserJvmTokens = preferences.Jvm.IsEmpty ? login.ExtraJvm : preferences.Jvm
-            };
+            if (login != null) settings = settings with { UserJvmTokens = preferences.ResolveJvm(login.ExtraJvm) };
             instance.Validate();
             game.Validate();
             scope.Validate();
@@ -66,6 +66,13 @@ public sealed partial class InstalledGameService {
                 preferences.Revalidate();
             } else if (login == null || options.Decision != DependencyAction.Continue) {
                 CheckDependencies(target.Game, version, selected.Java.Version!, options.Decision, token, scope.Check);
+            }
+            ApprovedCommands? commands = null;
+            if (preferences.RequiresCommandConfirmation) {
+                commands = await ApprovedCommands.ReviewAsync(login!, inspection, saved.PackageConfiguration,
+                    settings, preferences, request, scope, token).ConfigureAwait(false);
+                settings = settings with { WrapperCommand = MmcRuntimeWrapperCommand.Read(saved.PackageConfiguration) };
+                commands.PreLoad(token);
             }
             var support = MmcRuntimeLaunchBuilder.SupportInputs(settings.WrapperMode);
             if (login?.Server != null) support = support.Add(AuthenticationSupport());
@@ -85,14 +92,83 @@ public sealed partial class InstalledGameService {
             var runtime = MmcRuntimeLaunchBuilder.CreateRequest(result.Snapshot!, selected.RuntimeJava, settings,
                 account, result.Support, scope.Authority, authentication);
             var (summary, running) = StartManaged(scope, login, result.Snapshot!, request, preferences, inspection, version,
-                selected.Java.Version!, saved.Resolved.Resolution.Profile!, runtime, planOnly, token);
+                selected.Java.Version!, saved.Resolved.Resolution.Profile!, runtime, planOnly, token, commands);
             if (running == null) return summary;
-            var observed = await GameProcessRunner.MonitorManagedAsync(session, lifetime, running, token, login?.Output).ConfigureAwait(false);
+            var observed = await GameProcessRunner.MonitorManagedAsync(session, lifetime, running, token, login?.Output,
+                commands?.AfterExit).ConfigureAwait(false);
             return summary with {
                 Started = true, Ready = observed.Ready, ProcessId = observed.ProcessId, ExitCode = observed.ExitCode
             };
         } finally {
             lifetime.EndLaunch();
+        }
+    }
+
+    // Authority is the in-memory decision for this launch and digest-bound package.
+    // No profile field or reusable boolean can grant permission to another launch.
+    private sealed class ApprovedCommands(MmcRuntimeCommandContext context, Guid id, Action validate) {
+        public Action? AfterExit { get; private set; }
+        public void Validate() => validate();
+
+        public static async Task<ApprovedCommands> ReviewAsync(DesktopManagedLogin login, MmcInstanceInspection inspection,
+            MmcConfiguration package, MmcRuntimeSettingsSnapshot settings, ManagedPreferences preferences,
+            LaunchRequest request, ManagedScope scope, CancellationToken token) {
+            token.ThrowIfCancellationRequested();
+            var paths = inspection.Paths!;
+            var account = login.Account;
+            var secrets = new[] { account.AccessToken, account.Session, account.ClientToken, account.UserPropertiesJson,
+                account.ClientId, account.Xuid, login.Metadata }.OfType<string>().Where(x => x.Length != 0).ToImmutableArray();
+            var review = MmcPackageCommands.Capture(package, secrets);
+            if (review == null || login.ReviewPackageCommands == null)
+                throw new ManagedGameDecisionRequiredException(ManagedGameDecision.Commands);
+            if (!await login.ReviewPackageCommands(review, token).ConfigureAwait(false))
+                throw new OperationCanceledException("已取消执行未经确认的整合包命令。", token);
+            token.ThrowIfCancellationRequested();
+            login.Revalidate();
+            void ValidateCurrent() {
+                token.ThrowIfCancellationRequested();
+                scope.Validate();
+                request.Validate(new(paths.InstanceRoot, paths.GameRoot));
+                preferences.Revalidate();
+                var current = MmcSavedSourceStore.ReadPrimary(paths, token);
+                if (current.Sha256 != inspection.PrimarySha256 ||
+                    MmcPackageCommands.Capture(MmcInstanceLaunchPreferences.ReadPackage(paths, current.Definition), secrets)?.Fingerprint != review.Fingerprint)
+                    throw new IOException("整合包命令或实例定义已变化，请重新确认。");
+            }
+            ValidateCurrent();
+            return new(new(paths.InstanceRoot, paths.GameRoot, settings.SessionId, settings.LauncherName,
+                settings.LauncherVersion, settings.ResolutionWidth, settings.ResolutionHeight) {
+                    PackageConfiguration = package, RedactionSecrets = secrets
+                }, inspection.Definition!.InstanceId, ValidateCurrent);
+        }
+
+        public void PreLoad(CancellationToken token) {
+            if (MmcRuntimeCommandExecution.Read(context, MmcRuntimeCommandStage.PreLoad) is not { } command) return;
+            Run(MmcRuntimeCommandStage.PreLoad, context, null, null, command, token);
+            Validate();
+        }
+
+        public void PreLaunch(MmcRuntimeLaunchPlan plan, CancellationToken token) {
+            var active = context with { TemporaryDirectory = plan.MutableDirectories.TemporaryDirectory };
+            var binding = plan.RuntimeBinding;
+            var variables = MmcRuntimeLaunchBuilder.CommandVariables(plan);
+            if (MmcRuntimeCommandExecution.Read(active, MmcRuntimeCommandStage.PreLaunch) is { } command) {
+                Run(MmcRuntimeCommandStage.PreLaunch, active, binding, variables, command, token);
+                MmcRuntimeLaunchBuilder.RevalidateFilesAsync(plan, token).GetAwaiter().GetResult();
+                if (MmcRuntimeLaunchBuilder.ConfirmInputFingerprint(plan) != plan.RuntimeInputFingerprint)
+                    throw new IOException("包内命令改变了本次启动的输入，请检查组件后重新启动。");
+            }
+            if (MmcRuntimeCommandExecution.Read(active, MmcRuntimeCommandStage.PostExit) is { } exit)
+                AfterExit = () => Run(MmcRuntimeCommandStage.PostExit, active, binding, variables, exit, token);
+        }
+
+        private void Run(MmcRuntimeCommandStage stage, MmcRuntimeCommandContext active, MmcSessionRuntimeBinding? binding,
+            IReadOnlyDictionary<string, string>? variables, string command, CancellationToken token) {
+            MmcPackageCommands.RunTracked(stage, binding == null ? null : active.SessionId, binding, active,
+                variables, command, ct => {
+                    var admission = MmcQuiescedAdmission.Acquire(active.InstanceRoot, id, ct);
+                    return (admission, admission.Lease);
+                }, _ => { }, token, Validate);
         }
     }
 
@@ -109,13 +185,14 @@ public sealed partial class InstalledGameService {
     private static (LaunchSummary Summary, MmcRunningSession? Running) StartManaged(ManagedScope scope,
         DesktopManagedLogin? login, MmcPreparedInstanceLaunch prepared,
         LaunchRequest request, ManagedPreferences preferences, MmcInstanceInspection inspection, McVersion version,
-        Version javaVersion, MmcResolvedProfile profile, MmcRuntimeLaunchRequest input, bool planOnly, CancellationToken token) {
+        Version javaVersion, MmcResolvedProfile profile, MmcRuntimeLaunchRequest input, bool planOnly, CancellationToken token,
+        ApprovedCommands? commands) {
         var paths = prepared.Paths;
         var definition = prepared.Definition;
         var id = input.Settings.SessionId;
         login?.Revalidate();
-        using var quiet = MmcConfigurationCoordinator.Quiesce(paths.InstanceRoot, token);
-        using var lease = MmcAdmissionGate.Acquire(paths.InstanceRoot, definition.InstanceId, TimeSpan.Zero, token);
+        MmcQuiescedAdmission? admission = MmcQuiescedAdmission.Acquire(paths.InstanceRoot, definition.InstanceId, token);
+        MmcRuntimeLaunchPlan? runtime = null;
         void ValidateTarget() {
             token.ThrowIfCancellationRequested();
             scope.Validate();
@@ -123,17 +200,27 @@ public sealed partial class InstalledGameService {
             if (request.QuickPlayWorld is { } world) scope.VerifyWorld(paths.GameRoot, world);
             preferences.Revalidate();
         }
-        ValidateTarget();
-        var runtime = MmcRuntimeLaunchBuilder.BuildPreparedAsync(lease, prepared, input, token).GetAwaiter().GetResult();
         MmcRunningSession? running = null;
         MmcJavaPinStore? pins = null;
         try {
+            ValidateTarget();
+            runtime = MmcRuntimeLaunchBuilder.BuildPreparedAsync(admission.Lease, prepared, input, token).GetAwaiter().GetResult();
             var classes = MmcClasspathInspector.ObserveAsync(runtime, token).GetAwaiter().GetResult();
             var authority = MmcRuntimeLaunchBuilder.CheckAuthority(runtime, profile, classes);
             preferences.CheckRetainedJava(version, inspection, authority, javaVersion, prepared);
             var plan = Describe(prepared, classes, false);
             var summary = new LaunchSummary(input.Settings.DisplayName, plan.MainClass, javaVersion,
                 plan.Libraries, request.MemoryMiB, false, false) { Managed = plan };
+            if (commands != null) {
+                admission.Dispose();
+                admission = null;
+                commands.PreLaunch(runtime, token);
+                login!.Revalidate();
+                admission = MmcQuiescedAdmission.Acquire(paths.InstanceRoot, definition.InstanceId, token);
+                ValidateTarget();
+                commands.Validate();
+            }
+            var lease = admission.Lease;
             var start = runtime.CreateStartInfo(out int noncePosition);
             void ValidateFinal() {
                 ValidateTarget();
@@ -147,23 +234,32 @@ public sealed partial class InstalledGameService {
             }
             if (login != null) login.Redact = runtime.LogRedactor;
             pins = scope.Pins;
+            bool wrapped = input.Settings.HasWrapperCommand;
+            var wrapper = wrapped ? MmcSessions.ObserveExecutable(MmcSessions.ResolveExecutablePath(
+                start.FileName, start.WorkingDirectory)) : null;
             running = MmcSessions.Launch(lease, new(definition.InstanceId, definition.Generation, runtime.RuntimeInputFingerprint,
                 MmcSessions.ObserveExecutable(input.Java.ExecutablePath), MmcSessions.ObserveExecutable(Environment.ProcessPath!),
                 start, paths.GameRootLeaf) {
                 SessionId = id, RuntimeBinding = runtime.RuntimeBinding, RuntimeAuthority = input.RuntimeAuthority,
-                NonceArgumentIndex = noncePosition
+                NonceArgumentIndex = noncePosition, IsWrapperManaged = wrapped, WrapperIdentity = wrapper
             }, ValidateFinal, (sessionId, identity) => pins.Acquire(sessionId, identity, definition.InstanceId, paths.InstanceRoot, token));
             return (summary, running);
         } finally {
             // A durable intent may already represent a live process. Keep its pin and directory until positive exit proof.
-            if (running == null) {
-                string directory = paths.ResolveRelative(MmcPathRole.Instance, "PCL/MmcSessions/" + id.ToString("N"));
-                if (MmcInstancePaths.Attributes(directory) == null)
-                    MmcSessionRuntimeDirectories.AbandonUnlaunched(lease, id, runtime.RuntimeBinding, input.RuntimeAuthority);
-                else if (pins != null)
-                    MmcSessions.Reconcile(lease, id, new MmcSessionProcessInspector(MmcSessionProcessInspector.TryProcessCommandLineNonce),
-                        pins.ReleaseVerified, input.RuntimeAuthority);
-            }
+            try {
+                if (running == null && runtime != null) {
+                    admission ??= MmcQuiescedAdmission.Acquire(paths.InstanceRoot, definition.InstanceId, CancellationToken.None);
+                    var cleanup = admission.Lease;
+                    var status = MmcCommandOperations.ReconcileForSession(cleanup, id, input.RuntimeAuthority);
+                    if (!status.Clear) throw new IOException("MMC 包内命令进程组尚待恢复确认。");
+                    string directory = paths.ResolveRelative(MmcPathRole.Instance, "PCL/MmcSessions/" + id.ToString("N"));
+                    if (MmcInstancePaths.Attributes(directory) == null)
+                        MmcSessionRuntimeDirectories.AbandonUnlaunched(cleanup, id, runtime.RuntimeBinding, input.RuntimeAuthority);
+                    else if (pins != null)
+                        MmcSessions.Reconcile(cleanup, id, new MmcSessionProcessInspector(MmcSessionProcessInspector.TryProcessCommandLineNonce),
+                            pins.ReleaseVerified, input.RuntimeAuthority);
+                }
+            } finally { admission?.Dispose(); }
         }
     }
 }

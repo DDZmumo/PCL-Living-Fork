@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Desktop.Windows/PCLLF.Desktop.Windows.csproj" />
+    <Compile Include="../Tests/ManagedInstanceFixture.cs" Link="ManagedInstanceFixture.cs" />
     <None Update="Main.java" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

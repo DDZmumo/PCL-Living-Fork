@@ -17,7 +17,10 @@ public sealed record Transfer(int Done, int Total, string Label)
     public string? Stage { get; init; }
     internal static Transfer Phase(string label) => new(0, 0, label) { Stage = label };
 }
-public sealed record Fetch(string Url, string Target, string Hash, long? Size = null);
+public sealed record Fetch(string Url, string Target, string Hash, long? Size = null)
+{
+    internal long? MaximumBytes { get; init; }
+}
 
 public static partial class Downloads
 {
@@ -95,11 +98,13 @@ public static partial class Downloads
     static async Task<bool> Valid(Fetch file, string path, CancellationToken token)
     {
         var info = new FileInfo(path);
-        if (!info.Exists || info.LinkTarget != null || file.Size is { } expected && expected != info.Length) return false;
+        if (!info.Exists || info.LinkTarget != null || file.Size is { } expected && expected != info.Length ||
+            file.MaximumBytes is { } limit && info.Length > limit) return false;
         using var stream = File.OpenRead(path);
         var bytes = await CryptographicOperations.HashDataAsync(Algorithm(file.Hash), stream, token);
         DesktopTransfer.Read(stream.Position);
-        return Convert.ToHexString(bytes).Equals(file.Hash, StringComparison.OrdinalIgnoreCase);
+        return (file.MaximumBytes is not { } max || stream.Position <= max) &&
+            Convert.ToHexString(bytes).Equals(file.Hash, StringComparison.OrdinalIgnoreCase);
     }
 
     public static Task GetAsync(Fetch file, CancellationToken token) => GetAsync(file, token, new(1));
@@ -128,7 +133,7 @@ public static partial class Downloads
                 using var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
                 created = true;
                 var buffer = new byte[65536];
-                long left = Math.Min(file.Size ?? (1L << 30), 1L << 30);
+                long left = Math.Min(file.Size ?? (1L << 30), Math.Min(file.MaximumBytes ?? long.MaxValue, 1L << 30));
                 int n;
                 while ((n = await stream.ReadAsync(buffer.AsMemory(0, limit.ReadSize(buffer.Length)), limit.Token)) > 0)
                 {
@@ -163,7 +168,11 @@ public static partial class Downloads
             if (targets.TryGetValue(path, out var prior) && (!string.Equals(prior.Hash, file.Hash, StringComparison.OrdinalIgnoreCase) ||
                 prior.Size.HasValue && file.Size.HasValue && prior.Size != file.Size))
                 throw new InvalidDataException("下载清单中存在同名但内容不同的文件：" + Path.GetFileName(path));
-            if (prior?.Size == null) targets[path] = file;
+            if (prior == null) targets[path] = file;
+            else targets[path] = (prior.Size == null ? file : prior) with {
+                MaximumBytes = prior.MaximumBytes is { } a && file.MaximumBytes is { } b
+                    ? Math.Min(a, b) : prior.MaximumBytes ?? file.MaximumBytes
+            };
         }
         var queue = targets.Values.ToArray();
         if (queue.Length > 0)

@@ -24,6 +24,8 @@ public sealed class DesktopManagedLogin(AccountProvider provider, MmcRuntimeAcco
     public ImmutableArray<string> ExtraGame { internal get; init; } = [];
     public Action<LaunchLifetime>? OnReserved { internal get; init; }
     public Func<string, Version, CancellationToken, Task>? ReviewBeforeLaunch { internal get; init; }
+    // One launch only. Never import a trust decision from a pack, Setup.ini or another desktop.
+    public Func<MmcCommandReview, CancellationToken, Task<bool>>? ReviewPackageCommands { internal get; init; }
     public Func<string, string>? Redact { get; internal set; }
     public GameOutputSink? Output { internal get; init; }
     public override string ToString() => "Desktop managed login [redacted]";

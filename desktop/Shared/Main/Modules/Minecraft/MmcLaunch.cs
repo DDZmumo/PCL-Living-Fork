@@ -5,7 +5,6 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using MeloongCore;
@@ -317,7 +316,7 @@ public static class MmcLaunch {
 
         public void Start(LegacyLaunchTask<int, Process> task) {
             CancellationToken token = task.CreateCancellationToken(); token.ThrowIfCancellationRequested();
-            QuiescedAdmission admission = null;
+            MmcQuiescedAdmission admission = null;
             MmcRuntimeLaunchPlan runtime = null;
             ExitCommand exit = null;
             var login = ModLaunch.McLoginLoader.Output;
@@ -338,7 +337,7 @@ public static class MmcLaunch {
             try {
                 // The named admission mutex is thread-affine. Block only this worker while the
                 // pure runtime reader finishes, retaining the same thread through Process.Start.
-                admission = AcquireQuiescedAdmission(prepared.Paths.InstanceRoot, prepared.Definition.InstanceId, token);
+                admission = MmcQuiescedAdmission.Acquire(prepared.Paths.InstanceRoot, prepared.Definition.InstanceId, token);
                 input.Revalidate(instance, prepared.Paths);
                 authentication.Revalidate(instance, ModLaunch.McLoginLoader.Output, java.Java);
                 runtime = MmcRuntimeLaunchBuilder.BuildPreparedAsync(admission.Lease, prepared, request, token).GetAwaiter().GetResult();
@@ -374,7 +373,7 @@ public static class MmcLaunch {
                 }
                 // Re-acquire the gate for the continuous final validation → CreateProcess → Running
                 // registration window, which the contract requires to hold one uninterrupted lease.
-                admission = AcquireQuiescedAdmission(prepared.Paths.InstanceRoot, prepared.Definition.InstanceId, token);
+                admission = MmcQuiescedAdmission.Acquire(prepared.Paths.InstanceRoot, prepared.Definition.InstanceId, token);
                 input.Revalidate(instance, prepared.Paths);
                 authentication.Revalidate(instance, ModLaunch.McLoginLoader.Output, java.Java);
                 ProcessStartInfo startInfo = runtime.CreateStartInfo(out int nonceArgumentIndex);
@@ -411,7 +410,7 @@ public static class MmcLaunch {
                 admission = null;
                 if (runtime is not null && session is null) {
                     try {
-                        using var cleanup = AcquireQuiescedAdmission(prepared.Paths.InstanceRoot, prepared.Definition.InstanceId, CancellationToken.None);
+                        using var cleanup = MmcQuiescedAdmission.Acquire(prepared.Paths.InstanceRoot, prepared.Definition.InstanceId, CancellationToken.None);
                         var cmdStatus = MmcCommandOperations.ReconcileForSession(cleanup.Lease, sessionId, runtimeAuthority);
                         if (!cmdStatus.Clear)
                             throw new IOException("MMC 包内命令进程组尚待恢复确认：" + cmdStatus.Diagnostic);
@@ -529,9 +528,9 @@ public static class MmcLaunch {
             var variables = plan is null ? null : MmcRuntimeLaunchBuilder.CommandVariables(plan);
             Guid? boundSessionId = plan is null ? null : sessionId;
             MmcSessionRuntimeBinding boundRuntime = plan?.RuntimeBinding;
-            RunTrackedStageCommand(stage, instanceId, boundSessionId, boundRuntime,
+            MmcPackageCommands.RunTracked(stage, boundSessionId, boundRuntime,
                 context, variables, command, ct => {
-                    var q = AcquireQuiescedAdmission(commandContext.InstanceRoot, instanceId, ct);
+                    var q = MmcQuiescedAdmission.Acquire(commandContext.InstanceRoot, instanceId, ct);
                     return (q, q.Lease);
                 }, text => ModLaunch.McLaunchLog(text), token);
             if (stage == MmcRuntimeCommandStage.PreLaunch) preLaunchCommandRan = true;
@@ -572,26 +571,9 @@ public static class MmcLaunch {
         MmcLaunchPreferences.ConfirmPackageCommands(target, summary);
     }
 
-    private sealed class QuiescedAdmission(MmcConfigurationQuiescence quiet, MmcAdmissionLease lease) : IDisposable {
-        public MmcAdmissionLease Lease { get; } = lease;
-        public void Dispose() {
-            try { Lease.Dispose(); } finally { quiet.Dispose(); }
-        }
-    }
-
-    private static QuiescedAdmission AcquireQuiescedAdmission(string instanceRoot, Guid instanceId, CancellationToken token) {
-        var quiet = MmcConfigurationCoordinator.Quiesce(instanceRoot, token);
-        try {
-            return new(quiet, MmcAdmissionGate.Acquire(instanceRoot, instanceId, TimeSpan.Zero, token));
-        } catch {
-            quiet.Dispose();
-            throw;
-        }
-    }
-
     private static void EnsureGameRootDirectory(MmcInstancePaths paths, Guid instanceId, CancellationToken token) {
         if (Directory.Exists(paths.GameRoot)) return;
-        using var admission = AcquireQuiescedAdmission(paths.InstanceRoot, instanceId, token);
+        using var admission = MmcQuiescedAdmission.Acquire(paths.InstanceRoot, instanceId, token);
         MmcFileTransactions.AssertNoPending(admission.Lease);
         MmcSessions.AssertNoActive(admission.Lease);
         MmcInstancePaths verified = MmcInstancePaths.Resolve(paths.InstanceRoot, paths.GameRootLeaf);
@@ -599,7 +581,7 @@ public static class MmcLaunch {
     }
 
     private static void ReconcilePrevious(MmcInstancePaths paths, Guid instanceId, MmcJavaPinStore pins, CancellationToken token, MmcMutableRuntimeAuthority runtimeAuthority) {
-        using var admission = AcquireQuiescedAdmission(paths.InstanceRoot, instanceId, token);
+        using var admission = MmcQuiescedAdmission.Acquire(paths.InstanceRoot, instanceId, token);
         MmcOperationPendingGuard.AssertNoForeignPending(admission.Lease);
         MmcFileTransactions.AssertNoTransactionsOnly(admission.Lease);
         MmcCommandOperations.ReconcileAll(admission.Lease, runtimeAuthority);
@@ -619,48 +601,6 @@ public static class MmcLaunch {
         MmcFileTransactions.AssertNoPending(admission.Lease);
         MmcSessions.AssertNoActive(admission.Lease);
     }
-    private static void RunTrackedStageCommand(
-        MmcRuntimeCommandStage stage,
-        Guid instanceId,
-        Guid? boundSessionId,
-        MmcSessionRuntimeBinding boundRuntime,
-        MmcRuntimeCommandContext context,
-        IReadOnlyDictionary<string, string> variables,
-        string command,
-        Func<CancellationToken, (IDisposable Guard, MmcAdmissionLease Lease)> acquireAdmission,
-        Action<string> log,
-        CancellationToken token) {
-        MmcCommandLease cmdLease;
-        var begin = acquireAdmission(token);
-        using (begin.Guard) {
-            cmdLease = MmcCommandOperations.Begin(begin.Lease, stage, boundSessionId, boundRuntime);
-        }
-        MmcRuntimeCommandExecution.MmcRuntimeCommandOutcome outcome = new(TreeProvenExited: false, "包内命令进程组退出尚未确认。", []);
-        try {
-            ExceptionDispatchInfo executionFailure = null;
-            try {
-                MmcRuntimeCommandExecution.ExecuteTracked(stage, context, variables, command, cmdLease, out outcome, log, token);
-            } catch (Exception ex) {
-                executionFailure = ExceptionDispatchInfo.Capture(ex);
-            }
-            try {
-                var finish = acquireAdmission(CancellationToken.None);
-                using (finish.Guard) {
-                    if (outcome.TreeProvenExited) cmdLease.CompleteProvenExited(finish.Lease);
-                    else cmdLease.RecordUnconfirmed(finish.Lease, outcome.Diagnostic ?? "包内命令进程组退出尚未确认。", outcome.SurvivingProcesses);
-                }
-            } catch (Exception settleError) {
-                Logger.Warn(settleError, $"MMC 包内命令（{MmcRuntimeCommandExecution.StageName(stage)}）收尾确认失败，保留命令待确认记录");
-                if (executionFailure is null) {
-                    throw new IOException($"MMC 包内命令（{MmcRuntimeCommandExecution.StageName(stage)}）收尾确认失败，已保留待恢复记录：" + settleError.Message, settleError);
-                }
-            }
-            executionFailure?.Throw();
-        } finally {
-            cmdLease.Dispose();
-        }
-    }
-
     private sealed record ExitCommand(MmcSessionRuntimeBinding Binding, MmcRuntimeCommandContext Context,
         ImmutableArray<string> Secrets, IReadOnlyDictionary<string, string> Variables) {
         public override string ToString() => "MMC post-exit command [redacted]";
@@ -696,7 +636,7 @@ public static class MmcLaunch {
                             throw new OperationCanceledException("PostExitCommand 缺少有效的命令集确认签名。");
                         // A PostExit failure is a diagnostic only. It neither rolls back the finished session
                         // nor rewrites its exit receipt, so it can never turn a clean exit into a failed one.
-                        RunTrackedStageCommand(MmcRuntimeCommandStage.PostExit, instanceId,
+                        MmcPackageCommands.RunTracked(MmcRuntimeCommandStage.PostExit,
                             session.Receipt.SessionId, exit.Binding, commandContext, exit.Variables, command, _ => {
                                 var a = MmcAdmissionGate.Acquire(root, instanceId, TimeSpan.FromSeconds(10));
                                 return (a, a);

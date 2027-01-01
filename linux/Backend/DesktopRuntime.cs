@@ -35,6 +35,7 @@ public sealed class DesktopRuntime
     public static DesktopRuntime Load()
     {
         var data = WorkspaceData.Load();
+        DesktopPaths.ConfigureCache(data.CacheFolder);
         DownloadBandwidth.Shared.SetLimit(data.DownloadLimitKiB);
         PCLCS.LauncherText.Initialize(data.Language);
         return new(Preferences.Load(), data, logs: new DesktopLogs(DesktopPaths.Logs));
@@ -189,7 +190,8 @@ public sealed class DesktopRuntime
         string? server, (int Width, int Height) size, IProgress<string> log, IProgress<LaunchProgress> status,
         CancellationToken token, PCLCS.LaunchAccess access = PCLCS.LaunchAccess.Demo, ExternalSession? external = null,
         IReadOnlyList<JavaRuntime>? javaCandidates = null,
-        Func<DependencyReport, CancellationToken, Task<DependencyAction>>? reviewMods = null)
+        Func<DependencyReport, CancellationToken, Task<DependencyAction>>? reviewMods = null,
+        Func<Instance, PCLCS.MmcCommandReview, CancellationToken, Task<bool>>? reviewManaged = null)
     {
         token.ThrowIfCancellationRequested();
         if (access == PCLCS.LaunchAccess.Cancel) throw new OperationCanceledException(token);
@@ -221,6 +223,8 @@ public sealed class DesktopRuntime
             Data.CheckMods, Data.AutoFill, access, external)
         {
             ReviewMods = reviewMods,
+            ReviewManaged = reviewManaged,
+            DefaultChinese = Data.DefaultChinese,
             AllowJavaReselection = local.EffectiveJavaMode is 0 or 1,
             CloseOnReady = OperatingSystem.IsWindows() && Data.Visibility == 0,
             Advanced = Data.LaunchSettings(local, memory),

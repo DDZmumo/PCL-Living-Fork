@@ -1,11 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using PCLCS;
@@ -34,9 +31,7 @@ public sealed record MmcComponentEditorModel(MmcInstanceInspection Source, MmcSa
     MmcRuntimeEnvironment PublishedEnvironment, ImmutableDictionary<string, string> PatchTexts);
 public sealed record MmcComponentEditorConfirmation(MmcInstanceDefinitionChangePreviewResult Result,
     ImmutableArray<MmcComponentEditorFileFact> Inputs, MmcComponentEditorFileFact JavaImage = null) {
-    public bool CanCommit => Result.Status == MmcInstanceBackendStatus.Succeeded && Result.Preview is not null &&
-        !Result.Diagnostics.Any(value => value.Severity == MmcDiagnosticSeverity.Error) &&
-        !Result.Preview.Diagnostics.Any(value => value.Severity == MmcDiagnosticSeverity.Error);
+    public bool CanCommit => MmcComponentInputs.CanCommit(Result);
 }
 
 internal static class MmcComponentEditorUi {
@@ -57,7 +52,7 @@ internal static class MmcComponentEditorUi {
         var source = ReadSource(instance);
         var environment = await MmcInstanceRepairSelections.ResolvePublishedEnvironmentAsync(selection, token).ConfigureAwait(false);
         var saved = await MmcSavedSourceStore.LoadAsync(source.Paths, source.Definition, token).ConfigureAwait(false);
-        var model = new MmcComponentEditorModel(source, saved, environment, PatchTexts(source, saved, token));
+        var model = new MmcComponentEditorModel(source, saved, environment, MmcComponentInputs.PatchTexts(source, saved, token));
         token.ThrowIfCancellationRequested(); AssertSelected(instance, selection);
         return model;
     }, token);
@@ -205,139 +200,25 @@ internal static class MmcComponentEditorUi {
         return choice with { JavaPath = null };
     }
 
-    private sealed record Frozen(MmcInstanceDefinitionChangeRequest Request, ImmutableArray<MmcComponentEditorFileFact> Inputs,
-        MmcComponentEditorFileFact JavaImage);
-    private static Frozen Freeze(MmcComponentEditorModel model, MmcComponentEditorChoice choice, CancellationToken token) {
-        if (choice.Edit is null || !model.Saved.Package.Components.Any(value => value.Uid == choice.Edit.Uid))
-            throw new IOException("只能修改原包已声明的组件；新增组件请使用整合包来源更新。");
-        if (choice.Edit.Reset && (choice.Edit.Enabled is not null || choice.Edit.ExactVersion is not null || choice.Edit.PatchContentUtf8 is not null))
-            throw new IOException("恢复作者设置不能同时指定其他修改。");
-        var facts = ImmutableArray.CreateBuilder<MmcComponentEditorFileFact>();
-        if (choice.PatchFile is { } patch) {
-            VerifyInputs([patch], token);
-            if (choice.Edit.PatchContentUtf8 is null || Hash(new UTF8Encoding(false, true).GetBytes(choice.Edit.PatchContentUtf8)) != patch.Sha256)
-                throw new IOException("所选补丁文件与本次编辑内容不一致，请重新选择文件或使用文本编辑。");
-            facts.Add(patch);
-        }
-        var locals = choice.LocalFiles.IsDefault ? [] : choice.LocalFiles;
-        if (locals.Length > 128 || locals.Any(value => value is null) || locals.Select(value => value.FileName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != locals.Length)
-            throw new IOException("本地运行库的数量或目标文件名无效。");
-        var inputs = ImmutableArray.CreateBuilder<MmcInstanceLocalLibraryInput>();
-        foreach (var local in locals) {
-            if (string.IsNullOrWhiteSpace(local.FileName) || local.FileName.Contains('/') || local.FileName.Contains('\\')) throw new IOException("本地运行库必须指定单个目标文件名。");
-            model.Source.Paths.ResolveRelative(MmcPathRole.LocalLibraries, local.FileName);
-            var fact = Observe(local.FileName, local.AbsolutePath, 4L * 1024 * 1024 * 1024, token);
-            string live = Path.Combine(model.Source.Paths.InstanceRoot, "libraries") + Path.DirectorySeparatorChar;
-            if (fact.AbsolutePath.StartsWith(live, StringComparison.OrdinalIgnoreCase) && !model.Source.Definition.ArtifactLocks.Any(value =>
-                value.TargetRelativePath.Equals("libraries/" + Path.GetRelativePath(live, fact.AbsolutePath).Replace('\\', '/'), StringComparison.OrdinalIgnoreCase) && value.AdoptedSha256 == fact.Sha256 && value.SizeBytes == fact.SizeBytes))
-                throw new IOException("所选实例运行库不是已采用的原始字节，请选择实例目录以外的明确来源文件。");
-            facts.Add(fact); inputs.Add(new(local.FileName, fact.AbsolutePath, fact.Sha256));
-        }
-        var environment = model.PublishedEnvironment; MmcComponentEditorFileFact javaImage = null;
-        if (!string.IsNullOrWhiteSpace(choice.JavaPath)) (environment, javaImage) = ProbeJava(choice.JavaPath, token);
-        var source = model.Source;
-        return new(new(source.Paths.InstanceRoot, source.Definition.InstanceId, source.Definition.Generation, source.PrimarySha256,
-            environment, [choice.Edit]) { LocalInputs = inputs.ToImmutable() }, facts.ToImmutable(), javaImage);
-    }
-    internal static MmcComponentEditorFileFact Observe(string name, string path, long maximum, CancellationToken token = default) {
-        token.ThrowIfCancellationRequested();
-        if (!Path.IsPathFullyQualified(path)) throw new IOException("请明确选择本地文件的完整路径。");
-        path = Path.GetFullPath(path); AssertFilePath(path);
-        using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        long size = input.Length; if (size > maximum) throw new IOException("所选文件超过允许的大小。");
-        string sha = Convert.ToHexStringLower(SHA256.HashData(input)); token.ThrowIfCancellationRequested();
-        if (input.Length != size) throw new IOException("所选文件在读取期间发生变化。");
-        return new(name, path, sha, size);
-    }
-    private static void VerifyInputs(ImmutableArray<MmcComponentEditorFileFact> inputs, CancellationToken token) {
-        foreach (var fact in inputs) {
-            var current = Observe(fact.FileName, fact.AbsolutePath, 4L * 1024 * 1024 * 1024, token);
-            if (current != fact) throw new IOException("所选补丁、Java 或本地运行库在预览后发生变化：" + fact.FileName);
-        }
-    }
+    private static MmcComponentEditorFileFact ToHost(MmcComponentFileFact value) =>
+        value is null ? null : new(value.FileName, value.AbsolutePath, value.Sha256, value.SizeBytes);
+    private static MmcComponentFileFact ToCore(MmcComponentEditorFileFact value) =>
+        value is null ? null : new(value.FileName, value.AbsolutePath, value.Sha256, value.SizeBytes);
+    private static void VerifyInputs(ImmutableArray<MmcComponentEditorFileFact> inputs, CancellationToken token) =>
+        MmcComponentInputs.VerifyInputs(inputs.Select(ToCore).ToImmutableArray(), token);
+    internal static MmcComponentEditorFileFact Observe(string name, string path, long maximum, CancellationToken token = default) =>
+        ToHost(MmcComponentInputs.Observe(name, path, maximum, token));
     internal static (string Text, MmcComponentEditorFileFact Fact) ReadPatchFile(string path) {
-        if (!Path.IsPathFullyQualified(path)) throw new IOException("请明确选择补丁文件的完整路径。");
-        path = Path.GetFullPath(path); AssertFilePath(path);
-        using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (input.Length > 16 * 1024 * 1024) throw new IOException("所选补丁超过允许的大小。");
-        using MemoryStream content = new(); byte[] buffer = new byte[8192]; int count;
-        while ((count = input.Read(buffer, 0, buffer.Length)) != 0) {
-            if (content.Length + count > 16 * 1024 * 1024) throw new IOException("所选补丁超过允许的大小。");
-            content.Write(buffer, 0, count);
-        }
-        byte[] bytes = content.ToArray();
-        return (new UTF8Encoding(false, true).GetString(bytes), new(Path.GetFileName(path), path, Hash(bytes), bytes.LongLength));
+        var result = MmcComponentInputs.ReadPatchFile(path);
+        return (result.Text, ToHost(result.Fact));
     }
-    private static void AssertFilePath(string path) {
-        if (path.StartsWith("\\\\?\\", StringComparison.Ordinal) || path.StartsWith("\\\\.\\", StringComparison.Ordinal)) throw new IOException("所选文件不能使用设备命名空间路径。");
-        for (string current = path; current is not null; current = Path.GetDirectoryName(current)) {
-            FileAttributes attributes;
-            try { attributes = File.GetAttributes(current); }
-            catch (FileNotFoundException) { continue; }
-            catch (DirectoryNotFoundException) { continue; }
-            if ((attributes & FileAttributes.ReparsePoint) != 0 || current != path && (attributes & FileAttributes.Directory) == 0)
-                throw new IOException("所选文件的路径包含链接或无效的父目录。");
-        }
-    }
-    private static ImmutableDictionary<string, string> PatchTexts(MmcInstanceInspection source, MmcSavedInstanceSources saved, CancellationToken token) {
-        var result = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
-        foreach (var component in saved.Resolved.Resolution.Profile.Components) {
-            token.ThrowIfCancellationRequested();
-            var personal = source.Definition.ComponentOverrides.FirstOrDefault(value => value.Uid == component.Uid)?.PatchReference;
-            string relative = personal?.Sha256 == component.Patch.ContentSha256 ? personal.ObjectRelativePath :
-                source.Definition.SourceBundle.MetadataRecords.FirstOrDefault(value => value.Kind == MmcSourceRecordKind.Component && value.ContentSha256 == component.Patch.ContentSha256)?.ObjectRelativePath;
-            if (relative is null) throw new IOException("当前组件缺少已固定的原始补丁：" + component.Uid);
-            var read = ReadPatchFile(source.Paths.ResolveRelative(MmcPathRole.Instance, relative));
-            if (read.Fact.Sha256 != component.Patch.ContentSha256) throw new IOException("组件原始补丁发生变化：" + component.Uid);
-            result.Add(component.Uid, read.Text);
-        }
-        return result.ToImmutable();
-    }
-    private static (MmcRuntimeEnvironment Environment, MmcComponentEditorFileFact Image) ProbeJava(string path, CancellationToken token) {
-        if (!Path.GetFileName(path).Equals("java.exe", StringComparison.OrdinalIgnoreCase)) throw new IOException("请选择实际的 java.exe 文件。");
-        var image = Observe("java.exe", path, 64 * 1024 * 1024, token);
-        string architecture;
-        using (var file = File.OpenRead(image.AbsolutePath)) using (var reader = new BinaryReader(file)) {
-            if (file.Length < 64 || reader.ReadUInt16() != 0x5a4d) throw new IOException("所选 Java 不是有效的 Windows 程序。");
-            file.Position = 0x3c; int offset = reader.ReadInt32();
-            if (offset < 64 || offset > file.Length - 26) throw new IOException("所选 Java 的程序头损坏。");
-            file.Position = offset; if (reader.ReadUInt32() != 0x4550) throw new IOException("所选 Java 的程序头无效。");
-            architecture = reader.ReadUInt16() switch { 0x8664 => "x86_64", 0xaa64 => "arm64", _ => throw new IOException("请选择受支持的 64 位 Java。") };
-        }
-        string output = null; var java = new Java(Path.GetDirectoryName(image.AbsolutePath));
-        bool usable = java.CheckAsync(token, async (file, cancellation) => output = await CleanJavaProbe(file, cancellation).ConfigureAwait(false)).GetAwaiter().GetResult();
-        if (!usable || java.Version is null || output is null) throw new IOException("所选 Java 未通过实际运行检查。");
-        string Property(string name) => output.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Select(value => value.Trim())
-            .FirstOrDefault(value => value.StartsWith(name + " = ", StringComparison.Ordinal))?[(name.Length + 3)..].Trim();
-        string arch = Property("os.arch");
-        if (Property("sun.arch.data.model") != "64" || (arch switch { "amd64" or "x86_64" => "x86_64", "aarch64" or "arm64" => "arm64", _ => arch }) != architecture)
-            throw new IOException("Java 实际报告的架构或位数与其程序不一致。");
-        VerifyInputs([image], token); return (new("windows", architecture, java.Version.Major, 64), image);
-    }
-    private static async Task<string> CleanJavaProbe(string file, CancellationToken token) {
-        ProcessStartInfo start = new(file) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(file) };
-        foreach (string argument in new[] { "-Dsun.stdout.encoding=UTF-8", "-Dsun.stderr.encoding=UTF-8", "-XshowSettings:properties", "-version" }) start.ArgumentList.Add(argument);
-        foreach (string key in new[] { "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH" }) start.Environment.Remove(key);
-        using var process = Process.Start(start) ?? throw new IOException("Java 检查进程未能启动。");
-        var stdout = ReadOutput(process.StandardOutput, token); var stderr = ReadOutput(process.StandardError, token);
-        try {
-            await Task.WhenAll(process.WaitForExitAsync(token), stdout, stderr).WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
-            if (process.ExitCode != 0) throw new IOException("Java 检查进程未成功退出。");
-            return stdout.Result + "\n" + stderr.Result;
-        } catch {
-            try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { }
-            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch (Exception) { }
-            try { await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch (Exception) { }
-            throw;
-        }
-    }
-    private static async Task<string> ReadOutput(StreamReader reader, CancellationToken token) {
-        StringBuilder result = new(); char[] buffer = new char[4096]; int count;
-        while ((count = await reader.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0) {
-            if (result.Length + count > 1024 * 1024) throw new IOException("Java 检查输出超过允许的大小。");
-            result.Append(buffer, 0, count);
-        }
-        return result.ToString();
+    private static (MmcInstanceDefinitionChangeRequest Request, ImmutableArray<MmcComponentEditorFileFact> Inputs,
+        MmcComponentEditorFileFact JavaImage) Freeze(MmcComponentEditorModel model, MmcComponentEditorChoice choice, CancellationToken token) {
+        var frozen = MmcComponentInputs.Freeze(model.Source, model.Saved, model.PublishedEnvironment, choice.Edit,
+            choice.LocalFiles.IsDefault ? [] : choice.LocalFiles.Select(value =>
+                value is null ? null : new MmcComponentLocalFile(value.FileName, value.AbsolutePath)).ToImmutableArray(),
+            ToCore(choice.PatchFile), choice.JavaPath, token);
+        return (frozen.Request, frozen.Inputs.Select(ToHost).ToImmutableArray(), ToHost(frozen.JavaImage));
     }
     private static MmcComponentEditorChoice Choose(MmcComponentEditorModel model, MmcComponentEditorChoice previous) {
         var view = new MmcComponentEditorView(model, previous);
@@ -371,7 +252,6 @@ internal static class MmcComponentEditorUi {
         return new() { Metadata = MmcDownloads.CreateMetadataStore(Path.Combine(cache, "metadata")),
             CacheRoots = new(Path.Combine(game, "libraries"), Path.Combine(game, "assets"), Path.Combine(cache, "sources"), Path.Combine(game, "versions")) };
     }
-    private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     internal static void Report(Exception error, string text) {
         if (ErrorObserved is not null) ErrorObserved(error, text);
         else MeloongCore.Logger.Error(error, text, MeloongCore.LogBehavior.Alert);

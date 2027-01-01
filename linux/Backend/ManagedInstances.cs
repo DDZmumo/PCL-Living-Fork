@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using PCLCS;
+using PCLCS.Applications;
 using PCLLF.MMCC.Core;
 
 namespace PCLLF.Desktop.Backend;
@@ -14,16 +15,23 @@ public sealed record ManagedDetails(Guid Id, long Generation, string PrimarySha2
     bool HasGameDirectory, int Overrides, int Locks, string? Platform, string? PublishedRuntime);
 
 public sealed record ManagedComponent(string Uid, string? Version, bool Enabled, bool Automatic,
-    string Source, string? AuthorVersion, bool Overridden, string PatchSha256, string Requires, string Conflicts);
+    string Source, string? AuthorVersion, bool Overridden, string PatchSha256, string Requires, string Conflicts)
+{
+    public bool Declared { get; init; }
+    public bool CanDisable { get; init; }
+}
 
 public sealed record ManagedHistoryItem(Guid Id, string Label, DateTime CreatedUtc, long Generation, int Files,
-    long Bytes, bool FullCoverage, int ExtraPaths);
+    long Bytes, bool FullCoverage, int ExtraPaths, string ManifestSha256);
 
-public sealed record ManagedView(Instance Owner, ManagedStatus Status, string? Diagnostic, ManagedDetails? Details = null);
+public sealed record ManagedView(Instance Owner, ManagedStatus Status, string? Diagnostic, ManagedDetails? Details = null)
+{
+    internal DirectoryBinding? VersionBinding { get; init; }
+    internal DirectoryBinding? GameBinding { get; init; }
+}
 
-/// <summary>Offline display model. All locations and identity checks belong to the MMC backend.
-/// No config owner, writable session, admission lease or ordinary game path is created here.</summary>
-public static class ManagedInstances
+/// <summary>Offline display and identity checks. Writes require an explicit, bound selection.</summary>
+public static partial class ManagedInstances
 {
     internal static Instance CatalogEntry(string root, PCLCS.Applications.InstanceCatalogEntry entry, CancellationToken token)
     {
@@ -40,7 +48,7 @@ public static class ManagedInstances
                 !Directory.Exists(observed.Paths.GameRoot)) return game;
             var runtime = definition!.InstalledProjection?.RuntimeEnvironment;
             if (runtime == null || runtime.JavaMajor <= 0)
-                return game with { Problem = "此 MMC 实例尚未发布运行环境，请在原启动器中确认。" };
+                return game with { Problem = "此 MMC 实例尚未发布运行环境，请在实例设置中确认。" };
             if (!OperatingSystem.IsWindows() || runtime.OperatingSystem != "windows" || runtime.JavaBitness != 64 ||
                 !PCLLF.Desktop.Platform.DesktopTarget.Current.MatchesArchitecture(runtime.Architecture))
                 return game with { Problem = "此 MMC 实例的运行环境与本机不符，请在原平台启动或先转换环境。" };
@@ -106,7 +114,10 @@ public static class ManagedInstances
             platform == null ? null : $"{platform.Platform} · {platform.ProjectId}",
             environment == null ? null : $"{environment.OperatingSystem} · {environment.Architecture}" +
                 (environment.JavaMajor > 0 ? $" · Java {environment.JavaMajor}" : ""));
-        return new(game, ManagedStatus.Consistent, null, details);
+        return new(game, ManagedStatus.Consistent, null, details) {
+            VersionBinding = DirectoryBinding.Capture(observed.Paths.InstanceRoot),
+            GameBinding = details.HasGameDirectory ? DirectoryBinding.Capture(observed.Paths.GameRoot) : null
+        };
     }
 
     private static ManagedStatus DiagnoseProjection(MmcInstanceInspection observation, CancellationToken token)
@@ -139,11 +150,13 @@ public static class ManagedInstances
         token.ThrowIfCancellationRequested();
         if (view.Status != ManagedStatus.Consistent || view.Details is not { } expected ||
             expected.Id != view.Owner.ManagedId) throw new IOException("实例身份尚未确认。");
+        view.VersionBinding?.Validate(view.Owner.Folder);
         var current = Inspect(view.Owner, token);
         if (!current.IsConsistent || current.Definition?.InstanceId != expected.Id ||
             current.Definition.Generation != expected.Generation || current.PrimarySha256 != expected.PrimarySha256 ||
             current.Paths?.GameRootLeaf != expected.GameLeaf)
             throw new IOException("实例身份或管理记录已变化，请返回实例列表重新选择。");
+        view.GameBinding?.Validate(current.Paths.GameRoot);
         return current;
     }
 
@@ -186,7 +199,10 @@ public static class ManagedInstances
                 MmcComponentSourceKind.UserPatch => "个人补丁",
                 _ => "未知来源"
             }, c.OriginalDeclaration?.RequestedVersion ?? c.OriginalDeclaration?.CachedVersion,
-                overrides.Contains(c.Uid), c.Patch.ContentSha256, Describe(c.Patch.Requires), Describe(c.Patch.Conflicts)));
+                overrides.Contains(c.Uid), c.Patch.ContentSha256, Describe(c.Patch.Requires), Describe(c.Patch.Conflicts)) {
+                    Declared = c.OriginalDeclaration != null,
+                    CanDisable = c.Enabled && c.OriginalDeclaration is { Important: false, DependencyOnly: false }
+                });
         }
         return rows;
 
@@ -207,6 +223,6 @@ public static class ManagedInstances
         if (points.Any(p => p.InstanceId != details.Id || p.GameRootLeaf != details.GameLeaf))
             throw new IOException("有还原点属于不同实例或游戏目录，已停止显示，请核对原始实例。");
         return points.Select(p => new ManagedHistoryItem(p.PointId, p.Label, p.CreatedUtc, p.Generation, p.FileCount,
-            p.TotalBytes, p.FullSafeEnvironment, p.AdditionalEnvironmentPaths.Length)).ToArray();
+            p.TotalBytes, p.FullSafeEnvironment, p.AdditionalEnvironmentPaths.Length, p.ManifestSha256)).ToArray();
     }
 }

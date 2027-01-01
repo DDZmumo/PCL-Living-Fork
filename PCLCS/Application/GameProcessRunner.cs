@@ -104,7 +104,7 @@ public static class GameProcessRunner {
     // Neither the raw output nor an unbounded line is ever retained for the result.
     private static async Task<GameProcessResult> ObserveAsync(LaunchLifetime lifetime, Process game, Task exited,
         Action terminate, CancellationToken token, (StreamReader Output, StreamReader Error)? pipes = null,
-        Action<Task>? deferInheritedPipes = null, GameOutputSink? output = null) {
+        Action<Task>? deferInheritedPipes = null, GameOutputSink? output = null, MmcRunningSession? ownedPipes = null) {
         // Without an owned job, an orphan may still have an inherited pipe. Never
         // signal a guessed successor PID or the launcher's own Unix process group.
         TaskCompletionSource? stopping = deferInheritedPipes == null ? null : new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -147,7 +147,35 @@ public static class GameProcessRunner {
                 throw;
             }
         }
-        var drained = Task.WhenAll(Drain(pipes?.Output ?? game.StandardOutput, false), Drain(pipes?.Error ?? game.StandardError, true));
+        // A managed wrapper owns both pipe readers before its JVM is discovered.
+        // That JVM handle was not created with redirected Process.StandardOutput.
+        Action<string?> Relay(bool error) {
+            var sink = output;
+            return line => {
+                if (token.IsCancellationRequested) return;
+                if (sink != null) {
+                    try {
+                        if (line is null) sink(error, []);
+                        else {
+                            if (line.Length != 0) sink(error, line);
+                            sink(error, "\n");
+                        }
+                    } catch (Exception ex) {
+                        sink = null;
+                        Trace.TraceWarning("Game output observer: {0}", ex.GetType().Name);
+                    }
+                }
+                if (line == null || Volatile.Read(ref ready) != 0 || !IsReadyLine(line) ||
+                    Interlocked.Exchange(ref ready, 1) != 0) return;
+                lifetime.Ready();
+                lifetime.EndLaunch();
+            };
+        }
+        Task drained;
+        if (ownedPipes is { HasOwnedPipes: true }) {
+            ownedPipes.BeginReadPipes(Relay(false), Relay(true));
+            drained = ownedPipes.PipeDrainTask;
+        } else drained = Task.WhenAll(Drain(pipes?.Output ?? game.StandardOutput, false), Drain(pipes?.Error ?? game.StandardError, true));
         if (stopping == null) await Task.WhenAll(exited, drained).ConfigureAwait(false);
         else {
             await exited.ConfigureAwait(false);
@@ -191,18 +219,28 @@ public static class GameProcessRunner {
     }
 
     internal static async Task<GameProcessResult> MonitorManagedAsync(LauncherSession session, LaunchLifetime lifetime,
-        MmcRunningSession running, CancellationToken token, GameOutputSink? output = null) {
+        MmcRunningSession running, CancellationToken token, GameOutputSink? output = null, Action? afterVerifiedExit = null) {
         try {
             session.ManagedGames.Register(running, lifetime);
             return await ObserveAsync(lifetime, running.Process, running.WaitForExitAsync(),
-                () => running.TerminateTree(), token, output: output).ConfigureAwait(false);
+                () => running.TerminateTree(), token, output: output, ownedPipes: running).ConfigureAwait(false);
         } finally {
             if (!running.AreAllProcessesExited) running.TerminateTree();
             await running.WaitForExitAsync().ConfigureAwait(false);
             await running.PipeDrainTask.ConfigureAwait(false);
             var receipt = running.Receipt;
-            using (var lease = MmcAdmissionGate.Acquire(receipt.CanonicalRoot, receipt.InstanceId, TimeSpan.FromSeconds(10))) {
+            // Honor the same durable Exited.record → PostExit → runtime retirement
+            // ordering as WPF. A failed hook cannot change the game's exit code.
+            if (token.IsCancellationRequested || afterVerifiedExit == null) {
+                using var lease = MmcAdmissionGate.Acquire(receipt.CanonicalRoot, receipt.InstanceId, TimeSpan.FromSeconds(10));
                 running.CompleteVerifiedExit(lease);
+            } else {
+                using (var lease = MmcAdmissionGate.Acquire(receipt.CanonicalRoot, receipt.InstanceId, TimeSpan.FromSeconds(10)))
+                    running.RecordVerifiedExit(lease);
+                try { afterVerifiedExit(); }
+                catch (Exception error) { Logger.Warn(error, "MMC 包内命令（PostExitCommand）失败，已结束的会话保持不变"); }
+                using (var lease = MmcAdmissionGate.Acquire(receipt.CanonicalRoot, receipt.InstanceId, TimeSpan.FromSeconds(10)))
+                    running.FinalizeVerifiedExit(lease);
             }
             running.ReleaseCompletedResources();
             if (token.IsCancellationRequested) lifetime.Exited(running.Process.ExitCode, normal: false);

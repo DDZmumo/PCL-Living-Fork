@@ -187,6 +187,8 @@ public record LaunchOptions(int Memory = 2048, bool Fullscreen = false, Microsof
     public AutomaticBackupPolicy Backups { get; init; } = new();
     internal bool AllowJavaReselection { get; init; }
     internal bool CloseOnReady { get; init; }
+    internal bool DefaultChinese { get; init; }
     internal DesktopPersonalSettings? Personal { get; init; }
     internal Func<PCLCS.Applications.DependencyReport, CancellationToken, Task<PCLCS.Applications.DependencyAction>>? ReviewMods { get; init; }
+    internal Func<Instance, PCLCS.MmcCommandReview, CancellationToken, Task<bool>>? ReviewManaged { get; init; }
 }

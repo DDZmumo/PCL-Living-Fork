@@ -27,9 +27,24 @@ public sealed class MmcInstanceLaunchPreferences(MmcConfiguration package, IRead
         return new(value.InstanceFolderOnly ? 2 : value.VersionRange != null ? 1 : 0, null);
     }
 
-    public MmcPreferenceSource JavaMode => Mode(ini, "MmcJavaLocationMode");
+    /// <summary>Only a locally selected executable may override the catalogue. A pack's JavaPath is never permission to probe.</summary>
+    public static MmcJavaRuntimePreference BindSelectedJava(MmcJavaRuntimePreference configured, string? selected) {
+        if (selected != null && (!Path.IsPathFullyQualified(selected) ||
+            !Path.GetFileName(selected).Equals("java.exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(selected)))
+            throw new FileNotFoundException("指定的 Java 不可用。");
+        if (configured.InstanceFolderOnly && selected == null ||
+            configured.Force && (selected == null || !PathUtils.IsSame(
+                MmcJavaRuntimeSelector.BinFolder(configured.Path!), MmcJavaRuntimeSelector.BinFolder(selected))))
+            throw new Applications.ManagedGameDecisionRequiredException(Applications.ManagedGameDecision.Java);
+        return configured with { Path = selected, Force = selected != null };
+    }
 
-    public ImmutableArray<string> JvmArguments(string inherited) => Tokens(Mode(ini, "MmcJvmArgsMode") switch {
+    public MmcPreferenceSource JavaMode => Mode(ini, "MmcJavaLocationMode");
+    public MmcPreferenceSource JvmMode => Mode(ini, "MmcJvmArgsMode");
+    public MmcPreferenceSource MemoryMode => Mode(ini, "MmcMemoryMode");
+    public MmcPreferenceSource WindowMode => Mode(ini, "MmcWindowMode");
+
+    public ImmutableArray<string> JvmArguments(string inherited) => Tokens(JvmMode switch {
         MmcPreferenceSource.InheritGlobal => inherited,
         MmcPreferenceSource.UsePackage => package.Values.GetValueOrDefault("JvmArgs", ""),
         _ => ini.GetValueOrDefault("VersionAdvanceJvm", "")
@@ -78,7 +93,7 @@ public sealed class MmcInstanceLaunchPreferences(MmcConfiguration package, IRead
     }
     // Null asks the host for automatic RAM or, without a desktop, its explicit fallback.
     public (int Minimum, int Maximum)? FixedMemory(IReadOnlyDictionary<string, string>? global = null) {
-        var mode = Mode(ini, "MmcMemoryMode");
+        var mode = MemoryMode;
         if (mode == MmcPreferenceSource.UsePackage) {
             int minimum = Integer(Required(package.Values, "MinMemAlloc"), "包内最小内存", 0, 1048576);
             int maximum = Integer(Required(package.Values, "MaxMemAlloc"), "包内最大内存", 16, 1048576);
@@ -103,7 +118,7 @@ public sealed class MmcInstanceLaunchPreferences(MmcConfiguration package, IRead
     }
 
     public (int Width, int Height, bool Fullscreen, bool Maximized)? WindowOverride() {
-        var mode = Mode(ini, "MmcWindowMode");
+        var mode = WindowMode;
         if (mode == MmcPreferenceSource.UsePackage) {
             int width = Integer(Required(package.Values, "MinecraftWinWidth"), "包内窗口宽度", 1, 32768), height = Integer(Required(package.Values, "MinecraftWinHeight"), "包内窗口高度", 1, 32768);
             return (width, height, false, Boolean(package.Values.GetValueOrDefault("LaunchMaximized", "false"), "包内最大化设置"));

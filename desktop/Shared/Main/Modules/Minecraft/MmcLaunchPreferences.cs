@@ -290,22 +290,9 @@ public static class MmcLaunchPreferences {
     /// deterministic fingerprint for confirmation checks (D13). Returns null when no package command is active.
     /// </summary>
     public static MmcPackageCommandSummary CaptureActivePackageCommands(MmcConfiguration packageConfiguration, IEnumerable<string> secrets = null) {
-        if (packageConfiguration is null) return null;
-        var secretList = secrets?.Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.Ordinal).ToImmutableArray() ?? [];
-        var entries = ImmutableArray.CreateBuilder<MmcPackageCommandEntry>();
-        foreach (var stage in new[] { MmcRuntimeCommandStage.PreLoad, MmcRuntimeCommandStage.PreLaunch, MmcRuntimeCommandStage.PostExit }) {
-            string text = MmcRuntimeCommandExecution.Read(packageConfiguration, stage);
-            if (text is not null) entries.Add(new(MmcRuntimeCommandExecution.StageName(stage), MmcRuntimeCommandExecution.Redact(text, secretList)));
-        }
-        string wrapper = MmcRuntimeWrapperCommand.Read(packageConfiguration);
-        if (wrapper is not null) entries.Add(new("WrapperCommand", MmcRuntimeCommandExecution.Redact(wrapper, secretList)));
-        if (entries.Count == 0) return null;
-
-        var parts = new List<string> { "PCLLF.MmcPackageCommands/v1" };
-        foreach (var entry in entries) { parts.Add(entry.Stage); parts.Add(entry.RedactedCommand); }
-        string digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-            string.Concat(parts.Select(p => p.Length.ToString(CultureInfo.InvariantCulture) + ":" + p)))));
-        return new(digest, entries.ToImmutable());
+        var review = MmcPackageCommands.Capture(packageConfiguration, secrets);
+        return review is null ? null : new(review.Fingerprint,
+            review.Entries.Select(entry => new MmcPackageCommandEntry(entry.Stage, entry.RedactedCommand)).ToImmutableArray());
     }
 
     /// <summary>Returns true only when the active package command fingerprint matches persisted instance confirmation.</summary>

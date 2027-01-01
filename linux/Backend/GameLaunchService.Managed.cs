@@ -30,9 +30,9 @@ public sealed partial class GameLaunchService
         {
             throw new IOException(ex.Required switch
             {
-                ManagedGameDecision.Commands => "此整合包有待确认的启动命令。请先在原启动器中检查命令，未执行任何命令。",
-                ManagedGameDecision.Java => "此实例固定了其他 Java。请在原启动器中核对选择的 Java。",
-                _ => "当前系统或 Java 与已发布的环境不同，请先在原启动器中确认切换运行环境。"
+                ManagedGameDecision.Commands => "此实例有未经确认的命令。请在实例设置中核对启动偏好，未执行任何命令。",
+                ManagedGameDecision.Java => "此实例固定了其他 Java。请在实例设置中核对 Java 偏好。",
+                _ => "当前系统或 Java 与已发布的环境不同，请在实例设置中确认切换运行环境。"
             }, ex);
         }
     }
@@ -57,6 +57,7 @@ public sealed partial class GameLaunchService
             DisableJavaWrapper = options.Advanced.DisableJavaWrapper,
             DisableKeybindPatch = options.Advanced.DisableKeybindPatch,
             Fullscreen = options.Fullscreen, OnReserved = bind, Output = output.Receive,
+            ReviewPackageCommands = options.ReviewManaged is { } review ? (commands, ct) => review(game, commands, ct) : null,
             ReviewBeforeLaunch = async (data, runtime, ct) =>
             {
                 AutomaticBackups.RecoverBeforeLaunch(data, DesktopPaths.Data, log, ct);

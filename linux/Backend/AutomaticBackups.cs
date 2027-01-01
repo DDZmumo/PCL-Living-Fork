@@ -67,20 +67,23 @@ public static class AutomaticBackups
         // treat an imported pack's backup-store as a trusted transaction journal.
         var root = Child(profile, "world-backups");
         if (!Directory.Exists(root)) return;
-        var engine = new PCLCS.WorldBackupEngine<Instance>(new()
-        {
-            CaseSensitivePaths = !OperatingSystem.IsWindows(),
-            RemoveExtendedPrefix = path => path,
-            ProfileAddress = relative => Child(profile, relative),
-            Watchers = () => [], UiBusy = () => false, Dispatch = callback => callback(),
-            Warn = (_, text) => log.Report(text), Hint = (text, _) => log.Report(text),
-            NotifyChanged = () => { }
-        });
+        var engine = WorldEngine(profile, log);
         if (!engine.HasPendingRecovery(gameFolder)) return;
         log.Report("正在核对未完成的存档操作…");
         engine.RecoverBeforeLaunch(gameFolder, token);
         if (engine.HasPendingRecovery(gameFolder)) throw new IOException("存档恢复尚未完成，请先检查存档备份。");
     }
+
+    internal static PCLCS.WorldBackupEngine<Instance> WorldEngine(string profile, IProgress<string>? log = null) =>
+        new(new()
+        {
+            CaseSensitivePaths = !OperatingSystem.IsWindows(),
+            RemoveExtendedPrefix = path => path,
+            ProfileAddress = relative => Child(profile, relative),
+            Watchers = () => [], UiBusy = () => false, Dispatch = callback => callback(),
+            Warn = (_, text) => log?.Report(text), Hint = (text, _) => log?.Report(text),
+            NotifyChanged = () => { }
+        });
 
     // A failed optional backup leaves the game and older backups usable.
     internal static async Task RunAsync(Instance game, AutomaticBackupPolicy policy, IProgress<string> log,

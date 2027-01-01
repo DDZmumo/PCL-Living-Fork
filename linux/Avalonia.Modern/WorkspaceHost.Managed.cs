@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using PCLCS;
+using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using PCLLF.UI.Shared;
@@ -24,6 +25,7 @@ public sealed partial class WorkspaceHost
         if (known)
         {
             AddTab("组件与补丁", Route.GameModify);
+            if (OperatingSystem.IsWindows()) AddTab("启动偏好", Route.GameJava);
             AddTab("整合包更新", Route.PackUpdate);
             AddTab("环境还原点", Route.Backups);
         }
@@ -54,16 +56,25 @@ public sealed partial class WorkspaceHost
             var name = view.Details == null ? "实例检查" : route switch
             {
                 Route.GameModify => "组件与补丁",
+                Route.GameJava => "启动偏好",
                 Route.Backups => "环境还原点",
                 Route.GameOptions => "诊断与修复",
                 _ => "MMC / Prism"
             };
             var emblem = new Image { Source = Asset(view.Details == null ? "RedstoneBlock" : "CommandBlock"), Width = 38, Height = 38 };
+            bool editable = OperatingSystem.IsWindows() && view.Details is { HasGameDirectory: true };
             var header = Card(Pair(Leading(emblem,
-                Lines(2, SingleLine(game.Id, 17, true), Hint(name + "  ·  只读"))),
+                Lines(2, SingleLine(game.Id, 17, true), Hint(editable ? name : name + "  ·  只读"))),
                 Symbol(ReloadIcon, "重新检查状态", Refresh)));
             InformationRise(header, 0);
             if (view.Details is not { } info) return [header, ManagedNotice(view)];
+
+            if (route == Route.GameJava && editable)
+            {
+                var prefs = await Task.Run(() => ManagedInstances.Preferences(view, token), token);
+                if (!IsCurrent()) return [];
+                return [header, ManagedPreferences(view, prefs, IsCurrent, token)];
+            }
 
             if (route is Route.GameModify or Route.Backups)
             {
@@ -78,7 +89,13 @@ public sealed partial class WorkspaceHost
                         {
                             var points = await Task.Run(() => ManagedInstances.HistoryAsync(view, token), token);
                             if (!IsCurrent()) return [];
-                            return [ManagedHistory(points)];
+                            return [ManagedHistory(points, editable ? view : null, IsCurrent, token)];
+                        }
+                        if (editable)
+                        {
+                            var editor = await Task.Run(() => ManagedInstances.OpenEditorAsync(view, token), token);
+                            if (!IsCurrent()) return [];
+                            return [ManagedEditor(view, editor, IsCurrent, token)];
                         }
                         var components = await Task.Run(() => ManagedInstances.ComponentsAsync(view, token), token);
                         if (!IsCurrent()) return [];
@@ -94,7 +111,8 @@ public sealed partial class WorkspaceHost
                 }, token, Card(LogBusy(history ? "正在核对还原点索引…" : "正在从本地保留的来源解析组件…")));
                 var version = string.Join(" · ", info.Loaders.Prepend("Minecraft " + info.Minecraft));
                 return [header, Card(Caption(version, history
-                    ? "环境还原点不包含个人存档。此处只核对索引和清单，实际还原时仍须检查备份文件。"
+                    ? "环境还原点不包含个人存档。还原前会再次核对备份文件。"
+                    : editable ? "选择一个已有组件并预览实际差异。Java 使用实例启动偏好，自动依赖由组件声明解析。"
                     : "这里显示作者声明和个人覆盖合并后的组件。若保留的来源不完整，请到「诊断与修复」查看处理方法。")),
                     destination];
             }
@@ -123,9 +141,9 @@ public sealed partial class WorkspaceHost
             var summary = Card(details);
             InformationRise(summary, 60);
             return [header, summary, ManagedIdentity(info),
-                Card(Caption("受管实例", game.Problem ?? "按已发布的组件、Java 和游戏目录启动。若需变更运行环境或确认自定义命令，请先在原启动器中处理。"),
+                Card(Caption("受管实例", game.Problem ?? "按已发布的组件、Java 和游戏目录启动。执行整合包命令前会单独确认。"),
                     game.ManagedSelection == null ? Hint("尚未确认可用的运行环境。") : AsyncBtn("启动游戏", () => vm.StartAsync()),
-                    Nav("诊断与修复", Route.GameOptions))];
+                    editable ? Row(Nav("启动偏好", Route.GameJava), Nav("诊断与修复", Route.GameOptions)) : Nav("诊断与修复", Route.GameOptions))];
         }, token, Card(LogBusy("正在检查实例管理记录…")));
     }
 
@@ -170,7 +188,8 @@ public sealed partial class WorkspaceHost
         return Card(panel);
     }
 
-    private Control ManagedComponents(IReadOnlyList<ManagedComponent> items, CancellationToken token)
+    private Control ManagedComponents(IReadOnlyList<ManagedComponent> items, CancellationToken token,
+        Action<ManagedComponent>? edit = null)
     {
         if (items.Count == 0) return Card(Hint("没有解析到可显示的组件。"));
         var query = Edit("搜索组件 ID、版本或来源");
@@ -195,8 +214,7 @@ public sealed partial class WorkspaceHost
         Control ComponentRow(ManagedComponent item)
         {
             var meta = item.Source + (item.Automatic ? " · 自动添加" : "") + (item.Overridden ? " · 个人覆盖" : "");
-            return Card(Pair(Caption(item.Uid, item.Version ?? "未指定版本"), Chip(item.Enabled ? "已启用" : "已禁用", 12, item.Enabled)),
-                Disclosure(meta, () =>
+            var details = Disclosure(meta, () =>
                 {
                     var facts = Stack();
                     if (item.AuthorVersion != null) facts.Children.Add(ManagedFact("原始版本", item.AuthorVersion));
@@ -204,21 +222,49 @@ public sealed partial class WorkspaceHost
                     if (item.Conflicts.Length > 0) facts.Children.Add(ManagedFact("冲突", item.Conflicts));
                     facts.Children.Add(ManagedFact("补丁 SHA-256", item.PatchSha256));
                     return facts;
-                }));
+                });
+            return Card(Pair(Caption(item.Uid, item.Version ?? "未指定版本"), Chip(item.Enabled ? "已启用" : "已禁用", 12, item.Enabled)),
+                edit != null && item.Declared ? Pair(details, Btn("修改此组件", () => edit(item))) : details);
         }
     }
 
-    private Control ManagedHistory(IReadOnlyList<ManagedHistoryItem> items)
+    private Control ManagedHistory(IReadOnlyList<ManagedHistoryItem> items, ManagedView? view, Func<bool> current,
+        CancellationToken token)
     {
         if (items.Count == 0) return Card(Hint("此实例还没有环境还原点。"));
         var rows = new ViewportList<ManagedHistoryItem>(point =>
         {
             var label = string.IsNullOrWhiteSpace(point.Label) ? "未命名还原点" : point.Label;
             var scope = point.FullCoverage ? "完整安全环境" : point.ExtraPaths > 0 ? "扩展环境" : "基本环境";
+            var commands = Row(AsyncBtn("复制还原点 ID", () => Copy(point.Id.ToString("D"))));
+            if (view != null && !PackGuard.Locked(PackFeature.Restore))
+                commands.Children.Add(AsyncBtn("还原环境", async () =>
+                {
+                    if (!current()) return;
+                    RequireIdle();
+                    var prompt = Stack(Text(LauncherText.Format("将「{0}」还原至「{1}」 · {2}", view.Owner.Id, label, LauncherText.Get(scope))),
+                        Hint("将替换还原点覆盖的组件、补丁及环境文件。当前环境会先保存为新还原点，个人存档保持不变。"),
+                        ManagedFact("还原点 ID", point.Id.ToString("D")), ManagedFact("清单 SHA-256", point.ManifestSha256));
+                    if (!await ResourceDialog("还原环境", prompt, "确认还原", token) || !current()) return;
+                    await ManagedJob(view, "还原 MMC 环境", (_, ct) => ManagedInstances.RestoreAsync(view, point, ct),
+                        current, InstanceOperation.Restore);
+                }));
             return Card(Pair(Caption(label, point.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd  HH:mm")), Chip(scope)),
-                Pair(Hint($"第 {point.Generation} 代  ·  {point.Files:N0} 个文件  ·  {point.Bytes / 1048576d:N2} MiB"),
-                    AsyncBtn("复制还原点 ID", () => Copy(point.Id.ToString("D")))));
+                Hint($"第 {point.Generation} 代  ·  {point.Files:N0} 个文件  ·  {point.Bytes / 1048576d:N2} MiB"), commands);
         }, 10) { ItemsSource = items };
         return Stack(Text($"环境还原点（{items.Count}）", 15, true), rows);
+    }
+
+    private async Task ManagedJob(ManagedView view, string title, Func<IProgress<Transfer>, CancellationToken, Task> work,
+        Func<bool> current, InstanceOperation operation = InstanceOperation.Update)
+    {
+        if (!current()) return;
+        RequireIdle();
+        await vm.Job(LauncherText.Get(title) + " · " + view.Owner.Id, work, async () =>
+        {
+            if (vm.Root != view.Owner.Root) return;
+            await vm.RefreshAsync();
+            if (current()) vm.Redraw();
+        }, retryable: false, access: ManagedInstances.WriteAccess(view, operation));
     }
 }

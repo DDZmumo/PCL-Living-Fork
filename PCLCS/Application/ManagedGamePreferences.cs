@@ -17,6 +17,9 @@ public sealed partial class InstalledGameService {
         public ImmutableArray<string> Jvm { get; }
         public ImmutableArray<string> Game { get; }
         public bool RequiresCommandConfirmation { get; }
+        public bool HasUserCommand { get; }
+        public ImmutableArray<string> ResolveJvm(ImmutableArray<string> inherited) =>
+            preferences.JvmMode == MmcPreferenceSource.InheritGlobal ? inherited : Jvm;
 
         public static ManagedPreferences Read(MmcInstanceInspection inspection, MmcConfiguration package, CancellationToken token) {
             var paths = inspection.Paths!;
@@ -32,43 +35,22 @@ public sealed partial class InstalledGameService {
         private ManagedPreferences(MmcInstancePaths paths, MmcConfiguration package) {
             this.paths = paths;
             this.package = package;
-            (iniHash, configHash) = Digests();
+            (iniHash, configHash) = MmcRuntimePreferenceEditor.Digests(paths);
             ini = LegacyBaseOperations.ParseIni(MmcIniConfiguration.ReadIni(paths.InstanceRoot));
             preferences = new(package, ini, MmcConfigurationCoordinator.ReadConfig(paths.InstanceRoot));
             Jvm = preferences.JvmArguments("");
             Game = preferences.GameArguments("");
-            RequiresCommandConfirmation = !string.IsNullOrWhiteSpace(ini.GetValueOrDefault("VersionAdvanceRun")) ||
-                MmcRuntimeWrapperCommand.Read(package) != null ||
-                Enum.GetValues<MmcRuntimeCommandStage>().Any(stage => MmcRuntimeCommandExecution.Read(package, stage) != null);
+            HasUserCommand = !string.IsNullOrWhiteSpace(ini.GetValueOrDefault("VersionAdvanceRun"));
+            RequiresCommandConfirmation = HasUserCommand || MmcPackageCommands.Capture(package) != null;
             Revalidate();
         }
 
-        private (string?, string?) Digests() {
-            string? Hash(string file) {
-                string path = paths.ResolveRelative(MmcPathRole.Instance, file);
-                if (File.Exists(path) && new FileInfo(path).Length > MmcManagementReader.MaximumDocumentBytes)
-                    throw new InvalidDataException("实例设置超过读取上限。");
-                return MmcDurableFiles.Observe(path);
-            }
-            return (Hash("PCL/Setup.ini"), Hash("PCL/config.json"));
-        }
-
         public void Revalidate() {
-            if (Digests() != (iniHash, configHash)) throw new IOException("受管实例的设置已变化。");
+            if (MmcRuntimePreferenceEditor.Digests(paths) != (iniHash, configHash)) throw new IOException("受管实例的设置已变化。");
         }
 
-        public MmcJavaRuntimePreference JavaPreference(string? selected) {
-            if (selected != null && (!Path.IsPathFullyQualified(selected) ||
-                !Path.GetFileName(selected).Equals("java.exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(selected)))
-                throw new FileNotFoundException("指定的 Java 不可用。");
-            var configured = preferences.JavaPreference();
-            if (configured.InstanceFolderOnly && selected == null ||
-                configured.Force && (selected == null || !PathUtils.IsSame(
-                    MmcJavaRuntimeSelector.BinFolder(configured.Path!), MmcJavaRuntimeSelector.BinFolder(selected))))
-                throw new ManagedGameDecisionRequiredException(ManagedGameDecision.Java);
-            // Ignore an unauthorised package recommendation even if its path happens to exist locally.
-            return configured with { Path = selected, Force = selected != null };
-        }
+        public MmcJavaRuntimePreference JavaPreference(string? selected) =>
+            MmcInstanceLaunchPreferences.BindSelectedJava(preferences.JavaPreference(), selected);
 
         public MmcRuntimeSettingsSnapshot Settings(InstalledGameOptions options, ImmutableArray<string> game, int bitness,
             DesktopManagedLogin? login = null) {
@@ -79,7 +61,7 @@ public sealed partial class InstalledGameService {
             return new(options.Instance, "PCL Living Fork", typeof(InstalledGameService).Assembly.GetName().Version!.ToString(),
                 Math.Min(memory?.Minimum ?? 0, maximum), maximum,
                 window?.Width ?? options.Width, window?.Height ?? options.Height, Guid.NewGuid()) {
-                UserJvmTokens = Jvm, ExtraGameTokens = game, Fullscreen = window?.Fullscreen ?? false,
+                UserJvmTokens = Jvm, ExtraGameTokens = game, Fullscreen = window?.Fullscreen ?? login?.Fullscreen ?? false,
                 EnvironmentOverride = package.EnvironmentOverride,
                 WrapperMode = preferences.WrapperMode(login?.DisableJavaWrapper == true),
                 DisableKeybindPatch = preferences.DisableKeybindPatch(login?.DisableKeybindPatch == true)
