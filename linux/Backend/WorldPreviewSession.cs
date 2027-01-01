@@ -10,6 +10,11 @@ namespace PCLLF.Desktop.Backend;
 public readonly record struct WorldLocation(string Label, int X, int Z, WorldDimension Dimension, int Type = 0);
 public sealed record WorldSurvey(string Summary, IReadOnlyList<WorldLocation> Places);
 public sealed record WorldSample(int X, int Z, int? Y, string Block, string Biome, bool? Slime, bool Predicted);
+/// <summary>IconPixels is a 24 × 24 premultiplied BGRA thumbnail, absent when the material is a fallback.</summary>
+public sealed record SchematicBlockInfo(string Name, bool IsMissing, bool IsModAbsent, int[]? IconPixels)
+{
+    internal int? TopColor { get; init; }
+}
 
 // Units are blocks per rendered pixel, independent of monitor DPI.
 public readonly record struct WorldView(double X, double Z, double Scale, int Width, int Height,
@@ -21,6 +26,26 @@ public readonly record struct WorldView(double X, double Z, double Scale, int Wi
     public double PitchDegrees { get; init; } = 42;
     public bool FreeFlight { get; init; }
     public double ElevationOffset { get; init; }
+    internal double ProjectionRadius { get; init; }
+    internal double ProjectionLift { get; init; }
+    public bool IsPerspective => ThreeD && ProjectionRadius > 0;
+    public double ProjectionStep => Math.Max(.05, ProjectionRadius * .02);
+
+    // The WPF scene spins the model about its centre, scales with BackEase
+    // and lifts in view space. Inverse camera transforms preserve parallax.
+    public WorldView ProjectionEntrance(double progress)
+    {
+        if (!IsPerspective || progress >= 1 || !double.IsFinite(progress)) return this;
+        double t = Math.Clamp(1 - progress, 0, 1);
+        double falloff = t * t * t;
+        double scale = .78 + .22 * (1 - 2.4 * falloff + 1.4 * t * t);
+        return this with
+        {
+            Scale = Math.Clamp(Scale / scale, .001, 100),
+            Yaw = Yaw + 50 * falloff,
+            ProjectionLift = ProjectionRadius * .35 * falloff / scale
+        };
+    }
     public bool SlimeOverlay { get; init; }
     public bool SeedOverlay { get; init; }
     public double OverlayOpacity { get; init; } = .65;
@@ -39,6 +64,8 @@ public readonly record struct WorldView(double X, double Z, double Scale, int Wi
 
     public WorldView Look(double yaw, double pitchDelta)
     {
+        if (IsPerspective) return this with { Yaw = Math.IEEERemainder(yaw, 360),
+            PitchDegrees = Math.Clamp(PitchDegrees + pitchDelta, -80, 80) };
         if (!FreeFlight) return this with { Yaw = Math.IEEERemainder(yaw, 360),
             PitchDegrees = Math.Clamp(PitchDegrees + pitchDelta, 5, 89) };
         var camera = FlightCamera();
@@ -55,14 +82,31 @@ public readonly record struct WorldView(double X, double Z, double Scale, int Wi
 
     public WorldView Pan(double dx, double dy)
     {
+        if (IsPerspective) return MoveProjection(dx * Scale, 0, dy * Scale);
         var (sin, cos) = Math.SinCos(ThreeD ? Math.IEEERemainder(Yaw, 360) * Math.PI / 180 : 0);
         double x = dx * Scale, z = dy * Scale / (ThreeD ? Math.Sin(Pitch) : 1);
         return this with { X = Math.Clamp(X + cos * x - sin * z, -Limit, Limit),
             Z = Math.Clamp(Z + sin * x + cos * z, -Limit, Limit) };
     }
 
-    public WorldView Zoom(double scale, double dx, double dy) =>
-        (Pan(dx, dy) with { Scale = scale }).Pan(-dx, -dy);
+    public WorldView Zoom(double scale, double dx, double dy) => IsPerspective
+        ? this with { Scale = scale }
+        : (Pan(dx, dy) with { Scale = scale }).Pan(-dx, -dy);
+
+    // As in SchematicViewer3D.PanInView, pan along the screen axes. Unlike a
+    // ground-plane map this is well-defined at zero pitch and from below.
+    public WorldView MoveProjection(double right, double forward, double down)
+    {
+        var (sy, cy) = Math.SinCos(Yaw * Math.PI / 180);
+        var (sp, cp) = Math.SinCos(PitchDegrees * Math.PI / 180);
+        double depth = forward * cp - down * sp;
+        return this with
+        {
+            X = Math.Clamp(X + right * cy + sy * depth, -Limit, Limit),
+            Z = Math.Clamp(Z + right * sy - cy * depth, -Limit, Limit),
+            ElevationOffset = Math.Clamp(ElevationOffset - forward * sp - down * cp, -Limit, Limit)
+        };
+    }
 
     internal double Pitch => ThreeD ? Math.Clamp(PitchDegrees, 5, 89) * Math.PI / 180 : Math.PI / 2;
 }
@@ -75,7 +119,7 @@ public sealed partial class WorldPreviewSession : IDisposable
     private readonly IWorldTileSource? source;
     private readonly CompositeWorldTileSource? composite;
     private readonly SemaphoreSlim rendering = new(1, 1);
-    private Dictionary<string, int>? materialColors;
+    private Dictionary<string, SchematicBlockInfo>? schematicBlocks;
     private BoundedVoxelVolume? model;
     private readonly DirectoryInfo? scratch;
     private readonly long? slimeSeed;
@@ -91,8 +135,10 @@ public sealed partial class WorldPreviewSession : IDisposable
     public string? SchematicPath { get; private init; }
     public long SchematicLength { get; private init; }
     public string? SchematicSize { get; private init; }
-    public int? MaterialColor(string blockName) =>
-        materialColors?.TryGetValue(blockName, out int color) == true ? color : null;
+    public bool HasSchematicTextures { get; private init; }
+    public bool CanAnimateSchematic { get; private init; }
+    public SchematicBlockInfo? SchematicBlock(string blockName) => schematicBlocks?.GetValueOrDefault(blockName);
+    public int? MaterialColor(string blockName) => SchematicBlock(blockName)?.TopColor;
     public string PinSource => source is SeedWorldSource ? source.SourceId + "/" + Version :
         source?.SourceId ?? SchematicPath ?? Seed.GetValueOrDefault().ToString(System.Globalization.CultureInfo.InvariantCulture);
     public bool CanOverlaySeed => composite != null;
@@ -193,7 +239,8 @@ public sealed partial class WorldPreviewSession : IDisposable
         catch { generator.Dispose(); throw; }
     }
 
-    public static WorldPreviewSession OpenSchematic(string file, CancellationToken token)
+    public static WorldPreviewSession OpenSchematic(string file, CancellationToken token, string? jarPath = null,
+        string? modsDirectory = null, IReadOnlyList<string>? resourcePacks = null)
     {
         token.ThrowIfCancellationRequested();
         CheckPath(file);
@@ -207,33 +254,63 @@ public sealed partial class WorldPreviewSession : IDisposable
         if (data.Blocks.Count > 2_000_000 || (long)maxX - x >= 4096 || (long)maxY - y >= 4096 ||
             (long)maxZ - z >= 4096) throw new InvalidDataException("预览上限为 200 万个方块，每个方向最多 4096 格。");
         var entries = new List<BoundedVoxelVolume.BlockEntry>(data.Blocks.Count);
-        var ids = new Dictionary<string, int>(StringComparer.Ordinal);
-        var materials = new FlatVoxelMaterials();
+        var ids = new Dictionary<WorldBlock, int>();
+        var blocks = new Dictionary<string, SchematicBlockInfo>(StringComparer.Ordinal);
         List<VoxelMaterial?> states = [null];
-        foreach (var block in data.Blocks)
+        int triangles = 0;
+        // Keep distinct properties in the volume (e.g. upper and lower slabs) but only one
+        // representative thumbnail per palette name. No archive or decoder survives this scope.
+        using (var library = new VoxelMaterialLibrary(jarPath, modsDirectory, token, resourcePacks))
         {
-            token.ThrowIfCancellationRequested();
-            if (!ids.TryGetValue(block.Name, out int id))
+            foreach (var block in data.Blocks)
             {
-                if (ids.Count >= 4096 || block.Name.Length > 256)
-                    throw new InvalidDataException("投影的材质数量或方块名称长度超过预览上限。");
-                ids[block.Name] = id = states.Count;
-                states.Add(materials.Resolve(new(block.Name)));
+                token.ThrowIfCancellationRequested();
+                var state = new WorldBlock(block.Name, block.Properties);
+                if (!ids.TryGetValue(state, out int id))
+                {
+                    if (ids.Count >= 16384 || block.Name.Length > 256 || block.Properties?.Length > 4096 ||
+                        blocks.Count >= 4096 && !blocks.ContainsKey(block.Name))
+                        throw new InvalidDataException("投影的方块状态数量、名称或属性长度超过预览上限。");
+                    var material = library.Resolve(state);
+                    if (material != null)
+                    {
+                        triangles += material.Triangles.Length;
+                        if (material.Triangles.Length > 4096 || triangles > 262144)
+                            throw new InvalidDataException("投影方块模型过于复杂，超出预览上限。");
+                        id = states.Count;
+                        states.Add(material);
+                    }
+                    ids.Add(state, id);
+                    bool textured = material != null && library.HasTexture(material);
+                    if (!blocks.TryGetValue(block.Name, out var previous) || previous.IsMissing && textured)
+                    {
+                        string scope = SchematicAssets.SplitId(SchematicAssets.NormalizeBlockId(block.Name)).Namespace;
+                        string name = BlockNames.Get(block.Name, jarPath, library.Assets);
+                        blocks[block.Name] = new(name, !textured, !textured && !library.Assets.HasNamespace(scope),
+                            textured ? SchematicThumbnail(material!, token) : null)
+                        {
+                            TopColor = material?.Top.Sample(.5f, .5f, 0)
+                        };
+                    }
+                }
+                if (id != 0)
+                    entries.Add(BoundedVoxelVolume.BlockEntry.From(block.X - x, block.Y - y, block.Z - z, entries.Count, id));
             }
-            entries.Add(BoundedVoxelVolume.BlockEntry.From(block.X - x, block.Y - y, block.Z - z, entries.Count, id));
         }
         var palette = SchematicReader.Count(data, token);
         data.ReleaseBlockPositions();
         var volume = new BoundedVoxelVolume(data.Width, data.Height, data.Length, entries, states.ToArray(), token);
         string author = string.IsNullOrWhiteSpace(metadata.Author) ? "" : $" · {metadata.Author}";
         string size = $"{data.Width} × {data.Height} × {data.Length}";
+        int texturedCount = blocks.Values.Count(b => !b.IsMissing);
+        string appearance = texturedCount == 0 ? "近似色" : texturedCount == blocks.Count ? "游戏材质" : "部分方块使用近似色";
         return new(metadata.Name ?? Path.GetFileName(file),
-            $"{metadata.Format}{author} · {size} · {entries.Count:N0} 个方块 · 简化材质",
+            $"{metadata.Format}{author} · {size} · {entries.Count:N0} 个方块 · {appearance}",
             model: volume, palette: palette)
         {
             SchematicMetadata = metadata, SchematicPath = file, SchematicLength = length, SchematicSize = size,
-            materialColors = states.OfType<VoxelMaterial>().ToDictionary(s => s.State.Name,
-                s => s.Top.Sample(.5f, .5f, 0), StringComparer.Ordinal)
+            HasSchematicTextures = texturedCount != 0, schematicBlocks = blocks,
+            CanAnimateSchematic = entries.Count <= 120_000
         };
     }
 
@@ -243,13 +320,17 @@ public sealed partial class WorldPreviewSession : IDisposable
 
     public WorldView Initial(int width, int height)
     {
-        if (width is < 1 or > 960 || height is < 1 or > 600) throw new ArgumentOutOfRangeException(nameof(width));
+        if (width < 1 || height < 1 || width > (IsSchematic ? 1400 : 960) || height > (IsSchematic ? 1000 : 600))
+            throw new ArgumentOutOfRangeException(nameof(width));
         if (model != null)
         {
             var bounds = model.Bounds;
             var span = Math.Sqrt(Math.Pow(bounds.MaxX + 1, 2) + Math.Pow(bounds.MaxZ + 1, 2));
-            double scale = 1.12 * Math.Max(span / width, (span * .67 + (bounds.MaxY + 1) * .75) / height);
-            return new((bounds.MaxX + 1) * .5, (bounds.MaxZ + 1) * .5, ClampScale(scale, true), width, height, ThreeD: true, Yaw: 35);
+            var radius = Math.Max(1, .5 * Math.Sqrt(span * span + Math.Pow(bounds.MaxY + 1, 2)));
+            var distance = Math.Max(span * .5 / ProjectionSlope, radius / Math.Max(.05, ProjectionSlope * height / width));
+            double scale = 2 * ProjectionSlope * Math.Max(1, 1.08 * distance) / width;
+            return new((bounds.MaxX + 1) * .5, (bounds.MaxZ + 1) * .5, ClampScale(scale, true), width, height, ThreeD: true, Yaw: -35)
+                { PitchDegrees = 18, ProjectionRadius = radius };
         }
         var location = Locations.FirstOrDefault();
         return new(location.X, location.Z, IsSave ? .4 : IsSlime ? .8 : 2, width, height, location.Dimension);
@@ -328,7 +409,7 @@ public sealed partial class WorldPreviewSession : IDisposable
             ((IWorldTileSource?)composite ?? source)?.Dispose();
             model = null;
             lastTrace = null;
-            materialColors = null;
+            schematicBlocks = null;
             Palette = [];
             tiles.Clear();
             columns.Clear();

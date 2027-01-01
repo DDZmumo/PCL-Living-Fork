@@ -1,6 +1,15 @@
+using System.IO;
 using System.Text.Json;
+#if WINDOWS
 using System.Windows;
 using System.Windows.Media.Media3D;
+#else
+using Point = SchematicKit.ModelUv;
+using Point3D = SchematicKit.ModelPoint;
+using Vector3D = SchematicKit.ModelVector;
+using Matrix3D = SchematicKit.ModelTransform;
+using Quaternion = SchematicKit.AxisAngle;
+#endif
 
 namespace SchematicKit;
 
@@ -148,7 +157,7 @@ public sealed class BlockModelLoader
 
             foreach (var element in definition.Elements)
             {
-                elementCount++;
+                if (++elementCount > 4096) throw new InvalidDataException("方块模型包含过多元素。");
                 if (!IsUnitCube(element) || element.Rotation is not null || application.X != 0 ||
                     application.Y != 0)
                     cubeCandidate = false;
@@ -556,6 +565,7 @@ public sealed class BlockModelLoader
             var texture = ResolveTextureReference(face.Texture, textures);
             if (string.IsNullOrEmpty(texture)) continue;
 
+            if (quads.Count >= 2048) throw new InvalidDataException("方块模型包含过多面。");
             var corners = GetFaceCorners(element, face.Direction);
             var positions = new Point3D[4];
             var defaultU = new double[4];

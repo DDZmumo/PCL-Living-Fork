@@ -1,4 +1,8 @@
+#if WINDOWS
 using System.Windows.Media;
+#else
+using Color = SchematicKit.ModelColor;
+#endif
 
 namespace SchematicKit;
 

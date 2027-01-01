@@ -2,8 +2,15 @@
 #nullable enable
 using System.Numerics;
 using System.Runtime.InteropServices;
+#if WINDOWS
+using BlockShapes = SchematicKit.SchematicViewer3D;
 using System.Windows;
 using System.Windows.Media.Media3D;
+#else
+using BlockShapes = SchematicKit.PortableBlockShapes;
+using Point = SchematicKit.ModelUv;
+using Point3D = SchematicKit.ModelPoint;
+#endif
 using PCLLF.WorldPreview.Core;
 using PCLLF.WorldPreview.Core.VoxelEngine;
 namespace SchematicKit;
@@ -11,7 +18,16 @@ namespace SchematicKit;
 /// <summary>Lazy, per-view material pages for worlds and schematics. The source zip never crosses the render threads.</summary>
 public sealed class VoxelMaterialLibrary : IVoxelMaterials, IDisposable
 {
+#if WINDOWS
     readonly TextureAtlas? atlas;
+#else
+    readonly HashSet<VoxelTexture> textured = [];
+    internal SchematicAssets Assets => assets;
+    internal bool HasTexture(VoxelMaterial material) =>
+        textured.Contains(material.Top) || textured.Contains(material.Bottom) ||
+        textured.Contains(material.Side) || material.SideOverlay is { } overlay && textured.Contains(overlay) ||
+        material.Triangles.Any(face => textured.Contains(face.Texture));
+#endif
     readonly SchematicAssets assets;
     readonly BlockModelLoader models;
     readonly Dictionary<WorldBlock, VoxelMaterial?> materials = [];
@@ -24,12 +40,21 @@ public sealed class VoxelMaterialLibrary : IVoxelMaterials, IDisposable
         assets = new SchematicAssets(jarPath, modsDirectory, ct);
         models = new BlockModelLoader(assets);
     }
+#if WINDOWS
     internal VoxelMaterialLibrary(TextureAtlas atlas)
     {
         this.atlas = atlas;
         assets = atlas.Assets;
         models = atlas.Models;
     }
+#else
+    internal VoxelMaterialLibrary(string? jarPath, string? modsDirectory, CancellationToken ct,
+        IReadOnlyList<string>? resourcePacks)
+    {
+        assets = new SchematicAssets(jarPath, modsDirectory, ct, resourcePacks);
+        models = new BlockModelLoader(assets);
+    }
+#endif
     public VoxelMaterial? Resolve(WorldBlock block)
     {
         if (block.Air) return null;
@@ -59,7 +84,13 @@ public sealed class VoxelMaterialLibrary : IVoxelMaterials, IDisposable
                 {
                     if (assets.TryGetTextureEntry(texture, out var entry) && entry.Length <= 2 * 1024 * 1024 &&
                        TextureAtlas.DecodeTile(entry, TextureAtlas.TintFor(texture), 16) is { } decoded)
-                        return new VoxelTexture(MemoryMarshal.Cast<byte, int>(decoded.Pixels));
+                    {
+                        var tile = new VoxelTexture(MemoryMarshal.Cast<byte, int>(decoded.Pixels));
+#if !WINDOWS
+                        textured.Add(tile);
+#endif
+                        return tile;
+                    }
                     return Solid();
                 });
             }
@@ -90,7 +121,7 @@ public sealed class VoxelMaterialLibrary : IVoxelMaterials, IDisposable
             var overlay = assets.TryGetTextureEntry(fringe.Texture, out _) ? Tile(fringe.Texture) : null;
             return new(state, Tile(cap.Texture), Tile(dirt.Texture), Tile(wall.Texture), sideOverlay: overlay);
         }
-        bool opaque = SchematicViewer3D.RayOpaque(id, state.Properties, model);
+        bool opaque = BlockShapes.RayOpaque(id, state.Properties, model);
         if (model is { UseFastPath: true })
             return new(state, Tile(model.TopTexture), Tile(model.BottomTexture), Tile(model.SideTexture), opaque: opaque);
         if (model is { Quads.Count: > 0 } && id is not ("water" or "lava" or "bubble_column"))
@@ -107,12 +138,14 @@ public sealed class VoxelMaterialLibrary : IVoxelMaterials, IDisposable
             return new(state, triangles[0].Texture, triangles: triangles.ToArray(), opaque: opaque);
         }
         string? top = null, bottom = null, side = null;
+#if WINDOWS
         if (atlas != null)
         {
             var faces = atlas.GetLegacyFaces(state.Name);
             (top, bottom, side) = (faces[0], faces[1], faces[2]);
         }
         else
+#endif
         {
             var list = TextureAtlas.Candidates(id);
             side = TextureAtlas.Find(assets, list, ["_side", "_front", ""]);
@@ -120,7 +153,7 @@ public sealed class VoxelMaterialLibrary : IVoxelMaterials, IDisposable
             bottom = TextureAtlas.Find(assets, list, ["_bottom", ""]) ?? side;
         }
         var a = Tile(top); var b = Tile(bottom); var c = Tile(side);
-        var shaped = SchematicViewer3D.RayFallback(state, a, b, c);
+        var shaped = BlockShapes.RayFallback(state, a, b, c);
         return new(state, a, b, c, shaped, opaque);
     }
     static Vector2 UV(Point point)
@@ -135,7 +168,12 @@ public sealed class VoxelMaterialLibrary : IVoxelMaterials, IDisposable
         {
             if (disposed) return;
             disposed = true;
+#if WINDOWS
             if (atlas == null) assets.Dispose();
+#else
+            assets.Dispose();
+            textured.Clear();
+#endif
             materials.Clear();
         }
     }

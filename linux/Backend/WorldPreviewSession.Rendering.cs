@@ -24,10 +24,12 @@ public sealed partial class WorldPreviewSession
     private int Validate(WorldView view)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        if (view.Width is < 1 or > 960 || view.Height is < 1 or > 600 || !Enum.IsDefined(view.Dimension) ||
+        if (view.Width < 1 || view.Height < 1 || view.Width > (IsSchematic ? 1400 : 960) ||
+            view.Height > (IsSchematic ? 1000 : 600) || !Enum.IsDefined(view.Dimension) ||
             !double.IsFinite(view.Scale) || !double.IsFinite(view.Yaw) ||
-            !(view.PitchDegrees is >= 5 and <= 89) || !(view.OverlayOpacity is >= 0 and <= 1) ||
-            !(Math.Abs(view.ElevationOffset) <= 348) || view.FreeFlight && (!view.ThreeD || IsSchematic) ||
+            !(view.IsPerspective ? IsSchematic && view.PitchDegrees is >= -80 and <= 80 : view.PitchDegrees is >= 5 and <= 89) ||
+            !(view.OverlayOpacity is >= 0 and <= 1) ||
+            !(Math.Abs(view.ElevationOffset) <= (view.IsPerspective ? WorldView.Limit : 348)) || view.FreeFlight && (!view.ThreeD || IsSchematic) ||
             view.SeedOverlay && !CanOverlaySeed ||
             !(Math.Abs(view.X) <= WorldView.Limit && Math.Abs(view.Z) <= WorldView.Limit) ||
             view.Scale != ClampScale(view.Scale, view.ThreeD) || (IsSlime && view.ThreeD) ||
@@ -44,7 +46,7 @@ public sealed partial class WorldPreviewSession
         int top = Validate(view);
         if (slimeSeed.HasValue) return SlimeMap(slimeSeed.Value, view, token);
         if (model != null) return Trace(model, view, 0, 0,
-            (top + 1) * .5 + (view.ThreeD ? view.ElevationOffset : 0), top, "", token);
+            ((view.IsPerspective ? model.Bounds.MaxY : top) + 1) * .5 + (view.ThreeD ? view.ElevationOffset : 0), top, "", token);
         if (predictedColumns != view.SeedOverlay)
         {
             columns.Clear();
@@ -297,14 +299,23 @@ public sealed partial class WorldPreviewSession
         return Trace(volume, view, volume.OriginX, volume.OriginZ, target, top, detail, token);
     }
 
+    private static readonly double ProjectionSlope = Math.Tan(35 * Math.PI / 360);
+
     private static FrameView Orbit(IVoxelVolume volume, WorldView view, int originX, int originZ, double ground, int top)
     {
         var (sin, cos) = MathF.SinCos((float)(view.ThreeD ? Math.IEEERemainder(view.Yaw, 360) * Math.PI / 180 : 0));
-        var (sp, cp) = MathF.SinCos((float)view.Pitch);
+        var (sp, cp) = MathF.SinCos((float)(view.IsPerspective ? view.PitchDegrees * Math.PI / 180 : view.Pitch));
         var forward = view.ThreeD ? new Vector3(sin * cp, -sp, -cos * cp) : -Vector3.UnitY;
         var right = new Vector3(cos, 0, sin);
         var up = Vector3.Cross(right, forward);
         var center = new Vector3((float)(view.X - originX), (float)ground, (float)(view.Z - originZ));
+        if (view.IsPerspective)
+        {
+            double distance = Math.Max(1, view.Width * view.Scale / (2 * ProjectionSlope));
+            var position = center - forward * (float)distance + up * (float)view.ProjectionLift;
+            return new(position, forward, right * (float)ProjectionSlope, up * (float)(ProjectionSlope * view.Height / view.Width),
+                view.Width, view.Height, top, (float)Math.Clamp(view.ProjectionRadius * .005, .05, 1));
+        }
         var eye = center - forward * (float)Math.Max(512, (volume.Bounds.MaxY - ground + 8) / sp);
         return new FrameView(eye, forward, right * (float)(view.Width * view.Scale / 2),
             up * (float)(view.Height * view.Scale / 2), view.Width, view.Height, top, .01f, true);

@@ -1,18 +1,17 @@
 using System.IO;
-using System.IO.Compression;
 using System.Text.Json;
 
 namespace SchematicKit;
 
 /// <summary>
 ///     方块名称本地化：优先读实例 assets 索引里的语言文件，取不到时退回客户端 JAR 自带的 en_us，
-///     最后退回方块 ID。结果按 JAR 路径缓存。
+///     最后退回方块 ID。预览中的译名随当次打开的资源索引一起释放。
 /// </summary>
 public static class BlockNames
 {
     private const int MaxJsonBytes = 16 * 1024 * 1024;
-    private static readonly Dictionary<string, Dictionary<string, string>> Cache =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly record struct Source(string Path, string Language, long Length, DateTime Modified);
+    private static readonly Dictionary<Source, Dictionary<string, string>> Cache = [];
 
     /// <summary>取方块的显示名称；<paramref name="blockId" /> 可以带命名空间、状态与空白。</summary>
     public static string Get(string blockId, string? jarPath) => Get(blockId, jarPath, null);
@@ -22,12 +21,28 @@ public static class BlockNames
         var id = SchematicAssets.NormalizeBlockId(blockId);
         if (id.Length == 0) return blockId;
         var (scope, path) = SchematicAssets.SplitId(id);
-        if (scope != "minecraft") return assets?.GetModBlockName(scope, path) is { Length: > 0 } localized ? localized : id;
+        var language = SchematicOptions.EffectiveBlockLanguage.ToLowerInvariant().Replace('-', '_');
+        if (language.Length is 0 or > 32 || language.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_')) language = "en_us";
 
-        var map = GetLanguage(jarPath);
+        if (assets != null && (assets.Layered || scope != "minecraft"))
+        {
+            // Try the complete locale stack before falling back to English, even when a higher
+            // priority pack only translated some of the blocks in this namespace.
+            string? Lookup(string locale)
+            {
+                var translations = assets.Translations(scope, locale);
+                if (scope != "minecraft")
+                    return translations.GetValueOrDefault($"block.{scope}.{path.Replace('/', '.')}");
+                foreach (var key in CandidateKeys(id))
+                    if (translations.TryGetValue(key, out var value)) return value;
+                return null;
+            }
+            return Lookup(language) ?? (language == "en_us" ? null : Lookup("en_us")) ?? id;
+        }
+        if (scope != "minecraft") return id;
+        var map = GetLanguage(jarPath, language);
         foreach (var key in CandidateKeys(id))
-            if (map.TryGetValue(key, out var name) && !string.IsNullOrWhiteSpace(name))
-                return name;
+            if (map.TryGetValue(key, out var name)) return name;
         return id;
     }
 
@@ -43,43 +58,40 @@ public static class BlockNames
             yield return "block.minecraft." + id[5..];
     }
 
-    private static Dictionary<string, string> GetLanguage(string? jarPath)
+    private static Dictionary<string, string> GetLanguage(string? jarPath, string language)
     {
-        lock (Cache) return ReadLanguageForJar(jarPath);
-    }
-
-    private static Dictionary<string, string> ReadLanguageForJar(string? jarPath)
-    {
-        var cacheKey = jarPath ?? "";
-        if (Cache.TryGetValue(cacheKey, out var cached)) return cached;
-
-        Dictionary<string, string> map = [];
+        if (string.IsNullOrEmpty(jarPath) || !SchematicAssets.IsLocalPath(jarPath)) return [];
         try
         {
-            var language = SchematicOptions.EffectiveBlockLanguage;
-            if (language != "en_us") map = LoadFromAssets(jarPath, language);
-            if (map.Count == 0) map = LoadFromJar(jarPath, "en_us");
-            if (map.Count == 0 && language != "en_us") map = LoadFromJar(jarPath, language);
+            var file = new FileInfo(jarPath);
+            var key = new Source(file.FullName, language, file.Length, file.LastWriteTimeUtc);
+            lock (Cache)
+            {
+                if (Cache.TryGetValue(key, out var cached)) return cached;
+                var map = language == "en_us" ? LoadFromJar(jarPath, language) : LoadFromAssets(jarPath, language);
+                if (map.Count == 0 && language != "en_us") map = LoadFromJar(jarPath, "en_us");
+                if (map.Count == 0 && language != "en_us") map = LoadFromJar(jarPath, language);
+                if (Cache.Count >= 8) Cache.Clear();
+                Cache[key] = map;
+                return map;
+            }
         }
         catch (Exception ex)
         {
             SchematicOptions.Log(ex, "读取方块名称翻译失败");
+            return [];
         }
-
-        if (Cache.Count > 8) Cache.Clear();
-        Cache[cacheKey] = map;
-        return map;
     }
 
     #region 从 assets 索引读取（zh_cn 等非内置语言）
 
-    private static Dictionary<string, string> LoadFromAssets(string? jarPath, string language)
+    internal static Dictionary<string, string> LoadFromAssets(string? jarPath, string language)
     {
         if (string.IsNullOrEmpty(jarPath)) return [];
         var minecraft = GetMinecraftDirectory(jarPath);
         if (minecraft is null) return [];
         var assets = Path.Combine(minecraft, "assets");
-        if (!Directory.Exists(assets)) return [];
+        if (!SchematicAssets.IsLocalPath(assets, directory: true)) return [];
 
         var entry = "minecraft/lang/" + language + ".json";
         var hash = FindHashInIndex(assets, GetAssetIndexId(jarPath), entry);
@@ -98,7 +110,7 @@ public static class BlockNames
             var versionDir = Path.GetDirectoryName(Path.GetFullPath(jarPath));
             if (versionDir is null) return null;
             var versionsDir = Path.GetDirectoryName(versionDir);
-            if (versionsDir is null) return null;
+            if (versionsDir is null || !Path.GetFileName(versionsDir).Equals("versions", StringComparison.OrdinalIgnoreCase)) return null;
             return Path.GetDirectoryName(versionsDir);
         }
         catch
@@ -144,8 +156,8 @@ public static class BlockNames
         try
         {
             var directory = Path.Combine(assets, "indexes");
-            if (!Directory.Exists(directory)) return null;
-            foreach (var file in Directory.GetFiles(directory, "*.json")
+            if (!SchematicAssets.IsLocalPath(directory, directory: true)) return null;
+            foreach (var file in Directory.EnumerateFiles(directory, "*.json")
                          .OrderByDescending(path => Path.GetFileNameWithoutExtension(path).Length)
                          .ThenByDescending(path => Path.GetFileNameWithoutExtension(path), StringComparer.Ordinal).Take(16))
             {
@@ -188,9 +200,9 @@ public static class BlockNames
         if (string.IsNullOrEmpty(jarPath) || !File.Exists(jarPath)) return [];
         try
         {
-            using var jar = ZipFile.OpenRead(jarPath);
+            using var jar = SchematicAssets.OpenArchive(jarPath);
             var entry = jar.GetEntry("assets/minecraft/lang/" + language + ".json");
-            if (entry is null || entry.Length > MaxJsonBytes) return [];
+            if (entry is null || entry.Length > MaxJsonBytes || SchematicAssets.IsArchiveLink(entry)) return [];
             using var stream = SchematicAssets.ReadEntry(entry, MaxJsonBytes);
             using var document = JsonDocument.Parse(stream);
             return ReadLanguage(document.RootElement);
@@ -218,14 +230,24 @@ public static class BlockNames
 
     private static JsonDocument ReadJsonFile(string path)
     {
+        if (!SchematicAssets.IsLocalPath(path)) throw new IOException("语言资源路径无效。");
         using var stream = File.OpenRead(path);
         if (stream.Length > MaxJsonBytes) throw new InvalidDataException("语言资源超过读取上限。");
-        return JsonDocument.Parse(stream);
+        var buffer = new byte[(int)stream.Length];
+        stream.ReadExactly(buffer);
+        return JsonDocument.Parse(buffer);
     }
 
     private static Dictionary<string, string> ReadLanguage(JsonElement root)
     {
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        MergeLanguage(root, map);
+        return map;
+    }
+
+    internal static void MergeLanguage(JsonElement root, Dictionary<string, string> map)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return;
         foreach (var property in root.EnumerateObject())
         {
             if (!property.Name.StartsWith("block.", StringComparison.Ordinal) &&
@@ -233,10 +255,8 @@ public static class BlockNames
                 continue;
             if (property.Value.ValueKind != JsonValueKind.String) continue;
             var value = property.Value.GetString();
-            if (!string.IsNullOrWhiteSpace(value)) map[property.Name] = value;
+            if (!string.IsNullOrWhiteSpace(value)) map.TryAdd(property.Name, value);
         }
-
-        return map;
     }
 
     #endregion
