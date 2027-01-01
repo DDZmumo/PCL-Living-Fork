@@ -55,6 +55,7 @@ public sealed partial class WorldPreviewSession
         }
         if (view.ThreeD) return await TerrainAsync(view, top, token).ConfigureAwait(false);
         lastTrace = null;
+        ReleaseRenderer();
         try { return await MapAsync(view, top, token).ConfigureAwait(false); }
         finally { TrimScratch(16); }
     }
@@ -328,11 +329,15 @@ public sealed partial class WorldPreviewSession
             ? view.FlightCamera().Frame(originX, originZ, ground, top, view.Width, view.Height, 1)
             : Orbit(volume, view, originX, originZ, ground, top);
         var quality = new VoxelQuality(view.SmoothLighting, view.DirectionalShadows);
-        var pixels = VoxelRayRenderer.Shared.Render(volume, frame, 1, quality, null, token);
+        var pixels = RenderVoxels(volume, frame, quality, token);
+        token.ThrowIfCancellationRequested();
         lastTrace = new(view, volume, frame, originX, originZ, ground);
         var hit = VoxelRayRenderer.Pick(volume, frame, .5f, .5f);
         if (hit.HasValue) detail = (detail.Length > 0 ? detail + " · " : "") +
             $"{BiomeKey.Short(hit.Value.Material.State.Name)} · Y {hit.Value.Y}";
-        return new(pixels.Pixels, pixels.Width, pixels.Height, detail, !pixels.Pixels.Any(color => color != 0));
+        return new(pixels.Pixels, pixels.Width, pixels.Height, detail, !pixels.Pixels.Any(color => color != 0))
+        {
+            Renderer = accelerator?.Name ?? "CPU", FallbackReason = fallbackReason
+        };
     }
 }

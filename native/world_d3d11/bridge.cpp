@@ -36,7 +36,7 @@ struct Device {
     UINT width=0,height=0;
     static constexpr UINT parameterBytes=160;
 
-    HRESULT init() {
+    HRESULT sharedAdapter(ComPtr<IDXGIAdapter1>& adapter) {
         CHECK(Direct3DCreate9Ex(D3D_SDK_VERSION,&api9));
         D3DPRESENT_PARAMETERS present={};
         present.BackBufferWidth=1;
@@ -52,15 +52,21 @@ struct Device {
         CHECK(api9->GetAdapterLUID(D3DADAPTER_DEFAULT,&luid));
         ComPtr<IDXGIFactory1> factory;
         CHECK(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
-        ComPtr<IDXGIAdapter1> adapter;
         for(UINT i=0;;i++) {
             CHECK(factory->EnumAdapters1(i,adapter.ReleaseAndGetAddressOf()));
             DXGI_ADAPTER_DESC1 info{};
             CHECK(adapter->GetDesc1(&info));
-            if(info.AdapterLuid.HighPart==luid.HighPart && info.AdapterLuid.LowPart==luid.LowPart) break;
+            if(info.AdapterLuid.HighPart==luid.HighPart && info.AdapterLuid.LowPart==luid.LowPart) return S_OK;
         }
+    }
+    HRESULT init(bool offscreen) {
+        // A readback-only consumer needs neither a window nor a shared D3D9Ex surface.
+        // Request hardware explicitly. Software fallback belongs to the CPU voxel tracer.
+        ComPtr<IDXGIAdapter1> adapter;
+        if(!offscreen) CHECK(sharedAdapter(adapter));
         const D3D_FEATURE_LEVEL levels[]={D3D_FEATURE_LEVEL_11_0};
-        CHECK(D3D11CreateDevice(adapter.Get(),D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+        CHECK(D3D11CreateDevice(adapter.Get(),offscreen ? D3D_DRIVER_TYPE_HARDWARE : D3D_DRIVER_TYPE_UNKNOWN,
+            nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             levels,1,D3D11_SDK_VERSION,&d,nullptr,&ctx));
         CHECK(d->CreateVertexShader(code_vs,sizeof(code_vs),nullptr,&vertex));
         CHECK(d->CreatePixelShader(code_ps,sizeof(code_ps),nullptr,&pixel));
@@ -72,16 +78,22 @@ struct Device {
     }
     HRESULT resize(UINT w,UINT h) {
         if(!w || w>4096 || !h || h>4096) return E_INVALIDARG;
-        if(w==width && h==height && view && surface) return S_OK;
+        if(w==width && h==height && view && (!d9 || surface)) return S_OK;
         ctx->ClearState();
         width=height=0;
         target.Reset();shared.Reset();view.Reset();surface.Reset();shared9.Reset();readback.Reset();
-        HANDLE share=nullptr;
-        CHECK(d9->CreateTexture(w,h,1,D3DUSAGE_RENDERTARGET,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&shared9,&share));
-        CHECK(shared9->GetSurfaceLevel(0,&surface));
-        CHECK(d->OpenSharedResource(share,IID_PPV_ARGS(&shared)));
         D3D11_TEXTURE2D_DESC desc{};
-        shared->GetDesc(&desc);
+        if(d9) {
+            HANDLE share=nullptr;
+            CHECK(d9->CreateTexture(w,h,1,D3DUSAGE_RENDERTARGET,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&shared9,&share));
+            CHECK(shared9->GetSurfaceLevel(0,&surface));
+            CHECK(d->OpenSharedResource(share,IID_PPV_ARGS(&shared)));
+            shared->GetDesc(&desc);
+        } else {
+            desc.Width=w;desc.Height=h;
+            desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
+            desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
+        }
         desc.BindFlags=D3D11_BIND_RENDER_TARGET;
         desc.MiscFlags=0;
         CHECK(d->CreateTexture2D(&desc,nullptr,&target));
@@ -146,16 +158,18 @@ struct Device {
         return S_OK;
     }
 };
-API HRESULT map_create(Device** result) {
+static HRESULT createDevice(Device** result,bool offscreen) {
     if(!result) return E_POINTER;
     *result=nullptr;
     Device* device=new(std::nothrow) Device();
     if(!device) return E_OUTOFMEMORY;
-    HRESULT hr=device->init();
+    HRESULT hr=device->init(offscreen);
     if(FAILED(hr)) {delete device;return hr;}
     *result=device;
     return S_OK;
 }
+API HRESULT map_create(Device** result) {return createDevice(result,false);}
+API HRESULT map_create_offscreen(Device** result) {return createDevice(result,true);}
 API void map_destroy(Device* device) {delete device;}
 API HRESULT map_upload(Device* device,uint32_t slot,const void* data,uint32_t bytes) {
     return device ? device->upload(slot,data,bytes) : E_POINTER;

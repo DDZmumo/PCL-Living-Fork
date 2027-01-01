@@ -3,20 +3,36 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using PCLLF.WorldPreview.Core.VoxelEngine;
-using Device = PCLLF.WorldPreview.Wpf.Gpu.D3D11Native.Device;
 
-namespace PCLLF.WorldPreview.Wpf.Gpu;
+namespace PCLLF.WorldPreview.Core.VoxelEngine;
 
-/// <summary>GPU scene compiler. Reuse packed immutable columns across window moves and skip uploads for camera-only changes.</summary>
-internal sealed class GpuScene
+/// <summary>Consumes the shared voxel shader's packed buffers. Implementations
+/// must copy each span before returning and retain uploads across draws.</summary>
+public interface IVoxelDrawTarget
+{
+    void Upload(int slot, ReadOnlySpan<int> values);
+    void Draw(int width, int height, ReadOnlySpan<int> parameters);
+}
+
+// Far-field data is optional. The scene compiler and device know nothing about
+// the tile pyramid, image surfaces or the frontend's window lifetime.
+internal interface IGpuHorizon : IVoxelBackground
+{
+    (int X, int Z, int W, int H, int Zoom, int Ground, int Reach) Parameters { get; }
+    bool SameTexture(IGpuHorizon other);
+    void Pack(Span<int> colors, Span<int> heights);
+}
+
+/// <summary>Serialize calls on one target. Reuse packed immutable columns across
+/// window moves and skip uploads for camera-only changes.</summary>
+public sealed class VoxelSceneCompiler(IVoxelDrawTarget device)
 {
     readonly Dictionary<VoxelMaterial, int> ids = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<VoxelTexture, int> tiles = new(ReferenceEqualityComparer.Instance);
     readonly List<int> materialWords = [0, 0, 0, 0, 0, 0], textureWords = [], triangleWords = [];
     readonly ConditionalWeakTable<ChunkSlot, PackedColumn> columns = new();
     IVoxelVolume? previous;
-    MapHorizon? horizon;
+    IGpuHorizon? horizon;
     int[] directory = [], biomes = [];
     readonly List<int> cells = [];
     // Draw is serialized by the renderer. Each cached column owns only its exact-sized copy.
@@ -186,7 +202,7 @@ internal sealed class GpuScene
             directory[((by >> 3) * gridZ + (bz >> 3)) * gridX + (bx >> 3)] = Encode(page, cells);
         }
     }
-    void Upload(Device device, IVoxelVolume volume, CancellationToken ct)
+    void Upload(IVoxelVolume volume, CancellationToken ct)
     {
         if (ReferenceEquals(previous, volume) || previous is ChunkedVoxelVolume last &&
             volume is ChunkedVoxelVolume world && last.SameContent(world)) return;
@@ -221,9 +237,9 @@ internal sealed class GpuScene
         previous = volume;
     }
 
-    internal void Draw(Device device, IVoxelVolume volume, FrameView view, int w, int h, VoxelQuality quality, IVoxelBackground? background, CancellationToken ct)
+    public void Draw(IVoxelVolume volume, FrameView view, int w, int h, VoxelQuality quality, IVoxelBackground? background, CancellationToken ct)
     {
-        Upload(device, volume, ct);
+        Upload(volume, ct);
         Span<int> args = stackalloc int[40];
         args.Clear();
         var f = MemoryMarshal.Cast<int, float>(args);
@@ -236,7 +252,7 @@ internal sealed class GpuScene
         args[20] = bounds.MaxX; args[21] = bounds.MaxY; args[22] = bounds.MaxZ;
         args[23] = (view.Orthographic ? 1 : 0) | (quality.AmbientOcclusion ? 2 : 0) | (quality.Shadows ? 4 : 0) | (quality.SliceEdge ? 8 : 0);
         args[24] = gridX; args[25] = gridZ; args[26] = tintWidth; args[27] = lightOffset;
-        if (background is MapHorizon sky && volume is ChunkedVoxelVolume world)
+        if (background is IGpuHorizon sky && volume is ChunkedVoxelVolume world)
         {
             var p = sky.Parameters;
             args[28] = world.OriginX; args[29] = world.OriginZ; args[30] = p.Ground; args[31] = p.Reach;

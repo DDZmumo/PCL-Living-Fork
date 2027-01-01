@@ -15,6 +15,11 @@ using PCLLF.WorldPreview.Core;
 
 namespace PCLLF.Modern;
 
+public sealed partial class MainWindow
+{
+    internal static Func<IAcceleratedVoxelRenderer>? CreateVoxelRenderer { get; set; }
+}
+
 public sealed partial class WorkspaceHost
 {
     private WorldViewer? worldPreview;
@@ -152,6 +157,9 @@ public sealed partial class WorkspaceHost
         private Func<CancellationToken, WorldPreviewSession>? retryOpen;
         private Task work = Task.CompletedTask;
         private bool loading, retrySurvey;
+        private PCLCS.LauncherActivity? activity;
+        private bool paused, deferred;
+        private string titleTip = "", rendererTip = "";
 
         private static T Identify<T>(T control, string name) where T : Control
         {
@@ -259,7 +267,45 @@ public sealed partial class WorkspaceHost
             {
                 if (host.worldPreview == this) host.ResetWorldPreview();
             }));
+            Root.AttachedToVisualTree += (_, _) =>
+            {
+                if (TopLevel.GetTopLevel(Root) is not Window window || token.IsCancellationRequested) return;
+                activity = PCLCS.LauncherActivity.For(window);
+                activity.Changed += Pause;
+                Pause(activity.Sleeping);
+            };
+            Root.DetachedFromVisualTree += (_, _) =>
+            {
+                Unwatch();
+                Pause(true);
+            };
             BindViewport();
+        }
+
+        private void Unwatch()
+        {
+            if (activity != null) activity.Changed -= Pause;
+            activity = null;
+        }
+
+        private void Pause(bool value)
+        {
+            if (paused == value || !value && token.IsCancellationRequested) return;
+            paused = value;
+            if (paused)
+            {
+                // Keep the last bitmap and camera. An open can finish preparing
+                // its source, but a hidden window must not start a new draw.
+                if (request != null && !loading)
+                {
+                    deferred = true;
+                    request.Cancel();
+                }
+                // Release waits on the session's draw lock, not on a UI
+                // continuation that may never run during window shutdown.
+                if (session != null) work = Task.WhenAll(work, Task.Run(session.ReleaseVoxelResources));
+            }
+            else if (deferred && !loading && session != null) Schedule(survey: retrySurvey);
         }
 
         public void Start(Func<CancellationToken, WorldPreviewSession>? open, long seed, string? version)
@@ -273,6 +319,8 @@ public sealed partial class WorkspaceHost
         public async Task CloseAsync()
         {
             canceled.Dispose();
+            Unwatch();
+            Pause(true);
             lifetime.Cancel();
             ClearImage();
             try { await work; }
@@ -399,6 +447,12 @@ public sealed partial class WorkspaceHost
                 new Motion(image, 0, .22, 1, t => image.Opacity = Motion.Unit(t)).To(1);
             }
             drag.X = drag.Y = 0;
+            string backend = frame.FallbackReason == null ? frame.Renderer : $"{frame.Renderer} · {frame.FallbackReason}";
+            if (backend != rendererTip && MainWindow.CreateVoxelRenderer != null)
+            {
+                rendererTip = backend;
+                ToolTip.SetTip(title, titleTip + "\n" + backend);
+            }
             if (session?.IsSchematic != true)
             {
                 ToolTip.SetTip(detail, frame.Detail);
@@ -413,6 +467,8 @@ public sealed partial class WorkspaceHost
         private void Schedule(Func<CancellationToken, WorldPreviewSession>? open = null, bool debounce = false, bool survey = false)
         {
             if (token.IsCancellationRequested || open == null && (session == null || loading)) return;
+            deferred = paused && open == null;
+            if (deferred) { retrySurvey = survey; return; }
             request?.Cancel();
             request = CancellationTokenSource.CreateLinkedTokenSource(token);
             retryOpen = open;
@@ -448,10 +504,13 @@ public sealed partial class WorkspaceHost
                     try
                     {
                         session = next;
+                        next.ConfigureVoxelRenderer(MainWindow.CreateVoxelRenderer);
                         ClearImage();
                         if (next.IsSave || next.IsSchematic) title.Text = next.Title;
                         description.Text = next.IsSave ? next.Version ?? "存档实景" : next.Description;
-                        ToolTip.SetTip(title, next.IsSave || next.IsSchematic ? next.Title : next.Title + "\n" + next.Description);
+                        titleTip = next.IsSave || next.IsSchematic ? next.Title : next.Title + "\n" + next.Description;
+                        rendererTip = "";
+                        ToolTip.SetTip(title, titleTip);
                         ToolTip.SetTip(description, next.Description);
                         ResetView();
                         BuildCommands(next, open);
@@ -463,6 +522,7 @@ public sealed partial class WorkspaceHost
                     finally { if (old != null) await Task.Run(old.Dispose); }
                     ct.ThrowIfCancellationRequested();
                 }
+                if (paused) { deferred = true; return; }
                 var source = session!;
                 var camera = view;
                 if (survey)
@@ -499,7 +559,7 @@ public sealed partial class WorkspaceHost
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                if (!token.IsCancellationRequested && request == current)
+                if (!paused && !token.IsCancellationRequested && request == current)
                 {
                     retry.IsVisible = true;
                     ShowMessage("已取消预览。");

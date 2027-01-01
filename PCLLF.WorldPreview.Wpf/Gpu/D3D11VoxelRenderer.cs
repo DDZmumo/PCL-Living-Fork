@@ -7,7 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using PCLLF.WorldPreview.Core.VoxelEngine;
 using SchematicKit;
-using Device = PCLLF.WorldPreview.Wpf.Gpu.D3D11Native.Device;
+using Device = PCLLF.WorldPreview.Gpu.D3D11Native.Device;
 
 namespace PCLLF.WorldPreview.Wpf.Gpu;
 
@@ -17,7 +17,7 @@ public sealed class D3D11VoxelRenderer : IWpfVoxelRenderer
 {
     readonly Lock gate = new();
     readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
-    GpuScene? scene;
+    VoxelSceneCompiler? scene;
     Device? device;
     D3DImage? image;
     volatile bool disposed, failed;
@@ -35,8 +35,8 @@ public sealed class D3D11VoxelRenderer : IWpfVoxelRenderer
         token.ThrowIfCancellationRequested();
         if (disposed) throw new OperationCanceledException(token);
         device ??= Device.Create();
-        scene ??= new();
-        scene.Draw(device, source, view, w, h, quality, background, token);
+        scene ??= new(device);
+        scene.Draw(source, view, w, h, quality, background, token);
     }
     // Off-screen renders and parity checks can request a CPU-readable copy.
     public VoxelFrame Render(IVoxelVolume volume, FrameView view, double scale, VoxelQuality quality, IVoxelBackground? background, CancellationToken token)

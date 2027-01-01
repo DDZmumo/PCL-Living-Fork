@@ -111,7 +111,11 @@ public readonly record struct WorldView(double X, double Z, double Scale, int Wi
     internal double Pitch => ThreeD ? Math.Clamp(PitchDegrees, 5, 89) * Math.PI / 180 : Math.PI / 2;
 }
 
-public sealed record WorldFrame(int[] Pixels, int Width, int Height, string Detail, bool Empty = false);
+public sealed record WorldFrame(int[] Pixels, int Width, int Height, string Detail, bool Empty = false)
+{
+    public string Renderer { get; init; } = "CPU";
+    public string? FallbackReason { get; init; }
+}
 
 /// <summary>One preview owns its own source and bounded caches. The viewer serializes frames before disposal.</summary>
 public sealed partial class WorldPreviewSession : IDisposable
@@ -406,6 +410,8 @@ public sealed partial class WorldPreviewSession : IDisposable
         {
             if (disposed) return;
             disposed = true;
+            ReleaseRenderer();
+            createRenderer = null;
             ((IWorldTileSource?)composite ?? source)?.Dispose();
             model = null;
             lastTrace = null;

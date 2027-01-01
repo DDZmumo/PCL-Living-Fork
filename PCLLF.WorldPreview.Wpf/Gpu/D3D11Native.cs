@@ -4,9 +4,9 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
-using PCLLF.WorldPreview.Core.Worker;
+using PCLLF.WorldPreview.Core.VoxelEngine;
 
-namespace PCLLF.WorldPreview.Wpf.Gpu;
+namespace PCLLF.WorldPreview.Gpu;
 
 internal static partial class D3D11Native
 {
@@ -23,28 +23,39 @@ internal static partial class D3D11Native
         var hash = SHA256.HashData(buffer);
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "PCL Living Fork", "Native", Convert.ToHexString(hash), Library + ".dll");
-        if (!File.Exists(path)) WorldGenRuntime.AtomicWrite(path, buffer);
+        if (!File.Exists(path))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) file.Write(buffer);
+                try { File.Move(temp, path); }
+                catch (IOException) when (File.Exists(path)) { } // A concurrent host won the race. Verify below.
+            }
+            finally { File.Delete(temp); }
+        }
         using var check = File.OpenRead(path);
         if (check.Length != buffer.Length || !SHA256.HashData(check).SequenceEqual(hash))
             throw new InvalidDataException("图形组件校验失败。");
         return NativeLibrary.Load(path, typeof(D3D11Native).Assembly, DllImportSearchPath.System32 | DllImportSearchPath.UseDllDirectoryForDependencies);
     }
-    internal sealed class Device : SafeHandleZeroOrMinusOneIsInvalid
+    internal sealed class Device : SafeHandleZeroOrMinusOneIsInvalid, IVoxelDrawTarget
     {
         public Device() : base(true) { }
         protected override bool ReleaseHandle() { map_destroy(handle); return true; }
-        public static Device Create()
+        public static Device Create(bool offscreen = false)
         {
-            int hr = map_create(out var result);
+            int hr = offscreen ? map_create_offscreen(out var result) : map_create(out result);
             if (hr < 0) { result.Dispose(); Marshal.ThrowExceptionForHR(hr); }
             return result;
         }
-        internal unsafe void Upload(int slot, ReadOnlySpan<int> values)
+        public unsafe void Upload(int slot, ReadOnlySpan<int> values)
         {
             if (values.IsEmpty) return;
             fixed (int* data = values) Marshal.ThrowExceptionForHR(map_upload(this, (uint)slot, data, checked((uint)values.Length * 4)));
         }
-        internal unsafe void Draw(int w, int h, ReadOnlySpan<int> parameters)
+        public unsafe void Draw(int w, int h, ReadOnlySpan<int> parameters)
         {
             fixed (int* data = parameters) Marshal.ThrowExceptionForHR(map_draw(this, (uint)w, (uint)h, data, (uint)parameters.Length * 4));
         }
@@ -61,6 +72,7 @@ internal static partial class D3D11Native
         }
     }
     [LibraryImport(Library)] private static partial int map_create(out Device device);
+    [LibraryImport(Library)] private static partial int map_create_offscreen(out Device device);
     [LibraryImport(Library)] private static partial void map_destroy(IntPtr device);
     [LibraryImport(Library)] private static unsafe partial int map_upload(Device device, uint slot, int* data, uint bytes);
     [LibraryImport(Library)] private static unsafe partial int map_draw(Device device, uint w, uint h, int* data, uint bytes);

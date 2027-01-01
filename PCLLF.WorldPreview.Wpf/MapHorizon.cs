@@ -8,7 +8,7 @@ namespace PCLLF.WorldPreview.Wpf;
 
 /// <summary>The far-field samples the very same surface cache as the overhead map. All coordinates
 /// are relative to the current center chunk until the tile lookup.</summary>
-internal sealed class MapHorizon : IVoxelBackground
+internal sealed class MapHorizon : IGpuHorizon
 {
     readonly TilePyramidLayer.Tile?[] tiles;
     readonly int x0, z0, width, height, shift, mask, level, originX, originZ;
@@ -67,11 +67,11 @@ internal sealed class MapHorizon : IVoxelBackground
         float edge = Math.Max(Math.Abs(p.X - 8), Math.Abs(p.Z - 8)) - (reach + 8);
         return edge > -.001f ? 1 : Math.Clamp((edge + 24) / 24, 0, .98f);
     }
-    internal (int X, int Z, int W, int H, int Zoom, int Ground, int Reach) Parameters =>
+    public (int X, int Z, int W, int H, int Zoom, int Ground, int Reach) Parameters =>
         (x0 << shift, z0 << shift, width << shift, height << shift, level, (int)ground, (int)reach);
-    internal bool SameTexture(MapHorizon other) =>
-        width == other.width && height == other.height && tiles.AsSpan().SequenceEqual(other.tiles);
-    internal void Pack(Span<int> colors, Span<int> heights)
+    public bool SameTexture(IGpuHorizon other) => other is MapHorizon map &&
+        width == map.width && height == map.height && tiles.AsSpan().SequenceEqual(map.tiles);
+    public void Pack(Span<int> colors, Span<int> heights)
     {
         colors.Clear();
         heights.Fill(short.MinValue);

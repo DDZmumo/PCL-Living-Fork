@@ -30,6 +30,7 @@ internal static class Program
             MainWindow.RestoreNativeWindow = WindowsGlass.RestoreOwner;
             MainWindow.TrimLauncherWorkingSet = WindowsGlass.TrimLauncher;
             MainWindow.JavaInstaller = new PCLCS.WindowsJavaInstallerPlatform();
+            MainWindow.CreateVoxelRenderer = WindowsVoxelRenderer.Create;
         });
     }
 }

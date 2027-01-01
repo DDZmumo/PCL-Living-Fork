@@ -13,6 +13,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using fNbt;
 using PCLLF.Desktop.Backend;
+using PCLLF.Host.Windows;
 using PCLLF.Modern;
 
 namespace PCLLF.Desktop.Tests;
@@ -82,6 +83,9 @@ internal static partial class Program
     {
         var game = vm.Selected!;
         PreparePreviewFiles(game);
+        bool hardware = await CheckVoxelRendering(game);
+        var create = MainWindow.CreateVoxelRenderer!;
+        WindowsVoxelRenderer? currentDevice = null;
         var host = window.GetVisualDescendants().OfType<WorkspaceHost>().Single();
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
             throw new InvalidOperationException("Missing desktop lifetime");
@@ -127,6 +131,9 @@ internal static partial class Program
             Check(Find<Button>("Retry") == null && Find<TextBlock>("Message") == null &&
                 Part<Image>("Image").Source is Bitmap { PixelSize.Width: > 0, PixelSize.Height: > 0 },
                 $"{kind} missing frame: {Find<TextBlock>("Message")?.Text}");
+            if (kind == "Schematic" && hardware)
+                Check(ToolTip.GetTip(Part<TextBlock>("Title")) is string tip && tip.EndsWith("\nD3D11", StringComparison.Ordinal),
+                    "textured and untextured schematics use hardware");
         }
         async Task OpenRow(string command)
         {
@@ -173,12 +180,35 @@ internal static partial class Program
         }
         async Task MapActions(string kind)
         {
-            foreach (var id in new[] { "ModePlan", "ModeAuto" })
+            foreach (var id in new[] { "ModePlan", "ModeThreeD", "ModeFree", "ModePlan", "ModeAuto" })
             {
                 Click(Part<Button>(id));
                 await Frame(kind);
                 Check(modes.All(mode => Part<Button>(mode).Classes.Contains("activeSegment") == (id == mode)),
                     $"{kind} mode selection {id}");
+                if (id is "ModeThreeD" or "ModeFree")
+                {
+                    var tip = ToolTip.GetTip(Part<TextBlock>("Title")) as string;
+                    Check(tip != null && (hardware ? tip.EndsWith("\nD3D11", StringComparison.Ordinal) :
+                        tip.Contains("\nCPU · ", StringComparison.Ordinal)), $"{kind} {id} backend diagnostic");
+                    Snapshot(window, $"windows-world-preview-{kind.ToLowerInvariant()}-{id}");
+                    if (id == "ModeThreeD" && kind == "Save")
+                    {
+                        var before = Volatile.Read(ref currentDevice);
+                        Check(!hardware || before is { IsDisposed: false }, "missing live device before minimize");
+                        Press(Key.OemPlus);
+                        window.WindowState = WindowState.Minimized;
+                        await Until(() => PCLCS.LauncherActivity.For(window).Sleeping && (before == null || before.IsDisposed),
+                            "minimize drains in-flight requests and releases GPU resources");
+                        await Task.Delay(160);
+                        Check(Volatile.Read(ref currentDevice) == before, "hidden preview restarted rendering");
+                        window.WindowState = WindowState.Normal;
+                        await Until(() => !PCLCS.LauncherActivity.For(window).Sleeping, "resume preview");
+                        await Frame(kind);
+                        Check(!hardware || Volatile.Read(ref currentDevice) is { IsDisposed: false } after && after != before,
+                            "restore recreates a device for the pending frame");
+                    }
+                }
                 // The save's initial .4 blocks/pixel is below the Auto 3D threshold.
                 if (kind == "Save" && id == "ModePlan")
                 {
@@ -434,6 +464,7 @@ internal static partial class Program
         {
             // A debounced zoom must never repopulate a detached image.
             var image = Part<Image>("Image");
+            var device = Volatile.Read(ref currentDevice);
             Press(Key.OemPlus);
             Check(Find<Button>("Cancel") != null, $"{kind} zoom did not queue a new frame");
             bool lateFrame = false;
@@ -443,6 +474,7 @@ internal static partial class Program
             };
             close();
             await Until(() => !image.IsAttachedToVisualTree() && image.Source == null, $"release {kind} frame");
+            await Until(() => device == null || device.IsDisposed, $"release {kind} device");
             await Task.Delay(180);
             Check(!lateFrame && image.Source == null && Find<Control>("Viewport") == null && opened == 0,
                 $"{kind} late frame or extra window");
@@ -472,6 +504,12 @@ internal static partial class Program
         }
         try
         {
+            MainWindow.CreateVoxelRenderer = () =>
+            {
+                var device = (WindowsVoxelRenderer)create();
+                Volatile.Write(ref currentDevice, device);
+                return device;
+            };
             vm.Data.Motion = false;
             vm.Expanded = false;
             await DirectExplorer(game);
@@ -561,6 +599,7 @@ internal static partial class Program
         }
         finally
         {
+            MainWindow.CreateVoxelRenderer = create;
             vm.Home();
             window.Width = saved.Width;
             window.Height = saved.Height;
