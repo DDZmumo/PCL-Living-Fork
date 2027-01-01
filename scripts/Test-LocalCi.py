@@ -460,12 +460,12 @@ def main():
         history(links)
     for cfg in configs:
         if suites & {"avalonia", "avalonia-desktop"}:
-            run(cfg+"-avalonia-build", "dotnet", "build", "linux/PCLLF.Linux.slnx", "-c", cfg,
+            run(cfg+"-avalonia-build", "dotnet", "build", "avalonia/PCLLF.Linux.slnx", "-c", cfg,
                 "-p:ShouldUnsetParentConfigurationAndPlatform=false")
         if "avalonia" in suites:
-            run(cfg+"-avalonia-tests", "dotnet", "test", "linux/Tests", "-c", cfg, "--no-build")
+            run(cfg+"-avalonia-tests", "dotnet", "test", "avalonia/Tests", "-c", cfg, "--no-build")
         if "avalonia-desktop" in suites:
-            run(cfg+"-avalonia-desktop", "dotnet", "run", "--project", "linux/Tests.Desktop", "-c", cfg, "--no-build")
+            run(cfg+"-avalonia-desktop", "dotnet", "run", "--project", "avalonia/Tests.Desktop", "-c", cfg, "--no-build")
         if "headless" in suites:
             headless(cfg)
         if "portable" in suites:

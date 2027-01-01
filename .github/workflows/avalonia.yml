@@ -1,0 +1,56 @@
+name: Avalonia preview
+
+on:
+  pull_request:
+    branches: [avalonia-migration, main]
+    paths:
+      - "avalonia/**"
+      - "desktop/Shared/**"
+      - "PCLCS/**"
+      - "PCLLF.*/**"
+      - "SchematicKit.Core/**"
+      - "MeloongCore"
+      - "scripts/Test-LocalCi.py"
+      - "global.json"
+      - ".github/workflows/avalonia.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: avalonia-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows ModernOnly build, tests and standalone package
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Register the Java 17 fixture
+        shell: pwsh
+        run: |
+          "PCLLF_TEST_JAVA=$(Join-Path $env:JAVA_HOME 'bin/java.exe')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build all desktop projects and exercise the shared backend
+        shell: pwsh
+        run: |
+          $env:PCLLF_PREVIEW_HOME = Join-Path $env:RUNNER_TEMP 'avalonia-preview'
+          $env:PCLLF_MMC_TEST_JAVA = Join-Path $env:JAVA_HOME 'bin/java.exe'
+          python scripts/Test-LocalCi.py --suite avalonia --config Release
+      - name: Verify the Windows package and runtime graph
+        run: python avalonia/package.py --rid win-x64 --windows-self-contained

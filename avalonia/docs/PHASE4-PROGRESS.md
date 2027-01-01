@@ -4,7 +4,7 @@
 
 ## 工程边界
 
-独立验证第三阶段的 ModernOnly 入口和第四阶段的宿主边界。预览工程留在 `linux/`。[PR #265](https://github.com/DDZmumo/PCL-Living-Fork/pull/265) 以 `avalonia-migration` 为合并目标，已同步到 [39e70ddb](https://github.com/DDZmumo/PCL-Living-Fork/commit/39e70ddb96b9d1d98f3a133bce05140163d63470)。公共服务扩展位于 PCLCS。Windows 宿主与 WPF 共享系统磨砂的原生实现，按编译目标选择窗口类型和调度器。Windows 端的启动验证、控件样例和千行列表见[第三阶段进度](../../docs/PHASE3-PROGRESS.md)。Windows 双 Avalonia、数据迁移和安装升级仍需单独验收。
+独立验证第三阶段的 ModernOnly 入口和第四阶段的宿主边界。预览工程位于 `avalonia/`。[PR #265](https://github.com/DDZmumo/PCL-Living-Fork/pull/265) 以 `avalonia-migration` 为合并目标，已同步到 [39e70ddb](https://github.com/DDZmumo/PCL-Living-Fork/commit/39e70ddb96b9d1d98f3a133bce05140163d63470)。公共服务扩展位于 PCLCS。Windows 宿主与 WPF 共享系统磨砂的原生实现，按编译目标选择窗口类型和调度器。Windows 端的启动验证、控件样例和千行列表见[第三阶段进度](../../docs/PHASE3-PROGRESS.md)。Windows 双 Avalonia、数据迁移和安装升级仍需单独验收。
 
 - App 选择 X11 或 Wayland，Desktop.Windows 选择 Win32，Desktop.MacOS 选择 Avalonia.Native。只有对应宿主直接引用对应的 Avalonia 平台包。
 - Avalonia.Modern 和 Avalonia.Shared 面向 net10.0。复用仓库的图标、图片、说明和部分中立 C# 文件。现代页面共享同一套视图与交互，Shared 已提供动画、基础控件和虚拟化列表。
@@ -32,9 +32,9 @@
 
 ## 验收矩阵
 
-2026-12-31 在 `67ce9bb8` 基础上复测。Kali x64 用 Java 17 启用网络目录测试，`dotnet test linux/Tests -c Release` 通过 547 项。Windows x64 上 VSTest 读取父进程被拒，改用临时 xUnit 运行器直接执行相同的测试程序集，547 项通过。另用 JDK 21 和前台 Win32 窗口完成 [200% 缩放检查](../../docs/PHASE3-PROGRESS.md)。三端重新打包，九个共享程序集逐一一致。macOS 仅检查包内容。
+2026-12-31 在 `67ce9bb8` 基础上复测。Kali x64 用 Java 17 启用网络目录测试，`dotnet test avalonia/Tests -c Release` 通过 547 项。Windows x64 上 VSTest 读取父进程被拒，改用临时 xUnit 运行器直接执行相同的测试程序集，547 项通过。另用 JDK 21 和前台 Win32 窗口完成 [200% 缩放检查](../../docs/PHASE3-PROGRESS.md)。三端重新打包，九个共享程序集逐一一致。macOS 仅检查包内容。
 
-Kali Xfce 前台用一次性配置逐组运行 `linux/Tests/workbench_x11.py`，每次只操作测试窗口。
+Kali Xfce 前台用一次性配置逐组运行 `avalonia/Tests/workbench_x11.py`，每次只操作测试窗口。
 
 - 资源中心 125% 缩放，21 个截图点。覆盖原版筛选和配置、Mod 缩略图、收藏、筛选、详情与返回。打开备注后保存和取消按钮避开底部渐隐区。验证 Esc 放弃不写盘、重复点添加保留草稿、保存和删除同步收藏，以及返回详情和列表后保留原滚动位置。
 - 帮助与信息 11 个截图点，覆盖搜索、详情、清空、日志、友链分类、关于和许可。Windows 另测帮助表格缩窗。
@@ -44,11 +44,11 @@ Kali Xfce 前台用一次性配置逐组运行 `linux/Tests/workbench_x11.py`，
 
 合入 `39e70ddb` 后复测了桌面后端、普通导航、资源中心、原版安装和「帮助与信息」。当时资源回归包含 19 个截图点，帮助与信息包含 11 个。外观和 Living 沿用较早的 `f06e076a` 记录。
 
-- Kali 上执行 `dotnet test linux/Tests -c Release`，启用 Java 17 和网络目录测试，A3 下载与备份回归后 142 项通过。用 `demo_x11.py` 在前台 Xfce 验证原版 1.20.1 试玩、返回启动器及正常退出。
+- Kali 上执行 `dotnet test avalonia/Tests -c Release`，启用 Java 17 和网络目录测试，A3 下载与备份回归后 142 项通过。用 `demo_x11.py` 在前台 Xfce 验证原版 1.20.1 试玩、返回启动器及正常退出。
 - Windows 在临时控制台复测 7 个 `InformationTests` 用例，覆盖帮助索引、许可正文、对应源码、日志轮转、状态判断和压缩包脱敏。
 - 本轮 Windows 迁移测试首次出现一次 Java 接力进程状态为 Unknown 的失败，单独重跑完整六组后 313/313 通过。原因未确定。
 - Windows 上执行 `scripts/Check-SharedArchitecture.py` 和 `Test-Headless`、`Test-HeadlessInstall`、`Test-HeadlessData`、`Test-HeadlessGame`、`Test-HeadlessMmc` 五组脚本，全部通过。Headless 验证使用独立工作区。
-- Windows 迁移测试选取 `foundation`、`legacy-java`、`mmc-java`、`mmc-runtime-environment`、`mmc-profile`、`mmc-transactions`。系统临时目录写入受限，较长路径还会超过原生库目录限制。将测试进程的 `TEMP` 和 `TMP` 指向仓库内的 `linux/obj` 后，apphost 一次遇到清理时的文件占用，随后以 `dotnet PCLLF.Migration.Tests.dll` 复测，313 项通过。
+- Windows 迁移测试选取 `foundation`、`legacy-java`、`mmc-java`、`mmc-runtime-environment`、`mmc-profile`、`mmc-transactions`。系统临时目录写入受限，较长路径还会超过原生库目录限制。将测试进程的 `TEMP` 和 `TMP` 指向仓库内的 `avalonia/obj` 后，apphost 一次遇到清理时的文件占用，随后以 `dotnet PCLLF.Migration.Tests.dll` 复测，313 项通过。
 - Windows 的 VSTest 无法访问父进程，使用临时控制台直接调用 18 个无界面用例，覆盖会话、清单、Java、进程输出、实例与文件校验，全部通过。
 
 ### 分平台结果

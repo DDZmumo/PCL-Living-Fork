@@ -1,6 +1,6 @@
 # PCL Living Fork · Avalonia 现代工作台
 
-这份预览跟进上游 [avalonia-migration](https://github.com/DDZmumo/PCL-Living-Fork/tree/avalonia-migration) 的 C# 运行时。Linux、Windows 和 macOS 宿主共用 Avalonia 12.2.2 现代界面、.NET 10 和仓库里的 PCLLF.Core 与 PCLLF.Agent.Core。预览工程暂放在 `linux/`。Linux x64（glibc）已验证原版试玩。Windows x64 已验证 Win32 窗口、独立 JVM 夹具和多种加载器的真实试玩，macOS ARM64 目前仅完成交叉发布。
+这份预览跟进上游 [avalonia-migration](https://github.com/DDZmumo/PCL-Living-Fork/tree/avalonia-migration) 的 C# 运行时。Linux、Windows 和 macOS 宿主共用 Avalonia 12.2.2 现代界面、.NET 10 和仓库里的 PCLLF.Core 与 PCLLF.Agent.Core。预览工程位于 `avalonia/`。Linux x64（glibc）已验证原版试玩。Windows x64 已验证 Win32 窗口、独立 JVM 夹具和多种加载器的真实试玩，macOS ARM64 目前仅完成交叉发布。
 
 [第三阶段进度](../docs/PHASE3-PROGRESS.md) 记录 Windows 现代版的控件、启动和列表验证。在有 JDK 21 的 Windows 桌面运行 `python scripts/Test-LocalCi.py --suite avalonia-desktop --config Release` 可复测。各端覆盖范围见[跨平台矩阵](docs/PHASE4-PROGRESS.md)。稳定 WPF 入口仍保留。
 
@@ -11,7 +11,7 @@
 - Avalonia 和 Headless 直接调用同一套 C# 服务，无需另开 CLI 进程。`JavaCatalog` 探测和筛选 Java，`GameManifestRules` 解析版本规则和参数，`DependencyReview` 检查模组。启动前检查目录身份、未完成的安装和整合包事务，并按清单校验实际使用的依赖、客户端、资源索引和日志配置文件。
 - `LauncherTaskRegistry` 记录任务和取消状态。`GameProcessRunner.RunAsync` 负责启动、读取两个输出流、识别就绪、停止和退出。桌面适配层保留试玩限制、登录参数、逐行日志脱敏、窗口标题和优先级。
 - 普通游戏目录遵循原有结构。完整的 `InstalledGameService.LaunchAsync` 需要专门初始化的 `LauncherWorkspace`。桌面端复用其中的只读校验，不给现有目录写入 `.pcllf-headless` 标记。Windows 端可按 MMC 已发布的运行环境启动。它会重新核对实例身份、文件记录和 Java，遇到需要确认的自定义命令或运行环境变更时会停止。
-- `linux/Tests` 可在无图形环境运行。发布时 `package.py` 遍历每个宿主的运行时依赖，发现业务层间接引用 Avalonia 或宿主时会中止打包。
+- `avalonia/Tests` 可在无图形环境运行。发布时 `package.py` 遍历每个宿主的运行时依赖，发现业务层间接引用 Avalonia 或宿主时会中止打包。
 
 ## 运行
 
@@ -23,7 +23,7 @@ cd PCLLF
 ./PCLLF.Linux
 ```
 
-Windows 和 macOS 预览包需要对应架构的 .NET 10 Runtime。分别解压到独立目录，进入对应的 PCLLF 文件夹后运行下列命令中的一条。macOS 包尚未做成签名的 .app。
+Windows 自包含预览包随附 .NET 10，解压后双击 PCLLF 文件夹中的 PCLLF.Desktop.Windows.exe。保留同目录的 DLL 和许可文件。普通 Windows 预览包和 macOS 预览包需要安装对应架构的 .NET 10 Runtime。分别解压到独立目录，进入对应的 PCLLF 文件夹后运行下列命令中的一条。macOS 包尚未做成签名的 .app。
 
 ```sh
 .\PCLLF.Desktop.Windows.exe
@@ -34,7 +34,7 @@ Windows 预览的配置和数据位于 `%APPDATA%\PCLLF\ModernPreview`，缓存�
 
 ### 沿用 Windows 启动器设置
 
-检测到本机 PCL-LF 的可用配置时，预览版会询问是否导入。也可在「设置 → 通用 → WPF 设置」选择「读取本机」，或选择原启动器程序及其旁边的 `PCL/Setup.ini`。导入前会列出配置项、游戏目录和 Java 候选数量。原有注册表和配置文件保持不变。设置了 `PCLLF_PREVIEW_HOME` 时跳过自动检测，手动选择文件也不会读取系统注册表和用户的 Java 配置。
+检测到本机 PCL-LF 的可用配置时，预览版会询问是否导入。也可在「设置 → 通用 → 设置文件 → 导入设置」选择「从本机 PCL-LF 导入」，或选择原启动器程序及其旁边的 `PCL/Setup.ini`。导入前会列出配置项、游戏目录和 Java 候选数量。原有注册表和配置文件保持不变。设置了 `PCLLF_PREVIEW_HOME` 时跳过自动检测，手动选择文件也不会读取系统注册表和用户的 Java 配置。
 
 导入只复制支持的设置。游戏目录指向原位置，之后对实例、模组和存档的操作会作用于这些文件。请先确认目录。未验证的 Java 路径需要手动确认。在「设置 → Java」可调整优先级，点击「下载 Java」进入独立页面，按 Esc 返回原列表。Windows x64 可选择安装到启动器目录、仅保存 ZIP 或获取受支持发行版的官方 MSI。MSI 会验证发布者签名，只有用户勾选静默安装并确认后才会请求系统安装。使用自动选择或版本范围却没有匹配项时，启动器会先重新搜索，再尝试校验和安装 Mojang 运行时。指定 Java 和实例目录模式不会被自动替换。
 
@@ -98,15 +98,17 @@ Windows 默认保留 GPU 渲染。显卡驱动不兼容或希望减少图形内�
 
 ```sh
 git submodule update --init MeloongCore
-dotnet build linux/PCLLF.Linux.slnx
-dotnet run --project linux/App
-dotnet test linux/Tests
-bash linux/build.sh
+dotnet build avalonia/PCLLF.Linux.slnx
+dotnet run --project avalonia/App
+dotnet test avalonia/Tests
+bash avalonia/build.sh
 ```
 
-运行 `python3 linux/package.py` 一次发布三个预览宿主，也可传入 `--rid linux-x64`、`--rid win-x64` 或 `--rid osx-arm64` 生成单端包。脚本检查平台后端、运行时类型和各包中的共享程序集哈希，输出预览包及校验清单到 `linux/artifacts/`。已有发布目录可用 `--published 目录` 校验，目录结构为 `<目录>/<rid>/PCLLF/`。
+单独构建自包含的 Windows x64 预览包可运行 `python avalonia/package.py --rid win-x64 --windows-self-contained`。生成的 ZIP 与校验清单带有 `-standalone` 后缀。HarmonyOS Sans SC 已作为未修改的字体资源嵌入现代界面，完整协议见[字体许可](../licenses/HarmonyOS-Sans.txt)。游戏输出保留等宽字体。
 
-设置 `PCLLF_TEST_JAVA=/绝对路径/bin/java` 可额外实测 Java 17。设置 `PCLLF_CATALOG_TEST=1` 会连接 Mojang、Fabric 和 Modrinth 进行目录测试。`bash linux/build.sh` 执行测试并生成 `linux/artifacts/PCLLF-linux-x64.tar.gz`，输出 SHA-256。构建产物用于本地验证，分发前应核对仓库许可和各依赖声明。
+运行 `python3 avalonia/package.py` 一次发布三个预览宿主，也可传入 `--rid linux-x64`、`--rid win-x64` 或 `--rid osx-arm64` 生成单端包。脚本检查平台后端、运行时类型和各包中的共享程序集哈希，输出预览包及校验清单到 `avalonia/artifacts/`。已有发布目录可用 `--published 目录` 校验，目录结构为 `<目录>/<rid>/PCLLF/`。
+
+设置 `PCLLF_TEST_JAVA=/绝对路径/bin/java` 可额外实测 Java 17。设置 `PCLLF_CATALOG_TEST=1` 会连接 Mojang、Fabric 和 Modrinth 进行目录测试。`bash avalonia/build.sh` 执行测试并生成 `avalonia/artifacts/PCLLF-linux-x64.tar.gz`，输出 SHA-256。构建产物用于本地验证，分发前应核对仓库许可和各依赖声明。
 
 ## 维护与验收
 
@@ -120,11 +122,11 @@ Living 回归使用本机回环地址上的临时模拟接口，不需要模型�
 
 ```sh
 export PCLLF_FOREGROUND_VT="$(cat /sys/class/tty/tty0/active)"
-python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
-PCLLF_INFORMATION_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
-PCLLF_RESOURCE_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
-PCLLF_LIVING_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
-PCLLF_APPEARANCE_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
+python3 avalonia/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux avalonia/artifacts/screens
+PCLLF_INFORMATION_UI=1 python3 avalonia/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux avalonia/artifacts/screens
+PCLLF_RESOURCE_UI=1 python3 avalonia/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux avalonia/artifacts/screens
+PCLLF_LIVING_UI=1 python3 avalonia/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux avalonia/artifacts/screens
+PCLLF_APPEARANCE_UI=1 python3 avalonia/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux avalonia/artifacts/screens
 ```
 
 `PCLLF_INFORMATION_UI=1` 检查帮助详情和返回、搜索及清空、日志空状态、友链分类和离线许可展开。
@@ -132,9 +134,9 @@ PCLLF_APPEARANCE_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.
 要在资源回归里实际下载并安装原版 1.20.1，可执行以下命令。请将 `/path/to/game` 替换为可信的本地缓存目录。脚本把该目录的 `assets` 和 `libraries` 复制到临时目录，再联网补齐文件。它会检查重名提示、改名安装、暂存文件清理和首页自动选中，结束后清理临时副本。该测试不启动游戏。
 
 ```bash
-PCLLF_INSTALL_CACHE=/path/to/game PCLLF_RESOURCE_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
+PCLLF_INSTALL_CACHE=/path/to/game PCLLF_RESOURCE_UI=1 python3 avalonia/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux avalonia/artifacts/screens
 ```
 
-真实试玩检查使用同一前台终端变量。运行 `python3 linux/Tests/demo_x11.py /path/to/PCLLF/PCLLF.Linux /path/to/.minecraft /path/to/java17/bin/java linux/artifacts/screens`，脚本仅复制原版 1.20.1 的 JSON、JAR、依赖及资产到临时目录，验证游戏进程、试玩参数、主菜单截图和退出。退出后核对运行记录中的进程、版本、结果及退出码，再截取日志页。运行前请确认有足够的复制空间。
+真实试玩检查使用同一前台终端变量。运行 `python3 avalonia/Tests/demo_x11.py /path/to/PCLLF/PCLLF.Linux /path/to/.minecraft /path/to/java17/bin/java avalonia/artifacts/screens`，脚本仅复制原版 1.20.1 的 JSON、JAR、依赖及资产到临时目录，验证游戏进程、试玩参数、主菜单截图和退出。退出后核对运行记录中的进程、版本、结果及退出码，再截取日志页。运行前请确认有足够的复制空间。
 
 在 GNOME、KDE Plasma 和 Xfce 上分别检查明暗切换、缩放、中文输入、文件选择和 Java 检测。使用完整的 1.20.1 原版实例，分别检查符合离线条件的启动和选择试玩后的主菜单，正常退出后应能再次启动。缺少依赖或选择 Java 21 时应显示错误。原生 Wayland 与 XWayland 的结果分开记录。
