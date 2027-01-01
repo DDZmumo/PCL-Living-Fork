@@ -7,10 +7,11 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using PCLCS;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class SettingsPages : WorkspacePage
 {
     private Control SidebarColorSettings()
     {
@@ -35,7 +36,7 @@ public sealed partial class WorkspaceHost
         var plane = new ColorPlane { Height = 108, Focusable = true };
         AutomationProperties.SetName(plane, LauncherText.Get("饱和度与明度"));
         var hue = new Slider { Classes = { "hue" }, Minimum = 0, Maximum = 359, SmallChange = 1, LargeChange = 15 };
-        SettingDragHint(hue, () => $"{hue.Value:0}°");
+        Pages.Launch.SettingDragHint(hue, () => $"{hue.Value:0}°");
         AutomationProperties.SetName(hue, LauncherText.Get("色相"));
         var rainbow = new LinearGradientBrush { StartPoint = new(0, .5, RelativeUnit.Relative), EndPoint = new(1, .5, RelativeUnit.Relative) };
         for (int i = 0; i <= 6; i++) rainbow.GradientStops.Add(new GradientStop(HsvColor.FromHsv(60 * i % 360, 1, 1).ToRgb(), i / 6d));

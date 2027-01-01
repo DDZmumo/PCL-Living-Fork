@@ -9,7 +9,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private static string[] DatapackWorlds(Instance game) =>
         LibraryFiles.Items(LibraryFiles.DataFolder(game, "saves"))
@@ -19,7 +19,7 @@ public sealed partial class WorkspaceHost
 
     private async Task<bool> ResourceDialog(string title, Control content, string accept, CancellationToken ct)
     {
-        if (TopLevel.GetTopLevel(this) is not MainWindow owner) return false;
+        if (TopLevel.GetTopLevel(deck) is not MainWindow owner) return false;
         Control? focus = content as TextBox;
         if (content is StackPanel panel)
         {

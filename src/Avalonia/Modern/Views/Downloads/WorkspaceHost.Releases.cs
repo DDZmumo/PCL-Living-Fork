@@ -12,14 +12,15 @@ using PCLCS;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.SettingsPages;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     // The development host checks the published release on request. Downloading
     // or replacing the launcher is deliberately outside this preview's UI.
-    private void LauncherUpdatesPage()
+    internal void LauncherUpdatesPage()
     {
         var page = Token;
         body.Margin = new Thickness(0, 6, 0, 18);
@@ -182,8 +183,6 @@ public sealed partial class WorkspaceHost
             slide.To(1, !animate);
         };
     }
-
-    private Action? findVersion;
     public bool FindVersion()
     {
         if (findVersion == null || cancelSelection != null) return false;
@@ -205,7 +204,7 @@ public sealed partial class WorkspaceHost
     {
         string target = (server ? "minecraft_server." : "minecraft.") + item.Id + ".jar";
         var ct = Token;
-        var file = await TopLevel.GetTopLevel(this)!.StorageProvider.SaveFilePickerAsync(new()
+        var file = await TopLevel.GetTopLevel(deck)!.StorageProvider.SaveFilePickerAsync(new()
         {
             Title = server ? "下载服务端" : "另存为",
             SuggestedFileName = target, DefaultExtension = "jar"

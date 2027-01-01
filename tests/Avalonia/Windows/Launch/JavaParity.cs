@@ -115,7 +115,7 @@ internal static partial class Program
             var workspace = window.GetVisualDescendants().OfType<WorkspaceHost>().Single();
             var sample = new PCLCS.JavaRuntimePackage("abc123", "temurin", "21.0.6+7", 21, "x64",
                 "jdk", "Test.zip", 100);
-            var install = workspace.JavaDownloadAction(sample, CancellationToken.None);
+            var install = workspace.Pages.Layout.JavaDownloadAction(sample, CancellationToken.None);
             Click(install);
             await Until(() => Parts<ComboBox>("Java.InstallMode").Any(), "open Java install decision");
             var method = Parts<ComboBox>("Java.InstallMode").Single();

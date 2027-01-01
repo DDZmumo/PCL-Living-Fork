@@ -5,12 +5,13 @@ using Avalonia.Layout;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class SettingsPages : WorkspacePage
 {
-    private const string Repository = "https://github.com/DDZmumo/PCL-Living-Fork";
+    internal const string Repository = "https://github.com/DDZmumo/PCL-Living-Fork";
 
     private ComboBox LauncherVisibilityChoice()
     {
@@ -72,7 +73,7 @@ public sealed partial class WorkspaceHost
 
     // GlassSettingRow.AddBelow spans the control and description columns without
     // introducing a second setting title, separator or minimum-height row.
-    private static Grid WithSettingDetail(Grid row, Control detail)
+    internal static Grid WithSettingDetail(Grid row, Control detail)
     {
         Grid.SetRow(detail, 1);
         Grid.SetColumnSpan(detail, 2);
@@ -81,7 +82,7 @@ public sealed partial class WorkspaceHost
         return row;
     }
 
-    private void LaunchSettings(GameSettings? local)
+    internal void LaunchSettings(GameSettings? local)
     {
         if (local == null)
         {
@@ -144,13 +145,13 @@ public sealed partial class WorkspaceHost
             title.IsEnabled = vm.Services.Capabilities.SupportsGameTitle;
             ToolTip.SetTip(title, vm.Services.Capabilities.TitleHelp);
             Add(SectionBox("启动选项",
-                GameDirectorySection(vm.Selected!),
+                Pages.Layout.GameDirectorySection(vm.Selected!),
                 Setting("游戏窗口标题", "留空则不修改。可以使用替换标记，详见“更多 → 帮助”。", title),
                 Setting("自定义信息", "显示在游戏主界面左下角和 F3 界面。Minecraft 26.1 起不再支持。",
                     SettingField("跟随全局设置", local.Information, value => local.Information = value))));
         }
 
-        Add(MemorySettings(local));
+        Add(Pages.Launch.MemorySettings(local));
         if (local == null)
         {
             var dependencies = Setting("自动补全依赖", "通过 Modrinth 文件哈希查询并安装必需的依赖。", Toggle("自动补全依赖", vm.AutoFill, v => vm.AutoFill = v));
@@ -159,8 +160,8 @@ public sealed partial class WorkspaceHost
                 Setting("检查模组依赖", "按当前实例的加载器检查模组依赖。", Toggle("检查模组依赖", vm.CheckMods, v => { vm.CheckMods = v; Reveal(dependencies, v); })),
                 dependencies, Setting("强制结束游戏前确认", "避免丢失未保存的游戏进度。", Toggle("强制结束游戏前确认", Data.ConfirmStop, v => Data.ConfirmStop = v))));
         }
-        if (local != null) Add(InstanceServerSettings(local));
-        Add(AdvancedSettings(local));
+        if (local != null) Add(Pages.Launch.InstanceServerSettings(local));
+        Add(Pages.Launch.AdvancedSettings(local));
         if (local != null ? !vm.IsPageHidden(Route.Launch) : vm.CanConfigure && !vm.IsFeatureHidden("UiHiddenFunctionSelect"))
         {
             var caption = local == null ? "版本独立设置" : "全局设置";
@@ -172,7 +173,7 @@ public sealed partial class WorkspaceHost
         }
     }
 
-    private void SyncPage(Instance? destination = null)
+    internal void SyncPage(Instance? destination = null)
     {
         PersonalOptionsPage(destination);
         if (destination != null) return;
@@ -184,7 +185,7 @@ public sealed partial class WorkspaceHost
         var token = Token;
         var sync = AsyncBtn("立即同步", async () =>
         {
-            RequireIdle();
+            Pages.Layout.RequireIdle();
             if (from.SelectedIndex < 0 || to.SelectedIndex < 0) throw new IOException("请选择来源与目标实例。");
             var source = games[from.SelectedIndex];
             var target = games[to.SelectedIndex];
@@ -193,7 +194,7 @@ public sealed partial class WorkspaceHost
             token.ThrowIfCancellationRequested();
             if (!vm.Versions.Any(g => ReferenceEquals(g, source)) || !vm.Versions.Any(g => ReferenceEquals(g, target)))
                 throw new IOException("实例已更改，请重新选择。");
-            RequireIdle();
+            Pages.Layout.RequireIdle();
             vm.Notify($"已同步 {GameFiles.SyncPersonal(source, target)} 项设置。");
         }, true);
         sync.IsEnabled = games.Length >= 2;
@@ -203,12 +204,12 @@ public sealed partial class WorkspaceHost
             Card(Pair(Hint(games.Length < 2 ? "需要两个有独立 options.txt 的游戏目录。请先运行游戏并保存设置。" : "同步前请退出游戏。"), sync)));
     }
 
-    private void SettingsPage()
+    internal void SettingsPage()
     {
         switch (vm.Page)
         {
             case Route.Launch: LaunchSettings(null); break;
-            case Route.Java: JavaPage(null); break;
+            case Route.Java: Pages.Layout.JavaPage(null); break;
             case Route.Sync: SyncPage(); break;
             case Route.Appearance: AppearancePage(); break;
             case Route.DownloadSettings: DownloadSettingsPage(); break;
@@ -217,7 +218,7 @@ public sealed partial class WorkspaceHost
                 SystemSettings();
                 break;
             case Route.Experiments:
-                ExperimentalSettings();
+                Pages.Launch.ExperimentalSettings();
                 break;
             case Route.Language:
                 var welcome = Text("", 20, true);
@@ -235,26 +236,26 @@ public sealed partial class WorkspaceHost
                 LanguageSettings(welcome, instruction, locale, sample);
                 break;
             case Route.Updates:
-                LauncherUpdatesPage();
+                Pages.Layout.LauncherUpdatesPage();
                 break;
         }
     }
 
-    private void MorePage()
+    internal void MorePage()
     {
         switch (vm.Page)
         {
-            case Route.Agent: AgentSettings(); break;
-            case Route.Tools: ToolboxPage(); break;
-            case Route.Worlds: SeedExplorerPage(); break;
+            case Route.Agent: Pages.Layout.AgentSettings(); break;
+            case Route.Tools: Pages.Layout.ToolboxPage(); break;
+            case Route.Worlds: Pages.Layout.SeedExplorerPage(); break;
             case Route.Schematics:
-                if (vm.Selected is { } game) FilesPage(game);
+                if (vm.Selected is { } game) Pages.Layout.FilesPage(game);
                 else Add(Nav("选择游戏实例", Route.Instances));
                 break;
-            case Route.Help: HelpPage(); break;
-            case Route.Logs: LogsPage(); break;
-            case Route.Links: LinksPage(); break;
-            case Route.About: AboutPage(); break;
+            case Route.Help: Pages.Help.Show(); break;
+            case Route.Logs: Pages.Layout.LogsPage(); break;
+            case Route.Links: Pages.Links.Show(); break;
+            case Route.About: Pages.About.Show(); break;
         }
     }
 }

@@ -17,7 +17,7 @@ public sealed partial class MainWindow
     // Ordinary confirmations share the shell's layout, focus and lifetime. Creating
     // another native window would reactivate and refresh the Mod page mid-command.
     internal Task<bool> ShowMessageAsync(string title, string message, bool canCancel) =>
-        ShowPanelAsync(title, WorkspaceHost.MessageText(message), "确定", canCancel);
+        ShowPanelAsync(title, WorkspacePage.MessageText(message), "确定", canCancel);
 
     internal Task<bool> ShowPanelAsync(string title, Control body, string accept, bool canCancel = true,
         double preferredWidth = 570, Control? focus = null, CancellationToken cancellation = default, bool stretch = false,
@@ -36,7 +36,7 @@ public sealed partial class MainWindow
             confirm.Classes.Add("primary");
             actions.Children.Add(cancel);
         }
-        var card = WorkspaceHost.MessageCard(LauncherText.Get(title), body, actions, stretch);
+        var card = WorkspacePage.MessageCard(LauncherText.Get(title), body, actions, stretch);
         card.MaxWidth = preferredWidth;
         card.Margin = new Thickness(24, 20);
         card.VerticalAlignment = stretch ? VerticalAlignment.Stretch : VerticalAlignment.Center;

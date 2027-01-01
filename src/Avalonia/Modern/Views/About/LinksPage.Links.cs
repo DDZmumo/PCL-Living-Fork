@@ -12,12 +12,16 @@ using Avalonia.Media.Imaging;
 using PCLCS;
 using PCLCS.Applications;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.AboutPage;
+using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class LinksPage : WorkspacePage
 {
-    private void OpenInformationSite(string url)
+    internal LinksPage(WorkspacePages pages) : base(pages) { }
+
+    internal void OpenInformationSite(string url)
     {
         if (!LauncherLinks.TryOpen(url, Visit)) throw new IOException("地址无效。");
     }
@@ -26,7 +30,7 @@ public sealed partial class WorkspaceHost
 
     // Match LinksView.CreateIcon for the bundled ICOs. The first frame can be
     // only 16 px. Pass the largest frame to the decoder without changing its pixels.
-    private static Bitmap LinkIconFrame(Stream input)
+    internal static Bitmap LinkIconFrame(Stream input)
     {
         using var buffer = new MemoryStream();
         input.CopyTo(buffer);
@@ -52,7 +56,7 @@ public sealed partial class WorkspaceHost
         return new Bitmap(frame);
     }
 
-    private void LinksPage()
+    internal void Show()
     {
         var list = viewer;
         var groups = LauncherLinks.Categories.Select(LinkGroup).ToArray();

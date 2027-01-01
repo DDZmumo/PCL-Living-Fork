@@ -15,7 +15,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private static readonly (string Label, string? Id)[] BlockChoices =
     [
@@ -40,7 +40,7 @@ public sealed partial class WorkspaceHost
     private async Task<string?> InstanceTextDialog(string title, string initial, int limit, CancellationToken page,
         string? prompt = null, string? placeholder = null)
     {
-        if (TopLevel.GetTopLevel(this) is not MainWindow owner) return null;
+        if (TopLevel.GetTopLevel(deck) is not MainWindow owner) return null;
         var field = Edit(placeholder ?? title, initial);
         Avalonia.Automation.AutomationProperties.SetName(field, LauncherText.Get(placeholder ?? title));
         field.MaxLength = limit;
@@ -370,7 +370,7 @@ public sealed partial class WorkspaceHost
         });
         repair.Classes.Add("toolWarning");
         SizeCommand(repair);
-        var export = AsyncBtn("导出", () => ExportLaunchScriptAsync(game));
+        var export = AsyncBtn("导出", () => Pages.Launch.ExportLaunchScriptAsync(game));
         SizeCommand(export);
         export.IsEnabled = vm.LaunchScripts != null;
         GroupBox("管理",
@@ -391,7 +391,7 @@ public sealed partial class WorkspaceHost
         Add(danger);
     }
 
-    private Control GameDirectorySection(Instance game)
+    internal Control GameDirectorySection(Instance game)
     {
         var page = Token;
         var pick = Combo(["开启", "不启用"]);

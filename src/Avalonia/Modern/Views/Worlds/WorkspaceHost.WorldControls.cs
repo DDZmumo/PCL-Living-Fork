@@ -10,7 +10,7 @@ using SchematicKit;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private sealed partial class WorldViewer
     {
@@ -19,7 +19,7 @@ public sealed partial class WorkspaceHost
             double width = Math.Max(1, viewport.Bounds.Width), height = Math.Max(1, viewport.Bounds.Height);
             if (width < 2 || height < 2) return (640, 400);
             double ratio = session?.IsSchematic == true
-                ? Math.Min(TopLevel.GetTopLevel(host)?.RenderScaling ?? 1, Math.Min(1400 / width, 1000 / height))
+                ? Math.Min(TopLevel.GetTopLevel(host.deck)?.RenderScaling ?? 1, Math.Min(1400 / width, 1000 / height))
                 : Math.Min((voxels ? 680 : 960) / width, (voxels ? 440 : 600) / height);
             return (Math.Max(1, (int)Math.Round(width * ratio)), Math.Max(1, (int)Math.Round(height * ratio)));
         }

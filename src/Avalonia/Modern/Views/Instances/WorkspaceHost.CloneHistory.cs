@@ -13,7 +13,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private void CloneHistory(Instance game) => new RestorePointPage(this, game).Show();
 
@@ -71,7 +71,7 @@ public sealed partial class WorkspaceHost
         return section;
     }
 
-    private sealed class RestorePointPage(WorkspaceHost host, Instance game)
+    private sealed class RestorePointPage(WorkspaceLayout host, Instance game)
     {
         private readonly CancellationToken page = host.Token;
         private readonly StackPanel column = host.body;
@@ -333,7 +333,7 @@ public sealed partial class WorkspaceHost
             else host.vm.Notify("此版本还没有环境还原点。");
         }
 
-        private Task Details(EnvironmentPoint point) => ConfirmAsync((Window)TopLevel.GetTopLevel(host)!,
+        private Task Details(EnvironmentPoint point) => ConfirmAsync((Window)TopLevel.GetTopLevel(host.deck)!,
             "还原点详情", $"{point.Label}\n{point.Created:yyyy-MM-dd HH:mm:ss}\n{point.Description}\n" +
             (point.Healthy ? "正常运行记录" : "尚未标记正常运行") + $"\n包含 {point.FileCount} 个环境文件", false);
 

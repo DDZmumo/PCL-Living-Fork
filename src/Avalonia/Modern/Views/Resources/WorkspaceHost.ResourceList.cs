@@ -11,7 +11,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     // The Mod and asset providers have different identity and selection rules. Their
     // search, command strip, filters, sorting, list geometry and paging are shared.
@@ -66,7 +66,7 @@ public sealed partial class WorkspaceHost
         content.IsVisible = message.IsVisible;
         message.PropertyChanged += (_, e) =>
         {
-            if (e.Property != IsVisibleProperty) return;
+            if (e.Property != Control.IsVisibleProperty) return;
             content.IsVisible = message.IsVisible;
             glyph.Show(content.IsVisible);
         };
@@ -248,7 +248,7 @@ public sealed partial class WorkspaceHost
     // checkbox change would lose keyboard focus and restart the entrance motion.
     private sealed class ResourceDock
     {
-        private readonly WorkspaceHost host;
+        private readonly WorkspacePage host;
         private readonly GlassPanel plate = new()
         {
             Classes = { "resourceSelection" }, Padding = new Thickness(6, 5), IsVisible = false,
@@ -268,7 +268,7 @@ public sealed partial class WorkspaceHost
         private int total;
         private (int Total, int Commands, double Room) lastFit;
 
-        internal ResourceDock(WorkspaceHost host, string unit = "文件")
+        internal ResourceDock(WorkspacePage host, string unit = "文件")
         {
             this.host = host;
             pane = host.documentHost;
@@ -417,7 +417,7 @@ public sealed partial class WorkspaceHost
         internal int Offset => page * size;
         internal WrapPanel Panel { get; }
 
-        internal ResourcePager(WorkspaceHost host, Action refresh, bool independent = false)
+        internal ResourcePager(WorkspacePage host, Action refresh, bool independent = false)
         {
             size = independent ? 15 : Sizes.Contains(host.Data.LocalResourcePageSize) ? host.Data.LocalResourcePageSize : 30;
             var picker = new ComboBox { Width = 106, FontSize = 13, Padding = new Thickness(10, 0, 29, 0),

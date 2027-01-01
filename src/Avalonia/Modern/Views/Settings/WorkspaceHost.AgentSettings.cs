@@ -11,7 +11,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private sealed record Service(string Label, string Note, string Icon, string Url, string Id, bool Anthropic = false);
     // Presets match the WPF GlassAgentSettingsPage. Selecting one never contacts it.
@@ -33,7 +33,7 @@ public sealed partial class WorkspaceHost
     private const string LocalUrl = "http://127.0.0.1:11434/v1";
     private int agentTab;
     // Only loopback OpenAI-compatible profiles are usable without an in-memory key.
-    private void RestoreLocalAgent()
+    internal void RestoreLocalAgent()
     {
         if (model == null && !Data.Anthropic && !string.IsNullOrWhiteSpace(Data.Model) &&
             Uri.TryCreate(Data.Endpoint, UriKind.Absolute, out var uri) && uri.IsLoopback &&
@@ -50,7 +50,7 @@ public sealed partial class WorkspaceHost
             AgentIcon(Icon(Route.Sync), size);
     }
 
-    private void AgentSettings()
+    internal void AgentSettings()
     {
         var ct = Token;
         var provider = Combo(["OpenAI 兼容", "Anthropic"], Data.Anthropic ? "Anthropic" : "OpenAI 兼容");
@@ -520,7 +520,7 @@ public sealed partial class WorkspaceHost
         {
             Data.AgentEnabled = enabled.IsChecked == true;
             if (!Data.AgentEnabled) livingView?.Stop();
-            if (TopLevel.GetTopLevel(this) is MainWindow window) window.SetAgentAvailable(Data.AgentEnabled);
+            if (TopLevel.GetTopLevel(deck) is MainWindow window) window.SetAgentAvailable(Data.AgentEnabled);
             bool saved = vm.TrySave();
             SyncHeader();
             if (!saved) status.Text = "启用状态仅在本次运行生效";

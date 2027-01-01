@@ -14,7 +14,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private sealed class TaskMeter
     {
@@ -54,7 +54,7 @@ public sealed partial class WorkspaceHost
         // viewport as a floor so short windows can still scroll all four metrics.
         var sidebar = new Grid { RowDefinitions = new("Auto,*") };
         AutomationProperties.SetAutomationId(sidebar, "Tasks.Sidebar");
-        sidebar.Bind(MinHeightProperty, new ReflectionBinding("Viewport.Height")
+        sidebar.Bind(Control.MinHeightProperty, new ReflectionBinding("Viewport.Height")
         {
             RelativeSource = new RelativeSource { AncestorType = typeof(ScrollViewer) }
         });

@@ -11,12 +11,14 @@ using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 using SkiaSharp;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.AboutPage;
+using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class HelpPage : WorkspacePage
 {
-    private static Image? LocalHelpImage(string? source, int size)
+    internal static Image? LocalHelpImage(string? source, int size)
     {
         if (source == null || !source.StartsWith("pack://application:,,,/images/Blocks/", StringComparison.OrdinalIgnoreCase))
             return null;
@@ -231,7 +233,7 @@ public sealed partial class WorkspaceHost
         if (!Uri.TryCreate(source, UriKind.Absolute, out var uri) || !LauncherContentDownload.IsHttps(uri) ||
             uri.Host is not ("i0.hdslb.com" or "i1.hdslb.com" or "s2.loli.net" or "s21.ax1x.com")) return null;
         var image = new Image { Stretch = Stretch.Uniform, StretchDirection = Avalonia.Media.StretchDirection.DownOnly, MaxHeight = 375 };
-        var link = Btn("查看原图", () => OpenInformationSite(source));
+        var link = Btn("查看原图", () => Pages.Links.OpenInformationSite(source));
         link.HorizontalAlignment = HorizontalAlignment.Center;
         link.IsVisible = false;
         var holder = new Grid { MinHeight = 32, Children = { image, link } };

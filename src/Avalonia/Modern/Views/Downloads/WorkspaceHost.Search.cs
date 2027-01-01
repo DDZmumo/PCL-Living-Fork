@@ -12,7 +12,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private static string[] ProjectLoaders(Route page) => page == Route.Shader
         ? ["全部加载器", "Iris", "OptiFine", "Canvas"]

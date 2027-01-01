@@ -21,7 +21,7 @@ public sealed partial class MainWindow
     internal static Func<IAcceleratedVoxelRenderer>? CreateVoxelRenderer { get; set; }
 }
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private WorldViewer? worldPreview;
     private Control[] previewList = [];
@@ -40,7 +40,7 @@ public sealed partial class WorkspaceHost
         return ShowPreview("Schematic", "投影预览", token => SchematicResources.Open(file, game, token));
     }
 
-    private void SeedExplorerPage() => _ = ShowPreview("Seed", "种子探索器", null);
+    internal void SeedExplorerPage() => _ = ShowPreview("Seed", "种子探索器", null);
 
     private Task ShowPreview(string kind, string title, Func<CancellationToken, WorldPreviewSession>? open,
         long seed = 0, string? version = null)
@@ -61,7 +61,7 @@ public sealed partial class WorkspaceHost
             // recycled rows would release their thumbnails and selection bindings.
             previewList = documentHost.Children.Where(c => c.IsVisible).ToArray();
             previewFocus = viewer.IsKeyboardFocusWithin
-                ? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control : null;
+                ? TopLevel.GetTopLevel(deck)?.FocusManager?.GetFocusedElement() as Control : null;
             previewOffset = viewer.Offset;
             previewScrollHome = scrollHome;
             previewFind = findVersion;
@@ -95,7 +95,7 @@ public sealed partial class WorkspaceHost
         _ = Guard(preview.CloseAsync);
     }
 
-    private void ResetWorldPreview()
+    internal void ResetWorldPreview()
     {
         if (worldPreview is not { } current) return;
         worldPreview = null;
@@ -117,7 +117,7 @@ public sealed partial class WorkspaceHost
         var focus = previewFocus;
         ResetWorldPreview();
         if (focus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && focus.IsAttachedToVisualTree() &&
-            TopLevel.GetTopLevel(this) is MainWindow { IsActive: true }) focus.Focus();
+            TopLevel.GetTopLevel(deck) is MainWindow { IsActive: true }) focus.Focus();
         viewer.Offset = previewOffset;
         if (backToTop != null) backToTop.IsVisible = viewer.Offset.Y > 160;
         ResourceEnter(viewer, returning: true);
@@ -127,7 +127,7 @@ public sealed partial class WorkspaceHost
     private sealed partial class WorldViewer
     {
         private static readonly WorldDimension[] Dimensions = [WorldDimension.Overworld, WorldDimension.Nether, WorldDimension.End];
-        private readonly WorkspaceHost host;
+        private readonly WorkspaceLayout host;
         public Grid Root { get; }
         private readonly CancellationTokenRegistration canceled;
         private readonly CancellationTokenSource lifetime;
@@ -168,7 +168,7 @@ public sealed partial class WorkspaceHost
             return control;
         }
 
-        public WorldViewer(WorkspaceHost host, string kind, string caption, CancellationToken parent, bool standalone)
+        public WorldViewer(WorkspaceLayout host, string kind, string caption, CancellationToken parent, bool standalone)
         {
             this.host = host;
             lifetime = CancellationTokenSource.CreateLinkedTokenSource(parent);
@@ -316,7 +316,7 @@ public sealed partial class WorkspaceHost
             token.ThrowIfCancellationRequested();
             if (open == null) SeedControls(seed, version);
             else Schedule(open);
-            if (TopLevel.GetTopLevel(host) is MainWindow { IsActive: true }) viewport.Focus();
+            if (TopLevel.GetTopLevel(host.deck) is MainWindow { IsActive: true }) viewport.Focus();
         }
 
         public async Task CloseAsync()

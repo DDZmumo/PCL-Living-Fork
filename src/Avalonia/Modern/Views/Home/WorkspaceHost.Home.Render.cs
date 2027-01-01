@@ -8,10 +8,11 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.HelpPage;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private Control HomeElement(HomeItem item, bool preview)
     {
@@ -189,7 +190,7 @@ public sealed partial class WorkspaceHost
         return grid;
     }
 
-    private static Thickness HomeInset(string value)
+    internal static Thickness HomeInset(string value)
     {
         if (value.Length is 0 or > 80) return default;
         var parts = value.Split(',').Select(p =>

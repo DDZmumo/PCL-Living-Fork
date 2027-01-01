@@ -11,7 +11,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private StackPanel InstallSelection(Release[] catalog, string id, Instance? source, string root,
         bool requestLoader, Action back, Border bottom, CancellationToken token, ModifyBaseline? original = null)

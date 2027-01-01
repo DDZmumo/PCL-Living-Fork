@@ -9,16 +9,16 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
-    private static ComboBox Combo(IEnumerable<string> values, string? selected = null)
+    internal static ComboBox Combo(IEnumerable<string> values, string? selected = null)
     {
         var list = values.ToArray();
         return new ComboBox { ItemsSource = list, HorizontalAlignment = HorizontalAlignment.Stretch,
             SelectedItem = list.Contains(selected) ? selected : list.FirstOrDefault() };
     }
 
-    private Control ResourceLoader(double size)
+    internal Control ResourceLoader(double size)
     {
         var loader = new KeybindingLoader();
         loader.Loaded += (_, _) => loader.Start(Data.Motion && Data.VisualMode != 2);
@@ -125,7 +125,7 @@ public sealed partial class WorkspaceHost
         Add(stage);
         var loading = Card(ResourceLoader(38), Text("正在读取 Minecraft 版本列表", 13));
         loading.HorizontalAlignment = HorizontalAlignment.Center;
-        loading.Margin = new Thickness(0, Math.Max(0, (Bounds.Height - 170) * .5), 0, 0);
+        loading.Margin = new Thickness(0, Math.Max(0, (deck.Bounds.Height - 170) * .5), 0, 0);
         _ = LoadInto(stage, async () =>
         {
             var versions = await Downloads.BrowseVersions(ct);

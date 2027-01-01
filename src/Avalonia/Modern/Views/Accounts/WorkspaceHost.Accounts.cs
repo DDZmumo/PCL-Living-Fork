@@ -3,9 +3,8 @@ using PCLLF.Desktop.Backend;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
-
     private async Task SignIn()
     {
         RequireIdle();
@@ -63,5 +62,4 @@ public sealed partial class WorkspaceHost
             if (vm.Page == Route.Login && !vm.Lifetime.IsCancellationRequested) vm.Redraw();
         }
     }
-
 }

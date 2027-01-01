@@ -12,7 +12,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private Control ExportGroupRow(Instance game, ExportCatalog catalog, ExportGroup group, ExportItem[] members, HashSet<string> selected,
         Action updateSummary, CancellationToken token)
@@ -169,7 +169,7 @@ public sealed partial class WorkspaceHost
         }
         viewport.PropertyChanged += (_, e) =>
         {
-            if (e.Property == IsVisibleProperty && !viewport.IsVisible) ReleaseRows();
+            if (e.Property == Control.IsVisibleProperty && !viewport.IsVisible) ReleaseRows();
         };
         void Expand(bool expanded)
         {

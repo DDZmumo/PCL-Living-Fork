@@ -16,14 +16,14 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private readonly MusicQueue music = new();
     private MediaMusic? audio;
     private Action? updatePlayer, openPlayer;
+    private event Action? MusicChanged;
     private int musicRevision;
     private bool mediaClosed;
-    private event Action? MusicChanged;
     private static readonly string[] MusicModes = ["顺序播放", "随机播放", "单曲循环"];
     private const string PlayGlyph = "F1 M6,3 L21,12 6,21 Z";
     private const string PauseGlyph = "F1 M5,3 H10 V21 H5 Z M15,3 H20 V21 H15 Z";
@@ -76,8 +76,6 @@ public sealed partial class WorkspaceHost
     }
 
     private StackPanel? floatingTools;
-    private GlassPanel? backToTop;
-    private Action? scrollHome;
 
     // This column sits outside the 920 DIP document. It must never remeasure a page,
     // move the heading, or intercept clicks in the instance list or its selection dock.
@@ -138,7 +136,7 @@ public sealed partial class WorkspaceHost
         AutomationProperties.SetName(position, "播放进度");
         bool syncing = false, expanded = false, listing = false, seeking = false, homeMinimised = false;
         string? seekTrack = null;
-        position.AddHandler(PointerPressedEvent, (_, e) =>
+        position.AddHandler(Control.PointerPressedEvent, (_, e) =>
         {
             if (!e.GetCurrentPoint(position).Properties.IsLeftButtonPressed) return;
             seeking = true;
@@ -150,7 +148,7 @@ public sealed partial class WorkspaceHost
             seeking = false;
             if (seekTrack == music.Current) player.Seek(position.Value);
         }
-        position.AddHandler(PointerReleasedEvent, (_, _) => CommitSeek(), RoutingStrategies.Bubble, true);
+        position.AddHandler(Control.PointerReleasedEvent, (_, _) => CommitSeek(), RoutingStrategies.Bubble, true);
         position.PointerCaptureLost += (_, _) => CommitSeek();
         static string Format(TimeSpan value) => value.TotalHours >= 1
             ? $"{(int)value.TotalHours}:{value.Minutes:00}:{value.Seconds:00}" : $"{value.Minutes}:{value.Seconds:00}";
@@ -405,14 +403,14 @@ public sealed partial class WorkspaceHost
         {
             if (listing) tracks.MaxHeight = Math.Clamp(window.ClientSize.Height - host.Margin.Bottom - 295, 80, 220);
         };
-        window.AddHandler(PointerPressedEvent, (_, e) =>
+        window.AddHandler(Control.PointerPressedEvent, (_, e) =>
         {
             if (!expanded || e.Source is Visual visual && visual.GetSelfAndVisualAncestors().Contains(host)) return;
             listing = false;
             if (!model.IsHome || model.Living) expanded = false;
             Update();
         }, RoutingStrategies.Tunnel, true);
-        window.AddHandler(KeyDownEvent, (_, e) =>
+        window.AddHandler(Control.KeyDownEvent, (_, e) =>
         {
             if (!expanded || e.Key != Key.Escape || !host.IsVisible || (!listing && model.IsHome)) return;
             if (listing) listing = false;
@@ -508,7 +506,7 @@ public sealed partial class WorkspaceHost
 
     private async Task AddMusic()
     {
-        var picked = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFilePickerAsync(new()
+        var picked = await TopLevel.GetTopLevel(deck)!.StorageProvider.OpenFilePickerAsync(new()
         {
             Title = "添加本地音乐", AllowMultiple = true,
             FileTypeFilter = [new FilePickerFileType("音频文件")
@@ -544,7 +542,7 @@ public sealed partial class WorkspaceHost
         return volume;
     }
 
-    private Control MusicSettings()
+    internal Control MusicSettings()
     {
         var count = Hint("");
         var open = Btn("展开播放器", () => openPlayer?.Invoke());

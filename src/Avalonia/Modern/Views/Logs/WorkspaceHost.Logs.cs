@@ -15,7 +15,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private bool exportingLogs;
     private static readonly Color LogGreen = Color.FromRgb(63, 185, 80), LogRed = Color.FromRgb(240, 82, 79),
@@ -23,7 +23,7 @@ public sealed partial class WorkspaceHost
 
     private static SolidColorBrush Tint(Color c, byte alpha) => new(Color.FromArgb(alpha, c.R, c.G, c.B));
 
-    private static StackPanel Lines(double spacing, params Control[] controls)
+    internal static StackPanel Lines(double spacing, params Control[] controls)
     {
         var stack = Stack(controls);
         stack.Spacing = spacing;
@@ -52,7 +52,7 @@ public sealed partial class WorkspaceHost
         }, TimeSpan.FromMilliseconds(16));
     }
 
-    private void LogsPage()
+    internal void LogsPage()
     {
         var stack = body;
         stack.Margin = new Thickness(0, 10);
@@ -178,9 +178,9 @@ public sealed partial class WorkspaceHost
         });
     }
 
-    private async Task<string?> SaveZip(string title, string name)
+    internal async Task<string?> SaveZip(string title, string name)
     {
-        var file = await TopLevel.GetTopLevel(this)!.StorageProvider.SaveFilePickerAsync(new()
+        var file = await TopLevel.GetTopLevel(deck)!.StorageProvider.SaveFilePickerAsync(new()
         {
             Title = LauncherText.Get(title), SuggestedFileName = name, DefaultExtension = "zip",
             FileTypeChoices = [new FilePickerFileType("ZIP 压缩文件") { Patterns = ["*.zip"] }]
@@ -189,7 +189,7 @@ public sealed partial class WorkspaceHost
         return file.TryGetLocalPath() ?? throw new IOException("请选择本地文件。");
     }
 
-    private static TextBlock Note(string value)
+    internal static TextBlock Note(string value)
     {
         var note = Hint(value);
         note.FontSize = 12.5;

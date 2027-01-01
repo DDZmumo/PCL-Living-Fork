@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: MPL-2.0
+
+namespace PCLLF.Modern;
+
+/// <summary>Instances are owned by one workbench. No page receives the shell control.</summary>
+internal sealed class WorkspacePages
+{
+    internal PageContext Context { get; }
+    internal PageSurface Surface { get; } = new();
+    internal WorkspaceLayout Layout { get; }
+    internal AboutPage About { get; }
+    internal HelpPage Help { get; }
+    internal LaunchPages Launch { get; }
+    internal LinksPage Links { get; }
+    internal SettingsPages Settings { get; }
+
+    internal WorkspacePages(Workbench model)
+    {
+        Context = new PageContext(model, Navigate);
+        Layout = new(this);
+        About = new(this);
+        Help = new(this);
+        Launch = new(this);
+        Links = new(this);
+        Settings = new(this);
+    }
+
+    private void Navigate(Route target) => Layout.Navigate(target);
+}

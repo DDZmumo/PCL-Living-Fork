@@ -13,7 +13,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private static readonly string[] Efforts = ["自动", "低", "中", "高", "超高", "最高"];
     private static readonly string[] Approvals = ["请求批准", "帮我批准", "完全访问"];

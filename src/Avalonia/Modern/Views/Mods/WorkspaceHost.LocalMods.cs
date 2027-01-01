@@ -13,15 +13,13 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
-
-
     private void LocalModsPage(Instance game) => new ModPage(this, game).Show();
 
     private sealed partial class ModPage
     {
-        private readonly WorkspaceHost host;
+        private readonly WorkspaceLayout host;
         private readonly Instance game;
         private readonly CancellationToken lifetime;
         private readonly ScrollViewer scroll;
@@ -49,7 +47,7 @@ public sealed partial class WorkspaceHost
         private bool ShowUpdates => !Model.IsFeatureHidden("UiHiddenFunctionModUpdate") && !Model.Data.For(game).DisableModUpdates;
         private enum Filter { All, Enabled, Disabled, Update, Duplicate, Locked }
 
-        internal ModPage(WorkspaceHost host, Instance game)
+        internal ModPage(WorkspaceLayout host, Instance game)
         {
             this.host = host;
             this.game = game;
@@ -259,7 +257,7 @@ public sealed partial class WorkspaceHost
 
         private async Task PickFiles()
         {
-            var items = await TopLevel.GetTopLevel(host)!.StorageProvider.OpenFilePickerAsync(new()
+            var items = await TopLevel.GetTopLevel(host.deck)!.StorageProvider.OpenFilePickerAsync(new()
             {
                 Title = "从文件安装 Mod", AllowMultiple = true,
                 FileTypeFilter = [new FilePickerFileType("Mod") { Patterns = ["*.jar"] }]

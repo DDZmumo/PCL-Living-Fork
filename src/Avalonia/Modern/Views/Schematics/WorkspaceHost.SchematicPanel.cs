@@ -19,7 +19,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private sealed partial class WorldViewer
     {
@@ -65,7 +65,7 @@ public sealed partial class WorkspaceHost
                 headerActions.Children.Add(SchematicChip(size, false));
             var details = Identify(host.AsyncBtn("文件详情", async () =>
             {
-                if (TopLevel.GetTopLevel(host) is MainWindow owner)
+                if (TopLevel.GetTopLevel(host.deck) is MainWindow owner)
                     await owner.ShowPanelAsync("投影详情", SchematicDetails(source, file, extension), "确定",
                         canCancel: false, cancellation: token);
             }), "Details");
@@ -242,7 +242,7 @@ public sealed partial class WorkspaceHost
             }, "Layers");
             AutomationProperties.SetName(slider, LauncherText.Get("投影最高可见层"));
             AutomationProperties.SetHelpText(slider, LauncherText.Format("高度范围为 {0} 至 {1}。", range.Min, range.Max));
-            host.SettingDragHint(slider, () => $"Y = {(int)slider.Value}");
+            host.Pages.Launch.SettingDragHint(slider, () => $"Y = {(int)slider.Value}");
             var level = Identify(SingleLine("全部层", 13, true), "LayerLabel");
             level.MinWidth = 58;
             level.Margin = new Thickness(12, 0, 0, 0);
@@ -486,7 +486,7 @@ public sealed partial class WorkspaceHost
             foreach (var url in links)
             {
                 var uri = new Uri(url);
-                var link = host.Btn("↗ " + uri.Host + uri.AbsolutePath.TrimEnd('/'), () => host.OpenInformationSite(url));
+                var link = host.Btn("↗ " + uri.Host + uri.AbsolutePath.TrimEnd('/'), () => host.Pages.Links.OpenInformationSite(url));
                 StyleMarkupLink(link);
                 ToolTip.SetTip(link, url);
                 panel.Children.Add(link);

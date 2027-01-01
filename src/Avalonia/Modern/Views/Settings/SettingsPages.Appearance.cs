@@ -11,10 +11,11 @@ using Avalonia.Threading;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class SettingsPages : WorkspacePage
 {
     private static readonly (int Id, string Name)[] BackgroundFits =
     [
@@ -52,7 +53,7 @@ public sealed partial class WorkspaceHost
                 Setting("页面切换动画", "控制页面、列表与面板的过渡。", motion)),
             WallpaperSettings());
         Add(SidebarColorSettings());
-        Add(MusicSettings(), CustomHomeSettings(), VisibilitySettings());
+        Add(Pages.Layout.MusicSettings(), Pages.Layout.CustomHomeSettings(), VisibilitySettings());
     }
 
     private int? refocusProfile;
@@ -114,7 +115,7 @@ public sealed partial class WorkspaceHost
             item.PropertyChanged += (_, e) =>
             {
                 if (e.Property == Button.IsPressedProperty)
-                    feedback.To(item.IsPressed ? .78 : 1, !AnimateSettings);
+                    feedback.To(item.IsPressed ? .78 : 1, !Pages.Launch.AnimateSettings);
             };
             if (refocusProfile == index)
             {
@@ -165,7 +166,7 @@ public sealed partial class WorkspaceHost
             TickFrequency = 1, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetName(slider, LauncherText.Get(name));
-        SettingDragHint(slider, () => $"{slider.Value * 100 / maximum:0.#}%");
+        Pages.Launch.SettingDragHint(slider, () => $"{slider.Value * 100 / maximum:0.#}%");
         void Display() => label.Text = $"{slider.Value * 100 / maximum:0.#}%";
         Display();
         var save = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
@@ -272,7 +273,7 @@ public sealed partial class WorkspaceHost
         Data.SidebarStrength = defaults.SidebarStrength;
         Data.ResetMusicSettings();
         Data.Home = new();
-        RefreshCustomHome();
+        Pages.Layout.RefreshCustomHome();
         if (vm.Dark) vm.ThemeCommand.Execute(null);
         Wallpaper.Scene(vm)?.Refresh();
     }

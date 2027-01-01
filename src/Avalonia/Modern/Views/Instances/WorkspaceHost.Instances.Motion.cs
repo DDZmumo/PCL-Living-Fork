@@ -7,7 +7,7 @@ using PCLLF.UI.Shared;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     // A hidden compositor may defer its next callback indefinitely. Detach the page and
     // its realized controls from that callback as soon as the visual or window disappears.
@@ -59,7 +59,7 @@ public sealed partial class WorkspaceHost
         private double amount, velocity, angle, startAngle, rule, startRule, elapsed;
         private bool open;
 
-        internal InstanceFold(WorkspaceHost host, bool expanded, Action<double, double>? header = null)
+        internal InstanceFold(WorkspaceLayout host, bool expanded, Action<double, double>? header = null)
         {
             data = host.Data;
             lifetime = host.Token;

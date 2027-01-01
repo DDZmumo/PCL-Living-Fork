@@ -11,7 +11,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private sealed record InstallChoice(string Id, string Title, string Subtitle, string Image, Action Select);
 
@@ -19,7 +19,7 @@ public sealed partial class WorkspaceHost
     // the form cancels the read and retires its success, error and retry handlers.
     private sealed class InstallPicker
     {
-        private readonly WorkspaceHost host;
+        private readonly WorkspaceLayout host;
         private readonly string title;
         private readonly CancellationToken lifetime;
         private readonly StackPanel content = Stack();
@@ -42,7 +42,7 @@ public sealed partial class WorkspaceHost
         public bool Open { get; private set; }
         public bool Loading => request != null;
 
-        public InstallPicker(WorkspaceHost host, string title, Action load, Action? remove, Action? reset, CancellationToken lifetime,
+        public InstallPicker(WorkspaceLayout host, string title, Action load, Action? remove, Action? reset, CancellationToken lifetime,
             bool compact = false, bool modifying = false)
         {
             this.host = host;

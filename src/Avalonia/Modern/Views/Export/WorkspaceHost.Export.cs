@@ -17,7 +17,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private const double StepRailWidth = 48;
     private const double StepGap = 18;
@@ -142,7 +142,7 @@ public sealed partial class WorkspaceHost
         var press = new Motion(choose, 0, .16, 1, p => artwork.Opacity = chooseLabel.Opacity = 1 - .2 * p);
         choose.PropertyChanged += (_, e) =>
         {
-            if (e.Property == Button.IsPressedProperty || e.Property == IsEnabledProperty)
+            if (e.Property == Button.IsPressedProperty || e.Property == Control.IsEnabledProperty)
                 press.To(choose.IsEnabled && choose.IsPressed ? 1 : 0, !Data.Motion || Data.VisualMode == 2);
         };
         choose.CornerRadius = new(10);
@@ -388,11 +388,11 @@ public sealed partial class WorkspaceHost
         }, token, ExportStep(2, "导出内容列表", LogBusy("正在检查可导出的游戏文件…")));
     }
 
-    private async Task<string?> SaveExportAs(string name, string extension, string title)
+    internal async Task<string?> SaveExportAs(string name, string extension, string title)
     {
         var suggestion = new string(name.Select(c => char.IsControl(c) || "<>:\"/\\|?*".Contains(c) ? '_' : c)
             .Take(100).ToArray()).Trim(' ', '.');
-        var file = await TopLevel.GetTopLevel(this)!.StorageProvider.SaveFilePickerAsync(new()
+        var file = await TopLevel.GetTopLevel(deck)!.StorageProvider.SaveFilePickerAsync(new()
         {
             Title = LauncherText.Get(title), SuggestedFileName = suggestion + "." + extension,
             DefaultExtension = extension, FileTypeChoices =

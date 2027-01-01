@@ -165,7 +165,7 @@ public sealed partial class MainWindow
             Bitmap? next = null;
             if (nextPath != null)
             {
-                try { next = await Task.Run(() => WorkspaceHost.LoadCardPicture(nextPath)); }
+                try { next = await Task.Run(() => WorkspaceLayout.LoadCardPicture(nextPath)); }
                 catch (Exception e) when (e is not OutOfMemoryException)
                 {
                     if (request == revision && !vm.Lifetime.IsCancellationRequested)
@@ -186,7 +186,7 @@ public sealed partial class MainWindow
         }
         void RefreshIdentity()
         {
-            var (nextKey, id) = Host.ActiveIdentity();
+            var (nextKey, id) = Host.Pages.Layout.ActiveIdentity();
             AccountUuidText.Text = id.Length > 8 ? id[..4] + "...." + id[^4..] : id;
             string description = vm.Player + "，" + vm.AccountMethod;
             AutomationProperties.SetName(AccountSwitch, LauncherText.Get("当前账户：") + description);
@@ -208,7 +208,7 @@ public sealed partial class MainWindow
         {
             if (!vm.Expanded || key == null || vm.Launching) return;
             e.Handled = true;
-            Host.ChooseCardPicture(key);
+            Host.Pages.Layout.ChooseCardPicture(key);
         };
         vm.PropertyChanged += (_, e) =>
         {
@@ -271,26 +271,3 @@ public sealed partial class MainWindow
 }
 
 // Resolve through the deck's own identity and decoder so both account surfaces use identical keys and limits.
-public sealed partial class WorkspaceHost
-{
-    internal (string? Key, string Uuid) ActiveIdentity()
-    {
-        if (vm.External is { } site) return (ExternalKey(site.Server, site.Id), site.Id.Replace("-", ""));
-        var local = vm.EffectiveMethod == LoginMethod.Offline ? Data.Profiles.Find(p => p.Name == vm.Player) : null;
-        if (local == null && vm.Account == null) return (null, "");
-        var identity = new Identity(local, vm.Account);
-        return (identity.Key, identity.Id.Replace("-", ""));
-    }
-
-    internal static Bitmap LoadCardPicture(string path) => AccountBackground(path);
-
-    internal void ChooseCardPicture(string key) => _ = Guard(async () =>
-    {
-        if (await Pick("选择卡片背景", "*.png", "*.jpg", "*.jpeg", "*.webp") is not { } file) return;
-        using var test = await Task.Run(() => AccountBackground(file));
-        if (vm.Lifetime.IsCancellationRequested || ActiveIdentity().Key != key) return;
-        Data.AccountPictures[key] = file;
-        vm.Save();
-        vm.Redraw();
-    });
-}

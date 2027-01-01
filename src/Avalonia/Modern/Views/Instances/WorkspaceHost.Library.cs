@@ -14,7 +14,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private string instanceFilter = "";
 
@@ -24,7 +24,7 @@ public sealed partial class WorkspaceHost
         await vm.ChangeFolderAsync(path);
     }
 
-    private MenuItem Menu(string title, string path, Func<Task> action)
+    internal MenuItem Menu(string title, string path, Func<Task> action)
     {
         var glyph = Glyph(path);
         glyph.Margin = default;
@@ -93,9 +93,9 @@ public sealed partial class WorkspaceHost
         menu.Margin = new Thickness(Math.Clamp(x, 8, Math.Max(8, deck.Bounds.Width - size.Width - 8)),
             Math.Clamp(y, 8, Math.Max(8, deck.Bounds.Height - size.Height - 8)), 0, 0);
         dismissFolderMenu = Close;
-        window.AddHandler(PointerPressedEvent, Outside, RoutingStrategies.Tunnel, true);
-        window.AddHandler(PointerWheelChangedEvent, Wheel, RoutingStrategies.Tunnel, true);
-        window.AddHandler(KeyDownEvent, Navigate, RoutingStrategies.Tunnel, true);
+        window.AddHandler(Control.PointerPressedEvent, Outside, RoutingStrategies.Tunnel, true);
+        window.AddHandler(Control.PointerWheelChangedEvent, Wheel, RoutingStrategies.Tunnel, true);
+        window.AddHandler(Control.KeyDownEvent, Navigate, RoutingStrategies.Tunnel, true);
         window.Deactivated += Dismiss;
         deck.SizeChanged += Dismiss;
         target.DetachedFromVisualTree += Dismiss;
@@ -127,9 +127,9 @@ public sealed partial class WorkspaceHost
         {
             if (menu.Parent != deck) return;
             dismissFolderMenu = null;
-            window.RemoveHandler(PointerPressedEvent, Outside);
-            window.RemoveHandler(PointerWheelChangedEvent, Wheel);
-            window.RemoveHandler(KeyDownEvent, Navigate);
+            window.RemoveHandler(Control.PointerPressedEvent, Outside);
+            window.RemoveHandler(Control.PointerWheelChangedEvent, Wheel);
+            window.RemoveHandler(Control.KeyDownEvent, Navigate);
             window.Deactivated -= Dismiss;
             deck.SizeChanged -= Dismiss;
             target.DetachedFromVisualTree -= Dismiss;
@@ -260,7 +260,7 @@ public sealed partial class WorkspaceHost
         return Task.CompletedTask;
     }
 
-    private void RequireIdle()
+    internal void RequireIdle()
     {
         if (vm.Running || vm.Working) throw new InvalidOperationException("请先退出游戏并等待任务结束。");
     }
@@ -275,7 +275,7 @@ public sealed partial class WorkspaceHost
         {
             case Route.Overview: OverviewPage(game, options); break;
             case Route.GameOptions:
-                LaunchSettings(options);
+                Pages.Settings.LaunchSettings(options);
                 Add(Card(Caption("实例背景", options.Wallpaper ?? "跟随全局设置"),
                     Row(AsyncBtn("选择图片", async () =>
                     {
@@ -293,7 +293,7 @@ public sealed partial class WorkspaceHost
             case Route.GameJava: JavaPage(options); break;
             case Route.Keybindings: KeybindingsPage(game); break;
             case Route.GamePersonal:
-                SyncPage(game);
+                Pages.Settings.SyncPage(game);
                 break;
             case Route.GameAccount: InstanceAccountPage(game); break;
             case Route.Clone: ClonePage(game); break;
@@ -303,7 +303,7 @@ public sealed partial class WorkspaceHost
         }
     }
 
-    private void FilesPage(Instance game)
+    internal void FilesPage(Instance game)
     {
         if (!game.HasDataDirectory)
         {

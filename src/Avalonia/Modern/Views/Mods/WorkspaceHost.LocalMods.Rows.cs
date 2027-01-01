@@ -16,7 +16,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     // Process only the bounded preview on the existing icon worker. The source archive
     // and the shared fallback bitmap stay untouched, including on virtualized rebinds.
@@ -246,7 +246,7 @@ public sealed partial class WorkspaceHost
             }
             async Task Details()
             {
-                if (lifetime.IsCancellationRequested || TopLevel.GetTopLevel(host) is not Window owner) return;
+                if (lifetime.IsCancellationRequested || TopLevel.GetTopLevel(host.deck) is not Window owner) return;
                 LocalMods.Validate(game, path);
                 var current = info.GetValueOrDefault(path);
                 string source = LauncherText.Format("文件：{0}（{1}）", file,

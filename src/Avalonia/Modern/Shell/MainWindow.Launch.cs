@@ -22,7 +22,7 @@ public sealed partial class MainWindow
         var issues = report.Issues.Where(i => i.Error).ToArray();
         var message = issues.Length == 0 ? LauncherText.Get("部分模组的依赖信息不完整。") :
             LauncherText.Format("发现 {0} 个可能影响启动的依赖问题。", issues.Length);
-        content.Children.Add(WorkspaceHost.MessageText(message));
+        content.Children.Add(WorkspacePage.MessageText(message));
         foreach (var issue in issues.Take(8))
         {
             var panel = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 9) };
@@ -30,10 +30,10 @@ public sealed partial class MainWindow
             panel.Child = new TextBlock { Text = issue.Message, TextWrapping = TextWrapping.Wrap };
             content.Children.Add(panel);
         }
-        if (issues.Length > 8) content.Children.Add(WorkspaceHost.MessageText(LauncherText.Format("另有 {0} 个问题，详见启动日志。", issues.Length - 8)));
+        if (issues.Length > 8) content.Children.Add(WorkspacePage.MessageText(LauncherText.Format("另有 {0} 个问题，详见启动日志。", issues.Length - 8)));
         if (issues.Length > 0 && report.Incomplete)
-            content.Children.Add(WorkspaceHost.MessageText(LauncherText.Get("部分模组的依赖信息不完整。")));
-        content.Children.Add(WorkspaceHost.MessageText(LauncherText.Get("仍然启动只对本次生效，不会关闭后续检查。")));
+            content.Children.Add(WorkspacePage.MessageText(LauncherText.Get("部分模组的依赖信息不完整。")));
+        content.Children.Add(WorkspacePage.MessageText(LauncherText.Get("仍然启动只对本次生效，不会关闭后续检查。")));
         var proceed = new Button { Content = LauncherText.Get("仍然启动") };
         bool approved = false;
         proceed.Click += (_, _) => { approved = true; dismissDialog?.Invoke(); };

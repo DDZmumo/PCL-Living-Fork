@@ -11,20 +11,58 @@ using PCLCS;
 using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.AboutPage;
+using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class HelpPage : WorkspacePage
 {
+    internal HelpPage(WorkspacePages pages) : base(pages) { }
+
     private InformationCatalog? helpCatalog;
     private string? helpDownload;
     private string helpQuery = "";
     private HashSet<string> helpExpanded = ["指南"];
     private readonly Stack<(string Id, string Title, Vector Scroll)> helpTrail = new();
     private Vector? helpRestore;
-    private bool InHelpDetail => vm.Page == Route.Help && helpTrail.Count > 0;
+    internal bool InHelpDetail => vm.Page == Route.Help && helpTrail.Count > 0;
 
-    private bool BackFromHelp()
+    internal string DetailTitle => helpTrail.Peek().Title;
+
+    internal void LeaveDetail()
+    {
+        helpTrail.Clear();
+        helpRestore = null;
+    }
+
+    internal void RefreshCatalog()
+    {
+        helpCatalog = null;
+        if (InHelpDetail) return;
+        helpQuery = "";
+        helpExpanded = ["指南"];
+    }
+
+    internal async Task OpenLocalTopic(string data, CancellationToken token)
+    {
+        var catalog = helpCatalog ?? await Task.Run(() => InformationCatalog.Load(token), token);
+        if (token.IsCancellationRequested) return;
+        if (catalog.Resolve(data) is not { Markup: not null } topic)
+            throw new InvalidDataException("没有找到对应的本地帮助。");
+        helpCatalog = catalog;
+        helpTrail.Push((topic.Id, topic.Title, default));
+        Go(Route.Help);
+    }
+
+    internal string? TakeDownload()
+    {
+        var address = helpDownload;
+        helpDownload = null;
+        return address;
+    }
+
+    internal bool BackFromHelp()
     {
         if (!InHelpDetail) return false;
         helpRestore = helpTrail.Pop().Scroll;
@@ -32,7 +70,7 @@ public sealed partial class WorkspaceHost
         return true;
     }
 
-    private void HelpPage()
+    internal void Show()
     {
         var token = Token;
         var content = body;
@@ -86,7 +124,7 @@ public sealed partial class WorkspaceHost
             Grid.SetRow(scroller, 1);
             if (vm.Services.Capabilities.HasStartupGuide)
             {
-                var guide = Btn("开始界面导览", () => (TopLevel.GetTopLevel(this) as MainWindow)?.StartGuide(vm, true));
+                var guide = Btn("开始界面导览", () => (TopLevel.GetTopLevel(deck) as MainWindow)?.StartGuide(vm, true));
                 guide.Margin = new Thickness(0, 0, 0, 15);
                 guide.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
                 host.Children.Add(Pair(bar, guide));
@@ -110,7 +148,7 @@ public sealed partial class WorkspaceHost
                     var label = Hint("正在加载帮助列表");
                     label.FontSize = 13;
                     label.HorizontalAlignment = HorizontalAlignment.Center;
-                    var busy = Card(ResourceLoader(42), label);
+                    var busy = Card(Pages.Layout.ResourceLoader(42), label);
                     busy.HorizontalAlignment = HorizontalAlignment.Center;
                     busy.Margin = new Thickness(0, 12, 0, 0);
                     content.Children.Add(busy);
@@ -154,7 +192,7 @@ public sealed partial class WorkspaceHost
             catch (Exception e)
             {
                 content.Children.Clear();
-                content.Children.Add(Card(Note("加载帮助内容失败。" + e.Message), Btn("重试", Refresh)));
+                content.Children.Add(Card(Note("加载帮助内容失败。" + e.Message), Btn("重试", Pages.Layout.Refresh)));
             }
         });
     }
@@ -200,7 +238,7 @@ public sealed partial class WorkspaceHost
         row.MinHeight = 52;
         row.Padding = new Thickness(8, 6);
         AutomationProperties.SetName(row, title);
-        return ResourceBand(row);
+        return Pages.Layout.ResourceBand(row);
     }
 
     // Treat actions in the bundled WPF examples as data. Never pass an executable,
@@ -214,9 +252,9 @@ public sealed partial class WorkspaceHost
             case "打开帮助" when helpCatalog?.Resolve(data) is { } target:
                 await OpenHelpTopic(target);
                 break;
-            case "打开网页": OpenInformationSite(data); break;
+            case "打开网页": Pages.Links.OpenInformationSite(data); break;
             case "复制文本": await Copy(data); break;
-            case "弹出窗口" when TopLevel.GetTopLevel(this) is Window owner:
+            case "弹出窗口" when TopLevel.GetTopLevel(deck) is Window owner:
                 var message = data.Split('|', 2);
                 await ConfirmAsync(owner, message[0], (message.ElementAtOrDefault(1) ?? "").Replace(@"\n", "\n"), false);
                 break;
@@ -248,84 +286,9 @@ public sealed partial class WorkspaceHost
                 }
                 vm.Notify(LauncherText.Get("帮助示例不允许运行外部程序、脚本或注册表文件。"));
                 break;
-            case "内存优化": await CleanManagedMemory(); break;
-            case "清理垃圾": await CleanLogs(); break;
+            case "内存优化": await Pages.Layout.CleanManagedMemory(); break;
+            case "清理垃圾": await Pages.Layout.CleanLogs(); break;
             default: vm.Notify("当前平台暂不支持此帮助操作。"); break;
         }
-    }
-
-    // Keep the same 36 DIP hit area, 26 DIP badge and deferred body in Help and About.
-    private StackPanel Disclosure(string title, Func<Control> create, bool open = false, Action<bool>? changed = null,
-        Control? caption = null, Control? extra = null, bool deferred = false, bool animate = true)
-    {
-        var token = Token;
-        var arrow = Glyph("M1,1 L5,5 9,1");
-        arrow.Width = 10;
-        arrow.Height = 5.5;
-        arrow.StrokeThickness = 1.6;
-        arrow.HorizontalAlignment = HorizontalAlignment.Center;
-        arrow.Margin = new Thickness(0, 1, 0, 0);
-        var rotation = new RotateTransform(open ? 0 : -90);
-        arrow.RenderTransform = rotation;
-        var fill = Surface(new Border(), "Picked", 13, false);
-        fill.Opacity = .55;
-        var badge = new Grid { Width = 26, Height = 26, Children = { fill, arrow } };
-        var turn = new Motion(arrow, rotation.Angle, .24, .72, value => rotation.Angle = value);
-        var rule = Divider();
-        rule.Margin = new Thickness(0, 8, 0, 8);
-        var panel = new Border();
-        var inner = Lines(0, rule, panel);
-        inner.VerticalAlignment = VerticalAlignment.Top;
-        var clip = new Border { Child = inner, ClipToBounds = true, IsVisible = open, IsHitTestVisible = open };
-        var label = caption ?? Text(title, 14, true);
-        label.Opacity = .92;
-        Control Build()
-        {
-            try { return create(); }
-            catch (Exception e) { return Note("无法读取此内容。" + e.Message); }
-        }
-        if (open) panel.Child = Build();
-        int revision = 0;
-        void ShowBody(int current)
-        {
-            if (token.IsCancellationRequested || current != revision || !open) return;
-            panel.Child ??= Build();
-            Reveal(clip, true, !animate);
-            if (!animate) return;
-            // Authored help cards often wrap their actual rows in another StackPanel.
-            Control? content = panel.Child;
-            while (content is StackPanel { Children.Count: 1 } single) content = single.Children[0];
-            if (content is StackPanel rows && rows.Children.Count > 1)
-                Cascade(rows.Children.Where(row => row is not Border { Child.Height: 1 }));
-        }
-        var header = Btn(title, () =>
-        {
-            if (token.IsCancellationRequested) return;
-            int current = ++revision;
-            open = !open;
-            changed?.Invoke(open);
-            turn.To(open ? 0 : -90, !animate || !Data.Motion || Data.VisualMode == 2);
-            clip.IsHitTestVisible = open;
-            if (!open) Reveal(clip, false, !animate);
-            else if (deferred && panel.Child == null)
-                Dispatcher.UIThread.Post(() => ShowBody(current), DispatcherPriority.Background);
-            else ShowBody(current);
-        });
-        header.Classes.Clear();
-        header.Classes.Add("row");
-        header.MinHeight = 36;
-        header.Padding = new Thickness(0, 4);
-        header.Cursor = new Cursor(StandardCursorType.Hand);
-        var line = Pair(label, extra == null ? badge : Row(extra, badge));
-        line.ColumnSpacing = 12;
-        header.Content = line;
-        header.PropertyChanged += (_, e) =>
-        {
-            if (e.Property != InputElement.IsPointerOverProperty && e.Property != Button.IsPressedProperty) return;
-            fill.Opacity = header.IsPressed ? .75 : header.IsPointerOver ? 1 : .55;
-            label.Opacity = header.IsPointerOver ? 1 : .92;
-        };
-        AutomationProperties.SetName(header, title);
-        return Lines(0, header, clip);
     }
 }

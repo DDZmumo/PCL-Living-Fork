@@ -18,10 +18,8 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
-    private bool ResourceMotion => Data.Motion && Data.VisualMode != 2;
-
     private static Button ResourceBody(string name, Control art, Control caption)
     {
         // Keep focus on the row when a synchronous selection changes.
@@ -50,7 +48,7 @@ public sealed partial class WorkspaceHost
         row.DetachedFromVisualTree += (_, _) => hover.To(0, true);
     }
 
-    private Grid ResourceBand(Control content, StackPanel? tools = null, Control? labels = null)
+    internal Grid ResourceBand(Control content, StackPanel? tools = null, Control? labels = null)
     {
         var row = new Grid { Background = Brushes.Transparent, Children = { content } };
         AddHoverBand(row);
@@ -130,7 +128,7 @@ public sealed partial class WorkspaceHost
         _ => throw new ArgumentOutOfRangeException(nameof(page))
     }).Show();
 
-    private sealed class AssetBrowser(WorkspaceHost host, Instance game, Route page, AssetKind kind)
+    private sealed class AssetBrowser(WorkspaceLayout host, Instance game, Route page, AssetKind kind)
     {
         private readonly CancellationToken lifetime = host.Token;
         private readonly Grid pane = host.documentHost;
@@ -359,7 +357,7 @@ public sealed partial class WorkspaceHost
                 AssetKind.Schematic => ["*.litematic", "*.schem", "*.schematic", "*.nbt"],
                 _ => ["*.zip"]
             };
-            var items = await TopLevel.GetTopLevel(host)!.StorageProvider.OpenFilePickerAsync(new()
+            var items = await TopLevel.GetTopLevel(host.deck)!.StorageProvider.OpenFilePickerAsync(new()
             {
                 AllowMultiple = true, Title = "导入" + current.Title,
                 FileTypeFilter = [new FilePickerFileType(current.Title) { Patterns = extensions }]
@@ -376,7 +374,7 @@ public sealed partial class WorkspaceHost
         private async Task Export(AssetEntry[] items)
         {
             var current = library;
-            var folders = await TopLevel.GetTopLevel(host)!.StorageProvider.OpenFolderPickerAsync(new() { Title = "导出到文件夹" });
+            var folders = await TopLevel.GetTopLevel(host.deck)!.StorageProvider.OpenFolderPickerAsync(new() { Title = "导出到文件夹" });
             if (folders.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
             await Run(current, "导出" + current.Title, (p, ct) => current.Export(items, path, p, ct), true);
         }

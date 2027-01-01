@@ -12,7 +12,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private sealed partial class WorldViewer
     {
@@ -48,7 +48,7 @@ public sealed partial class WorkspaceHost
                 ("Travel", "前往", "M21,3 L4,10 L11,13 L14,20 Z")
             ];
             private readonly WorldViewer owner;
-            private readonly WorkspaceHost host;
+            private readonly WorkspaceLayout host;
             private readonly WorldPreviewSession source;
             private readonly string sourceKey;
             private readonly WorldPinStore store = new(Path.Combine(DesktopPaths.Data, "WorldPreview", "pins.json"));
@@ -205,7 +205,7 @@ public sealed partial class WorkspaceHost
                 SelectTool();
                 reveal.To(0, !host.ResourceMotion);
                 owner.FitMapHud();
-                if (TopLevel.GetTopLevel(host) is MainWindow { IsActive: true }) owner.viewport.Focus();
+                if (TopLevel.GetTopLevel(host.deck) is MainWindow { IsActive: true }) owner.viewport.Focus();
                 return true;
             }
 

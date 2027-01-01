@@ -21,7 +21,7 @@ internal static partial class Program
     {
         var host = window.GetVisualDescendants().OfType<WorkspaceHost>().Single();
         var previous = (vm.Page, vm.Living, vm.Data.Motion, vm.Data.Model, vm.Data.Endpoint, vm.Data.AgentLocalToolsEnabled,
-            vm.Confirm, host.AgentClientFactory, window.Width, window.Height);
+            vm.Confirm, host.Pages.Layout.AgentClientFactory, window.Width, window.Height);
         var models = new List<OfflineAgent>();
         IEnumerable<T> Visible<T>() where T : Control => window.GetVisualDescendants().OfType<T>()
             .Where(control => control.IsEffectivelyVisible);
@@ -49,7 +49,7 @@ internal static partial class Program
             vm.Data.Motion = false;
             vm.Go(Route.Help);
             await Until(() => Find("开始界面导览") != null, "manual guide entry");
-            await host.HelpAction("打开文件", "notepad");
+            await host.Pages.Help.HelpAction("打开文件", "notepad");
             Check(vm.Page == Route.Help && vm.Toast.Contains(LauncherText.Get("帮助示例不允许运行外部程序、脚本或注册表文件。")),
                 "help does not open programs");
             TextBox Search() => Visible<TextBox>().First(box => AutomationProperties.GetName(box) == LauncherText.Get("搜索帮助"));
@@ -61,7 +61,7 @@ internal static partial class Program
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             Search().Clear();
             var selected = vm.Selected;
-            await host.HelpAction("启动游戏", "1.16.3|example.invalid");
+            await host.Pages.Help.HelpAction("启动游戏", "1.16.3|example.invalid");
             Check(vm.Page == Route.Instances && vm.Selected == selected && !vm.Running, "no automatic game launch");
             vm.Go(Route.Help);
             // Read the real bundled examples as XML data. Rendering the entire document
@@ -74,7 +74,7 @@ internal static partial class Program
             foreach (var address in examples)
             {
                 var name = LegacyToolboxDownloadSession.SuggestName(address);
-                await host.HelpAction("下载文件", address);
+                await host.Pages.Help.HelpAction("下载文件", address);
                 await Until(() => Visible<TextBox>().Any(box => box.Text == address) &&
                     Visible<TextBox>().Any(box => box.Text == name), "help download form");
                 Check(vm.Page == Route.Tools && name.Length > 0 && !vm.Working, "help prefill requires explicit start");
@@ -88,12 +88,12 @@ internal static partial class Program
                 "https://example.invalid\\folder/file.txt", "https://example.invalid/\r\n/file.txt",
                 "https://example.invalid/file%5Cother.txt", "https://example.invalid/" })
             {
-                try { await host.HelpAction("下载文件", invalid); throw new InvalidOperationException("accepted " + invalid); }
+                try { await host.Pages.Help.HelpAction("下载文件", invalid); throw new InvalidOperationException("accepted " + invalid); }
                 catch (Exception ex) when (ex is ArgumentException or IOException) { }
                 Check(vm.Page == Route.Help && !vm.Working, "reject unsafe help prefill");
             }
 
-            host.AgentClientFactory = _ =>
+            host.Pages.Layout.AgentClientFactory = _ =>
             {
                 var model = new OfflineAgent();
                 models.Add(model);
@@ -178,7 +178,7 @@ internal static partial class Program
         finally
         {
             (vm.Living, vm.Data.Motion, vm.Data.Model, vm.Data.Endpoint, vm.Data.AgentLocalToolsEnabled, vm.Confirm,
-                host.AgentClientFactory, window.Width, window.Height) = (previous.Living, previous.Motion, previous.Model,
+                host.Pages.Layout.AgentClientFactory, window.Width, window.Height) = (previous.Living, previous.Motion, previous.Model,
                 previous.Endpoint, previous.AgentLocalToolsEnabled, previous.Confirm, previous.AgentClientFactory, previous.Width,
                 previous.Height);
             vm.Go(previous.Page);

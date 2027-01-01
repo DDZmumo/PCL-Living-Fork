@@ -12,7 +12,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private void ShowLocalModRelations(Instance game, string path)
     {
@@ -30,7 +30,7 @@ public sealed partial class WorkspaceHost
 
     private async Task OpenModRelations(string title, string name, Func<CancellationToken, ModRelations> load)
     {
-        if (TopLevel.GetTopLevel(this) is not MainWindow owner) return;
+        if (TopLevel.GetTopLevel(deck) is not MainWindow owner) return;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var token = lifetime.Token;
         var tabs = new WrapPanel();

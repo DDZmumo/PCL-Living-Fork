@@ -7,24 +7,25 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal abstract partial class WorkspacePage
 {
-    private static Border Surface(Control content, string shade = "Field", int radius = 8, bool edge = true) =>
+    internal static Border Surface(Control content, string shade = "Field", int radius = 8, bool edge = true) =>
         UI.Shared.ControlParts.Surface(content, shade, radius, edge);
 
-    private static Border Divider() => Surface(new Border { Height = 1 }, "GlassSeparator", 0, false);
+    internal static Border Divider() => Surface(new Border { Height = 1 }, "GlassSeparator", 0, false);
 
-    private static GlassPanel Badge(string title) => new()
+    internal static GlassPanel Badge(string title) => new()
     {
         Backdrop = GlassBackdrop.Section, Edge = true, CornerRadius = new(8),
         Padding = new Thickness(10, 0), Height = 27, HorizontalAlignment = HorizontalAlignment.Left,
         Child = Text(title, 15, true)
     };
 
-    private static StackPanel SectionBox(string name, params Control[] rows)
+    internal static StackPanel SectionBox(string name, params Control[] rows)
     {
         var stack = Stack();
         stack.Spacing = 0;
@@ -49,7 +50,7 @@ public sealed partial class WorkspaceHost
         return section;
     }
 
-    private static Grid Setting(string text, string tip, Control control, double controlWidth = 220)
+    internal static Grid Setting(string text, string tip, Control control, double controlWidth = 220)
     {
         var description = Hint(tip);
         description.FontSize = 12;
@@ -80,7 +81,7 @@ public sealed partial class WorkspaceHost
         return row;
     }
 
-    private ToggleButton Toggle(string label, bool value, Action<bool> changed)
+    internal ToggleButton Toggle(string label, bool value, Action<bool> changed)
     {
         var toggle = new ToggleButton { IsChecked = value, Classes = { "switch" } };
         Avalonia.Automation.AutomationProperties.SetName(toggle, label);
@@ -88,14 +89,14 @@ public sealed partial class WorkspaceHost
         return toggle;
     }
 
-    private ComboBox Choice(string[] values, int index, Action<int> changed)
+    internal ComboBox Choice(string[] values, int index, Action<int> changed)
     {
         var combo = Combo(values, values[Math.Clamp(index, 0, values.Length - 1)]);
         combo.SelectionChanged += (_, _) => { if (combo.SelectedIndex >= 0) { changed(combo.SelectedIndex); vm.Save(); } };
         return combo;
     }
 
-    private TextBox SettingField(string placeholder, string value, Action<string> save)
+    internal TextBox SettingField(string placeholder, string value, Action<string> save)
     {
         var field = Edit(placeholder, value);
         field.MaxLength = 100;
@@ -108,7 +109,7 @@ public sealed partial class WorkspaceHost
         return field;
     }
 
-    private static Control Banner(Route icon, string name, string? description = null, Control? extra = null)
+    internal static Control Banner(Route icon, string name, string? description = null, Control? extra = null)
     {
         var glyph = Glyph(Icon(icon));
         glyph.Width = glyph.Height = 24;
@@ -126,7 +127,7 @@ public sealed partial class WorkspaceHost
         return new GlassPanel { Child = grid, CornerRadius = new(16), Padding = new Thickness(23, 20), Margin = new Thickness(0, 0, 0, 8) };
     }
 
-    private Control SearchBar(TextBox field, Func<Task> submit, Control? extra = null, bool live = false)
+    internal Control SearchBar(TextBox field, Func<Task> submit, Control? extra = null, bool live = false)
     {
         var glass = Glyph("M15,9 A6,6 0 1 1 3,9 A6,6 0 1 1 15,9 M13,13 L21,21");
         glass.Margin = new Thickness(9,0,0,0);
@@ -183,7 +184,7 @@ public sealed partial class WorkspaceHost
         return row;
     }
 
-    private Control FoldSection(string name, int count, Control content, bool expanded, double headerHeight = 50)
+    internal Control FoldSection(string name, int count, Control content, bool expanded, double headerHeight = 50)
     {
         var arrow = Glyph("M7,4 L15,12 7,20");
         arrow.Width = arrow.Height = 9;
@@ -212,64 +213,5 @@ public sealed partial class WorkspaceHost
         Reveal(clip, expanded, true);
         slide.To(expanded ? 1 : 0, true);
         return new GlassPanel { Child = group, Padding = default };
-    }
-
-    private async Task ResetPage(Route page)
-    {
-        var label = Group.For(page).Pages.First(p => p.Page == page).Label;
-        var token = Token;
-        var selected = vm.Selected;
-        if (!await vm.Confirm("初始化本页设置", $"将「{label}」中的设置恢复为默认值？")) return;
-        if (token.IsCancellationRequested || page == Route.GameOptions && !ReferenceEquals(selected, vm.Selected)) return;
-        var defaults = new WorkspaceData();
-        switch (page)
-        {
-            case Route.GameOptions when vm.Selected != null:
-                var instance = Data.For(vm.Selected);
-                instance.Memory = 0; instance.Fullscreen = null; instance.Wallpaper = null;
-                instance.AutomaticMemory = false; instance.GarbageCollector = null;
-                instance.PersonalIndependent = false;
-                instance.AutoServer = "";
-                instance.DisableModUpdates = false;
-                instance.CompactBeforeLaunch = null;
-                instance.Information = instance.WindowTitle = instance.JvmArguments = instance.GameArguments = "";
-                vm.ApplyGamePreferences();
-                break;
-            case Route.Launch:
-                Data.CompactBeforeLaunch = false;
-                Data.Isolation = defaults.Isolation; Data.Priority = defaults.Priority;
-                Data.WindowTitle = ""; Data.Information = defaults.Information;
-                Data.Visibility = null; Data.Minimize = false; Data.Memory = defaults.Memory;
-                Data.Fullscreen = false; Data.WindowMode = 1; Data.AutomaticMemory = false;
-                Data.WindowWidth = defaults.WindowWidth; Data.WindowHeight = defaults.WindowHeight;
-                Data.JvmArguments = Data.GameArguments = ""; Data.GarbageCollector = defaults.GarbageCollector;
-                vm.AutoFill = vm.ShowLog = false; vm.CheckMods = Data.ConfirmStop = true;
-                break;
-            case Route.Appearance:
-                vm.Expanded = false; Data.Motion = true; Data.VisualMode = 1;
-                Data.Wallpaper = ""; vm.PanelOpacity = Data.Opacity = defaults.Opacity;
-                Data.HiddenFeatures = []; vm.RevealHidden = false;
-                Data.RecentWorlds = defaults.RecentWorlds; vm.UpdateRecent();
-                ResetAppearance();
-                vm.ApplyGamePreferences();
-                break;
-            case Route.DownloadSettings:
-                Data.Parallelism = defaults.Parallelism;
-                Data.DownloadLimitKiB = defaults.DownloadLimitKiB;
-                DownloadBandwidth.Shared.SetLimit(Data.DownloadLimitKiB);
-                break;
-            case Route.System:
-                Data.DebugDetails = defaults.DebugDetails;
-                Data.ShowModUpdateBanner = defaults.ShowModUpdateBanner;
-                Data.DefaultChinese = defaults.DefaultChinese;
-                Data.AnnouncementPreference = defaults.AnnouncementPreference;
-                Data.CacheFolder = defaults.CacheFolder;
-                break;
-            case Route.Experiments: Data.Timing = Data.FastPrepare = false; break;
-            default: return;
-        }
-        if (!vm.TrySave()) return;
-        vm.Redraw();
-        vm.Notify("已初始化" + label + "设置！");
     }
 }

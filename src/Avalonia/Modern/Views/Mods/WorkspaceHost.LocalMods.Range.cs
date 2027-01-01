@@ -8,7 +8,7 @@ using Avalonia.VisualTree;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private sealed partial class ModPage
     {

@@ -14,7 +14,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private static readonly StringComparer JavaPaths = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -28,7 +28,7 @@ public sealed partial class WorkspaceHost
         new() { Child = content, Padding = new Thickness(20.7, 16.7), CornerRadius = new(16) };
 
     private (string Filter, Vector Offset)? javaReturn;
-    private void JavaPage(GameSettings? local)
+    internal void JavaPage(GameSettings? local)
     {
         if (local != null)
         {

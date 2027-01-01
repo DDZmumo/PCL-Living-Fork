@@ -4,10 +4,11 @@ using Avalonia.Layout;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.SettingsPages;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private Control ManagedPreferences(ManagedView view, MmcRuntimePreferenceEditor editor, Func<bool> current, CancellationToken page)
     {

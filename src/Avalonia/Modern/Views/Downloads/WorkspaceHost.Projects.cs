@@ -12,7 +12,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private static readonly Dictionary<string, Bitmap> assets = new();
     private static Bitmap Asset(string name)
@@ -24,7 +24,6 @@ public sealed partial class WorkspaceHost
 
     // Only retain downscaled pixels. Source images and the full-resolution decoder never live on the UI thread.
     private readonly Dictionary<string, byte[]> thumbnails = new();
-    private readonly SemaphoreSlim iconSlots = new(4);
     private static byte[] DecodeThumbnail(byte[] payload)
     {
         using var data = SKData.CreateCopy(payload);
@@ -66,7 +65,7 @@ public sealed partial class WorkspaceHost
         return image;
     }
 
-    private static TextBlock SingleLine(string text, double size = 14, bool bold = false)
+    internal static TextBlock SingleLine(string text, double size = 14, bool bold = false)
     {
         var label = Text(text, size, bold);
         label.TextWrapping = TextWrapping.NoWrap;
@@ -75,7 +74,7 @@ public sealed partial class WorkspaceHost
         return label;
     }
 
-    private static Grid Leading(Control mark, Control content, double spacing = 12)
+    internal static Grid Leading(Control mark, Control content, double spacing = 12)
     {
         var grid = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = spacing };
         Grid.SetColumn(content, 1);
@@ -84,7 +83,7 @@ public sealed partial class WorkspaceHost
         return grid;
     }
 
-    private static Border Chip(string label, double fontSize = 11, bool accent = false)
+    internal static Border Chip(string label, double fontSize = 11, bool accent = false)
     {
         var chip = Surface(SingleLine(label, fontSize), accent ? "Picked" : "Field", 4, false);
         chip.Padding = new Thickness(5, 1);

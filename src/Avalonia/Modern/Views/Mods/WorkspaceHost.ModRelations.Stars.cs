@@ -14,7 +14,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private static readonly IReadOnlyDictionary<Role, IBrush> ModStarColors = new Dictionary<Role, IBrush>
     {

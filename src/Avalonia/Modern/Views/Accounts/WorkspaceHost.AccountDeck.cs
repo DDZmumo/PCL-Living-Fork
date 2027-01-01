@@ -14,7 +14,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private (AccountKind Kind, string? Server)? displayedDeck;
     private sealed class AccountFace
@@ -220,7 +220,7 @@ public sealed partial class WorkspaceHost
                 fit = AccountCarousel.Fit(lane.Bounds.Width, lane.Bounds.Height, widest);
                 Layout(position);
             };
-            cards[i].Frame.AddHandler(PointerPressedEvent, (_, e) => {
+            cards[i].Frame.AddHandler(Control.PointerPressedEvent, (_, e) => {
                 if (target == selected || !e.GetCurrentPoint(lane).Properties.IsLeftButtonPressed) return;
                 Move(target);
                 e.Handled = true;
@@ -572,12 +572,12 @@ public sealed partial class WorkspaceHost
         }
         // Holding Enter on the trash button must never confirm deletion.
         bool held = false;
-        actions.AddHandler(KeyDownEvent, (_, e) => {
+        actions.AddHandler(Control.KeyDownEvent, (_, e) => {
             if (e.Key != Key.Enter) return;
             if (held) e.Handled = true;
             held = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        actions.AddHandler(KeyUpEvent, (_, e) => { if (e.Key == Key.Enter) held = false; },
+        actions.AddHandler(Control.KeyUpEvent, (_, e) => { if (e.Key == Key.Enter) held = false; },
             Avalonia.Interactivity.RoutingStrategies.Tunnel);
         actions.LostFocus += (_, _) => { if (!actions.IsKeyboardFocusWithin) held = false; };
         timer.Tick += (_, _) => Arm(false);

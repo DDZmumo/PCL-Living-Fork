@@ -12,15 +12,16 @@ using PCLCS;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.SettingsPages;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class LaunchPages : WorkspacePage
 {
-    private bool AnimateSettings => Data.Motion && Data.VisualMode != 2;
+    internal bool AnimateSettings => Data.Motion && Data.VisualMode != 2;
 
     // Each settings card owns its header. Body motion is shared with the other workspaces.
-    private Control SettingsFold(string title, StackPanel content, bool open = false,
+    internal Control SettingsFold(string title, StackPanel content, bool open = false,
         Control? summary = null, Action<bool>? changed = null)
     {
         var token = Token;
@@ -107,7 +108,7 @@ public sealed partial class WorkspaceHost
 
     // A ToolTip in the document uses the same Glass template as a hover tip,
     // but the drag owns its position and lifetime, independent of the hover timer.
-    private void SettingDragHint(Slider slider, Func<string> format)
+    internal void SettingDragHint(Slider slider, Func<string> format)
     {
         var layer = documentHost;
         var token = Token;
@@ -178,7 +179,7 @@ public sealed partial class WorkspaceHost
         slider.DetachedFromVisualTree += (_, _) => Close();
     }
 
-    private Control InstanceServerSettings(GameSettings local)
+    internal Control InstanceServerSettings(GameSettings local)
     {
         var server = Edit("", local.AutoServer);
         server.MaxLength = 260;
@@ -204,7 +205,7 @@ public sealed partial class WorkspaceHost
             "当前版本不支持快速进入服务器，需要 Minecraft 1.20 或更新版本。", server));
     }
 
-    private Control MemorySettings(GameSettings? local)
+    internal Control MemorySettings(GameSettings? local)
     {
         var memory = new Slider { Minimum = 0, Maximum = WorkspaceData.MaximumRamTick, TickFrequency = 1,
             SmallChange = 1, LargeChange = 5, IsSnapToTickEnabled = true,
@@ -380,7 +381,7 @@ public sealed partial class WorkspaceHost
             "整理启动器自身的内存后再启动游戏，可能延长启动时间。", optimize), detail);
     }
 
-    private Control AdvancedSettings(GameSettings? local)
+    internal Control AdvancedSettings(GameSettings? local)
     {
         var fields = Stack();
         fields.Margin = new Thickness(16, 2, 16, 8);
@@ -502,7 +503,7 @@ public sealed partial class WorkspaceHost
         return toggle;
     }
 
-    private void ExperimentalSettings()
+    internal void ExperimentalSettings()
     {
         Add(SectionBox("启动性能",
             Setting("启动流程加速", "并行校验部分游戏文件。可能增加磁盘负载，启动异常时请关闭后重试。",

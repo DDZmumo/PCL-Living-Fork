@@ -14,7 +14,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private sealed record InstalledApi(string Display, string Digest);
     private sealed record ModifyBaseline(Release Current, DirectoryBinding Folder, InstalledApi[] Apis,
@@ -126,7 +126,7 @@ public sealed partial class WorkspaceHost
             message.Text = $"正在读取已安装组件 · {p.Done}/{p.Total}";
         });
         loading.HorizontalAlignment = HorizontalAlignment.Center;
-        loading.Margin = new Thickness(0, Math.Max(0, (Bounds.Height - 196) / 2), 0, 0);
+        loading.Margin = new Thickness(0, Math.Max(0, (deck.Bounds.Height - 196) / 2), 0, 0);
         var bottom = new Border { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(0, 0, 0, 14) };
         // The instance form is capped at 800 DIP. Its floating command belongs to

@@ -12,11 +12,11 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     // Match LauncherMarkupNotice's legacy precedence. Only the text and tone
     // reach the callout, never resource names, settings keys or handlers.
-    private static GlassPanel MarkupHint(string text, string theme, bool warn) =>
+    internal static GlassPanel MarkupHint(string text, string theme, bool warn) =>
         PageHint(text, theme == "Red" ? HintTone.Danger :
             warn || theme == "Yellow" ? HintTone.Warning : HintTone.Information);
 
@@ -80,7 +80,7 @@ public sealed partial class WorkspaceHost
         return panel;
     }
 
-    private static void StyleMarkupLink(Button button)
+    internal static void StyleMarkupLink(Button button)
     {
         button.Classes.Remove("primary");
         button.Classes.Remove("slim");

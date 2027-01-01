@@ -14,7 +14,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private enum AccountKind { Microsoft, Offline, Site }
     private AccountKind accountKind;
@@ -208,7 +208,7 @@ public sealed partial class WorkspaceHost
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
         double destination = 0;
         var pan = new Motion(kindStrip, 0, .42, 1, t => kindStrip.Offset = new Vector(t, 0));
-        kindStrip.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        kindStrip.AddHandler(Control.PointerWheelChangedEvent, (_, e) =>
         {
             var delta = e.Delta.Y == 0 ? e.Delta.X : e.Delta.Y;
             double limit = Math.Max(0, kindStrip.Extent.Width - kindStrip.Viewport.Width);

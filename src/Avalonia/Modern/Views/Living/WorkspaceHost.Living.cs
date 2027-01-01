@@ -17,11 +17,13 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private LivingView? livingView;
     private AgentProviderConfig? model;
     private string[] knownModels = [];
+
+    internal void StopLiving() => livingView?.Stop();
 
     public Control CreateLivingPanel() => (livingView ??= new LivingView(this)).Root;
     internal void RefreshLivingBackdrop() => livingView?.RefreshBackdrop();
@@ -63,7 +65,7 @@ public sealed partial class WorkspaceHost
             ("查看目录", "查看已登记的工作区目录", Folder, "列出当前可以访问的启动器目录和游戏目录。")
         ];
 
-        private readonly WorkspaceHost host;
+        private readonly WorkspaceLayout host;
         private Workbench Vm => host.vm;
         private WorkspaceData Settings => host.Data;
         internal Grid Root { get; } = new() { RowDefinitions = new("36,*"), RowSpacing = 12 };
@@ -94,7 +96,7 @@ public sealed partial class WorkspaceHost
         private double progress, rise = 1, reaction = 1, think, speechX, speechY;
         private readonly Button newChat, history;
 
-        internal LivingView(WorkspaceHost host)
+        internal LivingView(WorkspaceLayout host)
         {
             this.host = host;
             newChat = Circle(Plus, "新建对话", NewChat);

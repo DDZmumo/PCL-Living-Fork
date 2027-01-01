@@ -11,7 +11,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     // One frame subscription per reveal. A replaced result must not keep moving
     // its former summary or recreate rows in a subsequent check.

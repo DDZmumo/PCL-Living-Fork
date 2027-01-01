@@ -22,13 +22,13 @@ public sealed partial class MainWindow
             game.ManagedSelection == null || review.Entries.IsDefaultOrEmpty) return false;
         var current = vm.CaptureSelection();
         var body = new StackPanel { Spacing = 8 };
-        body.Children.Add(WorkspaceHost.MessageText(LauncherText.Format(
+        body.Children.Add(WorkspacePage.MessageText(LauncherText.Format(
             "「{0}」包含以下整合包命令，可使用你的系统权限运行程序。仅在信任来源并核对全部命令后允许。", game.Id)));
         foreach (var entry in review.Entries)
         {
-            body.Children.Add(WorkspaceHost.MessageText(entry.Stage));
+            body.Children.Add(WorkspacePage.MessageText(entry.Stage));
             // Keep untrusted templates out of translation, logs, saved settings and the task queue.
-            body.Children.Add(WorkspaceHost.MessageText(entry.RedactedCommand));
+            body.Children.Add(WorkspacePage.MessageText(entry.RedactedCommand));
         }
         var acknowledge = new CheckBox { Content = LauncherText.Get("我已核对这些命令，允许本次启动执行") };
         body.Children.Add(acknowledge);

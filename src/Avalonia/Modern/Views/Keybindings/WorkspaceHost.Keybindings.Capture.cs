@@ -13,13 +13,13 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private Action? cancelBinding;
 
     // Both the per-instance editor and the personal settings editor capture a single physical
     // operation. The editor decides whether to stage it or commit it after a conflict check.
-    private void CaptureBinding(Button target, string title, Func<string, Task> apply, Func<Task>? reset = null)
+    internal void CaptureBinding(Button target, string title, Func<string, Task> apply, Func<Task>? reset = null)
     {
         if (TopLevel.GetTopLevel(target) is not MainWindow owner || !owner.IsActive) return;
         cancelBinding?.Invoke();

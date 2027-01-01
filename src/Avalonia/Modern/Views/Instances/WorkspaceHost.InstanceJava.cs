@@ -15,7 +15,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     // Animate the content inside its final layout slot. Rapid switches retire the old
     // spring immediately, so a previous field cannot resize the next one or take focus.

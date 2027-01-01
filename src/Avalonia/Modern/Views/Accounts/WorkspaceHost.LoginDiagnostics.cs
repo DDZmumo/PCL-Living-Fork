@@ -10,7 +10,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     // Keep probes, timeouts, proxy detection and the interpretation of HTTP status
     // codes in the same UI-free implementation as the Windows login dialog.

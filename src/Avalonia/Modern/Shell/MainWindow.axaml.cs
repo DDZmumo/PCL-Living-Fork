@@ -42,10 +42,10 @@ public sealed partial class MainWindow : Window
     {
         Wallpaper.Attach(this, vm);
         DataContext = vm;
-        Host.BindCustomHome(HomeContent, vm);
-        Host.AttachFloatingTools(FloatingTools, vm);
-        Host.AttachMedia(this, vm);
-        PrimaryIcon.Child = Host.InstanceIcon(vm.Selected, 64);
+        Host.Pages.Layout.BindCustomHome(HomeContent, vm);
+        Host.Pages.Layout.AttachFloatingTools(FloatingTools, vm);
+        Host.Pages.Layout.AttachMedia(this, vm);
+        PrimaryIcon.Child = Host.Pages.Layout.InstanceIcon(vm.Selected, 64);
         void MotionPolicy() => Classes.Set("reducedMotion", !vm.Data.Motion || vm.Data.VisualMode == 2);
         MotionPolicy();
         vm.PageUpdated += MotionPolicy;
@@ -53,8 +53,8 @@ public sealed partial class MainWindow : Window
         ConfigureWindowSize(vm);
         ConfigureDesktopGlass();
         ObserveBackground(vm);
-        vm.Confirm = (title, message) => WorkspaceHost.ConfirmAsync(this, title, message);
-        vm.ConfirmDemo = () => WorkspaceHost.ConfirmDemoAsync(this);
+        vm.Confirm = (title, message) => WorkspacePage.ConfirmAsync(this, title, message);
+        vm.ConfirmDemo = () => WorkspacePage.ConfirmDemoAsync(this);
         vm.ReviewLaunchMods = ReviewLaunchMods;
         vm.ReviewManagedLaunch = ReviewManagedLaunch;
         BindGameLog(vm);
@@ -89,8 +89,8 @@ public sealed partial class MainWindow : Window
             }
             if (HandleGuideKey(e)) return;
             if (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt) { NavigateBack(vm, false); e.Handled = true; return; }
-            if (!e.Handled && Host.InWorldPreview && e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
-                e.Source is not TextBox && Host.BackFromWorldPreview()) { e.Handled = true; return; }
+            if (!e.Handled && Host.Pages.Layout.InWorldPreview && e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
+                e.Source is not TextBox && Host.Pages.Layout.BackFromWorldPreview()) { e.Handled = true; return; }
             if (!e.Handled && e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control && Host.FindVersion())
             {
                 e.Handled = true;
@@ -107,7 +107,7 @@ public sealed partial class MainWindow : Window
                 case Key.Escape when vm.IsHome && vm.OptionsOpen: vm.OptionsOpen = false; break;
                 case Key.Escape: NavigateBack(vm, true); break;
                 case Key.F5:
-                    if (vm.IsHome && !vm.Living) Host.RefreshCustomHome();
+                    if (vm.IsHome && !vm.Living) Host.Pages.Layout.RefreshCustomHome();
                     Host.Refresh();
                     break;
                 case Key.F11 when vm.Page == Route.Instances: Host.ToggleHidden(); break;
@@ -320,7 +320,7 @@ public sealed partial class MainWindow : Window
             HomeContent.IsVisible = !vm.Living || t < .8;
             HomeContent.IsEnabled = HomeContent.IsHitTestVisible = !vm.Living;
             homeContents.Apply(1 - Motion.Smooth(t / .8), -10 * t, 1 - .025 * t);
-            if (visible > .01) Host.RefreshLivingBackdrop();
+            if (visible > .01) Host.Pages.Layout.RefreshLivingBackdrop();
         });
         var dropdown = new Pose(OptionsFlyout);
         var primary = new Pose(PrimaryCard);
@@ -357,7 +357,7 @@ public sealed partial class MainWindow : Window
             bool snap = !vm.Data.Motion;
             switch (e.PropertyName)
             {
-                case nameof(vm.Selected): PrimaryIcon.Child = Host.InstanceIcon(vm.Selected, 64); break;
+                case nameof(vm.Selected): PrimaryIcon.Child = Host.Pages.Layout.InstanceIcon(vm.Selected, 64); break;
                 case nameof(vm.IsHome):
                     home.To(vm.IsHome ? 1 : 0, snap);
                     if (vm.Launching) Water.Refresh();
@@ -366,9 +366,9 @@ public sealed partial class MainWindow : Window
                     if (vm.Living)
                     {
                         Conversation.IsVisible = true;
-                        Conversation.Content ??= Host.CreateLivingPanel();
+                        Conversation.Content ??= Host.Pages.Layout.CreateLivingPanel();
                     }
-                    Host.PresentLiving(vm.Living);
+                    Host.Pages.Layout.PresentLiving(vm.Living);
                     mode.To(vm.Living ? 1 : 0, snap);
                     chat.To(vm.Living ? 1 : 0, snap);
                     break;

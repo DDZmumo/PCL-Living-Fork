@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     internal static PCLCS.Platform.IJavaInstallerPlatform? JavaInstaller { get; set; }
 }
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     internal Button JavaDownloadAction(JavaRuntimePackage package, CancellationToken token)
     {
@@ -40,7 +40,7 @@ public sealed partial class WorkspaceHost
 
     private async Task ChooseJavaInstall(JavaRuntimePackage package, CancellationToken ct)
     {
-        if (ct.IsCancellationRequested || TopLevel.GetTopLevel(this) is not MainWindow window) return;
+        if (ct.IsCancellationRequested || TopLevel.GetTopLevel(deck) is not MainWindow window) return;
         var platform = MainWindow.JavaInstaller;
         bool msi = platform != null && JavaRuntimeCatalog.SupportsInstaller(package.Distribution);
         var title = $"{JavaRuntimeCatalog.Distributions.GetValueOrDefault(package.Distribution, package.Distribution)} " +

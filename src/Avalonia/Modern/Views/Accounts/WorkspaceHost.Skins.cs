@@ -19,7 +19,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private PlayerWardrobe? wardrobe;
     private (string Owner, string? Skin, string? Cape)? skinPreview;
@@ -46,7 +46,7 @@ public sealed partial class WorkspaceHost
         _ = Guard(gallery.OpenAsync);
     }
 
-    private sealed class SkinGallery(WorkspaceHost host)
+    private sealed class SkinGallery(WorkspaceLayout host)
     {
         private const string ImportIcon = "M12,4 V15 M7,10 L12,15 L17,10 M5,19 H19";
         private const string FolderIcon = "M3,7 V18 A1,1 0 0 0 4,19 H20 A1,1 0 0 0 21,18 V9 A1,1 0 0 0 20,8 H12 L10,5 H4 A1,1 0 0 0 3,6 Z";
@@ -194,7 +194,7 @@ public sealed partial class WorkspaceHost
 
         private async Task PickFiles()
         {
-            var result = await TopLevel.GetTopLevel(host)!.StorageProvider.OpenFilePickerAsync(new() {
+            var result = await TopLevel.GetTopLevel(host.deck)!.StorageProvider.OpenFilePickerAsync(new() {
                 Title = "导入 PNG", AllowMultiple = true,
                 FileTypeFilter = [new FilePickerFileType("PNG") { Patterns = ["*.png"] }]
             });
@@ -331,7 +331,7 @@ public sealed partial class WorkspaceHost
 
         private void Reveal(IEnumerable<Control> controls)
         {
-            if (!Animated || TopLevel.GetTopLevel(host) is not { } root) return;
+            if (!Animated || TopLevel.GetTopLevel(host.deck) is not { } root) return;
             var turn = revision;
             var poses = controls.Select(card => new Pose(card)).ToArray();
             foreach (var pose in poses) pose.Apply(0, 14, .96);

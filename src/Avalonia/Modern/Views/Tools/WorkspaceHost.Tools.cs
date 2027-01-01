@@ -11,11 +11,11 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private Task MoveToTrash(string path, CancellationToken token) => vm.Services.Files.MoveToTrash(path, token);
 
-    private async Task CleanLogs()
+    internal async Task CleanLogs()
     {
         RequireIdle();
         var ct = Token;
@@ -56,7 +56,7 @@ public sealed partial class WorkspaceHost
         }, retryable: false, access: JobAccess.Cleanup);
     }
 
-    private async Task CleanManagedMemory()
+    internal async Task CleanManagedMemory()
     {
         thumbnails.Clear();
         cached.Clear();
@@ -65,7 +65,7 @@ public sealed partial class WorkspaceHost
         vm.Notify($"已清理启动器缓存，释放约 {Math.Max(0, before - after) / 1048576d:0.0} MB 托管内存。");
     }
 
-    private void ToolboxPage()
+    internal void ToolboxPage()
     {
         var ct = Token;
         var luck = Btn("今日人品", () =>
@@ -84,7 +84,7 @@ public sealed partial class WorkspaceHost
         var surprise = AsyncBtn("千万别点", async () =>
         {
             if (await vm.Confirm("千万别点", "这个彩蛋会带你认识 PCL 共生版。当前版本只会打开它的 GitHub 项目页，不会下载或运行程序，也不会退出启动器。\n\n要在浏览器中打开吗？") &&
-                !ct.IsCancellationRequested) OpenInformationSite(SymbioLauncherSwitch.Repository);
+                !ct.IsCancellationRequested) Pages.Links.OpenInformationSite(SymbioLauncherSwitch.Repository);
         });
         surprise.Classes.Add("toolDanger");
         // GlassPageLayout.Command replaces the XAML's 35/36 DIP heights and
@@ -130,7 +130,7 @@ public sealed partial class WorkspaceHost
         var filename = Edit("");
         var pick = AsyncBtn("选择", async () =>
         {
-            var selected = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFolderPickerAsync(new() { Title = "保存到" });
+            var selected = await TopLevel.GetTopLevel(deck)!.StorageProvider.OpenFolderPickerAsync(new() { Title = "保存到" });
             if (!ct.IsCancellationRequested && selected.FirstOrDefault()?.TryGetLocalPath() is { } path) folder.Text = path;
         });
         pick.Width = 60;
@@ -222,9 +222,8 @@ public sealed partial class WorkspaceHost
         }
         vm.PropertyChanged += BusyChanged;
         form.DetachedFromVisualTree += (_, _) => vm.PropertyChanged -= BusyChanged;
-        if (helpDownload is { } address)
+        if (Pages.Help.TakeDownload() is { } address)
         {
-            helpDownload = null;
             url.Text = address; // Same validation and explicit Start button as manually entered URLs.
         }
         Validate();

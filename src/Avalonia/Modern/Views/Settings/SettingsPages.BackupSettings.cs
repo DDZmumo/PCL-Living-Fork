@@ -8,7 +8,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class SettingsPages : WorkspacePage
 {
     private void BackupSettingsPage()
     {
@@ -79,7 +79,7 @@ public sealed partial class WorkspaceHost
     {
         var workers = new Slider { Minimum = 1, Maximum = 12, TickFrequency = 1, IsSnapToTickEnabled = true, Value = Data.Parallelism };
         var count = Text(Data.Parallelism.ToString());
-        SettingDragHint(workers, () => $"{workers.Value:0}");
+        Pages.Launch.SettingDragHint(workers, () => $"{workers.Value:0}");
         Avalonia.Automation.AutomationProperties.SetName(workers, "最大线程数");
         workers.ValueChanged += (_, _) => { Data.Parallelism = (int)workers.Value; count.Text = Data.Parallelism.ToString(); };
         workers.PointerCaptureLost += (_, _) => vm.Save();

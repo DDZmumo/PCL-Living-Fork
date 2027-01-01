@@ -9,7 +9,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private ContentControl? customHome;
     private CancellationTokenSource? homeLoad;
@@ -50,7 +50,7 @@ public sealed partial class WorkspaceHost
         finally { if (homeLoad == request) homeLoad = null; }
     }
 
-    private Control CustomHomeSettings()
+    internal Control CustomHomeSettings()
     {
         var token = Token;
         HomeSource[] sources = [HomeSource.Blank, HomeSource.Tips, HomeSource.Local];
@@ -172,23 +172,17 @@ public sealed partial class WorkspaceHost
             case "刷新页面" or "刷新主页": RefreshCustomHome(); break;
             case "打开网页":
                 if (await vm.Confirm("允许自定义主页打开此网页吗？", data) && !token.IsCancellationRequested)
-                    OpenInformationSite(data);
+                    Pages.Links.OpenInformationSite(data);
                 break;
             case "复制文本":
                 if (await vm.Confirm("允许自定义主页复制以下文本吗？", data) && !token.IsCancellationRequested)
                     await Copy(data);
                 break;
-            case "弹出窗口" when TopLevel.GetTopLevel(this) is Window window:
+            case "弹出窗口" when TopLevel.GetTopLevel(deck) is Window window:
                 await ConfirmAsync(window, "自定义主页", data.Replace('|', '\n').Replace("\\n", "\n"), false);
                 break;
             case "打开帮助":
-                var catalog = helpCatalog ?? await Task.Run(() => InformationCatalog.Load(token), token);
-                if (token.IsCancellationRequested) return;
-                if (catalog.Resolve(data) is not { Markup: not null } topic)
-                    throw new InvalidDataException("没有找到对应的本地帮助。");
-                helpCatalog = catalog;
-                helpTrail.Push((topic.Id, topic.Title, default));
-                Go(Route.Help);
+                await Pages.Help.OpenLocalTopic(data, token);
                 break;
         }
     }

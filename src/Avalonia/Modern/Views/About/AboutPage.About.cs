@@ -9,13 +9,18 @@ using PCLCS;
 using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.LinksPage;
+using static PCLLF.Modern.SettingsPages;
+using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class AboutPage : WorkspacePage
 {
+    internal AboutPage(WorkspacePages pages) : base(pages) { }
+
     private static readonly Dictionary<string, Bitmap> Art = [];
-    private static Image Artwork(string path, int size)
+    internal static Image Artwork(string path, int size)
     {
         if (!Art.TryGetValue(path, out var bitmap))
         {
@@ -104,7 +109,7 @@ public sealed partial class WorkspaceHost
     }
 
     private Button CompactLink(AboutContent.Link link) => CompactCommand(link.Caption,
-        () => { OpenInformationSite(link.Address); return Task.CompletedTask; });
+        () => { Pages.Links.OpenInformationSite(link.Address); return Task.CompletedTask; });
 
     private Button CompactCommand(string title, Func<Task> action)
     {
@@ -132,8 +137,8 @@ public sealed partial class WorkspaceHost
         row.Children.Add(name);
         if (person.Action is { } action)
         {
-            var command = original ? AboutCommand(action.Caption, AboutHeart, () => OpenInformationSite(action.Address))
-                : details ? CompactLink(action) : Symbol(AboutArrow, action.Caption, () => OpenInformationSite(action.Address));
+            var command = original ? AboutCommand(action.Caption, AboutHeart, () => Pages.Links.OpenInformationSite(action.Address))
+                : details ? CompactLink(action) : Symbol(AboutArrow, action.Caption, () => Pages.Links.OpenInformationSite(action.Address));
             if (!original && !details)
             {
                 command.Width = command.Height = 30;
@@ -156,10 +161,10 @@ public sealed partial class WorkspaceHost
         var tag = (string?)info["tag_name"] ?? throw new InvalidDataException("无法读取发布信息。");
         if (await vm.Confirm("检查更新", $"当前为开发版，基线版本 1.8.4。\n最新公开版本为 {tag}。是否打开发布页？") &&
             !token.IsCancellationRequested && !vm.IsPageHidden(Route.Updates) && !PackGuard.ModeEnabled())
-            OpenInformationSite(Repository + "/releases");
+            Pages.Links.OpenInformationSite(Repository + "/releases");
     }
 
-    private void AboutPage()
+    internal void Show()
     {
         body.MaxWidth = 800;
         body.Margin = new Thickness(0, 8, 10, 10);
@@ -188,7 +193,7 @@ public sealed partial class WorkspaceHost
         description.Margin = new Thickness(0, 10, 0, 8);
         var update = AboutCommand("检查更新", AboutRefresh, CheckAboutUpdate, true);
         update.IsVisible = !vm.IsPageHidden(Route.Updates) && !PackGuard.ModeEnabled();
-        var repo = AboutCommand(AboutContent.Repository.Caption, AboutArrow, () => OpenInformationSite(AboutContent.Repository.Address));
+        var repo = AboutCommand(AboutContent.Repository.Caption, AboutArrow, () => Pages.Links.OpenInformationSite(AboutContent.Repository.Address));
         update.Margin = repo.Margin = new Thickness(0, 0, 8, 4);
         var fontNotice = Text("界面字体 · HarmonyOS Sans SC", 13);
         fontNotice.Margin = new Thickness(0, 0, 0, 12);
@@ -260,7 +265,7 @@ public sealed partial class WorkspaceHost
         {
             using var archive = new MemoryStream();
             InformationCatalog.SaveSource(archive);
-            var path = await SaveZip("保存组件对应源码", TransformerSourceArchive.FileName);
+            var path = await Pages.Layout.SaveZip("保存组件对应源码", TransformerSourceArchive.FileName);
             if (path == null) return;
             await File.WriteAllBytesAsync(path, archive.ToArray());
             vm.Notify("已保存 Transformer Discovery Service 对应源码。");

@@ -14,7 +14,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private sealed partial class WorldViewer
     {
@@ -393,7 +393,7 @@ public sealed partial class WorkspaceHost
 
         private async Task ExportPreview()
         {
-            if (image.Source is not Bitmap || TopLevel.GetTopLevel(host) is not TopLevel owner) return;
+            if (image.Source is not Bitmap || TopLevel.GetTopLevel(host.deck) is not TopLevel owner) return;
             var file = await owner.StorageProvider.SaveFilePickerAsync(new()
             {
                 Title = "保存预览图", SuggestedFileName = $"Minecraft-{DateTime.Now:yyyyMMdd-HHmmss}.png",

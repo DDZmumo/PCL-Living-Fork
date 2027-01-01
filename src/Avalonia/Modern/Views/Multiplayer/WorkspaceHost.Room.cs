@@ -15,7 +15,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     private void ObserveRoom(Action<TerracottaSnapshot> refresh)
     {
@@ -193,7 +193,7 @@ public sealed partial class WorkspaceHost
         AutomationProperties.SetName(code, "房间码");
         var paste = AsyncBtn("粘贴", async () =>
         {
-            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard ?? throw new IOException("剪贴板不可用。");
+            var clipboard = TopLevel.GetTopLevel(deck)?.Clipboard ?? throw new IOException("剪贴板不可用。");
             var text = await clipboard.TryGetTextAsync();
             ct.ThrowIfCancellationRequested();
             if (!DesktopTerracotta.ValidCode(text)) throw new IOException("剪贴板中没有有效的房间码。");

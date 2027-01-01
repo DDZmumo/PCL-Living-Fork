@@ -6,17 +6,18 @@ using Avalonia.Platform.Storage;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class SettingsPages : WorkspacePage
 {
     private void SystemSettings()
     {
         var token = Token;
         async Task Export()
         {
-            var target = await TopLevel.GetTopLevel(this)!.StorageProvider.SaveFilePickerAsync(new()
+            var target = await TopLevel.GetTopLevel(deck)!.StorageProvider.SaveFilePickerAsync(new()
             {
                 Title = "导出设置", SuggestedFileName = "PCLLF-Settings.json", DefaultExtension = "json",
                 FileTypeChoices = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }]
@@ -56,10 +57,10 @@ public sealed partial class WorkspaceHost
                 Classes = { "folderMenu" },
                 Placement = PlacementMode.Bottom,
                 Items = {
-                    Menu("从 JSON 文件导入", Icon(Route.Backups), Import),
+                    Pages.Layout.Menu("从 JSON 文件导入", Icon(Route.Backups), Import),
                     new Separator(),
-                    Menu("从本机 PCL-LF 导入", ReloadIcon, async () => await vm.ImportWpfAsync(null, false, token)),
-                    Menu("选择原启动器或 Setup.ini", Icon(Route.Instances), async () =>
+                    Pages.Layout.Menu("从本机 PCL-LF 导入", ReloadIcon, async () => await vm.ImportWpfAsync(null, false, token)),
+                    Pages.Layout.Menu("选择原启动器或 Setup.ini", Icon(Route.Instances), async () =>
                     {
                         if (await Pick("选择 PCL/Setup.ini 或 WPF 启动器", "Setup.ini", "*.exe") is { } path)
                             await vm.ImportWpfAsync(path, false, token);
@@ -123,6 +124,6 @@ public sealed partial class WorkspaceHost
                 ? Btn("打开文件夹", () => Open(DesktopPaths.Logs)) : Nav("查看日志", Route.Logs)));
         diagnostics.Margin = new Thickness(16, 2, 16, 8);
         diagnostics.Spacing = 0;
-        Add(SettingsFold("调试选项", diagnostics));
+        Add(Pages.Launch.SettingsFold("调试选项", diagnostics));
     }
 }

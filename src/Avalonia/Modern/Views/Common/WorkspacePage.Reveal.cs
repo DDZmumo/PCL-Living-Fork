@@ -7,20 +7,20 @@ using Avalonia.VisualTree;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal abstract partial class WorkspacePage
 {
-    private readonly ConditionalWeakTable<Control, FoldMotion> folds = new();
-    private readonly ConditionalWeakTable<Control, Entrance> entrances = new();
+    internal readonly ConditionalWeakTable<Control, FoldMotion> folds = new();
+    internal readonly ConditionalWeakTable<Control, Entrance> entrances = new();
 
     // Match GlassExpandMotion. The editor stays mounted during a reversal, and its
     // original constraints take over again once the viewport reaches either end.
-    private void Reveal(Control body, bool expanded, bool snap = false)
+    internal void Reveal(Control body, bool expanded, bool snap = false)
     {
         folds.GetValue(body, static item => new FoldMotion(item))
             .Show(expanded, snap || !Data.Motion || Data.VisualMode == 2);
     }
 
-    private sealed class FoldMotion
+    internal sealed class FoldMotion
     {
         private readonly Control body;
         private readonly Motion progress;
@@ -103,9 +103,9 @@ public sealed partial class WorkspaceHost
 
     // WPF StaggeredEntrance uses a single clock for a batch. Preserve row transforms
     // and resting opacity (for example a disabled command or a dimmed resource).
-    private void Cascade(IEnumerable<Control> rows)
+    internal void Cascade(IEnumerable<Control> rows)
     {
-        if (!Data.Motion || Data.VisualMode == 2 || TopLevel.GetTopLevel(this) is not { IsVisible: true } top) return;
+        if (!Data.Motion || Data.VisualMode == 2 || TopLevel.GetTopLevel(deck) is not { IsVisible: true } top) return;
         var page = Token;
         var items = new List<Entrance>(16);
         foreach (var row in rows.Where(row => row.IsVisible).Take(16))
@@ -131,7 +131,7 @@ public sealed partial class WorkspaceHost
         top.RequestAnimationFrame(Frame);
     }
 
-    private sealed class Entrance
+    internal sealed class Entrance
     {
         private readonly Control row;
         private readonly ITransform? previous;
@@ -145,7 +145,7 @@ public sealed partial class WorkspaceHost
             this.delay = delay;
             opacity = row.Opacity;
             previous = row.RenderTransform;
-            row.SetCurrentValue(RenderTransformProperty, pose);
+            row.SetCurrentValue(Control.RenderTransformProperty, pose);
             row.DetachedFromVisualTree += Removed;
             Advance(0);
         }
@@ -162,7 +162,7 @@ public sealed partial class WorkspaceHost
             double remaining = (1 - t) * (1 - t) * (1 - t);
             double scale = 1 - .04 * remaining;
             pose.Matrix = (previous?.Value ?? Matrix.Identity) * new Matrix(scale, 0, 0, scale, 0, remaining * 14);
-            row.SetCurrentValue(OpacityProperty, opacity * (1 - remaining));
+            row.SetCurrentValue(Control.OpacityProperty, opacity * (1 - remaining));
             return true;
         }
 
@@ -173,8 +173,8 @@ public sealed partial class WorkspaceHost
             if (done) return;
             done = true;
             row.DetachedFromVisualTree -= Removed;
-            if (ReferenceEquals(row.RenderTransform, pose)) row.SetCurrentValue(RenderTransformProperty, previous);
-            row.SetCurrentValue(OpacityProperty, opacity);
+            if (ReferenceEquals(row.RenderTransform, pose)) row.SetCurrentValue(Control.RenderTransformProperty, previous);
+            row.SetCurrentValue(Control.OpacityProperty, opacity);
         }
     }
 }

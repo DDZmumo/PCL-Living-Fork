@@ -8,10 +8,11 @@ using Newtonsoft.Json.Linq;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.WorkspaceLayout;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class SettingsPages : WorkspacePage
 {
     private ComboBox PersonalPolicy(GameSettings local, Action? refresh = null)
     {
@@ -55,7 +56,7 @@ public sealed partial class WorkspaceHost
         void Check()
         {
             token.ThrowIfCancellationRequested();
-            RequireIdle();
+            Pages.Layout.RequireIdle();
             if (game != null && !ReferenceEquals(game, vm.Selected)) throw new IOException("实例已切换，请重新操作。");
         }
         var status = Hint("");
@@ -220,7 +221,7 @@ public sealed partial class WorkspaceHost
                     rows.Children.Add(RowFor(instance ? Text(item.Title, 13) : Selection(item.Title, [item]), current, global));
                 }
                 bool open = text.Length > 0 || expanded.GetValueOrDefault(group.Key, !instance && !group.Key.Contains("按键绑定"));
-                groups.Children.Add(SettingsFold(group.Key, rows, open, selection, value => expanded[group.Key] = value));
+                groups.Children.Add(Pages.Launch.SettingsFold(group.Key, rows, open, selection, value => expanded[group.Key] = value));
             }
             if (groups.Children.Count == 0) groups.Children.Add(Hint("没有符合筛选条件的设置。"));
         }
@@ -256,7 +257,7 @@ public sealed partial class WorkspaceHost
             string Label(string? binding) => binding == null ? "设置按键" :
                 InstanceKeybindingView.DisplayKey(PersonalOptionsRules.NormalizeBinding(binding));
             Button button = null!;
-            button = Btn(Label(value), () => CaptureBinding(button, option.Title, binding =>
+            button = Btn(Label(value), () => Pages.Layout.CaptureBinding(button, option.Title, binding =>
             {
                 stage(binding);
                 button.Content = Label(binding);
@@ -283,7 +284,7 @@ public sealed partial class WorkspaceHost
         var label = Hint(value == null ? missing : PersonalOptionsCatalog.SliderText(key, initial));
         label.MinWidth = 48;
         label.TextAlignment = Avalonia.Media.TextAlignment.Right;
-        if (editable) SettingDragHint(slider, () => PersonalOptionsCatalog.SliderText(key, (int)slider.Value));
+        if (editable) Pages.Launch.SettingDragHint(slider, () => PersonalOptionsCatalog.SliderText(key, (int)slider.Value));
         slider.ValueChanged += (_, _) =>
         {
             if (!editable) return;

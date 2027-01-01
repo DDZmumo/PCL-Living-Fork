@@ -47,7 +47,7 @@ public sealed partial class MainWindow
             }
             long total = GC.GetTotalAllocatedBytes();
             bool busy = vm.Running || vm.Working || vm.Scanning || vm.JavaScanning || DialogLayer.IsVisible;
-            if (!busy && vm.IsHome && total - baseline >= 32L << 20) Host.ReleaseInactivePreviews();
+            if (!busy && vm.IsHome && total - baseline >= 32L << 20) Host.Pages.Layout.ReleaseInactivePreviews();
             if (PageMemoryScope.TryReclaimIdle(total - baseline, busy, out var retry)) baseline = total;
             else if (retry > TimeSpan.Zero)
             {
@@ -111,7 +111,7 @@ public sealed partial class MainWindow
                 long delay = last == 0 ? 0 : 30000 - (Environment.TickCount64 - last);
                 await Task.Delay((int)Math.Max(1500, delay), ct);
                 if (!await StillIdle(ct)) return;
-                Host.ReleaseInactivePreviews();
+                Host.Pages.Layout.ReleaseInactivePreviews();
                 scene.ReleasePausedResources(Hidden());
                 if (Hidden() && DesktopGlass != null)
                 {
@@ -188,15 +188,5 @@ public sealed partial class MainWindow
             Deactivated -= Focus;
             Activated -= Focus;
         };
-    }
-}
-
-public sealed partial class WorkspaceHost
-{
-    internal void ReleaseInactivePreviews()
-    {
-        // Keep account sessions, selections, form state and unsaved notes intact.
-        thumbnails.Clear();
-        if (vm.IsHome && !vm.Working) cached.Clear();
     }
 }

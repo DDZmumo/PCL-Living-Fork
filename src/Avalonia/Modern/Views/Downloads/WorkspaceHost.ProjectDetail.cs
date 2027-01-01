@@ -11,7 +11,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-public sealed partial class WorkspaceHost
+internal sealed partial class WorkspaceLayout : WorkspacePage
 {
     // Keep only the compatibility data after closing details. A project's range
     // alone cannot establish that it has a file for a given version/loader pair.
@@ -19,7 +19,7 @@ public sealed partial class WorkspaceHost
 
     // F5 rebuilds the document. Transfer the live editor state only to the same
     // project, without putting unfinished text into WorkspaceData.
-    private sealed record NoteDraft(string Text, int Caret, int Start, int End, Vector BeforeEdit);
+    internal sealed record NoteDraft(string Text, int Caret, int Start, int End, Vector BeforeEdit);
     private Func<NoteDraft?>? captureProjectNote;
 
     private void DetailPage(Action<Vector> scrollTo)
@@ -136,7 +136,7 @@ public sealed partial class WorkspaceHost
                 }) { ItemsSource = displayed };
                 var scroll = Scroll(choices);
                 scroll.MaxHeight = 290;
-                scroll.Width = Math.Clamp(Bounds.Width - 120, 220, 390);
+                scroll.Width = Math.Clamp(deck.Bounds.Width - 120, 220, 390);
                 flyout.Content = Stack(Text("选择要查看的文件", 14, true), scroll);
                 flyout.ShowAt(stars);
             };
@@ -409,7 +409,7 @@ public sealed partial class WorkspaceHost
     {
         RequireIdle();
         var ct = Token;
-        var target = await TopLevel.GetTopLevel(this)!.StorageProvider.SaveFilePickerAsync(new()
+        var target = await TopLevel.GetTopLevel(deck)!.StorageProvider.SaveFilePickerAsync(new()
         {
             Title = "另存为", SuggestedFileName = file.Name,
             DefaultExtension = Path.GetExtension(file.Name).TrimStart('.')
