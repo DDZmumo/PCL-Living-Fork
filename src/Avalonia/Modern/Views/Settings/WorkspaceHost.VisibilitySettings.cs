@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using PCLCS;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

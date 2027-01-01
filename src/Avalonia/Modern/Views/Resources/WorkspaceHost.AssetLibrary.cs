@@ -14,6 +14,7 @@ using PCLCS;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using SkiaSharp;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

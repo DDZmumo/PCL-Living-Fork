@@ -12,6 +12,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PCLLF.Desktop.Backend;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

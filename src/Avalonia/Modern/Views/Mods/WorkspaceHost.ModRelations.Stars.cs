@@ -10,6 +10,7 @@ using PCLCS;
 using PCLLF.Desktop.Backend;
 using Role = PCLLF.Desktop.Backend.ModRelationsLayout.Role;
 using static PCLLF.Desktop.Backend.ModRelationsLayout;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

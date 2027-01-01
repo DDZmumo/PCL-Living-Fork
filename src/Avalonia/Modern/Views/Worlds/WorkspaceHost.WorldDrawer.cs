@@ -8,6 +8,7 @@ using Avalonia.Media;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using PCLLF.WorldPreview.Core;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

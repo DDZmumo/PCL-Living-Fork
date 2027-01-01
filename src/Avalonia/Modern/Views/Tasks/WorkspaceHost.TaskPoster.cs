@@ -9,6 +9,7 @@ using Avalonia.Media;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using Figure = Avalonia.Controls.Shapes.Path;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

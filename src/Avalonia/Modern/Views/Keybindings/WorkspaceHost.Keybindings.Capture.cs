@@ -9,6 +9,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PCLCS;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

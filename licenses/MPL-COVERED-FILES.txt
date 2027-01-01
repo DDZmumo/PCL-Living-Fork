@@ -1344,3 +1344,5 @@ src/Avalonia/Platform/Contracts/IJavaPackageSource.cs
 src/Avalonia/Backend/Media/IAudioOutput.cs
 src/Avalonia/Backend/Runtime/DesktopHostServices.cs
 src/Avalonia/Windows/Media/WindowsAudioOutput.cs
+src/Avalonia/Modern/Controls/WorkspaceControls.cs
+src/Avalonia/Modern/Shell/PageContext.cs

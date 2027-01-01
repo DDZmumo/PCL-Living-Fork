@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Newtonsoft.Json.Linq;
 using PCLCS;
 using PCLLF.Desktop.Backend;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

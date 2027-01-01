@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using PCLCS;
 using PCLCS.Applications;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

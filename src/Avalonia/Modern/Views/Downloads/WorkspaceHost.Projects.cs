@@ -8,6 +8,7 @@ using Avalonia.Platform;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using SkiaSharp;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

@@ -8,6 +8,7 @@ using PCLCS;
 using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

@@ -7,6 +7,32 @@ namespace PCLLF.Modern.Tests;
 public sealed class ShellTests
 {
     [Fact]
+    public void PageSwitchAndShutdownCancelOnlyTheOwnedDocument()
+    {
+        using var window = new CancellationTokenSource();
+        using var first = new PageLifetime();
+        using var other = new PageLifetime();
+        first.Begin(window.Token);
+        other.Begin(default);
+        var calls = 0;
+        for (var i = 0; i < 40; i++)
+        {
+            var token = first.Token;
+            token.Register(() => calls++);
+            first.Begin(window.Token);
+            Assert.True(token.IsCancellationRequested);
+            Assert.False(first.Token.IsCancellationRequested);
+        }
+        first.Token.Register(() => calls++);
+        window.Cancel();
+        first.Dispose();
+        first.Dispose();
+        Assert.True(first.Token.IsCancellationRequested);
+        Assert.False(other.Token.IsCancellationRequested);
+        Assert.Equal(41, calls);
+    }
+
+    [Fact]
     public void TabsDoNotBecomeHistory()
     {
         var shell = new ShellNavigation();

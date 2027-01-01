@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using PCLCS;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

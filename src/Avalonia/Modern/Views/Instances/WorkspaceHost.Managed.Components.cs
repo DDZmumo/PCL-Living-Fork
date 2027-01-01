@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using PCLCS;
 using PCLLF.Desktop.Backend;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

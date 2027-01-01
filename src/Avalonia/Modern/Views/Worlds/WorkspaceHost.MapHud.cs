@@ -10,6 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using PCLLF.Desktop.Backend;
 using PCLLF.WorldPreview.Core;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

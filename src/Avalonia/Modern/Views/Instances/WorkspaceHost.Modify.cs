@@ -10,6 +10,7 @@ using PCLCS;
 using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 using System.Security.Cryptography;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

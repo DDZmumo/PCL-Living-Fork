@@ -15,6 +15,7 @@ using Avalonia.VisualTree;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using SchematicKit;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

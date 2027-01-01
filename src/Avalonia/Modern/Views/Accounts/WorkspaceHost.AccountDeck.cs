@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using System.Text.RegularExpressions;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

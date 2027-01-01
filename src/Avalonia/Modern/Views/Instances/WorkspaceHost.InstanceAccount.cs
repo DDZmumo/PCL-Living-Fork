@@ -13,6 +13,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using PCLCS;
 using PCLLF.Desktop.Backend;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

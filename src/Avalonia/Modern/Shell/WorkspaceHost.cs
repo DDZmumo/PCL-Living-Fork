@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
@@ -35,8 +36,8 @@ public sealed partial class WorkspaceHost : UserControl
 
     private Workbench vm = null!;
     private StackPanel body = null!;
-    private CancellationTokenSource? document;
-    private CancellationToken Token => document!.Token;
+    private PageContext page = null!;
+    private CancellationToken Token => page.Token;
     private Grid? columns;
     private double sidebarWidth;
     private void UpdateWidth()
@@ -99,18 +100,28 @@ public sealed partial class WorkspaceHost : UserControl
         SizeChanged += (_, _) => UpdateWidth();
         DataContextChanged += (_, _) =>
         {
-            if (vm != null) vm.PageUpdated -= RenderPage;
+            ReleasePage();
             if (DataContext is not Workbench model) return;
             vm = model;
+            page = new PageContext(model, Go);
             RestoreLocalAgent();
             vm.PageUpdated += RenderPage;
             RenderPage();
         };
     }
 
+    internal void ReleasePage()
+    {
+        if (vm == null) return;
+        vm.PageUpdated -= RenderPage;
+        ResetWorldPreview();
+        livingView?.Stop();
+        page.Dispose();
+    }
+
     private async Task Guard(Func<Task> action)
     {
-        var token = document?.Token ?? default;
+        var token = Token;
         try { await action(); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
@@ -136,46 +147,6 @@ public sealed partial class WorkspaceHost : UserControl
         else vm.Redraw();
     });
 
-    private static TextBlock Text(string? label, double size = 14, bool bold = false) =>
-        new() { Text = label == null ? null : LauncherText.Get(label), TextWrapping = TextWrapping.Wrap, FontSize = size,
-            VerticalAlignment = VerticalAlignment.Center, FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal };
-
-    private static TextBlock Hint(string? label)
-    {
-        var t = Text(label, 12);
-        t.Classes.Add("muted");
-        return t;
-    }
-
-    private static StackPanel Stack(params Control[] children)
-    {
-        var stack = new StackPanel { Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
-        stack.Children.AddRange(children);
-        return stack;
-    }
-
-    private static StackPanel Row(params Control[] children)
-    {
-        var row = Stack(children);
-        row.Orientation = Orientation.Horizontal;
-        row.Spacing = 6;
-        return row;
-    }
-
-    private static Grid Pair(Control left, Control right)
-    {
-        var grid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 10 };
-        Grid.SetColumn(right, 1);
-        grid.Children.Add(left);
-        grid.Children.Add(right);
-        return grid;
-    }
-
-    private static Border Sheet(Control content) => new() { Classes = { "sheet" }, Child = content };
-    private static GlassPanel Card(params Control[] content) => new() { Padding = new Thickness(18, 15), Child = Stack(content) };
-    private static StackPanel Caption(string name, string? description = null) =>
-        string.IsNullOrEmpty(description) ? Stack(Text(name, 15, true)) : Stack(Text(name, 15, true), Hint(description));
-
     private Button Btn(string label, Action click, bool primary = false) =>
         AsyncBtn(label, () => { click(); return Task.CompletedTask; }, primary);
 
@@ -194,8 +165,6 @@ public sealed partial class WorkspaceHost : UserControl
         return b;
     }
 
-    private static TextBox Edit(string placeholder, string? value = null) =>
-        UI.Shared.ControlParts.Input(LauncherText.Get(placeholder), value);
     private void Enter(TextBox box, Func<Task> submit) => box.KeyDown += async (_, e) =>
     {
         if (e.Key != Key.Enter) return;
@@ -209,14 +178,6 @@ public sealed partial class WorkspaceHost : UserControl
         toggle.IsCheckedChanged += (_, _) => { set(toggle.IsChecked == true); vm.Save(); };
         return toggle;
     }
-
-    private static ScrollViewer Scroll(Control control) => new()
-    {
-        Content = control,
-        AllowAutoHide = false,
-        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-        VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
-    };
 
     private async Task<string?> Pick(string title, params string[] patterns)
     {
@@ -315,9 +276,7 @@ public sealed partial class WorkspaceHost : UserControl
         if (vm.Page is not (Route.Java or Route.JavaDownload or Route.Tasks)) javaReturn = null;
         if (vm.Page != Route.Detail) captureProjectNote = null;
         if (!vm.IsHome) livingView?.Dismiss();
-        document?.Cancel();
-        document?.Dispose();
-        document = CancellationTokenSource.CreateLinkedTokenSource(vm.Lifetime.Token);
+        page.Begin();
         findVersion = null;
         columns = null;
         escapeAction = null;

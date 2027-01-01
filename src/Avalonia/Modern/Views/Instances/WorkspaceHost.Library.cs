@@ -10,6 +10,7 @@ using PCLCS;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Desktop.Backend.LibraryFiles;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

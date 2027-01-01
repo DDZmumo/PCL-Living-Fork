@@ -73,3 +73,25 @@ internal sealed class ShellNavigation
         return Current = target;
     }
 }
+
+/// <summary>Cancel the outgoing document before its controls are reused or replaced.</summary>
+internal sealed class PageLifetime : IDisposable
+{
+    private CancellationTokenSource? active;
+    internal CancellationToken Token { get; private set; } = new(true);
+
+    internal void Begin(CancellationToken parent)
+    {
+        Dispose();
+        active = CancellationTokenSource.CreateLinkedTokenSource(parent);
+        Token = active.Token;
+    }
+
+    public void Dispose()
+    {
+        var current = Interlocked.Exchange(ref active, null);
+        if (current == null) return;
+        try { current.Cancel(); }
+        finally { current.Dispose(); }
+    }
+}

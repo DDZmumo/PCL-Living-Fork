@@ -7,6 +7,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using PCLLF.Agent.Core.Runtime;
 using PCLLF.Desktop.Platform;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

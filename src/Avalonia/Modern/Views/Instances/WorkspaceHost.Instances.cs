@@ -13,6 +13,7 @@ using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using PCLLF.UI.Shared;
 using static PCLLF.Desktop.Backend.LibraryFiles;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

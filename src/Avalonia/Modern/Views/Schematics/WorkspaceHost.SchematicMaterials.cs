@@ -12,6 +12,7 @@ using PCLCS;
 using PCLLF.Desktop.Backend;
 using PCLLF.WorldPreview.Core;
 using SchematicKit;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

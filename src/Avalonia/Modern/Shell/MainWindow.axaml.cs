@@ -401,6 +401,7 @@ public sealed partial class MainWindow : Window
         dismissDialog?.Invoke();
         closing = false;
         ++closeAttempt;
+        Host.ReleasePage();
         base.OnClosed(e);
         diagonalLeft.Dispose();
         diagonalRight.Dispose();

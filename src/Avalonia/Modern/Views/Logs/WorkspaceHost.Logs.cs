@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using PCLCS;
 using PCLLF.Desktop.Platform;
 using Path = System.IO.Path;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

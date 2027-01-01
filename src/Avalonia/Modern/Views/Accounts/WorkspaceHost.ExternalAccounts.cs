@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using PCLLF.Desktop.Backend;
 using System.Security.Cryptography;
 using System.Text;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 

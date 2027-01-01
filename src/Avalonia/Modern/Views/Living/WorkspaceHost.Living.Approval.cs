@@ -11,6 +11,7 @@ using PCLLF.Agent.Core.Conversation;
 using PCLLF.Agent.Core.Runtime;
 using PCLLF.Agent.Core.Security;
 using PCLLF.Desktop.Backend;
+using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
