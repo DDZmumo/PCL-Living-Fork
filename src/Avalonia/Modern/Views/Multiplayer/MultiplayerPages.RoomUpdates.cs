@@ -10,7 +10,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class MultiplayerPages : WorkspacePage
 {
     private RoomUpdate? roomUpdate;
     private DateTime? roomChecked;

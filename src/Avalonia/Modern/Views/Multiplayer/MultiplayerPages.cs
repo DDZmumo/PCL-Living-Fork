@@ -15,8 +15,10 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class MultiplayerPages : WorkspacePage
 {
+    internal MultiplayerPages(WorkspacePages pages) : base(pages) { }
+
     private void ObserveRoom(Action<TerracottaSnapshot> refresh)
     {
         var model = vm;
@@ -144,7 +146,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         _ = Guard(Check);
     }
 
-    private void RoomPage()
+    internal void RoomPage()
     {
         if (vm.Page == Route.Component) { RoomComponentPage(); return; }
         var ct = Token;

@@ -8,5 +8,5 @@ namespace PCLLF.Modern;
 
 internal sealed partial class WorkspaceLayout : WorkspacePage
 {
-    internal bool RestartBlocked => InWorldPreview || Pages.Living.Busy;
+    internal bool RestartBlocked => Pages.Worlds.InWorldPreview || Pages.Living.Busy;
 }

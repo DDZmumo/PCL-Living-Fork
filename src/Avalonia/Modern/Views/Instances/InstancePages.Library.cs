@@ -297,8 +297,8 @@ internal sealed partial class InstancePages : WorkspacePage
         }
         switch (vm.Page)
         {
-            case Route.Backups: Pages.Layout.BackupsPage(game); break;
-            case Route.Saves: Pages.Layout.SavedWorldsPage(game); break;
+            case Route.Backups: Pages.Worlds.BackupsPage(game); break;
+            case Route.Saves: Pages.Worlds.SavedWorldsPage(game); break;
             case Route.Packs or Route.Shaders or Route.Screenshots or Route.InstanceSchematics or Route.Schematics:
                 Pages.Resources.AssetLibraryPage(game, vm.Page); break;
             default: throw new InvalidOperationException("未知资源类型");

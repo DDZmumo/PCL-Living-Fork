@@ -11,13 +11,13 @@ internal sealed partial class LaunchPages : WorkspacePage
     internal async Task ExportLaunchScriptAsync(Instance game)
     {
         var page = Token;
-        Pages.Layout.CheckSelection(game, page);
+        Pages.Worlds.CheckSelection(game, page);
         if (vm.LaunchScripts is not { } scripts) throw new IOException("启动脚本目前只支持 Windows 独立宿主。");
         string player = vm.Player;
         var local = Data.For(game);
         void CheckOffline()
         {
-            Pages.Layout.CheckSelection(game, page);
+            Pages.Worlds.CheckSelection(game, page);
             if (vm.EffectiveMethod != LoginMethod.Offline || vm.Account != null || vm.External != null ||
                 !local.AllowsLogin(null, null) || player != vm.Player)
                 throw new IOException("请先选择离线角色。启动脚本不会保存正版或外置登录的凭据。");

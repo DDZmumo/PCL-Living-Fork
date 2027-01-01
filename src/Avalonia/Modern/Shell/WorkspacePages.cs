@@ -18,9 +18,12 @@ internal sealed class WorkspacePages
     internal LaunchPages Launch { get; }
     internal LinksPage Links { get; }
     internal LivingPage Living { get; }
+    internal MediaPage Media { get; }
     internal ModPages Mods { get; }
+    internal MultiplayerPages Multiplayer { get; }
     internal ResourcePages Resources { get; }
     internal SettingsPages Settings { get; }
+    internal WorldPages Worlds { get; }
 
     internal WorkspacePages(Workbench model)
     {
@@ -36,9 +39,12 @@ internal sealed class WorkspacePages
         Launch = new(this);
         Links = new(this);
         Living = new(this);
+        Media = new(this);
         Mods = new(this);
+        Multiplayer = new(this);
         Resources = new(this);
         Settings = new(this);
+        Worlds = new(this);
     }
 
     private void Navigate(Route target) => Layout.Navigate(target);

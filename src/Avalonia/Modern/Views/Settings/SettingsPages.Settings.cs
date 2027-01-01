@@ -246,7 +246,7 @@ internal sealed partial class SettingsPages : WorkspacePage
         {
             case Route.Agent: Pages.Living.AgentSettings(); break;
             case Route.Tools: Pages.Layout.ToolboxPage(); break;
-            case Route.Worlds: Pages.Layout.SeedExplorerPage(); break;
+            case Route.Worlds: Pages.Worlds.SeedExplorerPage(); break;
             case Route.Schematics:
                 if (vm.Selected is { } game) Pages.Instances.FilesPage(game);
                 else Add(Nav("选择游戏实例", Route.Instances));

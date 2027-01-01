@@ -52,11 +52,11 @@ internal sealed partial class InstancePages : WorkspacePage
     internal async Task RenameInstanceAsync(Instance game, string newName)
     {
         var page = Token;
-        Pages.Layout.CheckSelection(game, page);
+        Pages.Worlds.CheckSelection(game, page);
         var id = Leaf(newName.Trim());
         if (id == game.Id) return;
         if (!await vm.Confirm("重命名实例", $"将「{game.Id}」改为「{id}」并同步重命名版本文件？")) return;
-        Pages.Layout.CheckSelection(game, page);
+        Pages.Worlds.CheckSelection(game, page);
         var target = Child(game.Root, "versions/" + id);
         if (Data.Games.ContainsKey(target) && target != game.Folder)
             throw new IOException("目标名称已有独立设置，请使用其他名称。");
@@ -365,7 +365,7 @@ internal sealed partial class InstancePages : WorkspacePage
             Setting("分类", "版本在列表中归入哪一组，也可以隐藏它。", groups), editRow);
         var repair = AsyncBtn("开始补全", () =>
         {
-            Pages.Layout.CheckSelection(game, page);
+            Pages.Worlds.CheckSelection(game, page);
             return vm.Job("补全 " + game.Id, (p, ct) => GameFilePreparation.PrepareAsync(game, Data.Parallelism, p, ct, verify: true, javaSource: vm.Services.Java), access: JobAccess.Update(game));
         });
         repair.Classes.Add("toolWarning");
@@ -405,10 +405,10 @@ internal sealed partial class InstancePages : WorkspacePage
                 pick.IsEnabled = false;
                 try
                 {
-                    Pages.Layout.CheckSelection(game, page);
+                    Pages.Worlds.CheckSelection(game, page);
                     string directory = game.Isolated ? game.Root : game.Folder;
                     if (!await vm.Confirm("更改版本隔离", $"「{game.Id}」将改用以下目录：\n{directory}\n\n不会移动已有存档、模组或配置。切换后显示的内容可能不同。")) return;
-                    Pages.Layout.CheckSelection(game, page);
+                    Pages.Worlds.CheckSelection(game, page);
                     await vm.Job("更改版本隔离", (_, ct) =>
                     {
                         InstanceMaintenance.SetIsolation(game, !game.Isolated, ct);

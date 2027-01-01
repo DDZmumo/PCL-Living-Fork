@@ -1750,25 +1750,12 @@ src/Avalonia/Modern/Views/Home/WorkspaceHost.Home.cs
 src/Avalonia/Modern/Views/Accounts/WorkspaceHost.Identity.cs
 src/Avalonia/Modern/Views/Accounts/WorkspaceHost.LoginDiagnostics.cs
 src/Avalonia/Modern/Views/Logs/WorkspaceHost.Logs.cs
-src/Avalonia/Modern/Views/Worlds/WorkspaceHost.MapHud.cs
 src/Avalonia/Modern/Views/Home/WorkspaceHost.Markup.cs
-src/Avalonia/Modern/Views/Media/WorkspaceHost.Media.cs
-src/Avalonia/Modern/Views/Worlds/WorkspaceHost.ProjectionMotion.cs
-src/Avalonia/Modern/Views/Multiplayer/WorkspaceHost.Room.cs
-src/Avalonia/Modern/Views/Multiplayer/WorkspaceHost.RoomDetails.cs
-src/Avalonia/Modern/Views/Multiplayer/WorkspaceHost.RoomDiagnostics.cs
-src/Avalonia/Modern/Views/Multiplayer/WorkspaceHost.RoomUpdates.cs
-src/Avalonia/Modern/Views/Schematics/WorkspaceHost.SchematicMaterials.cs
-src/Avalonia/Modern/Views/Schematics/WorkspaceHost.SchematicPanel.cs
 src/Avalonia/Modern/Views/Accounts/WorkspaceHost.Skins.cs
 src/Avalonia/Modern/Views/Tasks/WorkspaceHost.TaskPoster.cs
 src/Avalonia/Modern/Views/Tasks/WorkspaceHost.TaskSteps.cs
 src/Avalonia/Modern/Views/Tasks/WorkspaceHost.Tasks.cs
 src/Avalonia/Modern/Views/Tools/WorkspaceHost.Tools.cs
-src/Avalonia/Modern/Views/Worlds/WorkspaceHost.WorldControls.cs
-src/Avalonia/Modern/Views/Worlds/WorkspaceHost.WorldDrawer.cs
-src/Avalonia/Modern/Views/Worlds/WorkspaceHost.WorldLibrary.cs
-src/Avalonia/Modern/Views/Worlds/WorkspaceHost.WorldPreview.cs
 src/Avalonia/Modern/Shell/WorkspaceHost.cs
 src/Avalonia/Shared/Controls/ControlParts.cs
 src/Avalonia/Shared/Animations/Motion.cs
@@ -2133,6 +2120,20 @@ src/Avalonia/Modern/Views/Keybindings/KeybindingPages.Capture.cs
 src/Avalonia/Modern/Views/Keybindings/KeybindingPages.cs
 src/Avalonia/Modern/Views/Mods/ModPages.cs
 src/Avalonia/Modern/Views/Resources/ResourcePages.cs
+src/Avalonia/Modern/Views/Multiplayer/MultiplayerPages.RoomDetails.cs
+src/Avalonia/Modern/Views/Multiplayer/MultiplayerPages.RoomDiagnostics.cs
+src/Avalonia/Modern/Views/Multiplayer/MultiplayerPages.RoomUpdates.cs
+src/Avalonia/Modern/Views/Schematics/WorldViewer.SchematicMaterials.cs
+src/Avalonia/Modern/Views/Schematics/WorldViewer.SchematicPanel.cs
+src/Avalonia/Modern/Views/Worlds/WorldPages.WorldPreview.cs
+src/Avalonia/Modern/Views/Worlds/WorldViewer.MapHud.cs
+src/Avalonia/Modern/Views/Worlds/WorldViewer.ProjectionMotion.cs
+src/Avalonia/Modern/Views/Worlds/WorldViewer.WorldControls.cs
+src/Avalonia/Modern/Views/Worlds/WorldViewer.WorldDrawer.cs
+src/Avalonia/Modern/Views/Worlds/WorldViewer.cs
+src/Avalonia/Modern/Views/Media/MediaPage.cs
+src/Avalonia/Modern/Views/Multiplayer/MultiplayerPages.cs
+src/Avalonia/Modern/Views/Worlds/WorldPages.cs
 
 
 ========================================================================

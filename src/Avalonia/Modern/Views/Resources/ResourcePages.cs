@@ -204,7 +204,7 @@ internal sealed partial class ResourcePages : WorkspacePage
             InputChanges.Coalesce(search, lifetime, () => Fill());
             pane.KeyDown += (_, args) =>
             {
-                if (host.Pages.Layout.InWorldPreview || search.IsKeyboardFocusWithin || renamePanel.IsKeyboardFocusWithin || preview != null || lifetime.IsCancellationRequested) return;
+                if (host.Pages.Worlds.InWorldPreview || search.IsKeyboardFocusWithin || renamePanel.IsKeyboardFocusWithin || preview != null || lifetime.IsCancellationRequested) return;
                 if (args.Key == Key.A && args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
                 {
                     args.Handled = true;
@@ -673,7 +673,7 @@ internal sealed partial class ResourcePages : WorkspacePage
             if (current != library || lifetime.IsCancellationRequested) return;
             if (kind == AssetKind.Schematic)
             {
-                await host.Pages.Layout.ShowSchematicAsync(current.Resolve(item));
+                await host.Pages.Worlds.ShowSchematicAsync(current.Resolve(item));
                 return;
             }
             var result = await Task.Run(() =>

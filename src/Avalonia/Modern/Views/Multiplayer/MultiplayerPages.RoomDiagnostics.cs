@@ -11,11 +11,11 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class MultiplayerPages : WorkspacePage
 {
     // One frame subscription per reveal. A replaced result must not keep moving
     // its former summary or recreate rows in a subsequent check.
-    private sealed class StatusEntrance(Control owner)
+    internal sealed class StatusEntrance(Control owner)
     {
         private Motion? sequence;
 

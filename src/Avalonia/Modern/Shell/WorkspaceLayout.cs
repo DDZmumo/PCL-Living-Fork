@@ -45,7 +45,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
     }
     public bool ConsumeBack(bool escape)
     {
-        if (BackFromWorldPreview()) return true;
+        if (Pages.Worlds.BackFromWorldPreview()) return true;
         if (Pages.Help.BackFromHelp()) return true;
         if (vm.Living && vm.IsHome && Pages.Living.Dismiss()) return true;
         if ((escape || vm.Page is Route.Login or Route.Skins) && escapeAction?.Invoke() == true) return true;
@@ -83,7 +83,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
     internal void RenderPage()
     {
         if (TopLevel.GetTopLevel(deck) is { } root) GlassToolTips.Dismiss(root);
-        ResetWorldPreview();
+        Pages.Worlds.ResetWorldPreview();
         scrollHome = null;
         if (backToTop != null) backToTop.IsVisible = false;
         if (vm.Page != Route.Help) Pages.Help.LeaveDetail();
@@ -165,7 +165,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         headerRow.Children.Add(backing);
         if (Pages.Help.InHelpDetail || ShellNavigation.HasBack(vm.Page))
         {
-            var back = Symbol("M14,5 L7,12 14,19", "返回", () => { if (!BackFromWorldPreview() && !Pages.Help.BackFromHelp()) vm.Back(); });
+            var back = Symbol("M14,5 L7,12 14,19", "返回", () => { if (!Pages.Worlds.BackFromWorldPreview() && !Pages.Help.BackFromHelp()) vm.Back(); });
             // The feathered edge extends beyond the 36 DIP button. Keep both
             // overlays below the text, and the actual hit target above the frost.
             back.Width = back.Height = 36;
@@ -224,7 +224,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         scrollHome = () => scrollTo(default);
         viewer.ScrollChanged += (sender, _) =>
         {
-            if (ReferenceEquals(sender, viewer) && backToTop != null) backToTop.IsVisible = !InWorldPreview && viewer.Offset.Y > 160;
+            if (ReferenceEquals(sender, viewer) && backToTop != null) backToTop.IsVisible = !Pages.Worlds.InWorldPreview && viewer.Offset.Y > 160;
         };
         documentHost = new Grid { MaxWidth = 920, Children = { viewer } };
         documentHost.Classes.Add("workspaceBody");
@@ -244,7 +244,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
                 case Route.Detail: Pages.Downloads.DetailPage(scrollTo); break;
                 case Route.Tasks: TasksPage(); break;
                 case Route.JavaDownload: Add(Pages.Java.JavaDownloadSettings(vm.Selected?.Java ?? 17)); break;
-                case Route.Link or Route.Join or Route.Component: RoomPage(); break;
+                case Route.Link or Route.Join or Route.Component: Pages.Multiplayer.RoomPage(); break;
                 case >= Route.Overview and <= Route.Clone: Pages.Instances.InstancePage(); break;
                 case >= Route.Launch and <= Route.Updates: Pages.Settings.SettingsPage(); break;
                 case >= Route.Agent and <= Route.About: Pages.Settings.MorePage(); break;

@@ -52,7 +52,7 @@ internal sealed partial class SettingsPages : WorkspacePage
                 Setting("页面切换动画", "控制页面、列表与面板的过渡。", motion)),
             WallpaperSettings());
         Add(SidebarColorSettings());
-        Add(Pages.Layout.MusicSettings(), Pages.Layout.CustomHomeSettings(), VisibilitySettings());
+        Add(Pages.Media.MusicSettings(), Pages.Layout.CustomHomeSettings(), VisibilitySettings());
     }
 
     private int? refocusProfile;

@@ -12,7 +12,7 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class MultiplayerPages : WorkspacePage
 {
     private string RoomDetail(TerracottaSnapshot snapshot, bool joining)
     {

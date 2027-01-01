@@ -16,14 +16,29 @@ using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class MediaPage : WorkspacePage, IDisposable
 {
+    internal MediaPage(WorkspacePages pages) : base(pages) { }
+
     private readonly MusicQueue music = new();
     private MediaMusic? audio;
     private Action? updatePlayer, openPlayer;
     private event Action? MusicChanged;
     private int musicRevision;
     private bool mediaClosed;
+    private Action? detach;
+
+    public void Dispose()
+    {
+        if (mediaClosed) return;
+        mediaClosed = true;
+        detach?.Invoke();
+        detach = null;
+        MusicChanged = null;
+        updatePlayer = openPlayer = null;
+        audio = null;
+    }
+
     private static readonly string[] MusicModes = ["顺序播放", "随机播放", "单曲循环"];
     private const string PlayGlyph = "F1 M6,3 L21,12 6,21 Z";
     private const string PauseGlyph = "F1 M5,3 H10 V21 H5 Z M15,3 H20 V21 H15 Z";
@@ -109,14 +124,23 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
             ring.Set(model.Indeterminate ? 0 : Math.Clamp(model.Percent / 100, 0, 1));
             hint.Text = model.Indeterminate ? model.JobTitle : $"{model.JobTitle} · {model.Percent:0}%";
         }
+        void TaskVisibility(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(model.ShowTaskButton)) Progress();
+        }
         model.JobProgressChanged += Progress;
-        model.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(model.ShowTaskButton)) Progress(); };
+        model.PropertyChanged += TaskVisibility;
+        detach += () =>
+        {
+            model.JobProgressChanged -= Progress;
+            model.PropertyChanged -= TaskVisibility;
+        };
         Progress();
     }
 
     internal void AttachMedia(MainWindow window, Workbench model)
     {
-        var player = audio = new MediaMusic(action => Dispatcher.UIThread.Post(action),
+        var player = audio = new MediaMusic(action => Dispatcher.UIThread.Post(() => { if (!mediaClosed) action(); }),
             () => PlayTrack(music.Next(automatic: true)), error => { model.Notify(error); updatePlayer?.Invoke(); }, model.Services.Audio);
         player.Volume = model.Data.MusicVolume;
         model.Data.MusicFiles ??= [];
@@ -399,26 +423,26 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
             expanded = true;
             Update();
         };
-        window.SizeChanged += (_, _) =>
+        void Resize(object? sender, SizeChangedEventArgs e)
         {
             if (listing) tracks.MaxHeight = Math.Clamp(window.ClientSize.Height - host.Margin.Bottom - 295, 80, 220);
-        };
-        window.AddHandler(Control.PointerPressedEvent, (_, e) =>
+        }
+        void PointerPressed(object? sender, PointerPressedEventArgs e)
         {
             if (!expanded || e.Source is Visual visual && visual.GetSelfAndVisualAncestors().Contains(host)) return;
             listing = false;
             if (!model.IsHome || model.Living) expanded = false;
             Update();
-        }, RoutingStrategies.Tunnel, true);
-        window.AddHandler(Control.KeyDownEvent, (_, e) =>
+        }
+        void KeyDown(object? sender, KeyEventArgs e)
         {
             if (!expanded || e.Key != Key.Escape || !host.IsVisible || (!listing && model.IsHome)) return;
             if (listing) listing = false;
             else expanded = false;
             e.Handled = true;
             Update();
-        }, RoutingStrategies.Tunnel);
-        model.PropertyChanged += (_, e) =>
+        }
+        void ModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
             if (mediaClosed) return;
             switch (e.PropertyName)
@@ -440,19 +464,26 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
                 default: return;
             }
             Update();
-        };
-        window.PropertyChanged += (_, e) =>
+        }
+        void WindowChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
             if (e.Property == Visual.IsVisibleProperty || e.Property == Window.WindowStateProperty) Update();
-        };
-        model.PageUpdated += () =>
+        }
+        void PageChanged()
         {
             player.Volume = model.Data.MusicVolume;
             if (music.Order != model.Data.MusicMode) music.SetOrder(model.Data.MusicMode);
             MusicChanged?.Invoke();
             Update();
-        };
-        PCLCS.LauncherActivity.For(window).Changed += Activity;
+        }
+        window.SizeChanged += Resize;
+        window.AddHandler(Control.PointerPressedEvent, PointerPressed, RoutingStrategies.Tunnel, true);
+        window.AddHandler(Control.KeyDownEvent, KeyDown, RoutingStrategies.Tunnel);
+        model.PropertyChanged += ModelChanged;
+        window.PropertyChanged += WindowChanged;
+        model.PageUpdated += PageChanged;
+        var activity = PCLCS.LauncherActivity.For(window);
+        activity.Changed += Activity;
         void Activity(bool _) => Update();
         window.Opened += InitialScan;
         void InitialScan(object? sender, EventArgs e)
@@ -461,10 +492,18 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
             expanded = model.IsHome && !model.Living;
             _ = Guard(() => ScanMusic(true));
         }
-        window.Closed += (_, _) =>
+        detach += () =>
         {
-            PCLCS.LauncherActivity.For(window).Changed -= Activity;
-            mediaClosed = true;
+            window.SizeChanged -= Resize;
+            window.RemoveHandler(Control.PointerPressedEvent, PointerPressed);
+            window.RemoveHandler(Control.KeyDownEvent, KeyDown);
+            model.PropertyChanged -= ModelChanged;
+            window.PropertyChanged -= WindowChanged;
+            model.PageUpdated -= PageChanged;
+            window.Opened -= InitialScan;
+            activity.Changed -= Activity;
+            window.WallpaperStage.Children.Remove(host);
+            window.WallpaperStage.Children.Remove(spectrum);
             timer.Stop();
             player.PositionChanged -= UpdateProgress;
             spectrum.Stop();
@@ -506,27 +545,28 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
 
     private async Task AddMusic()
     {
+        var page = Token;
         var picked = await TopLevel.GetTopLevel(deck)!.StorageProvider.OpenFilePickerAsync(new()
         {
             Title = "添加本地音乐", AllowMultiple = true,
             FileTypeFilter = [new FilePickerFileType("音频文件")
                 { Patterns = MusicLibrary.Extensions.Select(ext => "*" + ext).ToArray() }]
         });
-        if (mediaClosed || picked.Count == 0) return;
+        if (mediaClosed || page.IsCancellationRequested || picked.Count == 0) return;
         var files = picked.Select(file => file.TryGetLocalPath()).OfType<string>().Where(MusicLibrary.IsTrack).ToArray();
         if (files.Length == 0) { vm.Notify("请选择受支持的本地音频文件。"); return; }
         Data.MusicFiles = Data.MusicFiles.Concat(files).Distinct(MusicLibrary.Paths).ToList();
         vm.Save();
         await ScanMusic();
-        if (audio?.Available == true) openPlayer?.Invoke();
+        if (!page.IsCancellationRequested && audio?.Available == true) openPlayer?.Invoke();
     }
 
-    private Slider VolumeSlider()
+    private Slider VolumeSlider(CancellationToken page = default)
     {
         var volume = new Slider { Minimum = 0, Maximum = 1000, Value = Data.MusicVolume, SmallChange = 10, LargeChange = 50 };
         AutomationProperties.SetName(volume, "音乐音量");
         void ShowVolume() => ToolTip.SetTip(volume, $"音量 {volume.Value / 10:0.#}%");
-        void Sync() => volume.Value = Data.MusicVolume;
+        void Sync() { if (!page.IsCancellationRequested) volume.Value = Data.MusicVolume; }
         ShowVolume();
         volume.AttachedToVisualTree += (_, _) => { Sync(); MusicChanged += Sync; };
         volume.DetachedFromVisualTree += (_, _) => MusicChanged -= Sync;
@@ -544,11 +584,13 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
 
     internal Control MusicSettings()
     {
+        var page = Token;
         var count = Hint("");
         var open = Btn("展开播放器", () => openPlayer?.Invoke());
         var clear = AsyncBtn("清空列表", async () =>
         {
             if (!await vm.Confirm("清空音乐列表", "将停止播放并移除列表记录，原始文件会保留。刷新后可重新读取音乐文件夹。")) return;
+            if (page.IsCancellationRequested) return;
             Data.MusicFiles.Clear();
             Data.IncludeMusicFolder = false;
             vm.Save();
@@ -571,6 +613,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         }));
         void RefreshControls()
         {
+            if (page.IsCancellationRequested) return;
             int n = music.Tracks.Count;
             count.Text = $"共 {n} 首 · 可直接添加本地音乐，也可将文件放入音乐文件夹。";
             open.IsVisible = n > 0 && audio?.Available == true;
@@ -601,7 +644,7 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         style.IsEnabled = visual.IsChecked == true;
         visual.IsCheckedChanged += (_, _) => color.IsVisible = style.IsEnabled = visual.IsChecked == true;
         return SectionBox("背景音乐", library,
-            Setting("音量", "仅调整启动器内的音乐音量。", VolumeSlider()),
+            Setting("音量", "仅调整启动器内的音乐音量。", VolumeSlider(page)),
             Setting("播放顺序", "单曲循环时也可以手动切歌。", mode),
             Setting("随启动器自动播放", "打开启动器时开始播放。", Toggle("随启动器自动播放", Data.MusicAuto, v => Data.MusicAuto = v)),
             Setting("游戏启动与退出", "游戏运行期间背景音乐的行为。",

@@ -43,8 +43,8 @@ public sealed partial class MainWindow : Window
         Wallpaper.Attach(this, vm);
         DataContext = vm;
         Host.Pages.Layout.BindCustomHome(HomeContent, vm);
-        Host.Pages.Layout.AttachFloatingTools(FloatingTools, vm);
-        Host.Pages.Layout.AttachMedia(this, vm);
+        Host.Pages.Media.AttachFloatingTools(FloatingTools, vm);
+        Host.Pages.Media.AttachMedia(this, vm);
         PrimaryIcon.Child = Host.Pages.Instances.InstanceIcon(vm.Selected, 64);
         void MotionPolicy() => Classes.Set("reducedMotion", !vm.Data.Motion || vm.Data.VisualMode == 2);
         MotionPolicy();
@@ -89,8 +89,8 @@ public sealed partial class MainWindow : Window
             }
             if (HandleGuideKey(e)) return;
             if (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt) { NavigateBack(vm, false); e.Handled = true; return; }
-            if (!e.Handled && Host.Pages.Layout.InWorldPreview && e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
-                e.Source is not TextBox && Host.Pages.Layout.BackFromWorldPreview()) { e.Handled = true; return; }
+            if (!e.Handled && Host.Pages.Worlds.InWorldPreview && e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
+                e.Source is not TextBox && Host.Pages.Worlds.BackFromWorldPreview()) { e.Handled = true; return; }
             if (!e.Handled && e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control && Host.FindVersion())
             {
                 e.Handled = true;

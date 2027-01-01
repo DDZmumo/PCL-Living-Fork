@@ -11,6 +11,7 @@ using Avalonia.Media;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
+using static PCLLF.Modern.MultiplayerPages;
 
 namespace PCLLF.Modern;
 

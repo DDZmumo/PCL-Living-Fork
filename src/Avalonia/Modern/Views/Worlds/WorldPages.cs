@@ -17,8 +17,10 @@ using static PCLLF.Modern.ResourcePages;
 
 namespace PCLLF.Modern;
 
-internal sealed partial class WorkspaceLayout : WorkspacePage
+internal sealed partial class WorldPages : WorkspacePage
 {
+    internal WorldPages(WorkspacePages pages) : base(pages) { }
+
     internal void CheckSelection(Instance game, CancellationToken lifetime)
     {
         lifetime.ThrowIfCancellationRequested();

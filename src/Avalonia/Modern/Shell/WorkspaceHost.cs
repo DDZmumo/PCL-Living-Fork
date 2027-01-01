@@ -35,8 +35,9 @@ public sealed class WorkspaceHost : UserControl
         if (pages is not { } current) return;
         pages = null;
         current.Context.Model.PageUpdated -= current.Layout.RenderPage;
-        current.Layout.ResetWorldPreview();
+        current.Worlds.ResetWorldPreview();
         current.Living.StopLiving();
+        current.Media.Dispose();
         current.Context.Dispose();
         Content = null;
     }

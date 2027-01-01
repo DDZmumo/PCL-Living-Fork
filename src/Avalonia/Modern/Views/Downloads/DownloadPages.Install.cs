@@ -612,7 +612,7 @@ internal sealed partial class DownloadPages : WorkspacePage
             }
             if (original != null && source != null)
             {
-                Pages.Layout.CheckSelection(source, token);
+                Pages.Worlds.CheckSelection(source, token);
                 original.Folder.Validate();
                 bool changeComponents = ComponentsChanged();
                 asking = true;
@@ -632,7 +632,7 @@ internal sealed partial class DownloadPages : WorkspacePage
                     }
                     CheckRestrictions();
                     if (!await Pages.Instances.ConfirmModifiedInstance(source, original, target, selected.Id, chosenLoader, alternative, optiFine, selectedBridge, component, token)) return;
-                    Pages.Layout.CheckSelection(source, token);
+                    Pages.Worlds.CheckSelection(source, token);
                     original.Folder.Validate();
                     CheckRestrictions();
                     if (!Unchanged())
