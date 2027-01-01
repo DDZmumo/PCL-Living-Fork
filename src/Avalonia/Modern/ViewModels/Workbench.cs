@@ -371,7 +371,7 @@ public partial class Workbench : ObservableObject
             Notify("游戏将以试玩模式启动！");
         }
         var visibility = Data.Visibility ?? (Data.Minimize ? 3 : 4);
-        if (visibility is < 0 or > 4 || visibility == 0 && !OperatingSystem.IsWindows()) visibility = 4;
+        if (visibility is < 0 or > 4 || visibility == 0 && !Services.Capabilities.CanExitForGame) visibility = 4;
         requestedExitWithGame = false;
         Living = false;
         Home();

@@ -5,6 +5,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using static PCLLF.Desktop.Backend.LibraryFiles;
+using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Backend;
 
@@ -280,7 +281,8 @@ public static partial class Downloads
     public static async Task Install(string root, string name, string version, string? fabric, int workers,
         IProgress<Transfer> progress, CancellationToken token, bool repair = false, string? pack = null, bool isolated = true,
         Release? selected = null, CatalogFile? fabricApi = null, LoaderComponent? component = null,
-        string? optiFine = null, OptiFabricRelease? optiFabric = null, bool manualOrigins = false)
+        string? optiFine = null, OptiFabricRelease? optiFabric = null, bool manualOrigins = false,
+        IJavaDiscoverySource? javaSource = null)
     {
         token.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(root)) throw new InvalidDataException("请选择游戏目录。");
@@ -352,8 +354,8 @@ public static partial class Downloads
                 throw new IOException($"客户端校验不符，已保留原文件，请移走后重试：{repairTarget.Client}");
             owner.Validate();
             var clientPath = missing ? client.Target : repairTarget!.Client;
-            if (component != null) await AddLoader(json, version, component, root, clientPath, workers, progress, token);
-            if (optiFine != null) await AddOptiFine(root, json, version, component, optiFine, stage, clientPath, workers, progress, token);
+            if (component != null) await AddLoader(json, version, component, root, clientPath, workers, progress, token, javaSource: javaSource);
+            if (optiFine != null) await AddOptiFine(root, json, version, component, optiFine, stage, clientPath, workers, progress, token, javaSource: javaSource);
             json["pcllfIsolated"] = isolated || pack != null;
             progress.Report(Transfer.Phase("解析支持库与系统组件"));
             await GameFilePreparation.AddLibrariesAsync(InstallationProfile(root, name, json), tasks, true, token);

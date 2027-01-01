@@ -91,7 +91,7 @@ public static class GameFilePreparation
     }
 
     public static async Task PrepareAsync(Instance instance, int workers, IProgress<Transfer> progress,
-        CancellationToken token, bool verify = false, bool includeAssets = true)
+        CancellationToken token, bool verify = false, bool includeAssets = true, IJavaDiscoverySource? javaSource = null)
     {
         if (!instance.HasDataDirectory) throw new IOException("请选择完整的普通实例。");
         token.ThrowIfCancellationRequested();
@@ -131,7 +131,7 @@ public static class GameFilePreparation
                 finally { if (File.Exists(path)) { root.Validate(); File.Delete(path); } }
             }
         }
-        await Downloads.RepairInstallerAsync(profile, verify, workers, progress, Validate, token).ConfigureAwait(false);
+        await Downloads.RepairInstallerAsync(profile, verify, workers, progress, Validate, token, javaSource).ConfigureAwait(false);
         List<Fetch> tasks = [];
         progress.Report(Transfer.Phase("检查游戏支持库"));
         await AddLibrariesAsync(profile, tasks, verify, token).ConfigureAwait(false);

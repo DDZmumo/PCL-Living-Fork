@@ -14,9 +14,9 @@ public sealed class GameWindowTests
     [InlineData("SunAwtFrame", "minecraft Beta 1.7.3")]
     public void SelectsOnlyVisibleWindowsOwnedByTheTrackedProcess(string windowClass, string caption)
     {
-        Assert.True(GameWindow.IsGameWindow(42, 42, true, windowClass, caption));
-        Assert.False(GameWindow.IsGameWindow(42, 41, true, windowClass, caption));
-        Assert.False(GameWindow.IsGameWindow(42, 42, false, windowClass, caption));
+        Assert.True(GameWindowPolicy.IsGameWindow(42, 42, true, windowClass, caption));
+        Assert.False(GameWindowPolicy.IsGameWindow(42, 41, true, windowClass, caption));
+        Assert.False(GameWindowPolicy.IsGameWindow(42, 42, false, windowClass, caption));
     }
 
     [Theory]
@@ -33,7 +33,7 @@ public sealed class GameWindowTests
     [InlineData("SunAwtFrame", "Minecraft Console")]
     [InlineData("SunAwtFrame", "Minecraft Launcher")]
     public void RejectsToolWindowsAndLoaderSplashes(string windowClass, string caption) =>
-        Assert.False(GameWindow.IsGameWindow(42, 42, true, windowClass, caption));
+        Assert.False(GameWindowPolicy.IsGameWindow(42, 42, true, windowClass, caption));
 
     [Theory]
     [InlineData(@"C:\jdk\bin\java.exe", @"c:\JDK\BIN\JAVA.EXE", true)]
@@ -47,20 +47,23 @@ public sealed class GameWindowTests
     [InlineData(@"C:javaw.exe", @"C:javaw.exe", false)]
     [InlineData("java.exe", "java.exe", false)]
     public void RequiresTheSameAbsoluteJavaExecutable(string expected, string actual, bool matches) =>
-        Assert.Equal(matches, GameWindow.MatchesJavaImage(expected, actual));
+        Assert.Equal(matches, GameWindowPolicy.MatchesJavaImage(expected, actual));
 
     [Fact]
     public void TitleUsesTheProvidedTimeAndKeepsUnrelatedPlaceholders()
     {
         var now = new DateTime(2026, 3, 7, 4, 5, 6);
         Assert.Equal("游戏 2026/3/7 04:05:06 · 04:05:06 {other}",
-            GameWindow.FormatTitle("游戏 {date} {time} · {time} {other}", now));
+            GameWindowPolicy.FormatTitle("游戏 {date} {time} · {time} {other}", now));
     }
 
     [Fact]
     public void TitleSupportFollowsTheTargetPlatform()
     {
-        Assert.True(new DesktopTarget(DesktopFamily.Windows, Architecture.X64).SupportsGameTitle);
-        Assert.False(new DesktopTarget(DesktopFamily.MacOS, Architecture.X64).SupportsGameTitle);
+        Assert.False(DesktopCapabilities.Default.SupportsGameTitle);
+        Assert.False(DesktopCapabilities.CanAddressX11(true, ":0", true));
+        Assert.False(DesktopCapabilities.CanAddressX11(false, null, true));
+        Assert.False(DesktopCapabilities.CanAddressX11(false, ":1", false));
+        Assert.True(DesktopCapabilities.CanAddressX11(false, ":1", true));
     }
 }

@@ -44,7 +44,7 @@ public static partial class Downloads
     }
 
     private static async Task<JObject> ForgeProfile(InstallerHome home, LoaderComponent loader, JObject vanilla,
-        string client, int workers, IProgress<Transfer> progress, CancellationToken token)
+        string client, int workers, IProgress<Transfer> progress, CancellationToken token, IJavaDiscoverySource? javaSource)
     {
         string game = home.Version;
         string url = ForgeInstallerUrl(game, loader);
@@ -96,7 +96,7 @@ public static partial class Downloads
         }
         await home.SeedLibraries(inputs, workers, progress, token).ConfigureAwait(false);
         int major = vanilla["javaVersion"]?.Value<int?>("majorVersion") ?? 8;
-        var java = await InstallerJavaAsync(Math.Max(8, major), workers, progress, token).ConfigureAwait(false);
+        var java = await InstallerJavaAsync(Math.Max(8, major), workers, progress, token, javaSource).ConfigureAwait(false);
         if (!await Valid(fetch, home.Installer, token).ConfigureAwait(false))
             throw new IOException("安装器已被替换，请重新下载。");
         await RunInstaller(home, java, loader.Name, progress, token).ConfigureAwait(false);

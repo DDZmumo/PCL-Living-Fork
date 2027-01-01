@@ -652,7 +652,7 @@ public sealed partial class WorkspaceHost
                 original?.Folder.Validate();
                 return Downloads.Install(root, target, selected.Id, chosenLoader, workers, progress, ct,
                     isolated: isolated, selected: selected.Installable ? selected : null, fabricApi: component,
-                    component: alternative, optiFine: optiFine, optiFabric: selectedBridge, manualOrigins: origins);
+                    component: alternative, optiFine: optiFine, optiFabric: selectedBridge, manualOrigins: origins, javaSource: vm.Services.Java);
             }, vm.AfterInstall(root, target), Access: JobAccess.Install(root, target)));
             form.IsEnabled = false;
             var detail = SingleLine("", 12);

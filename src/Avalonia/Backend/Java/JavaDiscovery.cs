@@ -24,7 +24,7 @@ public interface IJavaDiscoveryService
     Task<JavaRuntime> ProbeAsync(string path, CancellationToken token);
 }
 
-public sealed class JavaDiscovery : IJavaDiscoveryService
+public sealed class JavaDiscovery(IJavaDiscoverySource? source = null) : IJavaDiscoveryService
 {
     private static readonly StringComparer Paths = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -119,10 +119,11 @@ public sealed class JavaDiscovery : IJavaDiscoveryService
     {
         var target = DesktopTarget.Current;
         var seen = new HashSet<string>(Paths);
-        var registered = await RegisteredJava.Homes(token).ConfigureAwait(false);
+        var registered = await RegisteredJava.Homes(token, source).ConfigureAwait(false);
         var candidates = new List<string>();
         var local = target.Windows ? JavaSettingsDownloads.ManagedExecutables(token) : [];
-        foreach (var path in target.JavaCandidates(registered, token).Concat(local).Distinct(Paths))
+        foreach (var path in target.JavaCandidates(registered, token)
+            .Concat(source?.Executables(token) ?? []).Concat(local).Distinct(Paths))
         {
             token.ThrowIfCancellationRequested();
             if (!File.Exists(path)) continue;

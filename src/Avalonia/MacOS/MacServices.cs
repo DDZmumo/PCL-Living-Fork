@@ -7,6 +7,8 @@ internal static class MacServices
 {
     internal static DesktopServices Create() => new()
     {
+        Capabilities = DesktopCapabilities.Default with { Session = "macOS  ·  " + DesktopTarget.Current.Cpu },
+        Java = new MacJavaDiscovery(),
         Files = new(new MacFileActions())
     };
 }

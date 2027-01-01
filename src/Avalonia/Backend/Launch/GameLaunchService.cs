@@ -19,7 +19,8 @@ public sealed class JavaReselectionRequiredException : IOException
         : base(PCLCS.LauncherText.Get("原先选择的 Java 已失效或不再兼容。"), reason) { }
 }
 
-public sealed partial class GameLaunchService(LauncherSession session, IJavaDiscoveryService discovery, DesktopLogs? logs = null) : IGameLaunchService
+public sealed partial class GameLaunchService(LauncherSession session, IJavaDiscoveryService discovery, DesktopLogs? logs = null,
+    DesktopServices? services = null) : IGameLaunchService
 {
     internal string CacheDirectory { get; init; } = DesktopPaths.Cache;
 
@@ -96,7 +97,7 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
             {
                 var files = new LaunchTransfer(status, LaunchPhase.Files);
                 await Task.Run(() => GameFilePreparation.PrepareAsync(instance, options.DownloadWorkers,
-                    files, stop.Token), stop.Token);
+                    files, stop.Token, javaSource: services?.Java), stop.Token);
                 ValidateTarget();
             }
             if (options.External != null)
@@ -258,7 +259,7 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
             }
             if (snapshot.Change == GameProcessChange.Created &&
                 (maximizeWindow || !string.IsNullOrWhiteSpace(options.WindowTitle)))
-                rename = GameWindow.SetTitle(pid, options.WindowTitle.Replace("{version}", instance.Version)
+                rename = GameWindow.SetTitle(services ?? new(), pid, options.WindowTitle.Replace("{version}", instance.Version)
                     .Replace("{name}", instance.Id).Replace("{user}", player), log, titleStop.Token, java.Path,
                     () => session.Games.Any(g => g.SessionId == lifetime.SessionId && g.ProcessId == pid && !g.ProcessesExited),
                     maximize: maximizeWindow);

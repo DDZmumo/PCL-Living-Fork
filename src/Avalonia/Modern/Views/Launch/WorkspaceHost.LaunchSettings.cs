@@ -510,7 +510,7 @@ public sealed partial class WorkspaceHost
                 ExperimentalToggle("启动性能分析", "LaunchTiming", Data.Timing, v => Data.Timing = v))));
         if (DesktopTarget.Current.Linux)
             Add(SectionBox("界面渲染",
-                Setting("原生 Wayland", "在 Wayland 会话中以 --wayland 参数启动。默认使用 X11 或 XWayland。", Text(DesktopTarget.Current.Session)),
+                Setting("原生 Wayland", "在 Wayland 会话中以 --wayland 参数启动。默认使用 X11 或 XWayland。", Text(vm.Services.Capabilities.Session)),
                 Setting("软件渲染", "在 X11 下以 --software 参数启动，适合虚拟机或图形加速不可用的环境。",
                     Text(Environment.GetCommandLineArgs().Contains("--software") ? "已请求软件渲染" : "自动"))));
     }

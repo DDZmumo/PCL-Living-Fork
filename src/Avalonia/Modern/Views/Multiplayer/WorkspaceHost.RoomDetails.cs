@@ -13,7 +13,7 @@ namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
-    private static string RoomDetail(TerracottaSnapshot snapshot, bool joining)
+    private string RoomDetail(TerracottaSnapshot snapshot, bool joining)
     {
         string difficulty = LauncherText.Get(DesktopTerracotta.Difficulty(snapshot.Difficulty));
         if (!snapshot.IsIdle) return LauncherText.Get(snapshot.Operation switch
@@ -31,7 +31,7 @@ public sealed partial class WorkspaceHost
         return snapshot.Room?.State switch
         {
             null when !DesktopTerracotta.Supported =>
-                $"当前平台为 {DesktopTarget.Current.Session}，暂未提供适配的联机组件。仍可检测网络。",
+                $"当前平台为 {vm.Services.Capabilities.Session}，暂未提供适配的联机组件。仍可检测网络。",
             null => LauncherText.Get(DesktopTerracotta.Cached ?
                 "组件已在本机，启用后即可创建或加入房间。" : "陶瓦联机为可选组件，下载启用后即可创建或加入房间。"),
             "waiting" => LauncherText.Get(joining ? "粘贴房主分享的房间码，即可加入对方的世界。" :

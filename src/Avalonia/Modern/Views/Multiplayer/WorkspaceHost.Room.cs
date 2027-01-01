@@ -82,7 +82,7 @@ public sealed partial class WorkspaceHost
         }, true);
         var actions = new WrapPanel { Children = { install, verify, Btn("项目主页", () => Visit(DesktopTerracotta.ProjectUrl)) } };
         foreach (var child in actions.Children) child.Margin = new Thickness(0, 0, 7, 5);
-        Add(Card(Pair(Caption("陶瓦联机", DesktopTerracotta.Supported ? "启动器适配版本 · Linux x86_64" : DesktopTarget.Current.Session), Chip(DesktopTerracotta.Version, 13, true)),
+        Add(Card(Pair(Caption("陶瓦联机", DesktopTerracotta.Supported ? "启动器适配版本 · Linux x86_64" : vm.Services.Capabilities.Session), Chip(DesktopTerracotta.Version, 13, true)),
             healthLine, progress, actions, notice,
             Hint("安装时从 Terracotta 项目发布页下载固定版本，并核验安装包和可执行文件的 SHA-256。")));
         void RefreshComponent(TerracottaSnapshot snapshot)
@@ -92,7 +92,7 @@ public sealed partial class WorkspaceHost
             verify.IsEnabled = !checking && snapshot.IsIdle;
             progress.IsVisible = progress.IsIndeterminate = Data.Motion && (checking || !snapshot.IsIdle);
             if (!DesktopTerracotta.Supported) status.Text = LauncherText.Get("当前平台暂不支持此版本。");
-            notice.Text = !DesktopTerracotta.Supported ? $"当前平台为 {DesktopTarget.Current.Session}，暂未提供适配的联机组件。仍可在联机大厅检测网络。" :
+            notice.Text = !DesktopTerracotta.Supported ? $"当前平台为 {vm.Services.Capabilities.Session}，暂未提供适配的联机组件。仍可在联机大厅检测网络。" :
                 snapshot.HasActiveRoom ? "请先退出房间或取消连接，再更换组件。" :
                 !snapshot.IsIdle ? "正在处理联机组件…" : snapshot.Failure?.Message;
             notice.IsVisible = !string.IsNullOrEmpty(notice.Text);

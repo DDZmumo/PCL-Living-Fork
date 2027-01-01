@@ -7,6 +7,24 @@ namespace PCLLF.Modern.Tests;
 
 public sealed class JavaDiscoveryTests
 {
+    private sealed class RegisteredJdks(string home) : IJavaDiscoverySource
+    {
+        public Task<IReadOnlyList<string>> Homes(CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<string>>([home]);
+        public IEnumerable<string> Executables(CancellationToken token) => [];
+    }
+
+    [Fact]
+    public async Task RegistryProvidersAreIsolatedAndObserveCancellation()
+    {
+        var first = new RegisteredJdks("one");
+        var second = new RegisteredJdks("two");
+        Assert.Equal("one", Assert.Single(await RegisteredJava.Homes(default, first)));
+        Assert.Equal("two", Assert.Single(await RegisteredJava.Homes(default, second)));
+        Assert.Empty(await RegisteredJava.Homes(default));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RegisteredJava.Homes(new(true), first));
+    }
+
     private static readonly string Root = Path.GetFullPath("test Java 运行时");
     private static string FileFor(string name) => Path.Combine(Root, name, "bin", DesktopTarget.Current.JavaFile);
     private static JavaRuntime Runtime(string name, int major = 21) => new(FileFor(name), major, DesktopTarget.Current.JavaArch);

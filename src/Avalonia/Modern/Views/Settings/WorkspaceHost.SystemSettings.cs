@@ -108,7 +108,7 @@ public sealed partial class WorkspaceHost
         var platform = SingleLine(os);
         platform.MaxWidth = 220;
         ToolTip.SetTip(platform, os);
-        var session = Setting("桌面会话", DesktopTarget.Current.Session, platform);
+        var session = Setting("桌面会话", vm.Services.Capabilities.Session, platform);
         session.SizeChanged += (_, e) => platform.MaxWidth = Math.Clamp(e.NewSize.Width - 166, 116, 220);
         var diagnostics = Stack(
             Setting("调试模式", "在操作失败的提示中显示异常类型。", Toggle("调试模式", Data.DebugDetails, value => Data.DebugDetails = value)),

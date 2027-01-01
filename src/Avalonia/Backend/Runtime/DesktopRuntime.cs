@@ -27,7 +27,7 @@ public sealed class DesktopRuntime
 
     // Only a ready, ordinary Windows game can outlive this UI. MMC requires
     // live session finalization and other tasks must keep their own leases.
-    public bool CanExitForGame => OperatingSystem.IsWindows() && Selected is { HasDataDirectory: true } game &&
+    public bool CanExitForGame => Services.Capabilities.CanExitForGame && Selected is { HasDataDirectory: true } game &&
         session.Games is [{ Ready: true, Crashed: false, ProcessesExited: false, ExitCode: null } current] &&
         string.Equals(current.InstancePath, game.Folder, StringComparison.OrdinalIgnoreCase) &&
         !session.Tasks.HasActiveWork && !session.Tasks.HasBlockingCommit &&
@@ -52,9 +52,9 @@ public sealed class DesktopRuntime
         session = shared ?? new LauncherSession();
         data.PersonalBusy = () => HasActiveWork;
         instances = catalog ?? new InstanceService();
-        java = discovery ?? new JavaDiscovery();
+        java = discovery ?? new JavaDiscovery(Services.Java);
         Logs = logs;
-        launcher = new GameLaunchService(session, java, logs);
+        launcher = new GameLaunchService(session, java, logs, Services);
         selection = new(new InstanceSelectionApplicationCommands<Instance>
         {
             Session = () => session,
@@ -229,12 +229,12 @@ public sealed class DesktopRuntime
             ReviewManaged = reviewManaged,
             DefaultChinese = Data.DefaultChinese,
             AllowJavaReselection = local.EffectiveJavaMode is 0 or 1,
-            CloseOnReady = OperatingSystem.IsWindows() && Data.Visibility == 0,
+            CloseOnReady = Services.Capabilities.CanExitForGame && Data.Visibility == 0,
             Advanced = Data.LaunchSettings(local, memory),
             JavaRange = local.EffectiveJavaMode == 1 ? local.JavaRange : null,
             InstanceFolderJava = local.EffectiveJavaMode == 2,
             FastPrepare = Data.FastPrepare,
-            MaximizeWindow = OperatingSystem.IsWindows() && Data.WindowMode == 4 && !(local.Fullscreen ?? Data.Fullscreen),
+            MaximizeWindow = Services.Capabilities.CanMaximize && Data.WindowMode == 4 && !(local.Fullscreen ?? Data.Fullscreen),
             CompleteGameFiles = true,
             DownloadWorkers = Data.Parallelism,
             Backups = Data.BackupPolicy(local),

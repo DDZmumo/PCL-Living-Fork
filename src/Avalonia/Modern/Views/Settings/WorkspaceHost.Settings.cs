@@ -15,7 +15,7 @@ public sealed partial class WorkspaceHost
     {
         string[] modes = ["游戏启动后立即关闭", "游戏启动后隐藏，游戏退出后自动关闭", "游戏启动后隐藏，游戏退出后重新打开",
             "游戏启动后最小化", "游戏启动后仍保持不变"];
-        int first = OperatingSystem.IsWindows() ? 0 : 1;
+        int first = vm.Services.Capabilities.CanExitForGame ? 0 : 1;
         int selected = Math.Clamp(Data.Visibility ?? (Data.Minimize ? 3 : 4), first, 4);
         var picker = Combo(modes.Skip(first).Select(PCLCS.LauncherText.Get), PCLCS.LauncherText.Get(modes[selected]));
         Avalonia.Automation.AutomationProperties.SetAutomationId(picker, "Launch.Visibility");
@@ -87,8 +87,8 @@ public sealed partial class WorkspaceHost
             var isolate = Choice(["不启用", "隔离可安装 Mod 的版本", "隔离非正式版", "隔离可安装 Mod 的版本与非正式版", "隔离所有版本"],
                 Data.Isolation, v => { Data.Isolation = v; vm.Notify("此设置应用于之后新安装的版本。"); });
             var title = SettingField("默认", Data.WindowTitle, v => Data.WindowTitle = v);
-            title.IsEnabled = DesktopTarget.Current.SupportsGameTitle;
-            ToolTip.SetTip(title, DesktopTarget.Current.TitleHelp + "支持 {name}、{version}、{user}。");
+            title.IsEnabled = vm.Services.Capabilities.SupportsGameTitle;
+            ToolTip.SetTip(title, vm.Services.Capabilities.TitleHelp + "支持 {name}、{version}、{user}。");
             var info = SettingField("", Data.Information, v => Data.Information = v);
             var visibility = LauncherVisibilityChoice();
             var priority = Choice(["高（优先保证游戏运行）", "中（平衡）", "低（优先保证其他程序运行）"], Data.Priority, v => Data.Priority = v);
@@ -122,7 +122,7 @@ public sealed partial class WorkspaceHost
             Grid.SetColumn(height, 2);
             size.Children.AddRange([width, times, height]);
             size.IsVisible = !Data.Fullscreen && Data.WindowMode == 3;
-            string[] sizing = OperatingSystem.IsWindows()
+            string[] sizing = vm.Services.Capabilities.CanMaximize
                 ? ["全屏", "默认", "与启动器尺寸一致", "自定义尺寸", "最大化"]
                 : ["全屏", "默认", "与启动器尺寸一致", "自定义尺寸"];
             var mode = Choice(sizing.Select(PCLCS.LauncherText.Get).ToArray(), Data.Fullscreen ? 0 : Data.WindowMode,
@@ -140,8 +140,8 @@ public sealed partial class WorkspaceHost
         {
             Add(SectionBox("个人游戏设置", Setting("个人设置同步", "关闭后，此版本保留自己的按键、鼠标、视野和字幕等设置。", PersonalPolicy(local))));
             var title = SettingField("跟随全局设置", local.WindowTitle, value => local.WindowTitle = value);
-            title.IsEnabled = DesktopTarget.Current.SupportsGameTitle;
-            ToolTip.SetTip(title, DesktopTarget.Current.TitleHelp);
+            title.IsEnabled = vm.Services.Capabilities.SupportsGameTitle;
+            ToolTip.SetTip(title, vm.Services.Capabilities.TitleHelp);
             Add(SectionBox("启动选项",
                 GameDirectorySection(vm.Selected!),
                 Setting("游戏窗口标题", "留空则不修改。可以使用替换标记，详见“更多 → 帮助”。", title),

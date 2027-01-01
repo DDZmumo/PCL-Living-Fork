@@ -5,6 +5,7 @@ using Newtonsoft.Json.Linq;
 using PCLCS;
 using PCLCS.Applications;
 using static PCLLF.Desktop.Backend.LibraryFiles;
+using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Backend;
 
@@ -135,10 +136,10 @@ public static partial class Downloads
     }
 
     internal static async Task<JavaRuntime> InstallerJavaAsync(int major, int workers, IProgress<Transfer> progress,
-        CancellationToken token)
+        CancellationToken token, IJavaDiscoverySource? source = null)
     {
         progress.Report(Transfer.Phase("选择安装器 Java"));
-        var available = await new JavaDiscovery().DiscoverAsync(token).ConfigureAwait(false);
+        var available = await new JavaDiscovery(source).DiscoverAsync(token).ConfigureAwait(false);
         var selected = available.Where(j => j.Supports(j.Major) && j.Major >= major)
             .OrderBy(j => j.Major).FirstOrDefault();
         if (selected != null) return selected;

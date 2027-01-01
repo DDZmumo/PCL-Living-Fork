@@ -8,6 +8,7 @@ using Newtonsoft.Json.Linq;
 using PCLCS;
 using PCLCS.Applications;
 using static PCLLF.Desktop.Backend.LibraryFiles;
+using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Backend;
 
@@ -120,7 +121,7 @@ public static partial class Downloads
     }
 
     internal static async Task RepairInstallerAsync(DesktopGameProfile profile, bool verify, int workers,
-        IProgress<Transfer> progress, Action validate, CancellationToken token)
+        IProgress<Transfer> progress, Action validate, CancellationToken token, IJavaDiscoverySource? javaSource)
     {
         if (!await MissingInstallerFiles(profile, verify, token).ConfigureAwait(false)) return;
         var game = profile.Game;
@@ -146,12 +147,12 @@ public static partial class Downloads
                 throw new IOException("未找到已安装的加载器版本，已保留原实例。");
             validate();
             await AddLoader(vanilla, game.Version, loader, game.Root, game.ClientFile, workers, progress, token,
-                validate).ConfigureAwait(false);
+                validate, javaSource).ConfigureAwait(false);
         }
         else
         {
             await AddOptiFine(game.Root, vanilla, game.Version, null, game.OptiFineFile!, game.Folder,
-                game.ClientFile, workers, progress, token, validate).ConfigureAwait(false);
+                game.ClientFile, workers, progress, token, validate, javaSource).ConfigureAwait(false);
         }
         validate();
         if (await MissingInstallerFiles(profile, verify, token).ConfigureAwait(false))

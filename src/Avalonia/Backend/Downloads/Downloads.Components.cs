@@ -10,7 +10,7 @@ namespace PCLLF.Desktop.Backend;
 public static partial class Downloads
 {
     internal static async Task AddLoader(JObject json, string version, LoaderComponent loader, string root,
-        string client, int workers, IProgress<Transfer> progress, CancellationToken token, Action? validate = null)
+        string client, int workers, IProgress<Transfer> progress, CancellationToken token, Action? validate = null, IJavaDiscoverySource? javaSource = null)
     {
         if (!ValidLoader(loader.Version) || !SupportsComponent(version, loader.Name))
             throw new InvalidDataException("加载器名称、版本或目标版本无效。");
@@ -40,7 +40,7 @@ public static partial class Downloads
             case "NeoForge":
                 using (var home = new InstallerHome(root, version))
                 {
-                    var component = await ForgeProfile(home, loader, json, client, workers, progress, token).ConfigureAwait(false);
+                    var component = await ForgeProfile(home, loader, json, client, workers, progress, token, javaSource).ConfigureAwait(false);
                     MergeVersion(json, component, version);
                     validate?.Invoke();
                     await home.PublishLibraries(json, token).ConfigureAwait(false);
@@ -98,7 +98,7 @@ public static partial class Downloads
 
     private static async Task AddOptiFine(string root, JObject game, string version, LoaderComponent? loader,
         string filename, string stage, string client, int workers, IProgress<Transfer> progress, CancellationToken token,
-        Action? validate = null)
+        Action? validate = null, IJavaDiscoverySource? javaSource = null)
     {
         var matches = await OptiFineVersions(version, loader, token).ConfigureAwait(false);
         if (!matches.Any(candidate => candidate.Version == filename) || !KnownOptiFine().TryGetValue(filename, out var hash))
@@ -113,7 +113,7 @@ public static partial class Downloads
         using var home = new InstallerHome(root, version);
         await home.Seed(game, client, token).ConfigureAwait(false);
         await DownloadOptiFine(filename, home.Installer, hash, token).ConfigureAwait(false);
-        var java = await InstallerJavaAsync(game["javaVersion"]?.Value<int?>("majorVersion") ?? 8, workers, progress, token)
+        var java = await InstallerJavaAsync(game["javaVersion"]?.Value<int?>("majorVersion") ?? 8, workers, progress, token, javaSource)
             .ConfigureAwait(false);
         if (!await Valid(new("", home.Installer, hash), home.Installer, token).ConfigureAwait(false))
             throw new IOException("安装前 OptiFine 文件已变化。");

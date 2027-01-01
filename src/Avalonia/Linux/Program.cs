@@ -15,7 +15,7 @@ internal static class Program
             Console.Error.WriteLine("请在 Linux x64 环境中运行。");
             return 1;
         }
-        var builder = AppBuilder.Configure(() => new App(LinuxServices.Create()));
+        var builder = AppBuilder.Configure(() => new App(LinuxServices.Create(args.Contains("--wayland"))));
         if (args.Contains("--wayland"))
         {
             if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))

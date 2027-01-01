@@ -365,7 +365,7 @@ public sealed partial class WorkspaceHost
         var repair = AsyncBtn("开始补全", () =>
         {
             CheckSelection(game, page);
-            return vm.Job("补全 " + game.Id, (p, ct) => GameFilePreparation.PrepareAsync(game, Data.Parallelism, p, ct, verify: true), access: JobAccess.Update(game));
+            return vm.Job("补全 " + game.Id, (p, ct) => GameFilePreparation.PrepareAsync(game, Data.Parallelism, p, ct, verify: true, javaSource: vm.Services.Java), access: JobAccess.Update(game));
         });
         repair.Classes.Add("toolWarning");
         SizeCommand(repair);

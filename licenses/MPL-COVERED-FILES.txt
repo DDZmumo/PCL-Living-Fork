@@ -1313,3 +1313,16 @@ src/Avalonia/Platform/System/DesktopPaths.cs
 src/Avalonia/Windows/Integration/WindowsFileActions.cs
 src/Avalonia/Windows/WindowsServices.cs
 tests/Avalonia/Scripts/Windows/MediaVideoWorkerCheck.ps1
+src/Avalonia/Linux/Java/LinuxJavaDiscovery.cs
+src/Avalonia/MacOS/Java/MacJavaDiscovery.cs
+src/Avalonia/Platform/Contracts/IJavaDiscoverySource.cs
+src/Avalonia/Platform/Java/JavaDirectories.cs
+src/Avalonia/Windows/Java/WindowsJavaDiscovery.cs
+src/Avalonia/Linux/Windowing/LinuxSession.cs
+src/Avalonia/Linux/Windowing/X11/X11GameWindow.cs
+src/Avalonia/Platform/Contracts/DesktopCapabilities.cs
+src/Avalonia/Platform/Contracts/IGameWindowService.cs
+src/Avalonia/Platform/Windowing/GameWindowPolicy.cs
+src/Avalonia/Windows/Interop/GameWindowNative.cs
+src/Avalonia/Windows/Windowing/WindowsGameWindow.cs
+PCLLF.Platform.Windows/Java/WindowsJavaHomes.cs
