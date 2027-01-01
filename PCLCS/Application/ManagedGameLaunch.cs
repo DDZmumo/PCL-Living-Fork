@@ -107,7 +107,7 @@ public sealed partial class InstalledGameService {
     // Authority is the in-memory decision for this launch and digest-bound package.
     // No profile field or reusable boolean can grant permission to another launch.
     private sealed class ApprovedCommands(MmcRuntimeCommandContext context, Guid id, Action validate) {
-        public Action? AfterExit { get; private set; }
+        public Func<int>? AfterExit { get; private set; }
         public void Validate() => validate();
 
         public static async Task<ApprovedCommands> ReviewAsync(DesktopManagedLogin login, MmcInstanceInspection inspection,
@@ -162,9 +162,9 @@ public sealed partial class InstalledGameService {
                 AfterExit = () => Run(MmcRuntimeCommandStage.PostExit, active, binding, variables, exit, token);
         }
 
-        private void Run(MmcRuntimeCommandStage stage, MmcRuntimeCommandContext active, MmcSessionRuntimeBinding? binding,
+        private int Run(MmcRuntimeCommandStage stage, MmcRuntimeCommandContext active, MmcSessionRuntimeBinding? binding,
             IReadOnlyDictionary<string, string>? variables, string command, CancellationToken token) {
-            MmcPackageCommands.RunTracked(stage, binding == null ? null : active.SessionId, binding, active,
+            return MmcPackageCommands.RunTracked(stage, binding == null ? null : active.SessionId, binding, active,
                 variables, command, ct => {
                     var admission = MmcQuiescedAdmission.Acquire(active.InstanceRoot, id, ct);
                     return (admission, admission.Lease);

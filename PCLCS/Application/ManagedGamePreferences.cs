@@ -56,12 +56,14 @@ public sealed partial class InstalledGameService {
             DesktopManagedLogin? login = null) {
             var memory = options.UseInstanceMemory ? preferences.FixedMemory() : null;
             var window = options.UseInstanceWindow ? preferences.WindowOverride() : null;
+            bool fullscreen = window?.Fullscreen ?? login?.Fullscreen ?? false;
+            login?.OnWindowResolved?.Invoke(!fullscreen && (window?.Maximized ?? login.MaximizeWindow));
             int maximum = memory?.Maximum ?? options.MemoryMiB;
             if (bitness == 32) maximum = Math.Min(maximum, Java.X86MaxHeapMiB);
             return new(options.Instance, "PCL Living Fork", typeof(InstalledGameService).Assembly.GetName().Version!.ToString(),
                 Math.Min(memory?.Minimum ?? 0, maximum), maximum,
                 window?.Width ?? options.Width, window?.Height ?? options.Height, Guid.NewGuid()) {
-                UserJvmTokens = Jvm, ExtraGameTokens = game, Fullscreen = window?.Fullscreen ?? login?.Fullscreen ?? false,
+                UserJvmTokens = Jvm, ExtraGameTokens = game, Fullscreen = fullscreen,
                 EnvironmentOverride = package.EnvironmentOverride,
                 WrapperMode = preferences.WrapperMode(login?.DisableJavaWrapper == true),
                 DisableKeybindPatch = preferences.DisableKeybindPatch(login?.DisableKeybindPatch == true)

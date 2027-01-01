@@ -18,6 +18,8 @@ public sealed class DesktopManagedLogin(AccountProvider provider, MmcRuntimeAcco
     public string? Server { internal get; init; }
     public string? Metadata { internal get; init; }
     public bool Fullscreen { internal get; init; }
+    public bool MaximizeWindow { internal get; init; }
+    public Action<bool>? OnWindowResolved { internal get; init; }
     public bool DisableJavaWrapper { internal get; init; }
     public bool DisableKeybindPatch { internal get; init; }
     public ImmutableArray<string> ExtraJvm { internal get; init; } = [];

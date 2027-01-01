@@ -38,7 +38,8 @@ public sealed partial class GameLaunchService
     }
 
     private async Task<GameProcessResult> LaunchManagedAsync(Instance game, string player, JavaRuntime java,
-        LaunchOptions options, DesktopGameOutput output, IProgress<string> log, Action<LaunchLifetime> bind, CancellationToken token)
+        LaunchOptions options, DesktopGameOutput output, IProgress<string> log, Action<LaunchLifetime> bind, CancellationToken token,
+        Action<bool>? setMaximizeWindow = null)
     {
         var account = options.Account;
         var external = options.External;
@@ -56,7 +57,8 @@ public sealed partial class GameLaunchService
             ExtraJvm = [.. options.Advanced.JvmArguments(java)],
             DisableJavaWrapper = options.Advanced.DisableJavaWrapper,
             DisableKeybindPatch = options.Advanced.DisableKeybindPatch,
-            Fullscreen = options.Fullscreen, OnReserved = bind, Output = output.Receive,
+            Fullscreen = options.Fullscreen, MaximizeWindow = options.MaximizeWindow, OnWindowResolved = setMaximizeWindow,
+            OnReserved = bind, Output = output.Receive,
             ReviewPackageCommands = options.ReviewManaged is { } review ? (commands, ct) => review(game, commands, ct) : null,
             ReviewBeforeLaunch = async (data, runtime, ct) =>
             {

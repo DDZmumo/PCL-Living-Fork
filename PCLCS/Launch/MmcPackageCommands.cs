@@ -35,7 +35,7 @@ public static class MmcPackageCommands {
         return new(digest, entries.ToImmutable());
     }
 
-    public static void RunTracked(
+    public static int RunTracked(
         MmcRuntimeCommandStage stage,
         Guid? boundSessionId,
         MmcSessionRuntimeBinding? boundRuntime,
@@ -55,8 +55,10 @@ public static class MmcPackageCommands {
         MmcRuntimeCommandExecution.MmcRuntimeCommandOutcome outcome = new(TreeProvenExited: false, "包内命令进程组退出尚未确认。", []);
         try {
             ExceptionDispatchInfo? executionFailure = null;
+            int exitCode = 0;
             try {
-                MmcRuntimeCommandExecution.ExecuteTracked(stage, context, variables, command, cmdLease, out outcome, log, token);
+                exitCode = MmcRuntimeCommandExecution.ExecuteTracked(stage, context, variables, command, cmdLease,
+                    out outcome, log, token).ExitCode;
             } catch (Exception ex) {
                 executionFailure = ExceptionDispatchInfo.Capture(ex);
             }
@@ -73,6 +75,7 @@ public static class MmcPackageCommands {
                 }
             }
             executionFailure?.Throw();
+            return exitCode;
         } finally {
             cmdLease.Dispose();
         }

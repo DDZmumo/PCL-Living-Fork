@@ -83,7 +83,17 @@ public sealed class ManagedInstanceChangeTests : IDisposable
             Memory = MmcPreferenceSource.Custom, MemoryStep = 17, Window = MmcPreferenceSource.Custom,
             Width = "1024", Height = "576", Fullscreen = true };
         Assert.Throws<InvalidDataException>(() => editor.Save(draft with { Width = "999999" }, default));
-        Assert.Throws<InvalidDataException>(() => editor.Save(draft with { JvmArguments = "x\nVersionAdvanceRun:inert" }, default));
+        foreach (string separator in new[] { "\0", "\n", "\r", "\r\n", "\v", "\f", "\u0085", "\u2028", "\u2029" })
+        {
+            Assert.Throws<InvalidDataException>(() => editor.Save(draft with {
+                JvmArguments = "-Dfixture=1" + separator + "VersionAdvanceRun:inert"
+            }, default));
+            Assert.Equal(original, File.ReadAllBytes(Ini));
+        }
+        Assert.Throws<InvalidDataException>(() => editor.Save(draft with { Width = "1024\u2028" }, default));
+        Assert.Throws<InvalidDataException>(() => editor.Save(draft with {
+            Java = MmcPreferenceSource.Custom, JavaRange = "\u0085[8, 22)"
+        }, default));
         Assert.ThrowsAny<OperationCanceledException>(() => editor.Save(draft, new(true)));
         Assert.Equal(original, File.ReadAllBytes(Ini));
         editor.Save(draft, default);
@@ -92,6 +102,21 @@ public sealed class ManagedInstanceChangeTests : IDisposable
         Assert.Contains("UserNote:preserve", File.ReadAllText(Ini));
         Assert.Throws<IOException>(() => editor.Save(editor.Original, default));
         Assert.Equal(after, File.ReadAllBytes(Ini));
+    }
+
+    [Fact]
+    public async Task EditingWindowSizePreservesMaximizeUntilExplicitlyChanged()
+    {
+        var view = await ManagedInstanceFixture.Publish(root);
+        File.WriteAllText(Ini, "MmcWindowMode:Custom\nMmcWindowWidth:900\nMmcWindowHeight:500\nMmcWindowMaximized:1\n");
+        var editor = ManagedInstances.Preferences(view, default);
+        Assert.True(editor.Original.Maximized);
+        editor.Save(editor.Original with { Width = "1000", Height = "600" }, default);
+        Assert.Contains("MmcWindowMaximized:1", File.ReadAllText(Ini));
+        editor = ManagedInstances.Preferences(view, default);
+        Assert.True(editor.Original.Maximized);
+        editor.Save(editor.Original with { Maximized = false }, default);
+        Assert.False(ManagedInstances.Preferences(view, default).Original.Maximized);
     }
 
     [Fact]
@@ -204,9 +229,11 @@ public sealed class ManagedInstanceChangeTests : IDisposable
         var account = new MmcRuntimeAccountSnapshot("Fixture", "fixture", "test-only", "test-only", "legacy", "{}");
         var owner = new LauncherSession();
         int prompts = 0;
+        var maximize = new List<bool>();
         Task Attempt(bool acceptStale) => InstalledGameService.LaunchDesktopManagedAsync(owner, selection,
-            new("fixture", "Fixture", java, Decision: DependencyAction.Continue),
+            new("fixture", "Fixture", java, Decision: DependencyAction.Continue) { UseInstanceWindow = true },
             new DesktopManagedLogin(AccountProvider.Offline, account, LaunchAccess.Demo, () => { }) {
+                Fullscreen = !acceptStale, MaximizeWindow = acceptStale, OnWindowResolved = maximize.Add,
                 ReviewPackageCommands = (review, _) =>
                 {
                     prompts++;
@@ -215,10 +242,14 @@ public sealed class ManagedInstanceChangeTests : IDisposable
                     return Task.FromResult(acceptStale);
                 }
             }, false, default);
+        const string window = "MmcWindowMode:Custom\nMmcWindowWidth:900\nMmcWindowHeight:500\nMmcWindowMaximized:True\n";
+        File.WriteAllText(Ini, window);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Attempt(false));
         Assert.False(owner.Instances.IsAnyLocked);
+        File.WriteAllText(Ini, window + "MmcWindowFullscreen:True\n");
         await Assert.ThrowsAsync<IOException>(() => Attempt(true));
         Assert.Equal(2, prompts);
+        Assert.Equal([true, false], maximize);
         Assert.False(owner.Instances.IsAnyLocked);
         Assert.False(Directory.Exists(Path.Combine(Folder, "PCL", "MmcCommands")));
         Assert.False(Directory.Exists(Path.Combine(Folder, "PCL", "MmcSessions")));

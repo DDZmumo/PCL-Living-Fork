@@ -28,8 +28,10 @@ public sealed partial class WorkspaceHost
         var height = Edit("高度", saved.Height);
         width.Width = height.Width = 98;
         var fullscreen = new CheckBox { Content = LauncherText.Get("全屏"), IsChecked = saved.Fullscreen };
+        var maximize = new CheckBox { Content = LauncherText.Get("最大化"), IsChecked = saved.Maximized, IsEnabled = !saved.Fullscreen };
+        fullscreen.IsCheckedChanged += (_, _) => maximize.IsEnabled = fullscreen.IsChecked != true;
         var size = new WrapPanel();
-        size.Children.AddRange([width, Text("  ×  "), height, fullscreen]);
+        size.Children.AddRange([width, Text("  ×  "), height, fullscreen, maximize]);
         var allocation = Pair(slider, amount);
         var prefs = SectionBox("启动偏好",
             WithSettingDetail(Setting("Java", "整合包路径仅供参考。只使用已验证的本机 Java。", java), Custom(java, range)),
@@ -42,14 +44,15 @@ public sealed partial class WorkspaceHost
             RequireIdle();
             var draft = new MmcRuntimeChoices((MmcPreferenceSource)java.SelectedIndex, range.Text ?? "",
                 (MmcPreferenceSource)jvm.SelectedIndex, arguments.Text ?? "", (MmcPreferenceSource)memory.SelectedIndex,
-                (int)slider.Value, (MmcPreferenceSource)window.SelectedIndex, width.Text ?? "", height.Text ?? "", fullscreen.IsChecked == true);
+                (int)slider.Value, (MmcPreferenceSource)window.SelectedIndex, width.Text ?? "", height.Text ?? "",
+                fullscreen.IsChecked == true, maximize.IsChecked == true);
             if (draft == saved) { vm.Notify("启动偏好没有变化。"); return; }
             var summary = Stack(Text(LauncherText.Format("将更改「{0}」的实例启动偏好。", view.Owner.Id)),
                 ManagedFact("Java", java.SelectedItem + (range.IsVisible ? " " + draft.JavaRange : "")),
                 ManagedFact("内存", memory.SelectedItem + (allocation.IsVisible ? " " + amount.Text : "")),
                 ManagedFact("JVM 参数", jvm.SelectedItem + (arguments.IsVisible ? " " + draft.JvmArguments : "")),
                 ManagedFact("游戏窗口", window.SelectedItem + (size.IsVisible ? $" {draft.Width} × {draft.Height}" +
-                    (draft.Fullscreen ? " · " + LauncherText.Get("全屏") : "") : "")),
+                    (draft.Fullscreen ? " · " + LauncherText.Get("全屏") : draft.Maximized ? " · " + LauncherText.Get("最大化") : "") : "")),
                 Hint("只写入当前实例的 Setup.ini，不会启动游戏或执行整合包命令。"));
             if (!await ResourceDialog("保存启动偏好", summary, "确认保存", page) || !current()) return;
             prefs.IsEnabled = false;

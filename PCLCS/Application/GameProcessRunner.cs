@@ -219,33 +219,62 @@ public static class GameProcessRunner {
     }
 
     internal static async Task<GameProcessResult> MonitorManagedAsync(LauncherSession session, LaunchLifetime lifetime,
-        MmcRunningSession running, CancellationToken token, GameOutputSink? output = null, Action? afterVerifiedExit = null) {
+        MmcRunningSession running, CancellationToken token, GameOutputSink? output = null, Func<int>? afterVerifiedExit = null) {
         try {
             session.ManagedGames.Register(running, lifetime);
             return await ObserveAsync(lifetime, running.Process, running.WaitForExitAsync(),
                 () => running.TerminateTree(), token, output: output, ownedPipes: running).ConfigureAwait(false);
         } finally {
-            if (!running.AreAllProcessesExited) running.TerminateTree();
-            await running.WaitForExitAsync().ConfigureAwait(false);
-            await running.PipeDrainTask.ConfigureAwait(false);
-            var receipt = running.Receipt;
-            // Honor the same durable Exited.record → PostExit → runtime retirement
-            // ordering as WPF. A failed hook cannot change the game's exit code.
-            if (token.IsCancellationRequested || afterVerifiedExit == null) {
-                using var lease = MmcAdmissionGate.Acquire(receipt.CanonicalRoot, receipt.InstanceId, TimeSpan.FromSeconds(10));
-                running.CompleteVerifiedExit(lease);
-            } else {
-                using (var lease = MmcAdmissionGate.Acquire(receipt.CanonicalRoot, receipt.InstanceId, TimeSpan.FromSeconds(10)))
-                    running.RecordVerifiedExit(lease);
-                try { afterVerifiedExit(); }
-                catch (Exception error) { Logger.Warn(error, "MMC 包内命令（PostExitCommand）失败，已结束的会话保持不变"); }
-                using (var lease = MmcAdmissionGate.Acquire(receipt.CanonicalRoot, receipt.InstanceId, TimeSpan.FromSeconds(10)))
-                    running.FinalizeVerifiedExit(lease);
-            }
-            running.ReleaseCompletedResources();
-            if (token.IsCancellationRequested) lifetime.Exited(running.Process.ExitCode, normal: false);
-            session.ManagedGames.Complete(running);
+            await SettleManagedAsync(session, lifetime, running, token, output, afterVerifiedExit).ConfigureAwait(false);
             running.Dispose();
         }
+    }
+
+    private static async Task SettleManagedAsync(LauncherSession session, LaunchLifetime lifetime, MmcRunningSession running,
+        CancellationToken token, GameOutputSink? output, Func<int>? afterVerifiedExit) {
+        var receipt = running.Receipt;
+        MmcAdmissionLease Acquire() => MmcAdmissionGate.Acquire(receipt.CanonicalRoot, receipt.InstanceId, TimeSpan.FromSeconds(10));
+        bool reported = false, postExitDone = false;
+        // As in the WPF host, cancellation can suppress a command, never release an
+        // unverified session. Keep the registry and instance lease until settlement.
+        while (true) {
+            try {
+                if (!running.AreAllProcessesExited) running.TerminateTree();
+                await running.WaitForExitAsync().ConfigureAwait(false);
+                await running.PipeDrainTask.ConfigureAwait(false);
+                if (!postExitDone && !token.IsCancellationRequested && afterVerifiedExit != null) {
+                    using (var lease = Acquire()) running.RecordVerifiedExit(lease);
+                    // The hook runs outside admission after Exited.record and is
+                    // never repeated if finalization later encounters a sharing violation.
+                    postExitDone = true;
+                    if (!token.IsCancellationRequested) ReportPostExit(afterVerifiedExit, output);
+                }
+                using (var lease = Acquire()) running.CompleteVerifiedExit(lease);
+                running.ReleaseCompletedResources();
+                if (token.IsCancellationRequested) lifetime.Exited(running.Process.ExitCode, normal: false);
+                session.ManagedGames.Complete(running);
+                return;
+            } catch (Exception error) {
+                if (!reported) {
+                    reported = true;
+                    Logger.Warn("MMC 游戏会话退出尚未完成确认，保留 Java pin 和恢复记录并等待重试 · " + error.GetType().Name);
+                }
+                await Task.Delay(3000).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static void ReportPostExit(Func<int> run, GameOutputSink? output) {
+        // The executor's ordinary log includes the command template. Only report
+        // the stage and result here, including failures with sensitive exceptions.
+        string diagnostic;
+        try {
+            int code = run();
+            if (code == 0) return;
+            diagnostic = "MMC PostExitCommand · exit " + code.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        } catch (Exception) { diagnostic = "MMC PostExitCommand · failed"; }
+        Logger.Warn(diagnostic);
+        try { output?.Invoke(true, diagnostic + "\n"); }
+        catch (Exception error) { Trace.TraceWarning("Game output observer: {0}", error.GetType().Name); }
     }
 }

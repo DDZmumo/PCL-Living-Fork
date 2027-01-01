@@ -8,7 +8,7 @@ namespace PCLCS;
 /// <summary>Only editable launch preferences. Never carries an executable, command or authorization.</summary>
 public sealed record MmcRuntimeChoices(MmcPreferenceSource Java, string JavaRange, MmcPreferenceSource Jvm,
     string JvmArguments, MmcPreferenceSource Memory, int MemoryStep, MmcPreferenceSource Window,
-    string Width, string Height, bool Fullscreen) {
+    string Width, string Height, bool Fullscreen, bool Maximized = false) {
     public override string ToString() => "MMC runtime choices [redacted]";
 }
 
@@ -37,7 +37,8 @@ public sealed class MmcRuntimePreferenceEditor {
         Original = new(prefs.JavaMode, Java.VersionRange ?? "", prefs.JvmMode, ini.GetValueOrDefault("VersionAdvanceJvm", ""),
             prefs.MemoryMode, int.TryParse(ini.GetValueOrDefault("VersionRamCustom"), CultureInfo.InvariantCulture, out var step) ? step : 13,
             prefs.WindowMode, window?.Width.ToString(CultureInfo.InvariantCulture) ?? "854",
-            window?.Height.ToString(CultureInfo.InvariantCulture) ?? "480", window?.Fullscreen ?? false);
+            window?.Height.ToString(CultureInfo.InvariantCulture) ?? "480", window?.Fullscreen ?? false,
+            window?.Maximized ?? false);
         HasUserCommand = !string.IsNullOrWhiteSpace(ini.GetValueOrDefault("VersionAdvanceRun"));
         PackageCommandCount = MmcPackageCommands.Capture(package)?.Entries.Length ?? 0;
         ValidateFiles(paths);
@@ -86,17 +87,19 @@ public sealed class MmcRuntimePreferenceEditor {
         var root = paths.InstanceRoot;
         var text = MmcIniConfiguration.ReadIni(root);
         var changed = new HashSet<PackFeature>();
-        void Set(PackFeature feature, string key, string value) {
-            if (value.IndexOfAny(['\r', '\n', '\0']) >= 0)
+        void Set(PackFeature feature, string key, string value, bool trim = false) {
+            // ParseIni normalizes all Unicode line endings. Check the original
+            // scalar before trimming so it cannot become a second setting.
+            if (value.AsSpan().IndexOfAny("\0\v\r\n\f\u0085\u2028\u2029") >= 0)
                 throw new InvalidDataException("启动偏好不能包含换行或空字符。");
             changed.Add(feature);
-            text = LegacyBaseOperations.ReplaceIniValue(text, key, value);
+            text = LegacyBaseOperations.ReplaceIniValue(text, key, trim ? value.Trim() : value);
         }
         if (draft.Java != Original.Java || draft.Java == MmcPreferenceSource.Custom && draft.JavaRange != Original.JavaRange) {
             Set(PackFeature.Java, "MmcJavaLocationMode", draft.Java.ToString());
             if (draft.Java == MmcPreferenceSource.Custom) {
                 Set(PackFeature.Java, "VersionArgumentJavaV2", "1");
-                Set(PackFeature.Java, "VersionArgumentJavaRange", draft.JavaRange.Trim());
+                Set(PackFeature.Java, "VersionArgumentJavaRange", draft.JavaRange, trim: true);
             }
         }
         if (draft.Jvm != Original.Jvm || draft.Jvm == MmcPreferenceSource.Custom && draft.JvmArguments != Original.JvmArguments) {
@@ -111,13 +114,15 @@ public sealed class MmcRuntimePreferenceEditor {
             }
         }
         if (draft.Window != Original.Window || draft.Window == MmcPreferenceSource.Custom &&
-            (draft.Width, draft.Height, draft.Fullscreen) != (Original.Width, Original.Height, Original.Fullscreen)) {
+            (draft.Width, draft.Height, draft.Fullscreen, draft.Maximized) !=
+            (Original.Width, Original.Height, Original.Fullscreen, Original.Maximized)) {
             Set(PackFeature.Arguments, "MmcWindowMode", draft.Window.ToString());
             if (draft.Window == MmcPreferenceSource.Custom) {
-                Set(PackFeature.Arguments, "MmcWindowWidth", draft.Width.Trim());
-                Set(PackFeature.Arguments, "MmcWindowHeight", draft.Height.Trim());
+                Set(PackFeature.Arguments, "MmcWindowWidth", draft.Width, trim: true);
+                Set(PackFeature.Arguments, "MmcWindowHeight", draft.Height, trim: true);
                 Set(PackFeature.Arguments, "MmcWindowFullscreen", draft.Fullscreen.ToString());
-                Set(PackFeature.Arguments, "MmcWindowMaximized", "False");
+                if (Original.Window != MmcPreferenceSource.Custom || draft.Maximized != Original.Maximized)
+                    Set(PackFeature.Arguments, "MmcWindowMaximized", draft.Maximized.ToString());
             }
         }
         if (changed.Count == 0) return;
