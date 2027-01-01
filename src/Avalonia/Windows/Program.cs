@@ -14,8 +14,8 @@ internal static class Program
             return args.Length == 2 ? PCLLF.Desktop.Backend.LaunchScriptExport.RunAsync(args[1]).GetAwaiter().GetResult() : 1;
         using var session = WindowsSession.Enter(args);
         if (session?.Secondary == true) return 2;
-        if (args is [PCLLF.Desktop.Platform.MediaVideoWorker.Command])
-            return PCLLF.Desktop.Platform.MediaVideoWorker.Serve();
+        if (args is [MediaVideoWorker.Command])
+            return MediaVideoWorker.Serve();
         return Build().StartWithClassicDesktopLifetime(args);
     }
 

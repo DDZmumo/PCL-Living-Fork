@@ -1178,7 +1178,6 @@ src/Avalonia/Windows/Graphics/WindowsVoxelRenderer.cs
 src/Avalonia/Platform/System/DesktopTarget.cs
 src/Avalonia/Platform/Windowing/GameWindow.cs
 src/Avalonia/Platform/Media/MediaVideo.cs
-src/Avalonia/Platform/Media/MediaVideoWorker.cs
 src/Avalonia/Platform/Storage/ProfileFile.cs
 src/Avalonia/Platform/Java/RegisteredJava.cs
 src/Avalonia/Platform/Migration/WpfSettingsSource.cs
@@ -1326,3 +1325,10 @@ src/Avalonia/Platform/Windowing/GameWindowPolicy.cs
 src/Avalonia/Windows/Interop/GameWindowNative.cs
 src/Avalonia/Windows/Windowing/WindowsGameWindow.cs
 PCLLF.Platform.Windows/Java/WindowsJavaHomes.cs
+src/Avalonia/Platform/Contracts/IVideoWallpaper.cs
+src/Avalonia/Platform/Contracts/IWpfSettingsSource.cs
+src/Avalonia/Platform/Migration/WpfSettingsSnapshot.cs
+src/Avalonia/Windows/Media/MediaFoundationDecoder.cs
+src/Avalonia/Windows/Media/MediaVideoWorker.cs
+src/Avalonia/Windows/Media/WindowsMedia.cs
+src/Avalonia/Windows/Migration/WindowsWpfSettingsSource.cs

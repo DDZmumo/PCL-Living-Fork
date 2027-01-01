@@ -149,7 +149,7 @@ public sealed class WpfSettingsSourceTests : IDisposable
         Assert.Single(snapshot.Values);
         Assert.Equal("1", snapshot.Values["UiLauncherColorMode"]);
         Assert.Empty(snapshot.JavaSuggestions);
-        if (!OperatingSystem.IsWindows()) Assert.Null(WpfSettingsSource.Read(Setup));
+        Assert.Null(new DesktopServices().WpfSettings);
     }
 
     [Fact]

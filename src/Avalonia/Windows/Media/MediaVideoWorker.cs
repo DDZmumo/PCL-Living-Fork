@@ -6,7 +6,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-namespace PCLLF.Desktop.Platform;
+namespace PCLLF.Host.Windows;
 
 // Isolate *all* MF calls, including opening and the first ReadSample. The parent owns
 // the timeout, so no blocked codec can strand a thread in the launcher process.
@@ -35,7 +35,7 @@ public static class MediaVideoWorker
                 using var view = map.CreateViewAccessor(0, Capacity, MemoryMappedFileAccess.Write);
                 using var visible = new ManualResetEventSlim(true);
                 using var stop = new CancellationTokenSource();
-                MediaVideo.Run(path, edge, fps, visible, (pixels, width, height) =>
+                MediaFoundationDecoder.Run(path, edge, fps, visible, (pixels, width, height) =>
                 {
                     if (pixels.Length > Capacity) throw new IOException("视频帧过大。");
                     Marshal.Copy(pixels, 0, view.SafeMemoryMappedViewHandle.DangerousGetHandle() + (nint)view.PointerOffset, pixels.Length);

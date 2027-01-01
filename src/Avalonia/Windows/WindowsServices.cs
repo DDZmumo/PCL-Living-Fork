@@ -11,6 +11,8 @@ internal static class WindowsServices
         {
             SupportsGameTitle = true, CanMaximize = true, CanExitForGame = true
         },
+        Video = new WindowsMedia(),
+        WpfSettings = new WindowsWpfSettingsSource(),
         GameWindow = new WindowsGameWindow(),
         Java = new WindowsJavaDiscovery(),
         Files = new(new WindowsFileActions())

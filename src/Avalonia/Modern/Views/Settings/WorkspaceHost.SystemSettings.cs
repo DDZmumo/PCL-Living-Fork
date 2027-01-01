@@ -48,7 +48,7 @@ public sealed partial class WorkspaceHost
         // Keep the WPF launcher page's two groups. Platform-specific import
         // methods are alternatives for the same command, not another panel.
         var import = AsyncBtn("导入设置", Import);
-        if (OperatingSystem.IsWindows())
+        if (vm.Services.WpfSettings != null)
         {
             var files = new ContextMenu
             {

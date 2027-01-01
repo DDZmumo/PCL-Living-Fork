@@ -42,7 +42,7 @@ internal static partial class Program
         await Until(() => scene.ShowNight == !dark && scene.ResidentWallpapers == 1, "only current wallpaper retained");
         vm.ThemeCommand.Execute(null);
         await Until(() => scene.ShowNight == dark && scene.ResidentWallpapers == 1, "wallpaper released on reverse");
-        Check(WpfSettingsSource.Read() == null, "isolated profile must not see the local registry");
+        Check(vm.Services.WpfSettings is { } reader && reader.Read(null) == null, "isolated profile must not see the local registry");
         var wpf = Directory.CreateDirectory(Path.Combine(profile, "source-app", "PCL")).FullName;
         var game = Path.Combine(profile, "source-app", "game");
         var version = Directory.CreateDirectory(Path.Combine(game, "versions", "1.21.1")).FullName;

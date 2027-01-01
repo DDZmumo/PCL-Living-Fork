@@ -13,7 +13,7 @@ public partial class Workbench
     // A preview never writes back to WPF or silently replaces its own preferences.
     internal async Task<bool> ImportWpfAsync(string? location, bool startup, CancellationToken token)
     {
-        if (importingWpf || startup && (Data.WpfImportOffered || !OperatingSystem.IsWindows() ||
+        if (importingWpf || Services.WpfSettings is not { } reader || startup && (Data.WpfImportOffered ||
             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PCLLF_PREVIEW_HOME")))) return false;
         bool Busy() => Working || Running || Scanning || JavaScanning || runtime.HasActiveWork;
         if (Busy())
@@ -26,8 +26,8 @@ public partial class Workbench
         {
             var (snapshot, preview) = await Task.Run(() =>
             {
-                var source = WpfSettingsSource.Read(location);
-                return (source, source == null ? null : new WorkspaceData().ApplyWpfSettings(source));
+                var source = reader.Read(location);
+                return (source, source == null ? null : new WorkspaceData().ApplyWpfSettings(source, Services.Capabilities));
             }, token);
             if (token.IsCancellationRequested || startup && !IsHome) return false;
             if (snapshot == null || preview == null || preview.Settings + preview.Folders + preview.JavaSuggestions == 0)
@@ -55,7 +55,7 @@ public partial class Workbench
             }
             var language = Data.Language;
             var previousSize = (Data.LauncherWidth, Data.LauncherHeight);
-            var applied = Data.ApplyWpfSettings(snapshot);
+            var applied = Data.ApplyWpfSettings(snapshot, Services.Capabilities);
             if (previousSize != (Data.LauncherWidth, Data.LauncherHeight)) LauncherSizeImported?.Invoke();
             Data.WpfImportOffered = true;
             if (applied.Dark is { } darkTheme) { Dark = darkTheme; ApplyTheme(); }

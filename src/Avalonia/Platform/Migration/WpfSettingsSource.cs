@@ -1,26 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Runtime.CompilerServices;
-using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Win32;
 
 [assembly: InternalsVisibleTo("PCLLF.Linux.Tests")]
 
 namespace PCLLF.Desktop.Platform;
 
-public sealed record WpfGameFolder(string Path, string? Name, string? Version);
-
-/// <summary>Only whitelisted preferences. Java paths are suggestions, never permission to run a process.</summary>
-public sealed record WpfSettingsSnapshot(string? SetupPath, string? GameRoot, IReadOnlyList<WpfGameFolder> Folders,
-    IReadOnlyList<string> JavaSuggestions, IReadOnlyDictionary<string, string> Values);
-
 // Do not instantiate the launcher's WPF settings, Java or folder services here.
 // Their normal initialization can migrate registry values, probe Java or create game files.
 public static class WpfSettingsSource
 {
-    private const int MaxBytes = 4 * 1024 * 1024;
-    private const string Shared = "PCL", Legacy = "PCLDebug", Fork = "PCL Living Fork";
+    internal const int MaxBytes = 4 * 1024 * 1024;
+    internal const string Shared = "PCL", Legacy = "PCLDebug", Fork = "PCL Living Fork";
     private static readonly string[] SharedPreferences = [
         "LaunchArgumentVisible", "LaunchArgumentPriority", "LaunchArgumentRam",
         "ToolDownloadThread", "ToolDownloadSpeed", "ToolDownloadSource", "ToolDownloadVersion",
@@ -64,48 +56,12 @@ public static class WpfSettingsSource
         .. General, .. Scoped, .. Scoped.Select(key => "Glass" + key), "LaunchFolderSelect", "UiGlassWallpaperPath"
     ];
 
-    public static WpfSettingsSnapshot? Read(string? location = null)
-    {
-        if (!OperatingSystem.IsWindows()) return null;
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PCLLF_PREVIEW_HOME")))
-            return ReadIsolated(location);
-        return ReadWindows(location);
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static WpfSettingsSnapshot? ReadWindows(string? location)
-    {
-        using var shared = Open(Shared);
-        using var fork = Open(Fork);
-        using var legacy = Open(Legacy);
-        return ReadSnapshot(location, AppContext.BaseDirectory, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            (folder, key) => ReadValue(folder switch { Shared => shared, Fork => fork, Legacy => legacy, _ => null }, key));
-    }
-
     // An explicit file selection in a test profile must not pull in the actual
     // user's roaming Java configuration or registry-backed preferences.
     internal static WpfSettingsSnapshot? ReadIsolated(string? location) =>
         location == null ? null : ReadSnapshot(location, AppContext.BaseDirectory, null, (_, _) => null);
 
-    [SupportedOSPlatform("windows")]
-    private static RegistryKey? Open(string folder)
-    {
-        try { return Registry.CurrentUser.OpenSubKey(@"Software\" + folder, writable: false); }
-        catch (Exception e) when (Unavailable(e)) { return null; }
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static string? ReadValue(RegistryKey? key, string name)
-    {
-        try
-        {
-            var value = key?.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-            return value is string { Length: <= MaxBytes } text ? text : null;
-        }
-        catch (Exception e) when (Unavailable(e)) { return null; }
-    }
-
-    private static bool Unavailable(Exception error) => error is IOException or UnauthorizedAccessException
+    internal static bool Unavailable(Exception error) => error is IOException or UnauthorizedAccessException
         or System.Security.SecurityException or ArgumentException or NotSupportedException;
 
     public static string? LocalPath(string? value, string? launcherDirectory = null)

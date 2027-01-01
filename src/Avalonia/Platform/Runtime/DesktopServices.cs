@@ -8,5 +8,7 @@ public sealed record DesktopServices
     public DesktopCapabilities Capabilities { get; init; } = DesktopCapabilities.Default;
     public IGameWindowService? GameWindow { get; init; }
     public IJavaDiscoverySource? Java { get; init; }
+    public IVideoWallpaper Video { get; init; } = new UnavailableVideo();
+    public IWpfSettingsSource? WpfSettings { get; init; }
     public DesktopFiles Files { get; init; } = new();
 }

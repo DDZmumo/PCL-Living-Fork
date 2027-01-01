@@ -25,7 +25,7 @@ internal static partial class Program
         Check(File.Exists(exe) && vm.RestartLauncher != null, "actual Windows session integration");
         using var scope = new PCLLF.Host.Windows.WindowsSession(config + "-unrelated", false);
         Check(!scope.Secondary, "a distinct preview profile still owns its own session");
-        Check(PCLLF.Host.Windows.WindowsSession.Enter([PCLLF.Desktop.Platform.MediaVideoWorker.Command]) == null,
+        Check(PCLLF.Host.Windows.WindowsSession.Enter([PCLLF.Host.Windows.MediaVideoWorker.Command]) == null,
             "the wallpaper worker must not claim the desktop lease");
         try
         {

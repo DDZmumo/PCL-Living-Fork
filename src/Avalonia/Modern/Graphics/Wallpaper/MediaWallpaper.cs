@@ -87,7 +87,7 @@ internal sealed class MediaWallpaper : IDisposable
     {
         Stop();
         if (closed || vm.BackgroundPath is not { } path || !IsVideo(path)) return false;
-        if (!MediaVideo.Available)
+        if (!vm.Services.Video.Available)
         {
             vm.Notify("此平台暂不支持视频壁纸，已显示默认背景。请选择静态图片。");
             return false;
@@ -110,12 +110,11 @@ internal sealed class MediaWallpaper : IDisposable
         {
             await Task.Run(() =>
             {
-                if (!OperatingSystem.IsWindows()) return;
                 var (edge, fps, preview) = mode switch { 0 => (1920, 60, 320), 2 => (960, 1, 0), _ => (1280, 30, 224) };
                 using var blur = preview == 0 ? null : SKImageFilter.CreateBlur(preview / 85f, preview / 85f, SKShaderTileMode.Clamp);
                 using var paint = blur == null ? null : new SKPaint { ImageFilter = blur };
                 using var scratch = new FrostBuffers();
-                MediaVideoWorker.Run(path, edge, fps, session.Visible, (address, w, h) =>
+                vm.Services.Video.Run(path, edge, fps, session.Visible, (address, w, h) =>
                 {
                     using var source = new SKPixmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque), address, w * 4);
                     using var sample = paint == null ? null : scratch.Blur(source, preview, paint);
