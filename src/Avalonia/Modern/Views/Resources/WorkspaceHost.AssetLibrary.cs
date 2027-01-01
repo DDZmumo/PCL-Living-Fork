@@ -249,7 +249,7 @@ public sealed partial class WorkspaceHost
             actions.Children.Clear();
             updateBanner.IsVisible = false;
             if (folder != "") ResourceCommand(actions, host.Btn("上一级", Up), Filled(LegacyBaseIcons.IconButtonArrowUp));
-            ResourceCommand(actions, host.Btn("打开文件夹", () => Open(current.DirectoryPath)), Filled(LegacyBaseIcons.IconButtonOpen), true);
+            ResourceCommand(actions, host.Btn("打开文件夹", () => host.Open(current.DirectoryPath)), Filled(LegacyBaseIcons.IconButtonOpen), true);
             ResourceCommand(actions, host.AsyncBtn("从文件安装", Pick), Filled(WorkbenchIcons.Install));
             var downloadPage = page == Route.Packs ? Route.ResourcePack : Route.Shader;
             if (current.Packs && !host.vm.IsPageHidden(downloadPage))
@@ -453,7 +453,7 @@ public sealed partial class WorkspaceHost
             lifetime.ThrowIfCancellationRequested();
             host.RequireIdle();
             if (current != library || !ReferenceEquals(game, host.vm.Selected)) throw new IOException("实例或目录已变化。");
-            await host.vm.Job("更新" + current.Title, (p, ct) => current.ApplyUpdates(planned, p, ct),
+            await host.vm.Job("更新" + current.Title, (p, ct) => current.ApplyUpdates(planned, p, ct, host.vm.Services.Files),
                 retryable: false, access: JobAccess.Update(game));
             if (!lifetime.IsCancellationRequested && current == library) Reload();
         }
@@ -466,7 +466,7 @@ public sealed partial class WorkspaceHost
             lifetime.ThrowIfCancellationRequested();
             host.RequireIdle();
             if (current != library || !ReferenceEquals(game, host.vm.Selected)) throw new IOException("目录或实例已切换，请重新选择。");
-            await host.vm.Job("删除" + current.Title, (_, ct) => current.DeleteAsync(items, ct),
+            await host.vm.Job("删除" + current.Title, (_, ct) => current.DeleteAsync(items, ct, host.vm.Services.Files),
                 retryable: false, access: JobAccess.Update(game));
             if (!lifetime.IsCancellationRequested && current == library) Reload();
         }
@@ -549,7 +549,7 @@ public sealed partial class WorkspaceHost
                 Tool(kind == AssetKind.Schematic ? "M5,3 L20,12 L5,21 Z" : Filled(LegacyBaseIcons.IconButtonInfo),
                     kind == AssetKind.Schematic ? "3D 预览" : "预览", () => Preview(current, item));
             if (!item.Directory)
-                Tool(Filled(LegacyBaseIcons.IconButtonOpen), "定位文件", () => DesktopPaths.RevealFileAsync(current.Resolve(item)));
+                Tool(Filled(LegacyBaseIcons.IconButtonOpen), "定位文件", () => host.vm.Services.Files.RevealFileAsync(current.Resolve(item)));
             Tool(Filled(LegacyBaseIcons.IconButtonEdit), "重命名", () => Rename(item));
             menuItems.Add(host.Menu("复制路径", Filled(WorkbenchIcons.Copy), () => host.Copy(current.Resolve(item))));
             menuItems.Add(host.Menu("导出", Filled(LegacyBaseIcons.IconButtonSave), () => Export([item])));

@@ -12,7 +12,7 @@ namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
-    private static Task MoveToTrash(string path, CancellationToken token) => DesktopPaths.MoveToTrash(path, token);
+    private Task MoveToTrash(string path, CancellationToken token) => vm.Services.Files.MoveToTrash(path, token);
 
     private async Task CleanLogs()
     {

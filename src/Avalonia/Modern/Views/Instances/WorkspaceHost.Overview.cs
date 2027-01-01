@@ -198,7 +198,7 @@ public sealed partial class WorkspaceHost
             {
                 page.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(vm.Selected, game)) throw new IOException("实例已切换。");
-                if (folder == null) DesktopPaths.OpenFolder(game.Folder);
+                if (folder == null) vm.Services.Files.OpenFolder(game.Folder);
                 else Open(DataFolder(game, folder));
             });
             var mark = Glyph(Icon(route));

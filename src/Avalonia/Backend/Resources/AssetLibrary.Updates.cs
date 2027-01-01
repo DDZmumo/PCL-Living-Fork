@@ -140,8 +140,8 @@ public sealed partial class AssetLibrary
             ? file : null;
     }
 
-    public Task ApplyUpdates(AssetUpdate[] updates, IProgress<Transfer> progress, CancellationToken token) =>
-        ApplyUpdates(updates, progress, token, Downloads.GetAsync, DesktopPaths.MoveToTrash);
+    public Task ApplyUpdates(AssetUpdate[] updates, IProgress<Transfer> progress, CancellationToken token, DesktopFiles files) =>
+        ApplyUpdates(updates, progress, token, Downloads.GetAsync, files.MoveToTrash);
 
     internal async Task ApplyUpdates(AssetUpdate[] updates, IProgress<Transfer> progress, CancellationToken token,
         Func<Fetch, CancellationToken, Task> download, Func<string, CancellationToken, Task> move)

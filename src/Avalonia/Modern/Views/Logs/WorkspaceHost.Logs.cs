@@ -113,7 +113,7 @@ public sealed partial class WorkspaceHost
                 export.IsEnabled = enabled;
                 var folder = Btn("打开日志文件夹", () =>
                 {
-                    if (service.GetLogFolder(isGame) is { } directory) DesktopPaths.OpenFolder(directory);
+                    if (service.GetLogFolder(isGame) is { } directory) vm.Services.Files.OpenFolder(directory);
                     else vm.Notify("没有找到日志文件夹。");
                 });
                 folder.IsEnabled = canOpen;
@@ -410,7 +410,7 @@ public sealed partial class WorkspaceHost
         mark.Margin = default;
         Control message = Leading(mark, Text(result.Message, 13), 10);
         if (result.Success && result.FilePath is { } path && File.Exists(path))
-            message = Pair(message, AsyncBtn("在文件夹中显示", () => DesktopPaths.RevealFileAsync(path)));
+            message = Pair(message, AsyncBtn("在文件夹中显示", () => vm.Services.Files.RevealFileAsync(path)));
         return new Border { CornerRadius = new(10), BorderThickness = new(1), Padding = new Thickness(12, 8, 8, 8),
             Background = Tint(color, 30), BorderBrush = Tint(color, 80), Child = message };
     }

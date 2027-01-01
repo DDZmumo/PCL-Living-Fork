@@ -180,7 +180,7 @@ public sealed partial class WorkspaceHost
             }, Data.Folders.Any(p => p != path && Directory.Exists(p)));
             var operations = new List<FolderCommand>
             {
-                new("打开", Icon(Route.Instances), () => { DesktopPaths.OpenFolder(path); return Task.CompletedTask; }),
+                new("打开", Icon(Route.Instances), () => { vm.Services.Files.OpenFolder(path); return Task.CompletedTask; }),
                 new("刷新", ReloadIcon, () => ChangeRoot(path)),
                 new("重命名", Filled(LegacyBaseIcons.IconButtonEdit), () =>
                 {

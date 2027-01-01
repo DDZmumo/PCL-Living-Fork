@@ -16,7 +16,7 @@ namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
-    private static void OpenInformationSite(string url)
+    private void OpenInformationSite(string url)
     {
         if (!LauncherLinks.TryOpen(url, Visit)) throw new IOException("地址无效。");
     }

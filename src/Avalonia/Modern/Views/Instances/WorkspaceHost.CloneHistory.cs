@@ -328,7 +328,7 @@ public sealed partial class WorkspaceHost
         private void OpenFolder()
         {
             var path = service.HistoryFolder(game);
-            if (Directory.Exists(path)) DesktopPaths.OpenFolder(path);
+            if (Directory.Exists(path)) host.vm.Services.Files.OpenFolder(path);
             else host.vm.Notify("此版本还没有环境还原点。");
         }
 

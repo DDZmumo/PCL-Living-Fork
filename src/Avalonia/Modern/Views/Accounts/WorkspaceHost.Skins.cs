@@ -134,7 +134,7 @@ public sealed partial class WorkspaceHost
             importButton = host.RoundAction(ImportIcon, "导入 PNG", () => _ = host.Guard(PickFiles), 34);
             var bar = Row(importButton,
                 host.RoundAction(AccountIcon, "导入当前账号的皮肤", () => _ = host.Guard(ImportCurrent), 34),
-                host.RoundAction(FolderIcon, "打开文件夹", () => Open(Store.DirectoryFor(kind)), 34),
+                host.RoundAction(FolderIcon, "打开文件夹", () => host.Open(Store.DirectoryFor(kind)), 34),
                 host.RoundAction(RefreshIcon, "刷新", () => _ = host.Guard(Reload), 34));
             AutomationProperties.SetAutomationId(bar, "Skin.Tools");
             bar.Spacing = 4;
@@ -488,7 +488,7 @@ public sealed partial class WorkspaceHost
             if (Site is { } external)
             {
                 var closet = SkinLibraryService.WardrobeFor(new(AccountProvider.Auth, external.Name, external.Id, external.Server));
-                if (closet != null) controls.Children.Add(ShapePill(host.Btn("在网站衣柜中上传", () => Visit(closet.AbsoluteUri)), true));
+                if (closet != null) controls.Children.Add(ShapePill(host.Btn("在网站衣柜中上传", () => host.Visit(closet.AbsoluteUri)), true));
                 else controls.Children.Add(Hint("该外置登录站点未配置皮肤衣柜。"));
                 controls.Children.Add(IdentityText($"应用到：{external.Name} · 外置登录", 12, 0));
             }

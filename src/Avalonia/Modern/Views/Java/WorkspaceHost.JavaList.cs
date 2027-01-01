@@ -477,7 +477,7 @@ public sealed partial class WorkspaceHost
         AutomationProperties.SetAutomationId(path, "Java.Path");
         var labels = Lines(5, header, tags, path);
         labels.Margin = new Thickness(0, 10);
-        var open = Symbol(Filled(LegacyBaseIcons.IconButtonOpen), "打开 Java 所在文件夹", () => DesktopPaths.OpenFolder(folder));
+        var open = Symbol(Filled(LegacyBaseIcons.IconButtonOpen), "打开 Java 所在文件夹", () => vm.Services.Files.OpenFolder(folder));
         open.Width = open.Height = 36;
         var buttons = Row(open);
         buttons.Spacing = 0;

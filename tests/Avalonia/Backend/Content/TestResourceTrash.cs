@@ -1,9 +1,26 @@
 // SPDX-License-Identifier: MPL-2.0
+using PCLLF.Desktop.Platform;
+
 namespace PCLLF.Modern.Tests;
 
 // Isolated stand-in for the desktop provider. Both ends stay under the fixture.
-internal sealed class TestResourceTrash(string root)
+internal sealed class TestResourceTrash(string root) : IDesktopFileActions
 {
+    public string? Opened { get; private set; }
+    public string? Revealed { get; private set; }
+    public bool MissingTools { get; init; }
+
+    public void Open(string location) => Opened = location;
+    public Task<bool> RevealAsync(string file)
+    {
+        Revealed = file;
+        if (MissingTools) throw new System.ComponentModel.Win32Exception();
+        return Task.FromResult(true);
+    }
+
+    public Task TrashAsync(string path, CancellationToken token) =>
+        MissingTools ? throw new IOException("Missing desktop tool") : Move(path, token);
+
     public List<(string Original, string Stored)> Moves { get; } = [];
 
     public Task Move(string path, CancellationToken token)

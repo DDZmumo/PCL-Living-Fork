@@ -27,7 +27,7 @@ public sealed partial class WorkspaceHost
             await using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 await JsonSerializer.SerializeAsync(output, snapshot, new JsonSerializerOptions { WriteIndented = true });
             vm.Notify("已导出设置。");
-            await DesktopPaths.RevealFileAsync(path);
+            await vm.Services.Files.RevealFileAsync(path);
         }
         async Task Import()
         {

@@ -11,6 +11,18 @@ public sealed class ResourceLockIsolationTests : IDisposable
     public void Dispose() => Directory.Delete(root, true);
 
     [Fact]
+    public async Task TrashRefusesToMoveResourcesOutsideTheFixture()
+    {
+        var trash = new TestResourceTrash(Path.Combine(root, "isolated"));
+        var file = Path.Combine(root, "sibling.jar");
+        File.WriteAllText(file, "untouched");
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new PCLLF.Desktop.Platform.DesktopFiles(trash).MoveToTrash(file, default));
+        Assert.Empty(trash.Moves);
+        Assert.Equal("untouched", File.ReadAllText(file));
+    }
+
+    [Fact]
     public void DifferentCaseGameDirectoriesNeverShareResourceLockStores()
     {
         string Create(string game)

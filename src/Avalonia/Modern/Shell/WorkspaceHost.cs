@@ -236,13 +236,13 @@ public sealed partial class WorkspaceHost : UserControl
         vm.Notify("已复制到剪贴板。");
     }
 
-    private static void Open(string path)
+    private void Open(string path)
     {
         Directory.CreateDirectory(path);
-        DesktopPaths.OpenFolder(path);
+        vm.Services.Files.OpenFolder(path);
     }
 
-    private static void Visit(string url) => DesktopPaths.Visit(url);
+    private void Visit(string url) => vm.Services.Files.Visit(url);
 
     public static Task<bool> ConfirmAsync(Window owner, string title, string message) => ConfirmAsync(owner, title, message, true);
 
@@ -255,7 +255,7 @@ public sealed partial class WorkspaceHost : UserControl
         purchase.Click += (_, _) =>
         {
             const string address = "https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj";
-            try { Visit(address); }
+            try { owner.Services.Files.Visit(address); }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or NotSupportedException)
             {
                 message.Text = LauncherText.Get("无法打开浏览器") + " · " + LauncherText.Get("请复制下方地址，在浏览器中打开。");

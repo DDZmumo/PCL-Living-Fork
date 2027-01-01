@@ -179,8 +179,8 @@ public sealed partial class AssetLibrary(Instance game, AssetKind kind, string r
         else Move(source, destination, item.Directory);
     }
 
-    public Task DeleteAsync(AssetEntry[] selection, CancellationToken ct) =>
-        DeleteAsync(selection, ct, DesktopPaths.MoveToTrash);
+    public Task DeleteAsync(AssetEntry[] selection, CancellationToken ct, DesktopFiles files) =>
+        DeleteAsync(selection, ct, files.MoveToTrash);
 
     internal async Task DeleteAsync(AssetEntry[] selection, CancellationToken ct, Func<string, CancellationToken, Task> move)
     {

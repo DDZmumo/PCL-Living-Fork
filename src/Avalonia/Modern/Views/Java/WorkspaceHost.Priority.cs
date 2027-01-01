@@ -93,7 +93,7 @@ public sealed partial class WorkspaceHost
                     bool saved = vm.PrioritizeJava(runtimes);
                     if (saved) vm.Notify("已从列表中移除，刷新可重新检测。");
                 });
-                var open = Symbol(Filled(LegacyBaseIcons.IconButtonOpen), "打开文件夹", () => DesktopPaths.OpenFolder(Path.GetDirectoryName(runtime.Path)!));
+                var open = Symbol(Filled(LegacyBaseIcons.IconButtonOpen), "打开文件夹", () => vm.Services.Files.OpenFolder(Path.GetDirectoryName(runtime.Path)!));
                 var actions = Row(up, down, remove, open);
                 Avalonia.Automation.AutomationProperties.SetAutomationId(up, "Java.Priority.Up");
                 Avalonia.Automation.AutomationProperties.SetAutomationId(down, "Java.Priority.Down");

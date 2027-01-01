@@ -225,8 +225,8 @@ public static class LocalMods
             throw new IOException("已有同名 Mod，已保留原文件。");
     }
 
-    public static Task DeleteAsync(Instance game, string[] paths, CancellationToken token) =>
-        DeleteAsync(game, paths, token, DesktopPaths.MoveToTrash);
+    public static Task DeleteAsync(Instance game, string[] paths, CancellationToken token, DesktopFiles files) =>
+        DeleteAsync(game, paths, token, files.MoveToTrash);
 
     internal static async Task DeleteAsync(Instance game, string[] paths, CancellationToken token,
         Func<string, CancellationToken, Task> move)

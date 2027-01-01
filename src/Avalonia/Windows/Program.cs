@@ -21,7 +21,7 @@ internal static class Program
 
     internal static AppBuilder Build()
     {
-        var builder = AppBuilder.Configure<App>().UseSkia().UseHarfBuzz().UseWin32();
+        var builder = AppBuilder.Configure(() => new App(WindowsServices.Create())).UseSkia().UseHarfBuzz().UseWin32();
         // The same opt-in fallback as the Linux host. Preserve the normal GPU
         // path and its automatic fallback for every ordinary invocation.
         if (Environment.GetCommandLineArgs().Contains("--software", StringComparer.OrdinalIgnoreCase))

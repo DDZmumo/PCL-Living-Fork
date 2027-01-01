@@ -152,7 +152,7 @@ public static class LocalModUpdates
     }
 
     public static Task Apply(Instance game, IReadOnlyList<LocalModUpdate> updates, IProgress<Transfer> progress,
-        CancellationToken token) => Apply(game, updates, progress, token, Downloads.GetAsync, DesktopPaths.MoveToTrash);
+        CancellationToken token, DesktopFiles files) => Apply(game, updates, progress, token, Downloads.GetAsync, files.MoveToTrash);
 
     internal static async Task Apply(Instance game, IReadOnlyList<LocalModUpdate> updates, IProgress<Transfer> progress,
         CancellationToken token, Func<Fetch, CancellationToken, Task> download, Func<string, CancellationToken, Task> move)

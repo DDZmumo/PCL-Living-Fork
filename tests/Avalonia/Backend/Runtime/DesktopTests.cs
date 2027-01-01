@@ -9,6 +9,34 @@ namespace PCLLF.Modern.Tests;
 
 public sealed class DesktopTests
 {
+    [Fact]
+    public async Task DesktopFilesValidateBeforeCallingTheHost()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(folder.FullName, "中文 路径,mod.jar");
+            File.WriteAllText(path, "original");
+            var shell = new TestResourceTrash(folder.FullName);
+            var files = new DesktopFiles(shell);
+            Assert.Throws<IOException>(() => files.Visit("http://example.com/"));
+            Assert.Throws<IOException>(() => files.Visit("https://user@example.com/"));
+            Assert.Null(shell.Opened);
+            await files.RevealFileAsync(path);
+            Assert.Equal(path, shell.Revealed);
+            var missing = new TestResourceTrash(folder.FullName) { MissingTools = true };
+            var fallback = new DesktopFiles(missing);
+            await fallback.RevealFileAsync(path);
+            Assert.Equal(folder.FullName, missing.Opened);
+            Assert.Null(shell.Opened);
+            await Assert.ThrowsAsync<IOException>(() => fallback.MoveToTrash(path, default));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => files.MoveToTrash(path, new(true)));
+            Assert.Equal("original", File.ReadAllText(path));
+            Assert.Empty(shell.Moves);
+        }
+        finally { folder.Delete(true); }
+    }
+
     [Theory]
     [InlineData(DesktopFamily.Linux, Architecture.X64, "linux", "natives-linux", "java", true)]
     [InlineData(DesktopFamily.Windows, Architecture.X64, "windows", "natives-windows", "java.exe", true)]

@@ -123,7 +123,7 @@ public sealed partial class WorkspaceHost
             {
                 if (!IsCurrent()) return;
                 var path = await Task.Run(() => ManagedInstances.ExistingDirectory(view, role, token), token);
-                if (IsCurrent()) DesktopPaths.OpenFolder(path);
+                if (IsCurrent()) vm.Services.Files.OpenFolder(path);
             }
             var folders = new WrapPanel();
             var openInstance = AsyncBtn("打开实例目录", () => Browse(MmcPathRole.Instance));

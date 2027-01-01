@@ -129,7 +129,7 @@ public sealed partial class WorkspaceHost
         open = Btn("打开所选 Java 文件夹", () =>
         {
             if (Current() && !string.IsNullOrWhiteSpace(settings.Java))
-                DesktopPaths.OpenFolder(Path.GetDirectoryName(settings.Java)!);
+                vm.Services.Files.OpenFolder(Path.GetDirectoryName(settings.Java)!);
         });
         forget = AsyncBtn("从列表移除所选 Java", Forget);
         var tools = new WrapPanel { Margin = new Thickness(0, 7, 0, 0) };
@@ -139,7 +139,7 @@ public sealed partial class WorkspaceHost
             tools.Children.Add(button);
         }
         var chooser = Lines(0, Heading("使用的 Java"), pickLine, tools);
-        var browse = Btn("打开实例文件夹", () => { if (Current()) DesktopPaths.OpenFolder(game.Folder); });
+        var browse = Btn("打开实例文件夹", () => { if (Current()) vm.Services.Files.OpenFolder(game.Folder); });
         var selectFolder = AsyncBtn("选择实例中的 Java", Import);
         browse.HorizontalAlignment = HorizontalAlignment.Stretch;
         var folderTools = Pair(browse, selectFolder);

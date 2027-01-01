@@ -3,11 +3,17 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using PCLLF.Desktop.Backend;
+using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Modern;
 
 public sealed partial class App : Application
 {
+    private readonly DesktopServices services;
+
+    public App() : this(new DesktopServices()) { }
+    public App(DesktopServices services) => this.services = services;
+
     // The avares URI is first so a partial system installation cannot mask the
     // bundled faces. System families remain available for missing glyphs.
     internal static Avalonia.Media.FontFamily InterfaceFont { get; } = new(
@@ -25,9 +31,9 @@ public sealed partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var runtime = DesktopRuntime.Load();
-            var window = new MainWindow();
-            var vm = new Workbench(runtime, new Desktop(window));
+            var runtime = DesktopRuntime.Load(services);
+            var window = new MainWindow(services);
+            var vm = new Workbench(runtime, new Desktop(window, services.Files));
             window.Bind(vm);
             // Show after a game can raise Opened again. Keep the same session and selection.
             window.Opened += InitializeWindow;

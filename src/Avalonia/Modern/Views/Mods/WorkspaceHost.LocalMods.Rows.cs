@@ -241,7 +241,7 @@ public sealed partial class WorkspaceHost
             Task Locate()
             {
                 LocalMods.Validate(game, path);
-                return DesktopPaths.RevealFileAsync(path);
+                return host.vm.Services.Files.RevealFileAsync(path);
             }
             async Task Details()
             {

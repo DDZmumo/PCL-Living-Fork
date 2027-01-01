@@ -68,7 +68,7 @@ public sealed partial class WorkspaceHost
             var install = host.AsyncBtn("从文件安装", PickFiles);
             var download = host.Nav("下载新 Mod", Route.Mod);
             download.IsVisible = !Model.IsPageHidden(Route.Mod);
-            var open = host.Btn("打开文件夹", () => Open(LocalMods.Folder(game)));
+            var open = host.Btn("打开文件夹", () => host.Open(LocalMods.Folder(game)));
             ResourceCommand(commands, open, Filled(LegacyBaseIcons.IconButtonOpen), true);
             ResourceCommand(commands, install, Filled(WorkbenchIcons.Install));
             ResourceCommand(commands, download, Filled(LegacyBaseIcons.IconButtonArrowDown));
@@ -332,7 +332,7 @@ public sealed partial class WorkspaceHost
         private async Task Remove(string[] paths)
         {
             if (!await Confirm("删除 Mod", paths, "将选中的 Mod 移到系统回收站？")) return;
-            await Write("删除 Mod", (_, ct) => LocalMods.DeleteAsync(game, paths, ct));
+            await Write("删除 Mod", (_, ct) => LocalMods.DeleteAsync(game, paths, ct, host.vm.Services.Files));
         }
 
         private async Task CheckUpdates()
@@ -374,7 +374,7 @@ public sealed partial class WorkspaceHost
                 $"{UpdateDescription(item)}（{item.Name}）"));
             if (items.Length > 4) changes += $"\n… 共 {items.Length} 项";
             if (!await Model.Confirm("更新 Mod", "将从 Modrinth 下载并替换这些 Mod。更新前请备份存档，更新后请检查依赖。\n\n" + changes)) return;
-            if (ShowUpdates) await Write("更新 Mod", (p, ct) => LocalModUpdates.Apply(game, items, p, ct));
+            if (ShowUpdates) await Write("更新 Mod", (p, ct) => LocalModUpdates.Apply(game, items, p, ct, host.vm.Services.Files));
         }
     }
 }

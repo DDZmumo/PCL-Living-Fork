@@ -485,7 +485,7 @@ public sealed partial class WorkspaceHost
             foreach (var url in links)
             {
                 var uri = new Uri(url);
-                var link = host.Btn("↗ " + uri.Host + uri.AbsolutePath.TrimEnd('/'), () => OpenInformationSite(url));
+                var link = host.Btn("↗ " + uri.Host + uri.AbsolutePath.TrimEnd('/'), () => host.OpenInformationSite(url));
                 StyleMarkupLink(link);
                 ToolTip.SetTip(link, url);
                 panel.Children.Add(link);

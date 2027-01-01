@@ -377,7 +377,7 @@ public sealed partial class WorkspaceHost
                     Data:WorldMetadataFiles.Read(file, true, WorldLibrary.CheckMetadata)), page);
                 page.ThrowIfCancellationRequested();
                 var buttons = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
-                buttons.Children.Add(Btn("打开文件夹", () => DesktopPaths.OpenFolder(file)));
+                buttons.Children.Add(Btn("打开文件夹", () => vm.Services.Files.OpenFolder(file)));
                 if (info.Data?.Seed is long seed) buttons.Children.Add(AsyncBtn("复制种子", () => Copy(seed.ToString())));
                 details.Children.Clear();
                 details.Children.AddRange([Divider(), Text(info.Text), buttons]);

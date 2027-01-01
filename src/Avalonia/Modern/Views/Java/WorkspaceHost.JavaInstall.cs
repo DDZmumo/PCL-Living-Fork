@@ -79,7 +79,7 @@ public sealed partial class WorkspaceHost
                 if (target?.TryGetLocalPath() is not { } path) return;
                 await model.Job(LauncherText.Format("下载 Java {0}", package.Version),
                     (progress, token) => JavaSettingsDownloads.Save(package, path, progress, token),
-                    () => DesktopPaths.RevealFileAsync(path));
+                    () => vm.Services.Files.RevealFileAsync(path));
                 break;
             case 2 when msi:
                 // Saving is the default. An elevated install always requires a separate, explicit decision.
@@ -97,7 +97,7 @@ public sealed partial class WorkspaceHost
                     {
                         if (result?.Installed == true) await model.DetectAsync();
                         if (result?.RestartRequired == true) model.Notify("Java 已安装，请在方便时重启 Windows。");
-                        else if (result is { Installed: false }) await DesktopPaths.RevealFileAsync(result.Path);
+                        else if (result is { Installed: false }) await vm.Services.Files.RevealFileAsync(result.Path);
                     }, retryable: !install, access: install ? JobAccess.Cleanup : null);
                 break;
         }

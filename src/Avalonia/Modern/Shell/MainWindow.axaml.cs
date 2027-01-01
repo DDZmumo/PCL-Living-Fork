@@ -18,8 +18,13 @@ public sealed partial class MainWindow : Window
     private readonly Cursor horizontal = new(StandardCursorType.SizeWestEast);
     private readonly Cursor vertical = new(StandardCursorType.SizeNorthSouth);
 
-    public MainWindow()
+    internal DesktopServices Services { get; }
+
+    public MainWindow() : this(new DesktopServices()) { }
+
+    internal MainWindow(DesktopServices services)
     {
+        Services = services;
         InitializeComponent();
         Title = "PCL Living Fork · " + DesktopTarget.Current.Label;
         AddHandler(PointerPressedEvent, Resize, RoutingStrategies.Tunnel);
@@ -435,7 +440,7 @@ public sealed partial class MainWindow : Window
     }
 }
 
-internal sealed class Desktop(Window window) : IDesktopService
+internal sealed class Desktop(Window window, DesktopFiles files) : IDesktopService
 {
     public async Task<string?> PickFolderAsync()
     {
@@ -449,5 +454,5 @@ internal sealed class Desktop(Window window) : IDesktopService
         return files.FirstOrDefault()?.TryGetLocalPath();
     }
 
-    public void OpenFolder(string path) => DesktopPaths.OpenFolder(path);
+    public void OpenFolder(string path) => files.OpenFolder(path);
 }

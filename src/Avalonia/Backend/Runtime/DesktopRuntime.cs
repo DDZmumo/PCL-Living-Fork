@@ -14,6 +14,7 @@ public sealed class DesktopRuntime
     private readonly IJavaDiscoveryService java;
     private readonly IGameLaunchService launcher;
 
+    public DesktopServices Services { get; }
     public Preferences Settings { get; }
     public WorkspaceData Data { get; }
     public DesktopLogs? Logs { get; }
@@ -32,18 +33,20 @@ public sealed class DesktopRuntime
         !session.Tasks.HasActiveWork && !session.Tasks.HasBlockingCommit &&
         Multiplayer.ReadSnapshot().CanChangeComponent;
 
-    public static DesktopRuntime Load()
+    public static DesktopRuntime Load(DesktopServices? services = null)
     {
         var data = WorkspaceData.Load();
         DesktopPaths.ConfigureCache(data.CacheFolder);
         DownloadBandwidth.Shared.SetLimit(data.DownloadLimitKiB);
         PCLCS.LauncherText.Initialize(data.Language);
-        return new(Preferences.Load(), data, logs: new DesktopLogs(DesktopPaths.Logs));
+        return new(Preferences.Load(), data, logs: new DesktopLogs(DesktopPaths.Logs), services: services);
     }
 
     public DesktopRuntime(Preferences settings, WorkspaceData data, LauncherSession? shared = null,
-        IInstanceService? catalog = null, IJavaDiscoveryService? discovery = null, DesktopLogs? logs = null)
+        IInstanceService? catalog = null, IJavaDiscoveryService? discovery = null, DesktopLogs? logs = null,
+        DesktopServices? services = null)
     {
+        Services = services ?? new();
         Settings = settings;
         Data = data;
         session = shared ?? new LauncherSession();

@@ -5,6 +5,8 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Platform/PCLLF.Desktop.Platform.csproj" />
+    <ProjectReference Include="../Backend/PCLLF.Desktop.Backend.csproj" />
     <ProjectReference Include="../Modern/PCLLF.Avalonia.Modern.csproj" />
     <PackageReference Include="Avalonia.X11" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />

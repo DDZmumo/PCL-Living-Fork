@@ -10,6 +10,6 @@ internal static class Program
     static int Main(string[] args)
     {
         if (!OperatingSystem.IsMacOS()) return 1;
-        return AppBuilder.Configure<App>().UseSkia().UseHarfBuzz().UseAvaloniaNative().StartWithClassicDesktopLifetime(args);
+        return AppBuilder.Configure(() => new App(MacServices.Create())).UseSkia().UseHarfBuzz().UseAvaloniaNative().StartWithClassicDesktopLifetime(args);
     }
 }

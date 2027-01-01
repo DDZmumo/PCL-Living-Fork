@@ -70,7 +70,7 @@ public sealed partial class WorkspaceHost
             CheckTarget();
             if (managed) { Go(Route.Backups); return; }
             var folder = LibraryFiles.Child(game.Folder, "PCL/PackUpdateBackups");
-            if (Directory.Exists(folder)) DesktopPaths.OpenFolder(folder);
+            if (Directory.Exists(folder)) vm.Services.Files.OpenFolder(folder);
             else vm.Notify("此实例暂无整合包更新备份。");
         });
         local.Bind(Button.ForegroundProperty, new DynamicResourceExtension("WarningInk"));
