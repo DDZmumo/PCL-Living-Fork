@@ -62,6 +62,21 @@ jobs:
           python src/Avalonia/package.py --rid win-x64 --windows-self-contained
           python tests/Avalonia/Scripts/check_package.py win-x64
 
+      - name: Exercise the Windows handoff paths on an isolated desktop
+        timeout-minutes: 6
+        env:
+          PCLLF_AVA_HANDOFF: "1"
+          PCLLF_AVA_EVIDENCE: ${{ runner.temp }}/avalonia-handoff
+        run: dotnet run --project tests/Avalonia/Windows -c Release --no-build -- --software
+      - name: Retain isolated handoff UI samples
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-preview-handoff
+          retention-days: 7
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/avalonia-handoff/windows-*.png
+
   unix:
     name: ModernOnly native package on ${{ matrix.rid }}
     runs-on: ${{ matrix.os }}

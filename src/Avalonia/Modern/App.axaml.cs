@@ -30,6 +30,7 @@ public sealed partial class App : Application
 
     public override void Initialize()
     {
+        InputComposition.Initialize();
         GlassToolTips.Initialize();
         AvaloniaXamlLoader.Load(this);
         Resources["LauncherUIFont"] = InterfaceFont;

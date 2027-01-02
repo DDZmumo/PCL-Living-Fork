@@ -214,11 +214,12 @@ public sealed partial class MainWindow
                 Layout();
             });
             motion.To(1, !vm.Data.Motion || vm.Data.VisualMode == 2);
+            var button = next;
             Dispatcher.UIThread.Post(() =>
             {
-                if (closed || !Modal) return;
+                if (closed || !Modal || next != button || !button.IsAttachedToVisualTree()) return;
                 Layout();
-                next?.Focus(NavigationMethod.Tab);
+                button.Focus(NavigationMethod.Tab);
             }, DispatcherPriority.Loaded);
         }
 

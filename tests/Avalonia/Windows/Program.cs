@@ -114,6 +114,12 @@ internal static partial class Program
             await Task.Delay(800);
             CheckEmbeddedFonts(window);
             Snapshot(window, "windows-home");
+            if (Environment.GetEnvironmentVariable("PCLLF_AVA_HANDOFF") == "1")
+            {
+                await CheckHandoff((MainWindow)window, vm);
+                result = 0;
+                return;
+            }
             await CheckShell(window, vm);
             await CheckCustomHome(window, vm);
             await CheckModernGuide((MainWindow)window, vm);

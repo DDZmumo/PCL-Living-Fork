@@ -124,7 +124,10 @@ internal sealed partial class HelpPage : WorkspacePage
             Grid.SetRow(scroller, 1);
             if (vm.Services.Capabilities.HasStartupGuide)
             {
-                var guide = Btn("开始界面导览", () => (TopLevel.GetTopLevel(deck) as MainWindow)?.StartGuide(vm, true));
+                var guide = Btn("开始界面导览", () =>
+                {
+                    if (!token.IsCancellationRequested) (TopLevel.GetTopLevel(deck) as MainWindow)?.StartGuide(vm, true);
+                });
                 guide.Margin = new Thickness(0, 0, 0, 15);
                 guide.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
                 host.Children.Add(Pair(bar, guide));
@@ -230,7 +233,8 @@ internal sealed partial class HelpPage : WorkspacePage
         var note = SingleLine(description, 12);
         note.Classes.Add("muted");
         if (!string.IsNullOrWhiteSpace(description)) ToolTip.SetTip(note, description);
-        var row = AsyncBtn(title, run);
+        var page = Token;
+        var row = AsyncBtn(title, () => page.IsCancellationRequested ? Task.CompletedTask : run());
         row.Classes.Clear();
         row.Classes.Add("row");
         row.Classes.Add("bandContent");

@@ -194,8 +194,10 @@ internal sealed partial class WorkspaceLayout : WorkspacePage
         bool refresh = route is Route.Help or Route.Logs or Route.Mods or Route.Saves or Route.Screenshots or Route.Packs
             or Route.Shaders or Route.Keybindings or Route.Export or Route.Clone or Route.Backups or Route.InstanceSchematics or Route.GameModify;
         if (!refresh && !reset) return tab;
+        var page = Token;
         var action = Symbol(ReloadIcon, reset ? "初始化本页设置" : "刷新", () =>
         {
+            if (page.IsCancellationRequested) return;
             if (reset) _ = Guard(() => Pages.Settings.ResetPage(route));
             else if (route == vm.Page) Refresh();
             else Go(route);

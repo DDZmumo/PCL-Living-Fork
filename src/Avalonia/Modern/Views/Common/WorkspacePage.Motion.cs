@@ -88,7 +88,10 @@ internal abstract partial class WorkspacePage
 
     internal Button SideTab(string label, Route route, bool selected, Action action)
     {
-        var b = Tab(label, selected, action);
+        // A page can stay attached during its exit animation. The click belongs
+        // to the document that created the tab, even after a visit to the same route.
+        var page = Token;
+        var b = Tab(label, selected, () => { if (!page.IsCancellationRequested) action(); });
         var text = (TextBlock)b.Content!;
         text.FontSize = SidebarRowLayout.LabelSize;
         b.Height = SidebarRowLayout.Height;

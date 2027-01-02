@@ -2207,6 +2207,8 @@ tests/Avalonia/Scripts/check_optifabric_log.py
 src/Avalonia/Backend/Runtime/DesktopInstallation.cs
 tests/Avalonia/Scripts/Windows/package_window.py
 src/Avalonia/Windows/Composition/WindowsGlass.Visibility.cs
+src/Avalonia/Modern/Controls/InputComposition.cs
+tests/Avalonia/Windows/Integration/HandoffChecks.cs
 
 
 ========================================================================

@@ -64,7 +64,23 @@ internal static partial class Program
             var hint = Part<TextBlock>(field, "PART_Placeholder");
             var line = Part<Border>(field, "FocusLine");
             Check(field.Focus(NavigationMethod.Tab) && line.Opacity == 1 && !hint.IsVisible, "input focus and hint");
+            var presenter = field.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.TextPresenter>().Single();
+            bool submitted = false, dismissed = false;
+            host.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+            {
+                if (e.Source != field) return;
+                submitted |= e.Key == Key.Enter;
+                dismissed |= e.Key == Key.Escape;
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            presenter.PreeditText = "shi li";
+            KeyDown(field, Key.Enter);
+            KeyDown(field, Key.Escape);
+            Check(!submitted && !dismissed, "preedit owns Enter and Escape before page and dialog shortcuts");
+            presenter.PreeditText = null;
             Type(field, "实例 甲");
+            KeyDown(field, Key.Enter);
+            KeyDown(field, Key.Escape);
+            Check(submitted && dismissed, "shortcuts work again after the composition commits");
             field.IsReadOnly = true;
             Type(field, "乙");
             Check(field.Text == "实例 甲", "read-only input ignores edits");

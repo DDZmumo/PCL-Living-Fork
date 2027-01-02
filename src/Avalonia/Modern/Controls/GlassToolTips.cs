@@ -57,6 +57,7 @@ internal static class GlassToolTips
         private Control? current;
         private PixelPoint? lastPointer;
         private bool follows, pending;
+        private int generation;
         private long lastScroll;
         private WeakReference<ScrollViewer>? scrolling;
         private DispatcherTimer? resume;
@@ -69,8 +70,10 @@ internal static class GlassToolTips
             lastPointer = root.PointToScreen(point);
             if (!follows || pending || current == null) return;
             pending = true;
+            int ticket = generation;
             Dispatcher.UIThread.Post(() =>
             {
+                if (generation != ticket) return;
                 pending = false;
                 if (follows && current is { } owner && !Position(owner)) Hide();
             }, DispatcherPriority.Render);
@@ -153,6 +156,8 @@ internal static class GlassToolTips
         {
             if (owner != current) return;
             current = null;
+            generation++;
+            pending = false;
             ToolTip.RemoveToolTipClosingHandler(owner, Closed);
             owner.DetachedFromVisualTree -= Detached;
             root.PointerExited -= Leave;

@@ -90,7 +90,8 @@ internal static partial class Program
             Capture(shortTip.Tip, "launch");
             Check(ToolTip.GetPlacement(launch) == PlacementMode.Custom &&
                 Math.Abs(ToolTip.GetHorizontalOffset(launch) - 17) <= 1 &&
-                Math.Abs(ToolTip.GetVerticalOffset(launch) - 24) <= 1, "pointer tooltip anchor");
+                Math.Abs(ToolTip.GetVerticalOffset(launch) - 24) <= 1, $"pointer tooltip anchor mode={ToolTip.GetPlacement(launch)} x={ToolTip.GetHorizontalOffset(launch)} " +
+                $"y={ToolTip.GetVerticalOffset(launch)} scale={host.RenderScaling} owner={launch.Bounds} active={host.IsActive}");
             Move(new Point(21, 13));
             await Until(() => Math.Abs(ToolTip.GetHorizontalOffset(launch) - 33) <= 1 &&
                 Math.Abs(ToolTip.GetVerticalOffset(launch) - 31) <= 1, "tooltip follows pointer on render");
