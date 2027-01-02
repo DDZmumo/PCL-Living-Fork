@@ -1,6 +1,8 @@
 # 工作台页面与生命周期
 
-路由以 `Shell/ShellNavigation.cs` 的 `Group.All` 为准。每个工作台只绑定一个模型。导航、刷新或切换实例引起重绘时，先取消当前文档，再创建与窗口寿命关联的令牌。异步回调要捕获开始工作时的令牌，返回时核对令牌及实例。下载和游戏任务由运行时持有，离页只结束页面观察。
+[三、四阶段功能映射](../../../docs/design-maps/AVALONIA_MIGRATION_MAP.md) · [页面组装](../Modern/Shell/WorkspacePages.cs) · [按功能查找页面](../Modern/Views)
+
+路由以 [Modern/Shell/ShellNavigation.cs](../Modern/Shell/ShellNavigation.cs) 的 `Group.All` 为准。每个工作台只绑定一个模型。导航、刷新或切换实例引起重绘时，先取消当前文档，再创建与窗口寿命关联的令牌。异步回调要捕获开始工作时的令牌，返回时核对令牌及实例。下载和游戏任务由运行时持有，离页只结束页面观察。
 
 | Route | 入口 | 状态与异步工作 | 离页或返回 | 局部检查 |
 |---|---|---|---|---|

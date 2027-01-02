@@ -1,22 +1,24 @@
 # 第三阶段 Windows Avalonia 迁移记录
 
-[第三阶段路线图](../PHASE3-WINDOWS-AVALONIA.md) · [跨平台记录](../src/Avalonia/docs/PHASE4-PROGRESS.md) · [PR #265](https://github.com/DDZmumo/PCL-Living-Fork/pull/265)
+[现行功能映射](design-maps/AVALONIA_MIGRATION_MAP.md) · [第三阶段路线图](../PHASE3-WINDOWS-AVALONIA.md) · [跨平台记录](../src/Avalonia/docs/PHASE4-PROGRESS.md) · [PR #265](https://github.com/DDZmumo/PCL-Living-Fork/pull/265)
 
 以 `avalonia-migration` 的 `39e70ddb` 为 WPF 基线。稳定入口、经典版与现代 WPF 仍保留。开发预览使用 `src/Avalonia/Windows` 的独立 ModernOnly 宿主、一个 `LauncherSession` 和单独的预览目录。停用预览后可以直接返回 WPF。表中“受限”表示已覆盖部分路径，未验收的功能不作为替换依据。
 
 ## 页面及服务映射
 
-| 阶段及原文件或功能 | Avalonia 控件或共享服务 | 现代 | 自动验证 | 画面证据与待办 |
-| --- | --- | --- | --- | --- |
-| A1 · 入口、会话、Java、启动 | Desktop.Windows、DesktopRuntime、GameLaunchService、InstalledGameService、GameProcessRunner | 受限 | Tests.Desktop、SessionTests、SharedRuntimeTests | Windows 测试 JVM、原版和加载器试玩见本页的启动验证。Kali 试玩见 demo-menu.png |
-| A2 · GlassControls、GlassPresentation、ModAnimation | Avalonia.Shared 的 ControlParts、ViewportList 和 Motion，保留 Modern 的 WorkbenchStyles 和 GlassPanel | 受限 | Tests.Desktop/Gallery、Lists、InputParity、TooltipParity、MenuParity、MessageDialog、ToastParity | 深浅色、弹层、键盘和滚动已覆盖一批常用路径。远程图片按需加载、回收后焦点仍需专项验证 |
-| A3 · GlassLauncherView、GlassShellIntegration、动态路由 | MainWindow、ShellNavigation、WorkspaceHost | 受限 | Tests.Desktop/Shell、WorkspaceLayout、AccountLayout、workbench_x11.py | 已测 125% 与 150% 屏幕间移动、切页和欢迎引导。自定义主页的全部历史内容仍需核对 |
-| A3 · 种子探索器、存档实景与投影预览 | WorkspaceHost.WorldPreview、MapHud、WorldDrawer、SchematicPanel、WorldPreviewSession | 受限 | Tests.Desktop/WorldPreviewParity、Tests/WorldPreviewTests | 在工作区内预览并返回。Windows 使用 D3D11 离屏渲染并支持 CPU 回退。仍需更多设备和大型真实场景样本 |
-| A3 · 账号、Java、实例、启动诊断 | WorkspaceHost.Accounts、Settings、Instances、Library | 受限 | BackendTests、SessionTests | 登录取消、真实授权、实例副本层级待核对 |
-| A3 · 资源、安装、任务、克隆与导出 | WorkspaceHost.Downloads、Projects、Library、Clone、Export、DesktopJob | 受限 | SessionTests、CloneTests、ExportCatalogTests、ExportHostedTests、Tests.Desktop | 已区分私人备份和选择内容导出。MMC/Prism 已有组件预览、设置、环境切换与回退测试。随包启动器及真实整合包升级仍待完成 |
-| A3 · C# 生成的 GlassHelpPage、GlassLogsPage、GlassLinksPage、GlassAboutPage | WorkspaceHost.Help、HelpDetail、Logs、Links、About，复用 LogExportBackend 和内置数据 | 受限 | InformationTests、workbench_x11.py、demo_x11.py | cd3a6a58 的 help-detail、demo-logs、links-filtered、about-notices。部分示例操作未接入 |
-| A3 · 个人设置、联机和 Agent | WorkspaceHost.Settings、Room、Living，复用 Agent.Core | 受限 | workbench_x11.py 的外观与 Living 组 | Windows 已测试本地陶瓦流程、Agent 逐次授权及帮助路由。真实跨网联机和在线模型未验收 |
-| A4 至 A7 · 现代主页兼容、特效与媒体、独立发布、升级与回退 | 待独立验收 | 未完成 | 保留原 WPF 回归 | 保留两套 WPF 及其切换，不要求迁移经典版 |
+[三端 CI 记录](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53254782658)覆盖 Windows ModernOnly 和两套 Unix 原生包。Windows 预览与经典、现代 WPF 宿主独立构建。下表的状态描述已经验证的范围，历史截图与手工对照保留在后文。视觉调整、真实账号和特定硬件另验。
+
+| 阶段与 WPF 行为 | Avalonia 入口 | 状态 | 自动验证 | 画面证据与待办 |
+|---|---|---|---|---|
+| A1 · 入口、实例、Java 与离线启动 | [Windows](../src/Avalonia/Windows/Program.cs)、[DesktopRuntime](../src/Avalonia/Backend/Runtime/DesktopRuntime.cs) | 受限 | SessionTests、SharedRuntimeTests、LaunchParityTests | 下文留有 Windows 实例和试玩记录，冷暖启动与帧分布需同机复测 |
+| A2 · GlassControls、主题、动效、回收列表 | [Shared](../src/Avalonia/Shared)、[工作台控件](../src/Avalonia/Modern/Views/Common) | 受限 | Gallery、Lists、InputParity、MessageDialog、ToastParity | 现有实窗记录覆盖高分屏，全部缩放组合和输入法另验 |
+| A3 · GlassLauncherView、导航、账号、设置与诊断 | [主壳](../src/Avalonia/Modern/Shell)、[按页清单](../src/Avalonia/docs/WORKSPACE-PAGES.md) | 受限 | ShellTests、CredentialTests、InformationTests、GameLogBufferTests | Windows 实窗检查导航与设置。第三方登录需用户重新授权 |
+| A3 · 下载、收藏、整合包、MMC、克隆与导出 | [下载](../src/Avalonia/Modern/Views/Downloads)、[实例](../src/Avalonia/Modern/Views/Instances)、[整合包](../src/Avalonia/Backend/Modpacks) | 受限 | DesktopJobQueueTests、ManagedInstanceChangeTests、CloneTests、ExportHostedTests | 本机 ZIP 和在线版本更新预检，保留还原点。导出包中不嵌入启动器 |
+| A3 · Agent、联机、帮助 | [Living](../src/Avalonia/Modern/Views/Living)、[联机](../src/Avalonia/Modern/Views/Multiplayer)、[帮助](../src/Avalonia/Modern/Views/About) | 受限 | AgentMcpTests、DesktopMultiplayerTests、InformationTests | 本地模拟调用覆盖同意、拒绝和撤销。外部模型与真实跨网联机未测 |
+| A4 · LauncherMarkup 自定义主页 | [兼容清单](../src/Avalonia/docs/CUSTOM-HOME.md)、[页面](../src/Avalonia/Modern/Views/Home) | 通过 | CustomHomeTests、OnlineHomeTests、[实窗预览与恢复](../tests/Avalonia/Windows/UI/CustomHome.cs) | 内置、本机和 HTTPS 快照使用受限解析。14 张历史示例卡片已读，危险动作停用。实窗截图点 `windows-home-content` |
+| A5 · 系统合成、壁纸、媒体、存档、种子和投影 | [Windows 合成](../src/Avalonia/Windows/Composition)、[媒体](../src/Avalonia/Windows/Media)、[预览会话](../src/Avalonia/Backend/Worlds) | 受限 | GlassParity、WorldPreviewParity、WorldPreviewTests、MediaTests | CPU 回退、Windows 离屏 D3D11、Media Foundation 和 WaveOut。跨屏、显卡驱动、设备丢失与音频设备热拔插仍需实机 |
+| A6 · 独立入口、转发、托盘、重启、脚本和 worker | [WindowsSession](../src/Avalonia/Windows/Integration/WindowsSession.cs)、[DesktopSession](../src/Avalonia/Backend/Runtime/DesktopSession.cs) | 通过 | DesktopSessionTests、LaunchScriptExportTests、WindowsSessionChecks、独立包检查 | 仅注册 Modern。预览读取导入项时跳过 WPF 界面偏好，后台脚本独占配置 |
+| A7 · 升级、重装、回退与稳定版共存 | [设置导入](../src/Avalonia/Modern/ViewModels/Workbench.WpfSettings.cs)、[安装与回退](../src/Avalonia/docs/INSTALL.md) | 受限 | WpfSettings、PreviewUpdatesTests、test_install.py | 原版设置保留。安装回退不撤销用户对游戏文件的修改。未替换稳定发布入口 |
 
 ## Windows 现代版交接
 
@@ -25,7 +27,7 @@
 - [游戏日志](../src/Avalonia/Modern/Views/Logs/GameLogWindow.axaml)使用非从属窗口，自动打开、手动查看、启动错误和异常退出复用该窗口。与 WPF 共用[输出解析与筛选规则](../src/Shared/Desktop/Main/Application/LaunchLogModel.cs)、Windows 资源采样器与运行栈导出。见[实窗测试](../tests/Avalonia/Windows/UI/GameLogWindowChecks.cs)。
 - 账号、设置、菜单和提示统一使用随包字体，游戏输出保持等宽。常规、中等、粗体来自未修改的 HarmonyOS Sans SC，见[字体校验](../tests/Avalonia/Windows/UI/LauncherFontChecks.cs)。账号卡片共享[排列算法](../src/Shared/Desktop/Main/Glass/AccountCarousel.cs)，启动引导共享[步骤定义](../src/Shared/Desktop/Main/Glass/ModernGuide.cs)。
 - 在 Windows x64 上执行 [ModernOnly CI](../.github/workflows/avalonia.yml) 中的命令。测试 Java 17 的路径放在 `PCLLF_TEST_JAVA`，托管实例的可信 Java 21 路径放在 `PCLLF_MMC_TEST_JAVA`，均指向 java.exe。实窗套件另需 JAVA_HOME 指向 JDK 21。默认不访问在线目录，设置 `PCLLF_CATALOG_TEST=1` 后才测试在线目录。
-- 继续核对 A3 的随包启动器导出、整合包限制、真实登录及跨网联机。A4 至 A7 还需覆盖历史主页、媒体与运行中资源回收、升级和回退。不在该分支实现另一个 WPF 切换宿主，独立对照包在 [#270](https://github.com/DDZmumo/PCL-Living-Fork/pull/270) 跟进。对接时将其新增的 WindowsWorkbenchLink.cs、WorkbenchSwitch.cs 和 windows_preview.py 放在 avalonia 下，同时保留 WindowsSession 和本机诊断接线。
+- 后续复核随包启动器导出的分发条件、真实登录、跨网联机与硬件矩阵。不在该分支实现另一个 WPF 切换宿主，独立对照包在 [#270](https://github.com/DDZmumo/PCL-Living-Fork/pull/270) 跟进。对接时将其新增的 WindowsWorkbenchLink.cs、WorkbenchSwitch.cs 和 windows_preview.py 放在 avalonia 下，同时保留 WindowsSession 和本机诊断接线。
 
 ## 合入前的保护项
 

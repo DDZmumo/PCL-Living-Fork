@@ -1,5 +1,7 @@
 # PCL-LF 游戏启动与运行性能设计总图
 
+> [Avalonia 三、四阶段导航](AVALONIA_MIGRATION_MAP.md) · 现代预览的启动链从 [Modern/Views/Launch](../../src/Avalonia/Modern/Views/Launch) 进入 [Backend/Launch](../../src/Avalonia/Backend/Launch)，Java 发现与补全在 [Backend/Java](../../src/Avalonia/Backend/Java)。不同平台的启动耗时分别记账，旧 WPF 数值只用于同机对照。
+
 这是一份可迭代的工作底稿。首轮代码基线为 `main` 的 `4c855623` 加本地修改。后续先更新对应工作包和测量结果，保留原始对照。文中的默认值只代表当前实现，实验建议需要验证后再决定是否启用。
 
 ## 1. 目标与边界

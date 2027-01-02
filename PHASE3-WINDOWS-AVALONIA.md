@@ -2,6 +2,8 @@
 
 [阶段 1](PHASE1-WPF-DECOUPLING.md) · [阶段 2](PHASE2-WPF-SHELL-ISOLATION.md) · [阶段 3](PHASE3-WINDOWS-AVALONIA.md) · [阶段 4](PHASE4-CROSS-PLATFORM-MODERN.md)
 
+[当前实现与路径](docs/design-maps/AVALONIA_MIGRATION_MAP.md) · [Windows 记录](docs/PHASE3-PROGRESS.md) · [三端验证矩阵](src/Avalonia/docs/PHASE4-PROGRESS.md)
+
 > Codex 任务：仅将 Windows 现代界面迁至 Avalonia，复用第一阶段 C# 业务和第二阶段中立契约。经典界面暂时保留 WPF。原有两套 WPF 及其切换、构建和发布流程继续维护。验收目标是可独立运行的现代预览，保留用户主题、账号、实例、主页和界面偏好。
 
 ## 1. 开工条件与范围
@@ -47,7 +49,7 @@
 
 ### A3 现代 Glass 主壳与页面
 
-按原来的 src/WPF/Modern/Main/Glass、Application、Pages、Controls 和 presentation 目录做双向清单。Glass 中有大量用 C# 构造的视图，只统计 XAML 会漏掉功能。
+按 [WPF Modern](src/WPF/Modern)、[共享页面与应用服务](src/Shared/Desktop/Features)、[共享控件](src/Shared/Desktop/Main)和 [Avalonia 工作台](src/Avalonia/Modern/Views)做双向清单。Glass 中有大量用 C# 构造的视图，只统计 XAML 会漏掉功能。
 
 1. 先迁 GlassLauncherView.xaml、GlassShellIntegration、主窗口、标题栏、导航、返回、键盘、对话层和状态提示。窗口缩放和 DPI 在显示边界处理。
 2. 接入账号、皮肤、实例、Java、启动、日志、微软设备登录与失败诊断。验证登录取消、依赖冲突和崩溃后的导航。

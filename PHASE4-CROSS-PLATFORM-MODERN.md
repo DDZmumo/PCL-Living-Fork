@@ -2,12 +2,14 @@
 
 [阶段 1](PHASE1-WPF-DECOUPLING.md) · [阶段 2](PHASE2-WPF-SHELL-ISOLATION.md) · [阶段 3](PHASE3-WINDOWS-AVALONIA.md) · [阶段 4](PHASE4-CROSS-PLATFORM-MODERN.md)
 
+[当前实现与路径](docs/design-maps/AVALONIA_MIGRATION_MAP.md) · [Windows 记录](docs/PHASE3-PROGRESS.md) · [三端验证矩阵](src/Avalonia/docs/PHASE4-PROGRESS.md)
+
 > Codex 任务：从第三阶段验证过的 ModernOnly 入口交付 Linux 与 macOS 现代版。Windows 沿用现代 Avalonia 预览，经典版暂时保留 WPF。三端共用 C# 业务和现代界面，平台差异由具体实现和能力查询处理。此阶段交付可安装、可启动游戏、可恢复、可诊断的版本，深度性能与视觉优化留给第五阶段。
 
 ## 1. 执行起点
 
 - 阅读适用的 AGENTS.md、前序进度和架构文档。以第三阶段实际交付的工程名和 CLI 为准。记录主线提交、SDK、Avalonia 版本、依赖锁定、打包脚本、目标系统与 CPU。先运行 Windows Avalonia ModernOnly 基线、稳定 WPF 宿主回归及共享业务测试。
-- 从独立分支按 P1–P8 实施。每次提交附所测平台与回退办法。在 `docs/PHASE4-PROGRESS.md` 中按“功能、共享实现、Linux、macOS、Windows 回归、故障回退、测试证据”维护矩阵。用通过、受限、失败、未测四种明确状态，不能以跨编译成功代替运行通过。
+- 从独立分支按 P1–P8 实施。每次提交附所测平台与回退办法。在 [跨平台进度](src/Avalonia/docs/PHASE4-PROGRESS.md) 中按“功能、共享实现、Linux、macOS、Windows 回归、故障回退、测试证据”维护矩阵。用通过、受限、失败、未测四种明确状态，不能以跨编译成功代替运行通过。
 - 不移植经典界面，不把 SwiftUI 或 JSON 子进程协议作为正式前端依赖，不复制新的游戏业务核心。默认先验证 linux-x64 和 osx-arm64，此为建议首批验证顺序。依据实际发行目标和原生依赖再决定 linux-arm64、osx-x64 等支持范围。不要宣布未上线架构已支持。
 
 ## 2. 能力边界与发布规则

@@ -2,6 +2,8 @@
 
 # PCLLF 内置 Agent Harness 设计总图（Design Map）
 
+> [Avalonia 三、四阶段导航](AVALONIA_MIGRATION_MAP.md) · WPF 接入层见 [Features/Agent](../../src/Shared/Desktop/Features/Agent)。Avalonia 对话和审批在 [Modern/Views/Living](../../src/Avalonia/Modern/Views/Living)，会话、检查工具与 MCP 授权在 [Backend/Living](../../src/Avalonia/Backend/Living)，共用 [Agent.Core](../../src/Core/PCLLF.Agent.Core)。
+
 本文档定义 **PCL Living Fork (PCLLF)** 内置原生 C# Agent Harness 的完整架构、边界、工具链、安全门禁与分期落地路线。所有模块均遵循仓库现有 [架构边界](../../docs/ARCHITECTURE.md)、[公开发布约定](../../docs/PUBLISHING.md) 与 [来源与许可审计](../../docs/licensing-audit.md)。
 
 ---
@@ -23,7 +25,7 @@
 
 ```mermaid
 flowchart TD
-    UI["modern/Main (Glass UI + Markdig 1.6.0)<br/>对话流 / 队列插话 / Diff与设置撤销卡 / 审批弹窗"] --> HostBridge["Main Host Bridges<br/>Settings / Accounts / Instances / Crash / History"]
+    UI["src/WPF/Modern/Main (Glass UI + Markdig 1.6.0)<br/>对话流 / 队列插话 / Diff与设置撤销卡 / 审批弹窗"] --> HostBridge["Main Host Bridges<br/>Settings / Accounts / Instances / Crash / History"]
     UI --> AgentCore["PCLLF.Agent.Core (net10.0, 无 WPF 依赖)"]
     HostBridge --> AgentCore
     HostBridge --> Core["PCLLF.Core (PCLCS.dll)"]
@@ -154,6 +156,6 @@ sequenceDiagram
 | 里程碑 | 范围 | 验收标准 |
 | :--- | :--- | :--- |
 | **M1（已完成）** | 搭建 `PCLLF.Agent.Core` + `tests/PCLLF.Agent.Tests` 并纳入 `PCL-Living-Fork.Modern.slnx`：完成 `PclAgentRuntime`（封装 `HarnessAgent` + Mid-turn Steering + OpenAI/Anthropic 工厂）、`AgentWorkspaceGuard`、文件/Diff 工具、Shell 执行器（首尾截断 + 环境变量脱敏 + 超时）、设置白名单目录与撤销批处理、账号脱敏桥接、实例/Mod/崩溃分析桥接工具、联网搜索与正文提取工具，以及全套单元测试 | `dotnet build` 与 `dotnet run --project tests/PCLLF.Agent.Tests` 7/7 全部通过（含基于 Fake `IChatClient` 的工具调用、审批拦截与 Mid-turn Steering 真实端到端测试）；现有产品工程与 `Check-Licenses.py` 零破坏 |
-| **M2（已完成）** | 在 `src/WPF/Shared/ModernCore/Agent` 实现 Windows Job Object 守护、物理内存探测、Explorer 定位与 STA 剪贴板；在 `src/WPF/Modern/Main/Application/Agent` 实现五套真实宿主桥接与 `LauncherAgentRuntimeHost` 装配入口，在 `LegacyCrashAnalyzer` 增加无弹窗分析汇总接口，并同步 `licenses/manifest.json`、`licenses/MPL-COVERED-FILES.txt`、`THIRD-PARTY-NOTICES.md` 与离线通知 | `PCL-Living-Fork.Modern.csproj` 构建通过，`PCLLF.Agent.Tests`、`PCLLF.Modern.Wpf.Tests` 与 `Check-Licenses.py` 全部通过，全部新增 NuGet 运行时依赖零遗漏 |
+| **M2（已完成）** | 在 `src/WPF/Shared/ModernCore/Agent` 实现 Windows Job Object 守护、物理内存探测、Explorer 定位与 STA 剪贴板；在 `src/Shared/Desktop/Features/Agent/Application` 实现五套真实宿主桥接与 `LauncherAgentRuntimeHost` 装配入口，在 `LegacyCrashAnalyzer` 增加无弹窗分析汇总接口，并同步 `licenses/manifest.json`、`licenses/MPL-COVERED-FILES.txt`、`THIRD-PARTY-NOTICES.md` 与离线通知 | `PCL-Living-Fork.Modern.csproj` 构建通过，`PCLLF.Agent.Tests`、`PCLLF.Modern.Wpf.Tests` 与 `Check-Licenses.py` 全部通过，全部新增 NuGet 运行时依赖零遗漏 |
 | **M3（已完成）** | 在 `更多 → AI 助手` 新增 `GlassAgentSettingsPage`（开关、协议/模型、设备加密 API Key、工具链与联网搜索、工作区预览）；在 `GlassHomePage` 顶部新增「主页 / AI」切换条（仅启用后显示，**主界面左侧栏保持不变**）；实现 `GlassAgentChatView`（左侧可折叠聊天记录栏 + 右侧 Markdig 流式聊天框、中途插话队列条、内联 L1/L2 审批确认条、设置一键撤销按钮）与本地持久化（`LauncherAgentConfigStore` / `LauncherAgentChatHistoryStore`） | `PCL-Living-Fork.Modern.csproj` 构建通过，`Check-Licenses.py`、`PCLLF.Agent.Tests` 与 `PCLLF.Native.Facade.Tests --group glass-shell` 验收通过 |
 | **M4（已完成核心项）** | 系统提示词升级（静态 KV 缓存前缀 + 予生/Living 人设与排错行为约束）、崩溃弹窗一键「AI 深度诊断」、`AgentSkillsProvider` 内置 3 套 MC 排错技能 + 只读自定义 `SKILL.md` 目录、极简可选 `mcp.json` 高级配置与 L2 审批门控；后续扩展项：可选桌面 GUI 操控（UIAutomation / SendInput）与 DSH/ACP 外部引擎适配层 | `PCLLF.Agent.Tests`（含 `prompt-skills-and-mcp`）、`PCLLF.Modern.Wpf.Tests`、`PCLLF.Native.Facade.Tests` 及 Release 实机验收通过 |

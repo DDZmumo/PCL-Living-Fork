@@ -2,6 +2,8 @@
 
 # PCL-LF 双界面 D3D11 与 DirectComposition 迁移实施图
 
+> [Avalonia 三、四阶段导航](AVALONIA_MIGRATION_MAP.md) · 本图保留 WPF 技术路线和测量记录。Avalonia 独立入口使用 [Windows/Composition](../../src/Avalonia/Windows/Composition) 和 [Windows/Graphics](../../src/Avalonia/Windows/Graphics)，通用帧和 CPU 回退由[共享预览会话](../../src/Avalonia/Backend/Worlds)维护。
+
 [跟踪 Issue #159](https://github.com/DDZmumo/PCL-Living-Fork/issues/159) · [前置优化 PR #160](https://github.com/DDZmumo/PCL-Living-Fork/pull/160) · [渲染设计总图](UI_RENDERING_DESIGN_MAP.md) · [实验构建与复测](../../native/ui_effects/README.md)
 
 **目标**　在现代工作台和经典界面减少操作后的等待、滚动和转场中的长帧。保持两套界面的样式、控件、染色规则、动画曲线和键鼠行为。首轮限 Dev 实验，沿用现有选项。默认渲染策略、地图和投影后端独立演进。

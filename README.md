@@ -171,7 +171,7 @@
 
 ## 自行编译
 
-开发跨平台现代预览版可参考 [Avalonia 迁移与开发规范](CONTRIBUTING.md)。下方命令用于构建 Windows WPF 版本。
+开发跨平台现代预览版可参考 [Avalonia 迁移与开发规范](CONTRIBUTING.md)和[三、四阶段功能映射](docs/design-maps/AVALONIA_MIGRATION_MAP.md)。下方命令用于构建 Windows WPF 版本。
 
 需要 **.NET 10 SDK** 与 Windows Desktop / WPF 工具链（若需构建旧版兼容交接 EXE，还需 Visual Studio / Build Tools 的 MSBuild 与 .NET Framework 4.8 编译工具）。在 Windows PowerShell 中运行：
 
