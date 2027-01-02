@@ -249,6 +249,42 @@ public sealed class ManagedInstanceChangeTests : IDisposable
         Assert.Equal(ManagedStatus.Consistent, ManagedInstances.Read(view.Owner, default).Status);
     }
 
+    [Fact]
+    public void ManagedReleasesUseExactProviderFileIdAndOriginalDigest()
+    {
+        string sha1 = new('a', 40), sha512 = new('f', 128);
+        var file = new MmcPlatformReleaseFile("4100123", "sample.zip",
+            "https://edge.forgecdn.net/files/4100/123/sample.zip", 129, sha1, null);
+        var cf = new MmcPlatformReleaseDescriptor(ResourcePlatforms.CurseForge,
+            "CurseForge:123", "123", "4100123", file, new string('c', 64));
+        CatalogFile entry = Assert.IsType<CatalogFile>(DesktopPackUpdate.ManagedFile(cf));
+        Assert.Equal("cf:123", entry.ProjectKey);
+        Assert.Equal(sha1, entry.Hash);
+        Assert.Equal("4100123", entry.Download("new.zip").CurseForgeFileId);
+        Assert.Null(DesktopPackUpdate.ManagedFile(cf with { VersionId = "4100124" }));
+        Assert.Null(DesktopPackUpdate.ManagedFile(cf with { File = file with { Sha1 = null } }));
+        Assert.ThrowsAny<IOException>(() => DesktopPackUpdate.ManagedFile(cf with
+        {
+            File = file with { DownloadUrl = "https://edge.forgecdn.net/files/4100/124/sample.zip" }
+        }));
+        var mr = new MmcPlatformReleaseDescriptor(ResourcePlatforms.Modrinth, "Modrinth:123", "123", "RevA",
+            file with { FileId = "sha512:" + sha512, Sha512 = sha512,
+                DownloadUrl = "https://cdn.modrinth.com/data/123/versions/RevA/sample.zip" }, new string('d', 64));
+        var candidate = Assert.IsType<CatalogFile>(DesktopPackUpdate.ManagedFile(mr));
+        Assert.Equal("123", candidate.ProjectKey);
+        Assert.Equal(sha512, candidate.Hash);
+        Assert.Null(candidate.Download("new.zip").CurseForgeFileId);
+        Assert.Null(DesktopPackUpdate.ManagedFile(mr with { ProjectId = "456" }));
+        Assert.Null(DesktopPackUpdate.ManagedFile(mr with { File = mr.File with { FileName = "sample.mrpack" } }));
+        Assert.Null(DesktopPackUpdate.ManagedFile(mr with { File = mr.File with { Sha512 = null } }));
+        var big = new Fetch(file.DownloadUrl, "new.zip", sha1, 2L << 30)
+            { MaximumBytes = MmcPlatformOriginCodec.MaximumPackageBytes };
+        Assert.Equal(1L << 30, big.ReadBudget);
+        Assert.Equal(2L << 30, (big with { VerifiedManagedArchive = true }).ReadBudget);
+        Assert.Equal(100, (big with { VerifiedManagedArchive = true, MaximumBytes = 100 }).ReadBudget);
+        Assert.Equal(1L << 30, (big with { VerifiedManagedArchive = true, Size = null }).ReadBudget);
+    }
+
     [JavaFixtureFact]
     public async Task ManagedUpdateBindsConfirmationToPlanAndRestoresPersonalChanges()
     {
@@ -270,6 +306,10 @@ public sealed class ManagedInstanceChangeTests : IDisposable
         Assert.False(state.Online);
         Assert.True((await state.InspectManagedZip(original, ct)).Original);
         Assert.False((await state.InspectManagedZip(revised, ct)).Original);
+        await Assert.ThrowsAsync<IOException>(() => state.OriginCandidates(revised, ct, ResourcePlatforms.CurseForge,
+            "123", "456"));
+        await Assert.ThrowsAsync<IOException>(() => state.OriginCandidates(original, ct, ResourcePlatforms.Modrinth,
+            "MissingVersion", ""));
         string temporary;
         await using (var candidate = await state.PrepareManaged(revised, null, [runtime], 1, Progress, ct))
         {

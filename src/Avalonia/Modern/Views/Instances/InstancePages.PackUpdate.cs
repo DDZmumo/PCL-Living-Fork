@@ -298,7 +298,7 @@ internal sealed partial class InstancePages : WorkspacePage
                 local.IsEnabled = !PackGuard.Locked(PackFeature.LocalUpdate);
                 original.IsVisible = !managed && !state.HasBaseline && local.IsEnabled;
                 backups.IsEnabled = true;
-                Notice(managed ? "可从新版 ZIP 预览更新。用原始 ZIP 核实 Modrinth 项目后，还可检查该项目的在线版本。" :
+                Notice(managed ? "可从新版 ZIP 预览更新。用原始 ZIP 核实 Modrinth 或 CurseForge 项目后，可检查同一项目的在线版本。" :
                     state.IsCurseForge ? "通过 CurseForge 官方接口核实两个版本及引用文件。需要 PCL_CURSEFORGE_API_KEY。游戏或加载器变化时，需安装为新实例。" :
                     !state.HasBaseline ? "尚未找到完整的整合包记录。从文件更新时，可选择正确的原始整合包补全记录。" :
                     "以整合包新版为准，保留兼容的个人修改。确认更新前可查看全部文件变更。", managed || !state.HasBaseline);

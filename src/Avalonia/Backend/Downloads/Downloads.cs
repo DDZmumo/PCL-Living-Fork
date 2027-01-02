@@ -23,6 +23,11 @@ public sealed record Fetch(string Url, string Target, string Hash, long? Size = 
 {
     internal string? CurseForgeFileId { get; init; }
     internal long? MaximumBytes { get; init; }
+    // A verified MMC release has an exact size and its own archive cap.
+    // Keep the default 1 GiB ceiling for unbounded or ordinary requests.
+    internal bool VerifiedManagedArchive { get; init; }
+    internal long ReadBudget => Math.Min(Size ?? (1L << 30), Math.Min(MaximumBytes ?? (1L << 30),
+        VerifiedManagedArchive ? PCLLF.MMCC.Core.MmcPlatformOriginCodec.MaximumPackageBytes : 1L << 30));
 }
 
 public static partial class Downloads
@@ -146,7 +151,7 @@ public static partial class Downloads
                 using var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
                 created = true;
                 var buffer = new byte[65536];
-                long left = Math.Min(file.Size ?? (1L << 30), Math.Min(file.MaximumBytes ?? long.MaxValue, 1L << 30));
+                long left = file.ReadBudget;
                 while (true)
                 {
                     await limit.Checkpoint().ConfigureAwait(false);

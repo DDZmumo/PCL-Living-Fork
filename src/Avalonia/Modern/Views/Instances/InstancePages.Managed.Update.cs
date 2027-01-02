@@ -13,10 +13,41 @@ internal sealed partial class InstancePages : WorkspacePage
     {
         RequireIdle();
         if (!current() || await Pick("选择导入时的原始 MMC / Prism ZIP", "*.zip") is not { } path) return;
-        if (!await vm.Confirm("核实平台来源", "先在本机比对原包。匹配后将文件的 SHA-512 发送给 Modrinth 查询对应项目，不上传整合包文件。")) return;
-        page.ThrowIfCancellationRequested();
-        var choices = await Task.Run(() => state.OriginCandidates(path, page), page);
-        if (choices.Length == 0) throw new IOException("Modrinth 没有返回与此 ZIP 一致的文件。");
+        if (!current()) return;
+        string[] ways = ["Modrinth · 用原包摘要查询", "Modrinth · 输入项目和版本 ID", "CurseForge · 输入项目和文件 ID"];
+        var method = Combo(ways, ways[0]);
+        var project = Edit("项目 ID");
+        var version = Edit("版本 ID");
+        project.MaxLength = version.MaxLength = 64;
+        var ids = Stack(project, version);
+        var disclosure = Hint("");
+        void Describe()
+        {
+            ids.IsVisible = method.SelectedIndex != 0;
+            version.PlaceholderText = method.SelectedIndex == 2 ? "文件 ID" : "版本 ID";
+            disclosure.Text = method.SelectedIndex switch
+            {
+                0 => "先在本机核对原包。匹配后将 ZIP 的 SHA-512 发送给 Modrinth 查询对应项目。",
+                1 => "只发送两个 ID。请填写项目 ID 和版本 ID，不要填写网址或版本名。",
+                _ => Catalog.CurseForgeAvailable ? "只发送项目和文件的数字 ID。在本机比对原包和平台摘要。" :
+                    "请先设置 PCL_CURSEFORGE_API_KEY 并重启预览版。"
+            };
+        }
+        method.SelectionChanged += (_, _) =>
+        {
+            project.Clear();
+            version.Clear();
+            Describe();
+        };
+        Describe();
+        if (!await Pages.Downloads.ResourceDialog("核实平台来源", Stack(method, ids, disclosure,
+            Hint("不会上传 ZIP。仅可绑定导入时的同一份 MMC / Prism 整合包。")), "查询", page) || !current()) return;
+        string projectId = project.Text?.Trim() ?? "", versionId = version.Text?.Trim() ?? "";
+        if (method.SelectedIndex != 0 && (projectId == "" || versionId == "")) throw new IOException("请完整填写两个 ID。");
+        var platform = method.SelectedIndex == 2 ? ResourcePlatforms.CurseForge : ResourcePlatforms.Modrinth;
+        var choices = await Task.Run(() => state.OriginCandidates(path, page, platform, projectId, versionId), page);
+        if (!current()) return;
+        if (choices.Length == 0) throw new IOException($"{platform} 没有返回与此 ZIP 一致的文件。");
         var pick = new ComboBox
         {
             ItemsSource = choices.Select(c => $"{c.ProjectId} · {c.Display?.Name} · {c.VersionId} · {c.File.FileName}").ToArray(),
@@ -28,7 +59,7 @@ internal sealed partial class InstancePages : WorkspacePage
         var selected = choices[pick.SelectedIndex];
         var preview = await Task.Run(() => state.PreviewOrigin(path, selected, page), page);
         if (!current() || !await vm.Confirm("保存已核实的来源",
-            $"Modrinth · {selected.ProjectId} · {selected.VersionId}\n{selected.File.FileName}\nSHA-256 {preview.PackageSha256}\n写入来源记录后，将使用该项目查询在线更新。")) return;
+            $"{selected.Platform} · {selected.ProjectId} · {selected.VersionId}\n{selected.File.FileName}\nSHA-256 {preview.PackageSha256}\n写入来源记录后，将使用该项目查询在线更新。")) return;
         page.ThrowIfCancellationRequested();
         await ManagedJob(state.Managed, "核实 MMC 来源", (_, ct) => state.CommitOrigin(preview, ct), current);
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Collections.Immutable;
 using PCLCS;
+using PCLCS.Applications;
 using PCLLF.Desktop.Platform;
 using PCLLF.MMCC.Core;
 
@@ -8,22 +9,32 @@ namespace PCLLF.Desktop.Backend;
 
 public sealed partial class DesktopPackUpdate
 {
-    private static readonly MmcPlatformOriginCatalog Official = MmcPlatformOriginCatalog.Modrinth;
-    private static readonly MmcInstancePlatformOriginBackend Origins = new(Official);
+    private readonly MmcPlatformOriginCatalog official = MmcPlatformOriginCatalog.CreateDesktop(CurseForgeApplication.Key);
+    private MmcInstancePlatformOriginBackend Origins => new(official);
     private Dictionary<CatalogFile, MmcPlatformReleaseDescriptor> managedReleases = new(ReferenceEqualityComparer.Instance);
     public ManagedView Managed => managed ?? throw new IOException("请选择 MMC 实例。");
     private MmcPlatformInstanceSelection Selection => Managed.Details is { } details
         ? new(Game.Folder, details.Id, details.Generation, details.PrimarySha256)
         : throw new IOException("无法核实 MMC 管理记录。");
 
-    public async Task<MmcPlatformReleaseDescriptor[]> OriginCandidates(string original, CancellationToken token)
+    public async Task<MmcPlatformReleaseDescriptor[]> OriginCandidates(string original, CancellationToken token,
+        ResourcePlatforms platform = ResourcePlatforms.Modrinth, string project = "", string version = "")
     {
-        PackGuard.ThrowIfLocked(PackFeature.OnlineUpdate);
-        if (!(await InspectManagedZip(original, token).ConfigureAwait(false)).Original)
+        bool byHash = platform == ResourcePlatforms.Modrinth && project.Length == 0 && version.Length == 0;
+        if (!byHash)
+        {
+            if (platform is not (ResourcePlatforms.Modrinth or ResourcePlatforms.CurseForge) ||
+                string.IsNullOrEmpty(project) || string.IsNullOrEmpty(version))
+                throw new IOException("请同时填写平台项目编号和版本或文件编号。");
+            MmcPlatformOriginCodec.ValidateIdentity(new(platform.ToString(), project, version));
+        }
+        if (!(await InspectManagedZip(original, PackFeature.OnlineUpdate, token).ConfigureAwait(false)).Original)
             throw new IOException("请提供导入时的原始 ZIP，当前文件与实例记录不一致。");
-        var candidates = await Official.FindModrinthCandidatesAsync(original, token).ConfigureAwait(false);
+        var candidates = byHash
+            ? await official.FindModrinthCandidatesAsync(original, token).ConfigureAwait(false)
+            : await official.FindExactCandidatesAsync(original, platform, project, version, token).ConfigureAwait(false);
         Validate(token);
-        return candidates.ToArray();
+        return candidates.Where(item => ManagedFile(item) != null).ToArray();
     }
 
     public async Task<MmcPlatformOriginPreview> PreviewOrigin(string original, MmcPlatformReleaseDescriptor release, CancellationToken token)
@@ -64,21 +75,45 @@ public sealed partial class DesktopPackUpdate
         Validate(token);
         var map = new Dictionary<CatalogFile, MmcPlatformReleaseDescriptor>(ReferenceEqualityComparer.Instance);
         foreach (var item in releases)
-        {
-            var file = item.File;
-            if (file.Sha512 == null || !file.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
-            map.Add(new(item.VersionId, item.Display?.Version ?? item.VersionId, file.FileName, file.DownloadUrl,
-                file.Sha512, file.SizeBytes, [])
-            {
-                ProjectId = item.ProjectId,
-                Title = (item.Display?.Name ?? item.VersionId) + " · " + file.FileName,
-                Channel = item.Display?.ReleaseTypeCode switch { 2 => "Beta", 3 => "Alpha", _ => "Release" },
-                GameVersions = item.Display?.GameVersions.ToArray() ?? [],
-                Published = item.Display?.Published
-            }, item);
-        }
+            if (ManagedFile(item) is { } file) map.Add(file, item);
         managedReleases = map;
         return map.Keys.ToArray();
+    }
+
+    // Ordinary CurseForge archives and .mrpack files cannot be applied as a
+    // managed instance. A ZIP candidate still passes through MmcArchiveSourceReader.
+    internal static CatalogFile? ManagedFile(MmcPlatformReleaseDescriptor item)
+    {
+        var file = item.File;
+        if (!file.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
+            !LauncherContentDownload.IsFileName(file.FileName) || file.SizeBytes is <= 0 or > MmcPlatformOriginCodec.MaximumPackageBytes)
+            return null;
+        string hash;
+        if (item.Platform == ResourcePlatforms.CurseForge)
+        {
+            if (file.FileId != item.VersionId || file.Sha1 is not { Length: 40 } sha1 || !CurseForgePackFiles.Id(item.ProjectId))
+                return null;
+            _ = CurseForgePackFiles.Cdn(file.DownloadUrl, item.VersionId, file.FileName);
+            hash = sha1;
+        }
+        else
+        {
+            if (item.Platform != ResourcePlatforms.Modrinth || file.Sha512 is not { Length: 128 } sha512) return null;
+            var location = Downloads.Trusted(file.DownloadUrl);
+            if (location.Host != "cdn.modrinth.com" || !location.AbsolutePath.StartsWith(
+                $"/data/{item.ProjectId}/versions/", StringComparison.Ordinal)) return null;
+            hash = sha512;
+        }
+        if (!hash.All(char.IsAsciiHexDigit)) return null;
+        return new(item.VersionId, item.Display?.Version ?? item.VersionId, file.FileName, file.DownloadUrl,
+            hash, file.SizeBytes, [])
+        {
+            Platform = item.Platform, ProjectId = item.ProjectId,
+            Title = (item.Display?.Name ?? item.VersionId) + " · " + file.FileName,
+            Channel = item.Display?.ReleaseTypeCode switch { 2 => "Beta", 3 => "Alpha", _ => "Release" },
+            GameVersions = item.Display?.GameVersions.ToArray() ?? [],
+            Published = item.Display?.Published
+        };
     }
 
     public async Task<ManagedUpdate> PrepareManaged(string? archive, CatalogFile? selected,
@@ -122,14 +157,17 @@ public sealed partial class DesktopPackUpdate
             Fetch Artifact(MmcArtifactDownloadSpec file)
             {
                 if (file.Artifact.ComponentUid != "pcllf.mmc.platform-origin") return Downloads.ManagedArtifact(file);
-                if (file.Urls.Length != 1 || file.Urls[0] != release.File.DownloadUrl ||
-                    release.File.Sha512 is not { Length: 128 } sha || !sha.All(Uri.IsHexDigit) ||
-                    Downloads.Trusted(file.Urls[0]).Host != "cdn.modrinth.com" || file.ExpectedSize != release.File.SizeBytes)
+                if (ManagedFile(release) is not { } pack || file.Urls.Length != 1 || file.Urls[0] != pack.Url ||
+                    file.ExpectedSha1 != release.File.Sha1 || file.ExpectedSize != pack.Size || file.MaximumSizeBytes < pack.Size)
                     throw new IOException("无法核实此整合包文件。");
                 MmcInstancePaths.EnsureNoLinks(file.DownloadPath);
-                return new(file.Urls[0], file.DownloadPath, sha, file.ExpectedSize) { MaximumBytes = file.MaximumSizeBytes };
+                return new(pack.Url, file.DownloadPath, pack.Hash, pack.Size)
+                {
+                    MaximumBytes = MmcPlatformOriginCodec.MaximumPackageBytes, VerifiedManagedArchive = true,
+                    CurseForgeFileId = pack.Platform == ResourcePlatforms.CurseForge ? pack.VersionId : null
+                };
             }
-            var online = new MmcInstancePlatformOnlineBackend<Fetch>(Official, backend, caches, Artifact, Batch);
+            var online = new MmcInstancePlatformOnlineBackend<Fetch>(official, backend, caches, Artifact, Batch);
             result = await online.PrepareAsync(selection, release, EnvironmentFor, token).ConfigureAwait(false);
         }
         ManagedInstances.RequireSuccess(result.Status, result.Failure, token);

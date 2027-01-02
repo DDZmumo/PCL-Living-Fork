@@ -70,7 +70,13 @@ public sealed partial class MmcPlatformOriginCatalog {
         string versionSource = policy.Endpoint(platform, platform == ResourcePlatforms.Modrinth ? "version/" + versionId : "mods/" + projectId + "/files/" + versionId);
         JToken project = await RequestAsync(projectSource, token, budget).ConfigureAwait(false);
         JToken version = await RequestAsync(versionSource, token, budget).ConfigureAwait(false);
-        if (platform == ResourcePlatforms.CurseForge) { project = project["data"] ?? throw new IOException("Missing project response."); version = version["data"] ?? throw new IOException("Missing file response."); }
+        if (platform == ResourcePlatforms.CurseForge) {
+            project = project["data"] ?? throw new IOException("Missing project response.");
+            version = version["data"] ?? throw new IOException("Missing file response.");
+            if (project["allowModDistribution"] is { Type: not JTokenType.Null } distribution &&
+                (distribution.Type != JTokenType.Boolean || !(bool)distribution))
+                throw new IOException("作者未开放此整合包的第三方下载。");
+        }
         var result = MmcPlatformOriginCodec.ReadRelease(identity, projectSource, versionSource, Json(project), Json(version));
         foreach (var file in result.Files) policy.ReleaseAddress(file.DownloadUrl);
         return result;

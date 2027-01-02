@@ -34,7 +34,7 @@ public sealed partial class DesktopPackUpdate
     public string? Release { get; }
     public bool IsManaged => managed != null;
     public bool HasBaseline => !PackEngine.RequiresBaselineRepair(record);
-    public bool IsCurseForge => !IsManaged && Platform == "CurseForge";
+    public bool IsCurseForge => Platform == "CurseForge";
     public bool Online => !PackGuard.Locked(PackFeature.OnlineUpdate) &&
         (Platform == "Modrinth" && ValidId(Project) || IsCurseForge && CurseForgePackFiles.Id(Project) &&
             (Release == null || CurseForgePackFiles.Id(Release)));
@@ -122,10 +122,13 @@ public sealed partial class DesktopPackUpdate
             .DistinctBy(file => file.VersionId).ToArray();
     }
 
-    public async Task<(bool Original, string[] Files)> InspectManagedZip(string archive, CancellationToken token)
+    public Task<(bool Original, string[] Files)> InspectManagedZip(string archive, CancellationToken token) =>
+        InspectManagedZip(archive, PackFeature.LocalUpdate, token);
+
+    private async Task<(bool Original, string[] Files)> InspectManagedZip(string archive, PackFeature feature, CancellationToken token)
     {
         if (managed == null) throw new IOException("请选择 MMC 实例。");
-        PackGuard.ThrowIfLocked(PackFeature.LocalUpdate);
+        PackGuard.ThrowIfLocked(feature);
         Validate(token);
         using var source = await MmcArchiveSourceReader.ReadAsync(archive, cancellationToken: token).ConfigureAwait(false);
         var current = MmcInstanceInspector.Read(Game.Folder);
