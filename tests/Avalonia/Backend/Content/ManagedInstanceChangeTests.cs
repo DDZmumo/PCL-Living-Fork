@@ -344,6 +344,56 @@ public sealed class ManagedInstanceChangeTests : IDisposable
         var java = Environment.GetEnvironmentVariable("PCLLF_MMC_TEST_JAVA")!;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var ct = deadline.Token;
+        var (instance, archive, sourceBytes) = await PreparePrismFixtureAsync(java, ct);
+        var selection = Assert.IsType<DesktopManagedSelection>(instance.ManagedSelection);
+        var session = new LauncherSession();
+        var options = new InstalledGameOptions("fixture", "Fixture", java, Decision: DependencyAction.Continue);
+        var account = new MmcRuntimeAccountSnapshot("Fixture", "00000000000000000000000000000001",
+            "test-only", "test-only", "legacy", "{}");
+        var output = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var login = new DesktopManagedLogin(AccountProvider.Offline, account, LaunchAccess.Demo, () => { })
+        {
+            Output = (_, line) => output.Enqueue(line.ToString())
+        };
+        var result = await InstalledGameService.LaunchDesktopManagedAsync(session, selection, options, login, false, ct);
+        Assert.True(result.Started);
+        Assert.True(result.ExitCode == 0, string.Join("\n", output));
+        Assert.Contains(output, line => line.Contains("fixture stderr"));
+        Assert.Equal("ok", File.ReadAllText(Path.Combine(Folder, selection.GameRootLeaf, "fixture-finished")));
+        Assert.False(session.Instances.IsAnyLocked);
+        Assert.Equal(sourceBytes, File.ReadAllBytes(archive));
+        Assert.True(result.Managed!.HostSupportsExecution);
+        Assert.Equal(DesktopTarget.Current.MinecraftOS, result.Managed.OperatingSystem);
+    }
+
+    [DesktopSkinTests.WorkerFact]
+    public async Task InstalledWorkerUsesManagedOfflineAccountAndDemo()
+    {
+        var java = Environment.GetEnvironmentVariable("PCLLF_MMC_TEST_JAVA")!;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = deadline.Token;
+        var (instance, archive, source) = await PreparePrismFixtureAsync(java, ct);
+        var selection = Assert.IsType<DesktopManagedSelection>(instance.ManagedSelection);
+        File.WriteAllText(Path.Combine(Folder, selection.GameRootLeaf, "check-skin"), "");
+        var session = new LauncherSession();
+        var log = new GameLogBuffer();
+        var launcher = new GameLaunchService(session, new JavaDiscovery())
+        {
+            Skins = DesktopSkinTests.Fixture(Path.Combine(root, "skins"), Environment.GetEnvironmentVariable("PCLLF_TEST_SKIN_HOST"))
+        };
+        var code = await launcher.RunAsync(instance, java, "Fixture", log, ct,
+            new(OfflineUuid: DesktopSkinTests.Id, Access: LaunchAccess.Demo));
+        string output = log.Snapshot();
+        Assert.True(code == 0, output);
+        Assert.Contains("fixture skin ready", output);
+        Assert.DoesNotContain("本地皮肤服务不可用", output);
+        Assert.DoesNotContain("http://127.0.0.1:", output);
+        Assert.False(session.Instances.IsAnyLocked);
+        Assert.Equal(source, File.ReadAllBytes(archive));
+    }
+
+    private async Task<(Instance, string, byte[])> PreparePrismFixtureAsync(string java, CancellationToken ct)
+    {
         var compiler = new System.Diagnostics.ProcessStartInfo(java)
         {
             UseShellExecute = false, WorkingDirectory = root, RedirectStandardError = true,
@@ -355,6 +405,14 @@ public sealed class ManagedInstanceChangeTests : IDisposable
                 public static void main(String[] args) throws Exception {
                     if (!"1".equals(System.getProperty("fixture"))) throw new IllegalStateException("JVM args");
                     if (!java.nio.file.Files.exists(java.nio.file.Path.of("config/test.cfg"))) throw new IllegalStateException("cwd");
+                    if (java.nio.file.Files.exists(java.nio.file.Path.of("check-skin"))) {
+                        if (!java.util.Arrays.asList(args).contains("--demo")) throw new IllegalStateException("demo missing");
+                        if (!"client".equals(System.getProperty("authlibinjector.side"))) throw new IllegalStateException("agent missing");
+                        if (!System.getProperty("os.name").startsWith("Windows") &&
+                            "WINDOWS-ROOT".equals(System.getProperty("javax.net.ssl.trustStoreType")))
+                            throw new IllegalStateException("unsupported trust store");
+                        System.out.println("fixture skin ready");
+                    }
                     System.out.println("Created: 32x32 textures/test-atlas");
                     System.err.println("fixture stderr");
                     Thread.sleep(400);
@@ -382,25 +440,7 @@ public sealed class ManagedInstanceChangeTests : IDisposable
         await Modpacks.Install(archive, root, "fixture", 1, Progress, ct, [runtime]);
         var instance = Assert.Single(new InstanceService().Scan(root, ct));
         Assert.Null(instance.Problem);
-        var selection = Assert.IsType<DesktopManagedSelection>(instance.ManagedSelection);
-        var session = new LauncherSession();
-        var options = new InstalledGameOptions("fixture", "Fixture", java, Decision: DependencyAction.Continue);
-        var account = new MmcRuntimeAccountSnapshot("Fixture", "00000000000000000000000000000001",
-            "test-only", "test-only", "legacy", "{}");
-        var output = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        var login = new DesktopManagedLogin(AccountProvider.Offline, account, LaunchAccess.Demo, () => { })
-        {
-            Output = (_, line) => output.Enqueue(line.ToString())
-        };
-        var result = await InstalledGameService.LaunchDesktopManagedAsync(session, selection, options, login, false, ct);
-        Assert.True(result.Started);
-        Assert.True(result.ExitCode == 0, string.Join("\n", output));
-        Assert.Contains(output, line => line.Contains("fixture stderr"));
-        Assert.Equal("ok", File.ReadAllText(Path.Combine(Folder, selection.GameRootLeaf, "fixture-finished")));
-        Assert.False(session.Instances.IsAnyLocked);
-        Assert.Equal(sourceBytes, File.ReadAllBytes(archive));
-        Assert.True(result.Managed!.HostSupportsExecution);
-        Assert.Equal(DesktopTarget.Current.MinecraftOS, result.Managed.OperatingSystem);
+        return (instance, archive, sourceBytes);
     }
 
     [JavaFixtureFact]

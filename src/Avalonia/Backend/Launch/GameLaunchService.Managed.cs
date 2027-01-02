@@ -49,8 +49,11 @@ public sealed partial class GameLaunchService
         string access = account?.Token ?? external?.Token ?? uuid;
         var credentials = new MmcRuntimeAccountSnapshot(player, uuid, access, "token:" + access + ":" + uuid,
             account == null ? "legacy" : "msa", "{}", external?.ClientId ?? uuid, account?.ClientId, account?.Xuid);
+        var appearance = Skins.Capture(player, options, java.Major, log);
         var login = new DesktopManagedLogin(provider, credentials, options.Access, () => LaunchPlan.ValidateAccount(options, token))
         {
+            OpenLocalSkin = appearance == null ? null : ct => Skins.OpenAsync(appearance, log, ct),
+            OnSkinUnavailable = () => DesktopSkin.Unavailable(log),
             Server = external?.Server,
             Metadata = external == null ? null : Encoding.UTF8.GetString(Convert.FromBase64String(external.MetadataBase64)),
             ExtraGame = [.. options.Advanced.GameArguments()],

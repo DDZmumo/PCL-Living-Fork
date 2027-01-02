@@ -15,6 +15,7 @@ internal static class Program
         CurseForgeApplication.Capture();
         if (!DesktopInstallation.TryHold(out var installed)) return 1;
         using var installation = installed;
+        if (args is [DesktopSkin.Command]) return DesktopSkin.Serve();
         if (args is [LaunchScriptExport.Command, ..])
             return LaunchScriptExport.RunWorker(args, MacServices.Create());
         using var session = DesktopSession.Open(DesktopPaths.Config, args);

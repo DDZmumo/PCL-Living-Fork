@@ -35,8 +35,11 @@ public static class GameProcessRunner {
     public static Task<GameProcessResult> RunAsync(LaunchLifetime lifetime, ProcessStartInfo start, CancellationToken token) =>
         RunAsync(lifetime, start, token, null);
 
+    public static Task<GameProcessResult> RunAsync(LaunchLifetime lifetime, ProcessStartInfo start, CancellationToken token,
+        GameOutputSink? output) => RunAsync(lifetime, start, token, output, null);
+
     public static async Task<GameProcessResult> RunAsync(LaunchLifetime lifetime, ProcessStartInfo start, CancellationToken token,
-        GameOutputSink? output) {
+        GameOutputSink? output, Action<Process>? onCreated) {
         Process? game = null;
         MmcSessionProcessTree? tree = null;
         Task? inheritedPipes = null;
@@ -78,6 +81,7 @@ public static class GameProcessRunner {
                 return tree.EntryProcess;
             }, token);
             lifetime.Created(gameId = game.Id);
+            onCreated?.Invoke(game);
             var result = await ObserveAsync(lifetime, game, WaitForGames(), Terminate, token, tree?.DirectPipes,
                 tree == null ? pending => inheritedPipes = pending : null, output).ConfigureAwait(false);
             return result with { ProcessId = gameId, ExitCode = gameExit!.Value };
@@ -219,9 +223,11 @@ public static class GameProcessRunner {
     }
 
     internal static async Task<GameProcessResult> MonitorManagedAsync(LauncherSession session, LaunchLifetime lifetime,
-        MmcRunningSession running, CancellationToken token, GameOutputSink? output = null, Func<int>? afterVerifiedExit = null) {
+        MmcRunningSession running, CancellationToken token, GameOutputSink? output = null, Func<int>? afterVerifiedExit = null,
+        Action<Process>? onCreated = null) {
         try {
             session.ManagedGames.Register(running, lifetime);
+            onCreated?.Invoke(running.Process);
             return await ObserveAsync(lifetime, running.Process, running.WaitForExitAsync(),
                 () => running.TerminateTree(), token, output: output, ownedPipes: running).ConfigureAwait(false);
         } finally {

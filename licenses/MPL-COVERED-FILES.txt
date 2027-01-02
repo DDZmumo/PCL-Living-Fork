@@ -1486,3 +1486,6 @@ tests/Avalonia/Backend/Content/CurseForgeUpdateTests.cs
 tests/Avalonia/Backend/Launch/MacDemoTests.cs
 tests/Avalonia/Backend/Preferences/MacAudioTests.cs
 tests/Avalonia/Scripts/MacOS/probe_demo.py
+src/Avalonia/Backend/Launch/DesktopSkin.cs
+src/Core/PCLLF.Core/Source/Application/GameProcessIdentity.cs
+tests/Avalonia/Backend/Launch/DesktopSkinTests.cs

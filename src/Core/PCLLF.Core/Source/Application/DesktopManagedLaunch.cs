@@ -17,6 +17,9 @@ public sealed class DesktopManagedLogin(AccountProvider provider, MmcRuntimeAcco
     internal LaunchAccess Access => access;
     public string? Server { internal get; init; }
     public string? Metadata { internal get; init; }
+    // Open only after package-command consent. No URL, PID or Java agent from a pack.
+    public Func<CancellationToken, Task<LocalSkinServiceProcess?>>? OpenLocalSkin { internal get; init; }
+    public Action? OnSkinUnavailable { internal get; init; }
     public bool Fullscreen { internal get; init; }
     public bool MaximizeWindow { internal get; init; }
     public Action<bool>? OnWindowResolved { internal get; init; }
@@ -96,7 +99,8 @@ public sealed partial class InstalledGameService {
         ValidateOptions(options);
         if (options.Instance != selection.Instance || string.IsNullOrWhiteSpace(options.JavaPath) ||
             login.Provider is not (AccountProvider.Microsoft or AccountProvider.Offline or AccountProvider.Auth) || login.Provider == AccountProvider.Auth && login.Server == null ||
-            login.Provider != AccountProvider.Auth && login.Server != null)
+            login.Provider != AccountProvider.Auth && login.Server != null ||
+            login.OpenLocalSkin != null && login.Provider != AccountProvider.Offline)
             throw new InvalidDataException("请重新选择启动实例、账号和 Java。");
         if (login.Access is not (LaunchAccess.Demo or LaunchAccess.Proceed)) throw new OperationCanceledException(token);
         login.Revalidate();

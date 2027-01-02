@@ -25,12 +25,7 @@ internal sealed partial class AccountPages : WorkspacePage
 {
     private PlayerWardrobe? wardrobe;
     private (string Owner, string? Skin, string? Cape)? skinPreview;
-    private PlayerWardrobe Wardrobe => wardrobe ??= new PlayerWardrobe(Data,
-        new SkinLibraryStore(Path.Combine(DesktopPaths.Data, "skins"), png =>
-        {
-            using var decoded = SkiaSharp.SKBitmap.Decode(png);
-            if (decoded == null) throw new IOException("无法解码这张 PNG。");
-        }));
+    private PlayerWardrobe Wardrobe => wardrobe ??= new PlayerWardrobe(Data, PlayerWardrobe.OpenStore());
 
     private void ShowSkinLibrary(Grid grid, Group group)
     {
@@ -463,7 +458,7 @@ internal sealed partial class AccountPages : WorkspacePage
             AutomationProperties.SetAutomationId(apply, "Skin.Apply");
             apply.Height = 38;
             apply.IsEnabled = entry != null && entry.Id != active;
-            ToolTip.SetTip(apply, "只影响启动器内的离线角色预览");
+            ToolTip.SetTip(apply, "下次用这个离线角色启动时，在本机游戏中应用。需要 Java 8 或更高版本。");
             if (Offline) controls.Children.AddRange([role, apply]);
             if (IsSkin && active != null)
                 controls.Children.Add(ShapePill(host.AsyncBtn("恢复默认皮肤",
@@ -543,7 +538,7 @@ internal sealed partial class AccountPages : WorkspacePage
             wardrobe.Apply(player, kind, id);
             selected[kind] = id;
             Save();
-            host.vm.Notify(id == null ? "已还原角色外观" : $"已应用到 {player} 的启动器预览");
+            host.vm.Notify(id == null ? "已还原角色外观" : $"已为 {player} 保存，下次离线启动时应用");
             await UpdatePreview();
         }
 

@@ -20,6 +20,7 @@ internal static class Program
         CurseForgeApplication.Capture();
         if (!DesktopInstallation.TryHold(out var installed)) return 1;
         using var installation = installed;
+        if (args is [DesktopSkin.Command]) return DesktopSkin.Serve();
         if (!DesktopBundle.TryInitializeHost(out var reason))
         {
             Console.Error.WriteLine(reason);

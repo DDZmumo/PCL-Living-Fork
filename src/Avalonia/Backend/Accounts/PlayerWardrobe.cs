@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using PCLCS.Applications;
+using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Backend;
 
@@ -8,6 +9,13 @@ namespace PCLLF.Desktop.Backend;
 public sealed class PlayerWardrobe(WorkspaceData data, SkinLibraryStore store)
 {
     public SkinLibraryStore Store => store;
+
+    public static SkinLibraryStore OpenStore() => new(Path.Combine(DesktopPaths.Data, "skins"), png =>
+    {
+        using var decoded = SkiaSharp.SKBitmap.Decode(png);
+        if (decoded == null) throw new IOException("无法解码这张 PNG。");
+    });
+
     public OfflineSkinTextures Preview(string? skin, string? cape)
     {
         // A deleted or broken cape must not prevent the associated skin from

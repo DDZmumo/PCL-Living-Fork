@@ -22,6 +22,7 @@ public sealed class JavaReselectionRequiredException : IOException
 public sealed partial class GameLaunchService(LauncherSession session, IJavaDiscoveryService discovery, DesktopLogs? logs = null,
     DesktopServices? services = null) : IGameLaunchService
 {
+    internal DesktopSkin Skins { get; init; } = new();
     internal string CacheDirectory { get; init; } = DesktopPaths.Cache;
 
     private async Task<JavaRuntime> ProbeForLaunchAsync(Instance game, string path, LaunchOptions options,
@@ -129,7 +130,8 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
                 ValidateTarget();
             }
             status?.Report(new(LaunchPhase.Arguments));
-            bool localSupport = options.External != null || LaunchSupport.NeedsKeybind(instance, java.Major, options.Advanced) ||
+            var appearance = await Task.Run(() => Skins.Capture(player, options, java.Major, log), stop.Token);
+            bool localSupport = options.External != null || appearance != null || LaunchSupport.NeedsKeybind(instance, java.Major, options.Advanced) ||
                 LaunchSupport.UsesWrapper(options.Advanced);
             var natives = LaunchNativeDirectory.Plan(target.Game, CacheDirectory, OperatingSystem.IsWindows(), localSupport);
             byte[]? bridge = null;
@@ -137,7 +139,7 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
             IReadOnlyList<PCLCS.LegacyMinecraftLibrary> libraries = [];
             var start = await Task.Run(() => LaunchPlan.CreateAsync(instance, java, player, natives, stop.Token, options,
                 supportJar: bytes => bridge = bytes, resolvedLibraries: files => libraries = files,
-                runtimeComponent: components.Add), stop.Token);
+                runtimeComponent: components.Add, localSkin: appearance != null), stop.Token);
             ValidateTarget();
             var temporary = LaunchNativeDirectory.Create(natives);
             var held = new List<FileStream>();
@@ -156,7 +158,9 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
                     $"LWJGL 补丁 {(components.ContainsKey(LaunchSupport.LwjglName) ? "开启" : "关闭")}");
                 components.Clear();
                 libraries = [];
-                using var injector = options.External != null ? temporary.PublishInjector() : null;
+                using var skin = appearance == null ? null : await Skins.OpenAsync(appearance, log, stop.Token);
+                using var injector = options.External != null || skin != null ? temporary.PublishInjector() : null;
+                if (skin != null) DesktopSkin.Apply(start, natives, skin);
                 ValidateTarget();
                 LaunchPlan.ValidateAccount(options, stop.Token);
                 temporary.Validate();
@@ -188,7 +192,7 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
                     { log.Report("无法登记临时文件，启动器退出时将保留原生库。"); }
                 }
                 status?.Report(new(LaunchPhase.Starting));
-                var exitCode = await RunProcess(lifetime, start, instance, player, java, options, log, status, stop.Token, deferred);
+                var exitCode = await RunProcess(lifetime, start, instance, player, java, options, log, status, stop.Token, deferred, skin);
                 if (exitCode == 0 && !stop.IsCancellationRequested && options.Personal != null)
                 {
                     try { options.Personal.Finish(); }
@@ -212,13 +216,16 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
 
     private async Task<int> RunProcess(LaunchLifetime? lifetime, ProcessStartInfo? start, Instance instance,
         string player, JavaRuntime java, LaunchOptions options, IProgress<string> log,
-        IProgress<LaunchProgress>? status, CancellationToken token, DeferredNatives? deferred = null)
+        IProgress<LaunchProgress>? status, CancellationToken token, DeferredNatives? deferred = null,
+        LocalSkinServiceProcess? skin = null)
     {
         using var titleStop = CancellationTokenSource.CreateLinkedTokenSource(token);
         var packet = start?.ArgumentList.Count >= 2 && start.ArgumentList[^2] == PCLCS.MmcRuntimeBridgeTransport.EntryPoint
             ? start.ArgumentList[^1] : null;
         using var output = new DesktopGameOutput(log, status, options.Account?.Token, options.External?.Token,
-            options.External?.ClientId, options.External?.Server, options.External?.MetadataBase64, packet);
+            options.External?.ClientId, options.External?.Server, options.External?.MetadataBase64, packet,
+            skin?.Endpoint.Address.AbsoluteUri.TrimEnd('/'), skin?.Endpoint.Address.AbsolutePath.Trim('/'),
+            skin == null ? null : DesktopSkin.EncodedMetadata(skin.Endpoint));
         Task rename = Task.CompletedTask;
         bool maximizeWindow = options.MaximizeWindow && !options.Fullscreen;
         void Changed(GameProcessSnapshot snapshot)
@@ -281,7 +288,8 @@ public sealed partial class GameLaunchService(LauncherSession session, IJavaDisc
             else
             {
                 Bind(lifetime!);
-                result = await GameProcessRunner.RunAsync(lifetime!, start, token, output.Receive).ConfigureAwait(false);
+                result = await GameProcessRunner.RunAsync(lifetime!, start, token, output.Receive, skin == null ? null :
+                    process => skin.TryAttach(process, () => DesktopSkin.Unavailable(log), token)).ConfigureAwait(false);
             }
             if (output.DemoRejected && options.Account == null && options.Access == PCLCS.LaunchAccess.Demo &&
                 (!result.Ready || result.ExitCode != 0))

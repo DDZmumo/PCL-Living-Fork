@@ -16,10 +16,18 @@ public sealed class LocalSkinServiceProcess : IDisposable {
     private const int LaunchFrameSize = 12 * 1024 * 1024;
     private readonly Process worker;
     private bool attached, disposed;
-    private sealed record GameProcess(int Id, long StartUtcTicks);
+    private sealed record GameProcess(int Id, long StartStamp);
     public LocalSkinEndpoint Endpoint { get; }
 
-    private LocalSkinServiceProcess(Process worker, LocalSkinEndpoint endpoint) {
+    private readonly string player;
+    private readonly Guid profile;
+
+    internal bool Matches(MmcRuntimeAccountSnapshot account) =>
+        account.Name == player && Guid.TryParse(account.Uuid, out var id) && id == profile;
+
+    private LocalSkinServiceProcess(Process worker, LocalSkinEndpoint endpoint, LocalSkinLaunch appearance) {
+        player = appearance.Player;
+        profile = appearance.ProfileId;
         this.worker = worker;
         Endpoint = endpoint;
     }
@@ -32,6 +40,12 @@ public sealed class LocalSkinServiceProcess : IDisposable {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
             WorkingDirectory = Path.GetDirectoryName(executable)
         };
+        if (string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase)) {
+            var entry = System.Reflection.Assembly.GetEntryAssembly()?.Location;
+            if (string.IsNullOrEmpty(entry) || !Path.IsPathFullyQualified(entry)) throw new IOException("无法定位本地皮肤服务入口。");
+            start.ArgumentList.Add(entry);
+            start.WorkingDirectory = AppContext.BaseDirectory;
+        }
         start.ArgumentList.Add(Command);
         var child = Process.Start(start) ?? throw new IOException("无法启动本地皮肤服务。");
         try {
@@ -39,7 +53,7 @@ public sealed class LocalSkinServiceProcess : IDisposable {
             var endpoint = await ReadAsync<LocalSkinEndpoint>(child.StandardOutput.BaseStream, 16384, deadline.Token).ConfigureAwait(false);
             if (endpoint.Address is not { IsAbsoluteUri: true, Scheme: "http", Host: "127.0.0.1" } || string.IsNullOrWhiteSpace(endpoint.Metadata))
                 throw new IOException("本地皮肤服务返回了无效的端点。");
-            return new(child, endpoint);
+            return new(child, endpoint, appearance);
         } catch (Exception error) {
             Stop(child);
             child.Dispose();
@@ -50,13 +64,23 @@ public sealed class LocalSkinServiceProcess : IDisposable {
 
     public void Attach(Process process, CancellationToken token) => AttachAsync(process, token).GetAwaiter().GetResult();
 
+    // Skin delivery is optional. A short-lived or failed JVM still belongs to
+    // the normal process observer, even if it exits before the worker can attach.
+    public void TryAttach(Process game, Action? unavailable, CancellationToken token) {
+        try { Attach(game, token); }
+        catch (Exception error) when (error is IOException or Win32Exception or InvalidOperationException) {
+            Dispose();
+            if (!token.IsCancellationRequested) unavailable?.Invoke();
+        }
+    }
+
     private async Task AttachAsync(Process process, CancellationToken token) {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (attached) throw new InvalidOperationException("本地皮肤服务已关联游戏进程。");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         try {
-            await WriteAsync(worker.StandardInput.BaseStream, new GameProcess(process.Id, process.StartTime.ToUniversalTime().Ticks), 256, deadline.Token).ConfigureAwait(false);
+            await WriteAsync(worker.StandardInput.BaseStream, new GameProcess(process.Id, GameProcessIdentity.StartStamp(process)), 256, deadline.Token).ConfigureAwait(false);
             attached = await ReadAsync<bool>(worker.StandardOutput.BaseStream, 32, deadline.Token).ConfigureAwait(false);
             if (!attached) throw new IOException("游戏进程已退出或发生变化。");
         } catch (Exception error) {
@@ -74,7 +98,7 @@ public sealed class LocalSkinServiceProcess : IDisposable {
             deadline.CancelAfter(TimeSpan.FromMinutes(3));
             var target = await ReadAsync<GameProcess>(input, 256, deadline.Token).ConfigureAwait(false);
             using var game = Process.GetProcessById(target.Id);
-            if (game.StartTime.ToUniversalTime().Ticks != target.StartUtcTicks || game.HasExited) return 1;
+            if (GameProcessIdentity.StartStamp(game) != target.StartStamp || game.HasExited) return 1;
             await WriteAsync(output, true, 32, deadline.Token).ConfigureAwait(false);
             await game.WaitForExitAsync().ConfigureAwait(false);
             return 0;

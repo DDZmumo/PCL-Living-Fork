@@ -21,6 +21,7 @@ internal static class Program
             return 1;
         }
         using var installation = installed;
+        if (args is [PCLLF.Desktop.Backend.DesktopSkin.Command]) return PCLLF.Desktop.Backend.DesktopSkin.Serve();
         if (args is not [MediaVideoWorker.Command] && !PCLLF.Desktop.Backend.DesktopBundle.TryInitializeHost(out string? reason))
         {
             if (args is not [PCLLF.Desktop.Backend.LaunchScriptExport.Command, ..])

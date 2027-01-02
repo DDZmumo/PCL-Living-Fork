@@ -87,7 +87,7 @@ public static partial class MmcRuntimeLaunchBuilder {
         string agent = "-javaagent:" + MmcRuntimeFiles.JavaPath(execution) + "=";
         List<Value> arguments = [new(agent + authentication.Server, agent + "[authentication:server]")];
         if (authentication.Kind == MmcRuntimeAuthenticationKind.AuthlibInjector) {
-            if (request.Java.Major >= 6) arguments.Add(new("-Djavax.net.ssl.trustStoreType=WINDOWS-ROOT", "-Djavax.net.ssl.trustStoreType=WINDOWS-ROOT"));
+            if (OperatingSystem.IsWindows() && request.Java.Major >= 6) arguments.Add(new("-Djavax.net.ssl.trustStoreType=WINDOWS-ROOT", "-Djavax.net.ssl.trustStoreType=WINDOWS-ROOT"));
             arguments.Add(new("-Dauthlibinjector.side=client", "-Dauthlibinjector.side=client"));
             // Route agent diagnostics through the host's pre-storage redactor;
             // authlib's default independent log file bypasses that boundary.

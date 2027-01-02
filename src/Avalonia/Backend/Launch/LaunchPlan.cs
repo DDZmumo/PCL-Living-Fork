@@ -59,7 +59,7 @@ public static partial class LaunchPlan
     public static async Task<ProcessStartInfo> CreateAsync(Instance instance, JavaRuntime runtime, string player,
         string natives, CancellationToken token = default, LaunchOptions? options = null, DesktopTarget? target = null,
         Action<byte[]>? supportJar = null, Action<IReadOnlyList<PCLCS.LegacyMinecraftLibrary>>? resolvedLibraries = null,
-        Action<string, byte[]>? runtimeComponent = null)
+        Action<string, byte[]>? runtimeComponent = null, bool localSkin = false)
     {
         options ??= new();
         ValidateAccount(options, token);
@@ -124,7 +124,7 @@ public static partial class LaunchPlan
         args.Add("-Xms256M");
         args.Add($"-Xmx{Math.Clamp(options.Memory, WorkspaceData.MinimumMemoryMiB, WorkspaceData.MaximumMemoryMiB)}M");
         foreach (var arg in options.Advanced.JvmArguments(runtime)) args.Add(arg);
-        AddJvmArguments(args, profile, jvm, values, files, demo, external != null, target);
+        AddJvmArguments(args, profile, jvm, values, files, demo, external != null || localSkin, target);
         if (json["logging"]?["client"]?["file"] is JObject log)
         {
             var config = await RequiredFileAsync(Path.Combine(assets, "log_configs"), (string?)log["id"], log, token);

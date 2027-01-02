@@ -75,14 +75,17 @@ public sealed partial class InstalledGameService {
                 commands.PreLoad(token);
             }
             var support = MmcRuntimeLaunchBuilder.SupportInputs(settings.WrapperMode);
-            if (login?.Server != null) support = support.Add(AuthenticationSupport());
+            using var skin = !planOnly && login?.OpenLocalSkin is { } open ? await open(token).ConfigureAwait(false) : null;
+            if (skin != null && !skin.Matches(login!.Account)) throw new IOException("皮肤服务与本次离线角色不匹配。");
+            string? server = skin?.Endpoint.Address.AbsoluteUri ?? login?.Server;
+            if (server != null) support = support.Add(AuthenticationSupport());
             var result = await PrepareManagedAsync(scope, inspection, saved, selected.Environment,
                 support, token).ConfigureAwait(false);
             MmcRuntimeAuthenticationSnapshot? authentication = null;
-            if (login?.Server != null) {
+            if (server != null) {
                 var agent = result.Support.Single(s => s.FileName == "authlib-injector.jar");
                 authentication = new(MmcRuntimeAuthenticationKind.AuthlibInjector,
-                    new(agent.ActualPath, agent.Sha256, agent.SizeBytes), login.Server, login.Metadata);
+                    new(agent.ActualPath, agent.Sha256, agent.SizeBytes), server, skin?.Endpoint.Metadata ?? login?.Metadata);
             }
 
             // Match the LF legacy login's access/client values. An offline account
@@ -95,7 +98,8 @@ public sealed partial class InstalledGameService {
                 selected.Java.Version!, saved.Resolved.Resolution.Profile!, runtime, planOnly, token, commands);
             if (running == null) return summary;
             var observed = await GameProcessRunner.MonitorManagedAsync(session, lifetime, running, token, login?.Output,
-                commands?.AfterExit).ConfigureAwait(false);
+                commands?.AfterExit, skin == null ? null : process =>
+                    skin.TryAttach(process, login!.OnSkinUnavailable, token)).ConfigureAwait(false);
             return summary with {
                 Started = true, Ready = observed.Ready, ProcessId = observed.ProcessId, ExitCode = observed.ExitCode
             };
