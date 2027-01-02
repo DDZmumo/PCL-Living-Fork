@@ -100,4 +100,24 @@ for area in ("Shell", "Views", "ViewModels"):
             raise ValueError(f"Use the page context instead of retaining the shell: {source}")
         if re.search(r"\bprivate\s+(?:sealed\s+)?partial\s+class\s+(?:LivingView|ModPage|WorldViewer)\b", text):
             raise ValueError(f"Page declared as a nested private type: {source}")
+# Dynamic pages outnumber the XAML files. Verify coverage in both directions.
+navigation = (modern / "Shell/ShellNavigation.cs").read_text(encoding="utf-8-sig")
+route_body = re.search(r"enum\s+Route\s*\{([^}]*)}", navigation)
+if not route_body:
+    raise ValueError("Cannot find the workbench route list")
+routes = set(re.findall(r"\b[A-Za-z_]\w*\b", re.sub(r"//[^\n]*", "", route_body[1])))
+page_map = ava / "docs/WORKSPACE-PAGES.md"
+document = page_map.read_text(encoding="utf-8")
+mapped = [name for group in re.findall(r"^\| ([A-Za-z]+(?:、[A-Za-z]+)*) \|", document, re.MULTILINE)
+          for name in group.split("、")]
+if routes != set(mapped) or len(mapped) != len(set(mapped)):
+    raise ValueError(f"{page_map.name} missing {routes - set(mapped)}, stale {set(mapped) - routes}, "
+                     f"duplicates {set(route for route in mapped if mapped.count(route) > 1)}")
+for href in re.findall(r"\]\(([^)]+)\)", document):
+    if href.startswith(("#", "https://", "http://")):
+        continue
+    target = (page_map.parent / href.split("#")[0]).resolve()
+    if not target.is_relative_to(repo) or not target.exists():
+        raise ValueError(f"Missing page reference: {href}")
+print(f"PASS workbench mapping: {len(routes)} routes")
 print(f"PASS Avalonia layout: {len(nodes)} projects, {sum(map(len, graph.values()))} direct references.")
