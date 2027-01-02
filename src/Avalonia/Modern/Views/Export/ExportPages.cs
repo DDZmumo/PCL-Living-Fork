@@ -273,6 +273,7 @@ internal sealed partial class ExportPages : WorkspacePage
             var summary = Hint("");
             var groups = Lines(0);
             var format = Combo(["MRPACK", "ZIP"]);
+            var delivery = CreateDeliveryEditor(format);
             var hosted = new ToggleButton { Classes = { "switch" }, IsChecked = false };
             AutomationProperties.SetName(hosted, "仅从 Modrinth 下载资源文件");
             var compression = Combo(["标准压缩", "快速压缩"]);
@@ -289,7 +290,7 @@ internal sealed partial class ExportPages : WorkspacePage
                 var size = InstanceResourceDetailsRules.FormatSize(chosen.Sum(x => x.Size));
                 summary.Text = $"已选 {chosen.Sum(x => x.Count):N0} 个文件  ·  原始大小 {size}" +
                     (chosen.Any(x => x.Personal) ? "  ·  包含个人内容" : "");
-                details.Text = $"{format.SelectedItem}  ·  不含启动器" +
+                details.Text = $"{format.SelectedItem}  ·  {delivery.Mode.SelectedItem}" +
                     (chosen.Any(x => x.Personal) ? "  ·  包含个人内容" : !game.Isolated ? "  ·  共用目录" : "");
                 ToolTip.SetTip(details, summary.Text + (game.Isolated ? "" : "\n共用游戏目录，可能包含其他实例的模组和资源。"));
                 reset.IsVisible = items.Any(x => x.Default != selected.Contains(x.Key));
@@ -325,11 +326,12 @@ internal sealed partial class ExportPages : WorkspacePage
             }
             BuildGroups();
             var contents = ExportStep(2, "导出内容列表", groups, extra: reset);
+            delivery.Mode.SelectionChanged += (_, _) => UpdateSummary();
             format.SelectionChanged += (_, _) => UpdateSummary();
             var result = Stack();
             result.IsVisible = false;
             ExportOptions Options() => new(PackName(), string.IsNullOrWhiteSpace(version.Text) ? "1.0.0" : version.Text.Trim(), icon,
-                hosted.IsChecked == true, compression.SelectedIndex == 1);
+                hosted.IsChecked == true, compression.SelectedIndex == 1, delivery.Delivery, delivery.Rules());
             var read = AsyncBtn("读取配置", async () =>
             {
                 if (await Pick("读取导出配置", "*.txt") is not { } path) return;
@@ -338,6 +340,7 @@ internal sealed partial class ExportPages : WorkspacePage
                 name.Text = preset.Options.Name;
                 version.Text = preset.Options.Version;
                 format.SelectedIndex = preset.Zip ? 1 : 0;
+                delivery.Load(preset.Options);
                 hosted.IsChecked = preset.Options.Hosted;
                 compression.SelectedIndex = preset.Options.Fast ? 1 : 0;
                 selected.Clear();
@@ -361,7 +364,15 @@ internal sealed partial class ExportPages : WorkspacePage
                 if (options.Name.Length == 0 || options.Version.Length == 0) throw new IOException("请填写整合包名称和版本。");
                 var selection = selected.ToArray();
                 int personal = items.Count(item => item.Personal && selected.Contains(item.Key));
-                var extension = format.SelectedIndex == 1 ? "zip" : "mrpack";
+                bool bundle = options.Delivery != ExportDelivery.Content;
+                var extension = bundle || format.SelectedIndex == 1 ? "zip" : "mrpack";
+                if (bundle)
+                {
+                    var distribution = ExportCatalog.DistributionSummary() ??
+                        throw new IOException("请在与目标系统匹配的 x64 独立预览分发包中导出随包 ZIP。");
+                    if (!await vm.Confirm("附带启动器", distribution + "。请检查资源分发许可和选中的个人内容。完整解压后启动，数据保存在独立配置中。" +
+                        (options.Policy == null ? "" : "\n\n" + PackPolicyText.Summary(ModpackPolicy.Parse(options.Policy))))) return;
+                }
                 if (personal != 0 && !await vm.Confirm("包含个人内容", $"已选择 {personal} 项个人内容，可能包含存档、截图或服务器地址。仍要导出吗？")) return;
                 token.ThrowIfCancellationRequested();
                 var path = await SaveExportAs(stem, extension, "导出整合包");
@@ -383,7 +394,7 @@ internal sealed partial class ExportPages : WorkspacePage
                     }, access: JobAccess.Snapshot(game));
             };
             var settings = ExportStep(3, "打包设置", ExportSettings(game, format, hosted, compression, summary,
-                catalog.Excluded, read, save, result));
+                catalog.Excluded, read, save, result, delivery.Panel));
             start.IsEnabled = true;
             Cascade([contents, settings]);
             return [contents, settings];

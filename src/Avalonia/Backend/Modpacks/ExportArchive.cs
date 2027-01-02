@@ -9,7 +9,7 @@ using static PCLLF.Desktop.Backend.LibraryFiles;
 namespace PCLLF.Desktop.Backend;
 
 public sealed record ExportOptions(string Name, string Version, byte[]? IconPng = null,
-    bool Hosted = false, bool Fast = false);
+    bool Hosted = false, bool Fast = false, ExportDelivery Delivery = ExportDelivery.Content, string? Policy = null);
 
 public sealed partial class ExportCatalog
 {
@@ -18,22 +18,31 @@ public sealed partial class ExportCatalog
         if (string.IsNullOrWhiteSpace(options.Name) || string.IsNullOrWhiteSpace(options.Version) ||
             options.Name.Length > 128 || options.Version.Length > 64 ||
             options.Name.Any(char.IsControl) || options.Version.Any(char.IsControl) ||
-            options.Name.Contains(SectionBreak) || options.Version.Contains(SectionBreak))
+            options.Name.Contains(SectionBreak) || options.Version.Contains(SectionBreak) ||
+            !SafeText(Encoding.UTF8.GetBytes(options.Name + "\n" + options.Version), default))
             throw new IOException("请填写有效的整合包名称和版本。");
     }
 
     public Task WriteAsync(string destination, ExportOptions options, IEnumerable<string> selected,
         IProgress<Transfer> progress, CancellationToken ct) =>
-        WriteAsync(destination, options, selected, progress, ct, Lookup);
+        options.Delivery == ExportDelivery.Content ? WriteAsync(destination, options, selected, progress, ct, Lookup) :
+        WriteBundleAsync(destination, options, selected, progress, ct,
+            new StandalonePayload(AppContext.BaseDirectory, StandalonePayload.CurrentRid));
 
     // Separate lookup for offline contract tests. Only explicitly selected resource
     // archives can produce remote references. All game data stays local.
-    internal async Task WriteAsync(string destination, ExportOptions options, IEnumerable<string> selected,
-        IProgress<Transfer> progress, CancellationToken ct, Func<string[], CancellationToken, Task<JObject>> lookup)
+    internal Task WriteAsync(string destination, ExportOptions options, IEnumerable<string> selected,
+        IProgress<Transfer> progress, CancellationToken ct, Func<string[], CancellationToken, Task<JObject>> lookup) =>
+        WriteContentAsync(destination, options, selected, progress, ct, lookup, staging: false);
+
+    private async Task WriteContentAsync(string destination, ExportOptions options, IEnumerable<string> selected,
+        IProgress<Transfer> progress, CancellationToken ct, Func<string[], CancellationToken, Task<JObject>> lookup, bool staging)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Export);
+        if (options.Delivery != ExportDelivery.Content) throw new InvalidDataException("请选择随包导出。");
         ct.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(destination) ||
-            Path.GetExtension(destination).ToLowerInvariant() is not (".mrpack" or ".zip"))
+            (staging ? Path.GetExtension(destination) != ".partial" : Path.GetExtension(destination).ToLowerInvariant() is not (".mrpack" or ".zip")))
             throw new IOException("请选择本地 ZIP 或 MRPACK 文件。");
         if (File.Exists(destination) || Directory.Exists(destination))
             throw new IOException("目标文件已存在，请另选文件名。");
@@ -150,6 +159,7 @@ public sealed partial class ExportCatalog
             }
             progress.Report(new(count, count, "完成压缩") { RemainingFiles = 0, CountsFiles = true, Stage = "生成压缩包" });
             ct.ThrowIfCancellationRequested();
+            PackGuard.ThrowIfLocked(PackFeature.Export);
             File.Move(partial, destination);
             ownsPartial = false;
         }

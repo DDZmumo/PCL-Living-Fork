@@ -49,33 +49,9 @@ internal sealed partial class ExportPages : WorkspacePage
         return new Motion(header, 0, .33, .81, t => rotation.Angle = t * 90);
     }
 
-    // Only standalone packages can be imported by this runtime. Keep the two other
-    // WPF choices visible as unavailable descriptions, never as actionable switches.
-    private static Border ExportMode(string title, string note, bool available)
-    {
-        var dot = new Border { Width = 9, Height = 9, CornerRadius = new(5), IsVisible = available };
-        dot.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Ink"));
-        var ring = new Border { Child = dot, Width = 15, Height = 15, CornerRadius = new(8),
-            VerticalAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(1.2) };
-        ring.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Ink"));
-        var label = Lines(5, Leading(ring, Text(title, 13, true), 8), Hint(note));
-        var tile = Surface(label, available ? "Picked" : "Field", 10);
-        tile.Margin = new Thickness(4);
-        tile.Padding = new Thickness(12, 10);
-        if (available) tile.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Ink"));
-        else { tile.IsEnabled = false; tile.Opacity = .68; }
-        AutomationProperties.SetName(tile, title + " · " + note);
-        return tile;
-    }
-
     private Control ExportSettings(Instance game, ComboBox format, ToggleButton hosted, ComboBox compression,
-        TextBlock summary, int excluded, Button read, Button save, StackPanel result)
+        TextBlock summary, int excluded, Button read, Button save, StackPanel result, Control delivery)
     {
-        var choices = new UniformGrid { Columns = 3, Margin = new Thickness(-4, -4, -4, 11) };
-        choices.Children.Add(ExportMode("仅整合包", "用自己的启动器导入 ZIP 或 MRPACK", true));
-        choices.Children.Add(ExportMode("附带启动器", "此桌面版暂不支持随包分发", false));
-        choices.Children.Add(ExportMode("整合包模式", "需随包启动器，暂不支持", false));
-        choices.SizeChanged += (_, e) => choices.Columns = e.NewSize.Width < 520 ? 1 : 3;
         var detail = Hint("");
         var standalone = Pair(Lines(3, Text("仅从 Modrinth 下载资源文件"), detail), hosted);
         standalone.Margin = new Thickness(0, 0, 0, 12);
@@ -96,15 +72,15 @@ internal sealed partial class ExportPages : WorkspacePage
         Reflect();
         var isolation = new CheckBox { IsChecked = true, IsEnabled = false,
             Content = Text("开启该版本的版本隔离（导入时强制开启）") };
-        var config = Surface(Hint("配置保存名称、版本、打包设置与列表选择。读取时忽略外部路径，保留当前图标。"), "Field");
+        var config = Surface(Hint("配置保存名称、版本、打包方式、权限与列表选择。读取时忽略外部路径，保留当前图标。"), "Field");
         config.Padding = new Thickness(10, 7);
         // The bundled legacy guide describes shipping a Windows executable. Keep the
         // guidance local to the capabilities of this runtime and retain the open draft.
         var guide = Lines(5, Text("整合包制作指南", 14, true),
             Hint("1. 选择名称、版本和图标。留空时使用实例名称和版本号 1.0.0。"),
             Hint("2. 展开模组和资源包，核对需要的文件与依赖。检查模组配置，不要分享登录资料、私人存档或服务器地址。"),
-            Hint("3. 在高级选项中选择 ZIP 或 MRPACK。使用 Modrinth 时，未匹配的文件会阻止导出。"),
-            Hint("4. 从“安装整合包”导入到新实例，确认能正常启动后再分享。游戏本体和加载器需在导入时下载。"));
+            Hint("3. 仅整合包可选 ZIP 或 MRPACK。附带启动器时仅导出 ZIP。使用 Modrinth 时，未匹配的文件会阻止导出。"),
+            Hint("4. 将内容导入新实例，或完整解压随包 ZIP，确认能正常启动后再分享。游戏本体和加载器需在导入时下载。"));
         guide.IsVisible = false;
         var showGuide = Btn("整合包制作指南", () =>
         {
@@ -156,6 +132,6 @@ internal sealed partial class ExportPages : WorkspacePage
             Expand(false);
             e.Handled = true;
         };
-        return Lines(0, choices, standalone, Divider(), header, advanced, result);
+        return Lines(0, delivery, standalone, Divider(), header, advanced, result);
     }
 }

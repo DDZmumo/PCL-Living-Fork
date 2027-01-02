@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Text;
 using MeloongCore;
+using PCLCS;
 
 namespace PCLLF.Desktop.Backend;
 
@@ -9,7 +10,7 @@ public sealed record ExportConfiguration(ExportOptions Options, bool Zip, string
 public sealed partial class ExportCatalog
 {
     // Same three sections as ModpackExportPageController.Config. Do not honor PackPath,
-    // ExtraFiles, executable policy, or any source outside the inspected catalog.
+    // ExtraFiles or any source outside the inspected catalog. Only our typed policy round trips.
     private const string SectionBreak = "==============================================================";
 
     private string ItemPattern(ExportItem item) =>
@@ -17,7 +18,9 @@ public sealed partial class ExportCatalog
 
     public void SaveConfiguration(string path, ExportConfiguration configuration, CancellationToken ct)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Export);
         var options = configuration.Options;
+        string? policy = PolicyText(options);
         ValidateIdentity(options);
         var selected = configuration.Selection.ToHashSet(StringComparer.Ordinal);
         var lines = new List<string>
@@ -25,7 +28,8 @@ public sealed partial class ExportCatalog
             "Name:" + options.Name, "Version:" + options.Version, "IncludeJava:False", "IncludeLauncher:False",
             "IncludeLauncherCustom:False", "LivingModpackMode:False", "VersionIsolation:True",
             "DontCheckHostedAssets:" + !options.Hosted, "ModrinthUploadMode:" + options.Hosted,
-            "DesktopZip:" + configuration.Zip, "DesktopFast:" + options.Fast, SectionBreak
+            "DesktopDelivery:" + options.Delivery, "DesktopPolicy:" + policy,
+            "DesktopZip:" + (configuration.Zip || options.Delivery != ExportDelivery.Content), "DesktopFast:" + options.Fast, SectionBreak
         };
         foreach (var item in Items)
         {
@@ -57,6 +61,13 @@ public sealed partial class ExportCatalog
         var options = new ExportOptions(fields.GetValueOrDefault("Name", game.Id),
             fields.GetValueOrDefault("Version", "1.0.0"), Hosted: !Flag("DontCheckHostedAssets") && Flag("ModrinthUploadMode"),
             Fast: Flag("DesktopFast"));
+        if (fields.TryGetValue("DesktopDelivery", out var mode))
+        {
+            if (!Enum.TryParse<ExportDelivery>(mode, out var delivery) || delivery.ToString() != mode || !Enum.IsDefined(delivery))
+                throw new InvalidDataException("导出方式无效。");
+            options = options with { Delivery = delivery, Policy = fields.GetValueOrDefault("DesktopPolicy") };
+            options = options with { Policy = PolicyText(options) };
+        }
         ValidateIdentity(options);
         var rules = StandardizeRules(sections[1].Split('\n')).ToArray();
         var selected = new HashSet<string>(StringComparer.Ordinal);

@@ -2184,6 +2184,11 @@ tests/Avalonia/Backend/Preferences/FfmpegWallpaperTests.cs
 src/Avalonia/Backend/Launch/UnixLaunchScript.cs
 tests/Avalonia/Scripts/check_unix_package.py
 src/Avalonia/Backend/Worlds/WorldPreviewSession.Generation.cs
+src/Avalonia/Backend/Modpacks/DesktopBundle.cs
+src/Avalonia/Backend/Modpacks/ExportBundle.cs
+src/Avalonia/Backend/Modpacks/StandalonePayload.cs
+src/Avalonia/Modern/Views/Export/ExportPages.Delivery.cs
+tests/Avalonia/Backend/Content/BundleTests.cs
 
 
 ========================================================================
