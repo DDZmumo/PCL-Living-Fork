@@ -12,7 +12,7 @@ namespace PCLLF.Modern;
 
 internal sealed partial class DownloadPages : WorkspacePage
 {
-    private ProjectSearch favoriteFilter = new();
+    private ProjectSearch favoriteFilter = new() { Sources = PCLCS.ResourcePlatforms.Any };
     private Route favoriteType = Route.Mod;
     private string collection = "";
     private string Collection => Data.Collections.Contains(collection) ? collection : Data.Collections[0];
@@ -23,7 +23,7 @@ internal sealed partial class DownloadPages : WorkspacePage
     {
         if (type == favoriteType) return;
         favoriteType = type;
-        favoriteFilter = new(Size: favoriteFilter.Size);
+        favoriteFilter = new(Size: favoriteFilter.Size) { Sources = PCLCS.ResourcePlatforms.Any };
         selectedFavorites.Clear();
     }
 
@@ -144,11 +144,11 @@ internal sealed partial class DownloadPages : WorkspacePage
         var field = Edit("粘贴收藏分享码");
         field.MaxLength = 256 * 1024;
         field.Loaded += (_, _) => field.Focus();
-        if (!await ResourceDialog("导入分享码", Stack(field, Hint("支持 Modrinth 项目，分享码不包含个人备注。")), "读取", ct)) return;
+        if (!await ResourceDialog("导入分享码", Stack(field, Hint("支持 Modrinth 和 CurseForge。读取新的 CurseForge 项目需要配置 API Key。分享码不含备注。")), "读取", ct)) return;
         vm.Notify("正在读取收藏…");
         var (items, skipped) = await FavoriteCodes.Read(field.Text ?? "", Data.Favorites, ct);
         ct.ThrowIfCancellationRequested();
-        if (items.Length == 0) throw new IOException("未找到支持的 Modrinth 项目。");
+        if (items.Length == 0) throw new IOException("未找到可读取的项目。请检查分享码和资源平台配置。");
         var message = $"将 {items.Length} 个项目导入「{destination}」，保留已有收藏和备注。";
         if (skipped > 0) message += $"\n有 {skipped} 个项目不支持或不可用，将跳过。";
         if (!await vm.Confirm("导入收藏", message)) return;

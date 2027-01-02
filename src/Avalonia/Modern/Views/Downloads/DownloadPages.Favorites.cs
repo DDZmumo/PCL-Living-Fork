@@ -94,6 +94,9 @@ internal sealed partial class DownloadPages : WorkspacePage
     private ResourceFavoriteCompatibilityState CheckFavorite(Favorite item)
     {
         var (query, version, loader, tag, _, _, _) = favoriteFilter;
+        if (favoriteFilter.Sources != ResourcePlatforms.Any &&
+            favoriteFilter.Sources != CatalogIdentity.Parse(item.Id).Platform)
+            return ResourceFavoriteCompatibilityState.Mismatch;
         if (!(item.Title + " " + item.Note + " " + item.Id).Contains(query, StringComparison.OrdinalIgnoreCase) ||
             tag != "" && item.Tags?.Contains(tag) != true)
             return ResourceFavoriteCompatibilityState.Mismatch;
@@ -166,7 +169,8 @@ internal sealed partial class DownloadPages : WorkspacePage
         ToolTip.SetTip(notes, LauncherText.Get("展开或收起本页所有收藏的备注"));
         Func<Task> submit = null!;
         Action clear = null!;
-        ProjectFilters(query, version, category, loader, () => submit(), notes, () =>
+        var source = ProviderPicker(favoriteFilter.Sources);
+        ProjectFilters(query, version, category, loader, source, () => submit(), notes, () =>
         {
             if (selectedFavorites.Count == 0) return false;
             clear();
@@ -176,6 +180,7 @@ internal sealed partial class DownloadPages : WorkspacePage
         {
             favoriteFilter = favoriteFilter with
             {
+                Sources = SelectedProvider(source),
                 Query = query.Text?.Trim() ?? "", Version = version.Text?.Trim() ?? "",
                 Loader = loader.IsVisible && loader.SelectedIndex > 0 ? (string)loader.SelectedItem! : "",
                 Category = category.SelectedIndex > 0 ? (string)category.SelectedItem! : "", Offset = 0

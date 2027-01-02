@@ -10,6 +10,24 @@ namespace PCLLF.Desktop.Backend;
 public sealed record CatalogFile(string VersionId, string Version, string Name, string Url, string Hash, long Size, string[] Required)
 {
     public ResourcePlatforms Platform { get; init; } = ResourcePlatforms.Modrinth;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string ProjectKey => CatalogIdentity.Key(Platform, ProjectId);
+
+    public Fetch Download(string path)
+    {
+        if (Platform == ResourcePlatforms.CurseForge)
+        {
+            var location = CurseForgePackFiles.Cdn(Url, VersionId, Name);
+            if (Hash is not { Length: 40 } || !Hash.All(char.IsAsciiHexDigit) || Size is <= 0 or > (1L << 30))
+                throw new InvalidDataException("CurseForge 下载信息无效。");
+            return new(location.AbsoluteUri, path, Hash, Size) { CurseForgeFileId = VersionId };
+        }
+        if (Platform != ResourcePlatforms.Modrinth || Hash is not { Length: 128 } || !Hash.All(char.IsAsciiHexDigit) ||
+            Size is <= 0 or > (1L << 30) || global::PCLLF.Desktop.Backend.Downloads.Trusted(Url).Host != "cdn.modrinth.com")
+            throw new InvalidDataException("Modrinth 下载信息无效。");
+        return new(Url, path, Hash, Size);
+    }
+
     public string Title { get; init; } = Version;
     public string Channel { get; init; } = "Release";
     public string[] Loaders { get; init; } = [];
@@ -22,7 +40,7 @@ public sealed record CatalogFile(string VersionId, string Version, string Name, 
 }
 public sealed record Results(Favorite[] Hits, int Total);
 
-public static class Catalog
+public static partial class Catalog
 {
     public const string FabricApiProjectId = "P7dR8mSH";
     const string Api = "https://api.modrinth.com/v2/";
@@ -70,7 +88,7 @@ public static class Catalog
     }
 
     public const int PageSize = 15;
-    public static async Task<Results> Search(string kind, string query, string version, int offset, CancellationToken token,
+    private static async Task<Results> SearchModrinth(string kind, string query, string version, int offset, CancellationToken token,
         int order = 0, string loader = "", string category = "", int pageSize = PageSize)
     {
         var facets = new List<string[]> { new[] { "project_type:" + kind } };
@@ -127,6 +145,9 @@ public static class Catalog
 
     public static async Task<CatalogFile[]> Files(string project, string version, string loader, CancellationToken token)
     {
+        if (CatalogIdentity.IsCurseForge(project))
+            return await Task.Run(() => new CurseForgeCatalog().Files(CatalogIdentity.Parse(project).ProjectId,
+                version, loader, token), token).ConfigureAwait(false);
         var result = await Downloads.Json(FileQuery(project, version, loader), token);
         return ReadFiles(result, project == "fabric-api" ? FabricApiProjectId : project, version, loader);
     }
@@ -171,13 +192,23 @@ public static class Catalog
                 if (project.Type != kind) throw new IOException("请分别安装不同类型的资源。");
                 ValidateFile(file, project.Id, kind, game);
             }
-            var files = selection.Select(item => item.File).ToArray();
+            var catalog = new CurseForgeCatalog();
+            var mr = selection.Where(pair => pair.File.Platform == ResourcePlatforms.Modrinth).Select(pair => pair.File).ToArray();
+            var cf = selection.Where(pair => pair.File.Platform == ResourcePlatforms.CurseForge)
+                .Select(pair => catalog.Exact(pair.Project, pair.File, token)).ToArray();
+            if (mr.Length + cf.Length != selection.Length) throw new InvalidDataException("不支持此资源平台。");
+            foreach (var file in cf) ValidateFile(file, file.ProjectKey, kind, game);
             if (kind == "mod")
             {
-                var installed = await Installed(target, token).ConfigureAwait(false);
-                files = ResolveMods(game, files, installed, includeDependencies, FetchJson, token);
+                if (mr.Length != 0)
+                {
+                    var installed = await Installed(target, token).ConfigureAwait(false);
+                    mr = ResolveMods(game, mr, installed, includeDependencies, FetchJson, token);
+                }
+                if (cf.Length != 0) cf = ResolveCurseMods(game, cf, target.Mods, includeDependencies, catalog, token);
             }
-            return target.Plan(files, token);
+            if (mr.Length + cf.Length > 50) throw new IOException("依赖数量过多，请分批安装。");
+            return target.Plan([.. mr, .. cf], token);
         }, token);
     }
 
@@ -230,7 +261,7 @@ public static class Catalog
 
     private static void ValidateFile(CatalogFile file, string project, string kind, Instance game)
     {
-        if (string.IsNullOrWhiteSpace(project) || file.ProjectId != project || string.IsNullOrWhiteSpace(file.VersionId))
+        if (string.IsNullOrWhiteSpace(project) || file.ProjectKey != project || string.IsNullOrWhiteSpace(file.VersionId))
             throw new IOException("资源版本与所选项目不匹配。");
         if (string.IsNullOrWhiteSpace(game.Version) || !file.GameVersions.Contains(game.Version))
             throw new IOException($"{file.Name} 不兼容 Minecraft {game.Version}。");

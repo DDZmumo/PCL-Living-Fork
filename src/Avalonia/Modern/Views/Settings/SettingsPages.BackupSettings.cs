@@ -105,7 +105,9 @@ internal sealed partial class SettingsPages : WorkspacePage
             Setting("最大线程数", "游戏文件和资源并行下载时的最大线程数。下次开始下载时生效。", Pair(workers, count)),
             Setting("速度限制", "游戏文件和社区资源共享带宽上限。调整后立即生效，不含元数据和系统安装器。", limit),
             Setting("下载目标文件夹", vm.Root, Nav("文件夹列表", Route.Instances))),
-            SectionBox("社区资源", Setting("资源来源", "浏览、安装和收藏社区资源。", Nav("Modrinth", Route.Mod)),
+            SectionBox("社区资源", Setting("资源来源", Catalog.CurseForgeAvailable ?
+                "在筛选中切换 Modrinth、CurseForge 或全部平台。" :
+                "默认使用 Modrinth。使用 CurseForge 需设置 PCL_CURSEFORGE_API_KEY 并重启。", Nav("浏览资源", Route.Mod)),
                 Setting("任务管理", "查看下载进度和历史记录。", Nav("任务管理", Route.Tasks))));
     }
 }

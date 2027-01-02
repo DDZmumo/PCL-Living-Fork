@@ -79,6 +79,11 @@ public static partial class Downloads
 
     public static Uri ProjectIcon(string url)
     {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var image) &&
+            image is { Scheme: "https", IsDefaultPort: true, Host: "mediafilez.forgecdn.net" or "media.forgecdn.net" or "edge.forgecdn.net",
+                Query.Length: 0, Fragment.Length: 0, UserInfo.Length: 0 } &&
+            Regex.IsMatch(image.AbsolutePath, @"\A/(avatars|avatars/thumbnails)/[0-9/]{1,48}[a-zA-Z0-9_-]{1,100}\.(png|jpeg|jpg|webp)\z",
+                RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)) return new UriBuilder(image) { Host = "mediafilez.forgecdn.net" }.Uri;
         var uri = Trusted(url);
         if (uri.Host != "cdn.modrinth.com" || !uri.AbsolutePath.StartsWith("/data/", StringComparison.Ordinal))
             throw new IOException("无效的项目图标地址。");

@@ -62,7 +62,7 @@ internal sealed partial class ModPages : WorkspacePage
                 if (data.Local) LocalRelationTabs(data, tabs, content, token);
                 else
                 {
-                    tabs.Children.Add(Hint("Modrinth · 仅显示此文件声明的必需依赖及指定版本。"));
+                    tabs.Children.Add(Hint("仅显示所选平台文件声明的必需依赖及指定版本。"));
                     content.Child = ModStarMap(data, token);
                 }
             }

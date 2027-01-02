@@ -186,24 +186,24 @@ public sealed class ModRelations
     public static ModRelations ForProject(Favorite project, CatalogFile file, IReadOnlyList<Favorite>? known = null)
     {
         if (project.Type != "mod" || string.IsNullOrWhiteSpace(project.Id) ||
-            !string.IsNullOrEmpty(file.ProjectId) && file.ProjectId != project.Id)
+            !string.IsNullOrEmpty(file.ProjectId) && file.ProjectKey != project.Id)
             throw new InvalidDataException("所选文件不属于当前模组。");
         static ResourceProjectModel Model(Favorite item) => new(new JObject
         {
-            ["project_id"] = item.Id, ["project_type"] = item.Type, ["title"] = item.Title,
-            ["description"] = item.Description, ["icon_url"] = item.IconUrl,
-            ["downloads"] = Math.Clamp(item.Downloads, 0, int.MaxValue),
-            ["date_modified"] = item.Updated?.UtcDateTime ?? DateTime.MinValue
+            ["Id"] = CatalogIdentity.Parse(item.Id).ProjectId, ["Platform"] = (int)CatalogIdentity.Parse(item.Id).Platform,
+            ["Types"] = (int)ResourceTypes.Mod, ["RawName"] = item.Title, ["Description"] = item.Description,
+            ["LogoUrl"] = item.IconUrl, ["DownloadCount"] = Math.Clamp(item.Downloads, 0, int.MaxValue),
+            ["LastUpdate"] = item.Updated?.UtcDateTime ?? DateTime.MinValue, ["Tags"] = new JArray()
         }, new ResourceProjectServices { StoreCache = _ => { } });
         var names = (known ?? []).Where(item => item.Type == "mod" && !string.IsNullOrWhiteSpace(item.Id))
             .DistinctBy(item => item.Id, StringComparer.Ordinal).ToDictionary(item => item.Id, StringComparer.Ordinal);
         var version = new ResourceVersionModel(new ResourceVersionServices())
         {
-            Id = file.VersionId, ProjectId = project.Id, FileName = file.Name, Display = file.Title,
+            Id = file.VersionId, ProjectId = CatalogIdentity.Parse(project.Id).ProjectId, FileName = file.Name, Display = file.Title,
             ResourceType = ResourceTypes.Mod, Version = file.Version, Dependencies = [.. file.Required],
             RequiredDependencyReferences = file.Dependencies.Length == 0 ? null : [.. file.Dependencies]
         };
         return new(ModStarNetwork.ForVersion(Model(project), version,
-            id => names.TryGetValue(id, out var item) ? Model(item) : null));
+            id => names.TryGetValue(CatalogIdentity.Key(file.Platform, id), out var item) ? Model(item) : null));
     }
 }

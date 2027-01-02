@@ -56,7 +56,7 @@ internal sealed partial class DownloadPages : WorkspacePage
         var busy = Card(Pair(Leading(ResourceLoader(34), status), Btn("取消", () => request.Cancel())));
         busy.MaxWidth = 460;
         busy.Margin = new Thickness(14);
-        if (projects[0].Type == "mod" && busy.Child is StackPanel panel)
+        if (projects[0].Type == "mod" && projects.Any(p => !CatalogIdentity.IsCurseForge(p.Id)) && busy.Child is StackPanel panel)
             panel.Children.Add(Hint("向 Modrinth 查询已启用 Mod 的 SHA-512 校验值。"));
         busy.HorizontalAlignment = HorizontalAlignment.Center;
         busy.VerticalAlignment = VerticalAlignment.Center;
@@ -79,7 +79,7 @@ internal sealed partial class DownloadPages : WorkspacePage
                 {
                     status.Text = $"正在查找兼容版本 · {selected.Count + 1}/{projects.Length}";
                     var loader = project.Type == "mod" ? game.LoaderName : project.Type == "shader" ? favoriteFilter.Loader : "";
-                    var matches = await Catalog.Files(project.Id, game.Version, loader, token);
+                    var matches = await Catalog.FilesFor(project, game.Version, loader, token);
                     file = matches.Where(f => ProjectCompatibility.CanInstall(project, f, game, world))
                         .OrderByDescending(f => f.Channel == "Release").FirstOrDefault();
                 }
@@ -101,12 +101,12 @@ internal sealed partial class DownloadPages : WorkspacePage
             if (projects[0].Type == "mod")
                 details.Children.Add(Hint(dependencies ? "Mod 可执行代码。请确认你信任以下项目和前置。" :
                     "未启用前置下载。请自行检查依赖，并确认来源可信。"));
-            foreach (var group in plan.Files.GroupBy(file => main.Contains(file.ProjectId)).OrderByDescending(group => group.Key))
+            foreach (var group in plan.Files.GroupBy(file => main.Contains(file.ProjectKey)).OrderByDescending(group => group.Key))
             {
                 details.Children.Add(Text((group.Key ? "所选文件" : "必需前置") + $" ({group.Count()})", 14, true));
                 foreach (var file in group)
                     details.Children.Add(Leading(new Image { Source = Asset(file.Channel), Width = 23, Height = 23 },
-                        Stack(Text(file.Name, 13), Hint($"{file.Channel} · {file.Size / 1048576d:F2} MiB"))));
+                        Stack(Text(file.Name, 13), Hint($"{file.Platform} · {file.Channel} · {file.Size / 1048576d:F2} MiB"))));
             }
             status.Text = LauncherText.Get("等待确认");
             if (!await ResourceDialog("确认下载", details, "开始下载", token)) return;

@@ -19,7 +19,7 @@ internal sealed class CurseForgePackFiles
     internal static bool Id(string? id) => ResourceFavoriteIdentity.TryCreate(ResourcePlatforms.CurseForge, id, out var parsed)
         && parsed.ProjectId == id;
 
-    private static JToken Official(string endpoint, HttpMethod method, string? body, CancellationToken token)
+    internal static JToken Official(string endpoint, HttpMethod method, string? body, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         string? key = Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY");
@@ -33,7 +33,8 @@ internal sealed class CurseForgePackFiles
             // the key to the archive server. The shared client refuses redirects.
             return ModDependencyTransport.DefaultRequest(endpoint, method, body, stop.Token, (address, request) =>
             {
-                if (address != endpoint || !address.StartsWith(Api + "/", StringComparison.Ordinal))
+                if (address != endpoint || !(address.StartsWith(Api + "/", StringComparison.Ordinal) ||
+                    address == Api && method == HttpMethod.Post))
                     throw new IOException("CurseForge 请求地址无效。");
                 request.Headers.UserAgent.ParseAdd("PCL-Living-Fork/ModernPreview");
                 request.Headers.Add("x-api-key", key);
@@ -72,7 +73,7 @@ internal sealed class CurseForgePackFiles
         return new UriBuilder(uri) { Host = "mediafilez.forgecdn.net" }.Uri;
     }
 
-    private static ResourceVersionModel Parse(JObject row, ResourceTypes kind)
+    internal static ResourceVersionModel Parse(JObject row, ResourceTypes kind)
     {
         if (row["gameId"]?.Type != JTokenType.Integer || (int?)row["gameId"] != 432 ||
             row["id"]?.Type != JTokenType.Integer || !Id((string?)row["id"]) ||

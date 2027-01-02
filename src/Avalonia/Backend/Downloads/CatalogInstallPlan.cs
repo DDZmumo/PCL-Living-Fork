@@ -135,9 +135,8 @@ internal sealed class CatalogTarget
         foreach (var file in files)
         {
             var name = InstanceResourceNameRules.SafeName(Leaf(file.Name));
-            if (!LauncherContentDownload.IsFileName(name) || file.Size is <= 0 or > (1L << 30) ||
-                file.Hash is not { Length: 128 } || !file.Hash.All(char.IsAsciiHexDigit) ||
-                Downloads.Trusted(file.Url).Host != "cdn.modrinth.com")
+            _ = file.Download(name);
+            if (!LauncherContentDownload.IsFileName(name))
                 throw new InvalidDataException("资源下载信息无效：" + name);
             if (!unique.TryAdd(name, file) && (file.Size != unique[name].Size ||
                 !string.Equals(file.Hash, unique[name].Hash, StringComparison.OrdinalIgnoreCase)))
@@ -204,7 +203,7 @@ public sealed class CatalogInstallPlan
         // Stage beside the resource directory. The game cannot see partial files in mods/.
         using var stage = new ModDownloadStage(target.Parent);
         var downloads = Files.Select((file, index) =>
-            new Fetch(file.Url, stage.Payload(index, file.Name), file.Hash, file.Size)).ToArray();
+            file.Download(stage.Payload(index, file.Name))).ToArray();
         await batch(downloads, 3, new FileProgress(progress, Files), token).ConfigureAwait(false);
         Validate();
         using var lease = target.ReserveWrites(Files);
@@ -250,7 +249,7 @@ public sealed class CatalogInstallPlan
                 try
                 {
                     ModDownloadStage.RollbackPublishedFile(destination!, file.Name, input =>
-                        input.Length == file.Size && Convert.ToHexString(SHA512.HashData(input))
+                        input.Length == file.Size && Convert.ToHexString(file.Platform == ResourcePlatforms.CurseForge ? SHA1.HashData(input) : SHA512.HashData(input))
                             .Equals(file.Hash, StringComparison.OrdinalIgnoreCase));
                 }
                 catch (Exception rollback) { failures.Add(rollback); }

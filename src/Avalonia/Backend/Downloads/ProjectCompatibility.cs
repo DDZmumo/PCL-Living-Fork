@@ -11,7 +11,7 @@ public static class ProjectCompatibility
 
     public static bool CanInstall(Favorite project, CatalogFile file, Instance? game, string? world = null)
     {
-        if (file.ProjectId != project.Id) return false;
+        if (file.ProjectKey != project.Id) return false;
         if (project.Type == "modpack") return SupportsPack(file);
         if (game is not { HasDataDirectory: true } || string.IsNullOrEmpty(game.Version) ||
             !file.GameVersions.Contains(game.Version)) return false;

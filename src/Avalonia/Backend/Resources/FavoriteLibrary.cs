@@ -73,11 +73,12 @@ public sealed partial class WorkspaceData
         var imported = new HashSet<string>();
         foreach (var item in incoming)
         {
-            if (item == null || !ResourceFavoriteIdentity.TryCreate(ResourcePlatforms.Modrinth, item.Id, out _) ||
+            if (item == null || string.IsNullOrEmpty(item.Id) ||
                 item.Type is not ("mod" or "shader" or "modpack" or "resourcepack" or "datapack" or "map") ||
                 string.IsNullOrWhiteSpace(item.Title) || item.Description == null || item.Note == null ||
                 item.Note.Length > ResourceNoteStore.MaxLength)
                 throw new InvalidDataException("收藏内容无效，未导入。");
+            _ = CatalogIdentity.Parse(item.Id);
             imported.Add(item.Id);
             if (!ids.Add(item.Id)) continue;
             if (ids.Count > ResourceFavoriteStore.MaxCount) throw new IOException("收藏数量已达上限。");
@@ -106,7 +107,7 @@ public static class FavoriteCodes
 {
     public static string Export(IEnumerable<Favorite> items)
     {
-        var ids = items.Select(item => new ResourceFavoriteIdentity(ResourcePlatforms.Modrinth, item.Id)).ToArray();
+        var ids = items.Select(item => CatalogIdentity.Parse(item.Id)).ToArray();
         if (ids.Length == 0) throw new IOException("没有可导出的收藏。");
         try { return FavoriteShare.Encode(ids); }
         catch (InvalidDataException) { throw new IOException("此项目的数字 ID 无法用分享码表示，请导出 JSON 文件。"); }
@@ -131,7 +132,19 @@ public static class FavoriteCodes
                 if (batch.Contains(entry.Id)) known.TryAdd(entry.Id, entry);
             }
         }
-        var found = projects.Where(known.ContainsKey).Select(id => known[id]).ToArray();
+        if (Catalog.CurseForgeAvailable)
+        {
+            var missing = ids.Where(id => id.Platform == ResourcePlatforms.CurseForge &&
+                !known.ContainsKey(CatalogIdentity.Key(id.Platform, id.ProjectId))).Select(id => id.ProjectId);
+            foreach (var batch in missing.Chunk(50))
+            {
+                ct.ThrowIfCancellationRequested();
+                var foundBatch = await Task.Run(() => CurseForgeCatalog.SharedProjects(batch, ct).ToArray(), ct);
+                foreach (var item in foundBatch) known.TryAdd(item.Id, item);
+            }
+        }
+        var found = ids.Select(id => CatalogIdentity.Key(id.Platform, id.ProjectId))
+            .Where(known.ContainsKey).Select(id => known[id]).ToArray();
         return (found, ids.Length - found.Length);
     }
 }

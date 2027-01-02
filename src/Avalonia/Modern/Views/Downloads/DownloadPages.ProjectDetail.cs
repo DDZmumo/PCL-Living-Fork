@@ -32,7 +32,7 @@ internal sealed partial class DownloadPages : WorkspacePage
         body.Margin = new Thickness(24, 24, 24, 10);
         body.Spacing = 16;
         var stars = ProjectSummary(project, ct, scrollTo);
-        if (project.Type == "map") return;
+        if (project.Type == "map" && !CatalogIdentity.IsCurseForge(project.Id)) return;
         bool pack = project.Type == "modpack", mod = project.Type == "mod";
         var game = vm.Selected;
         var root = vm.Root;
@@ -44,8 +44,12 @@ internal sealed partial class DownloadPages : WorkspacePage
         {
             target.Children.Add(Caption("安装到新的独立实例", root));
             target.Children.Add(packName);
-            target.Children.Add(Hint("支持原版、Fabric、Forge、NeoForge 和 Quilt 的 Modrinth 整合包，其他文件可另存为。"));
+            target.Children.Add(Hint(CatalogIdentity.IsCurseForge(project.Id) ?
+                "安装前向 CurseForge 核对项目、文件编号与校验值。仅安装必需文件和覆盖内容。" :
+                "支持原版、Fabric、Forge、NeoForge 和 Quilt 的 Modrinth 整合包，其他文件可另存为。"));
         }
+        else if (project.Type == "map")
+            target.Children.Add(Pair(Hint("先另存为 ZIP 文件，再在存档管理中导入。"), Nav("管理存档", Route.Saves)));
         else if (game is not { HasDataDirectory: true })
             target.Children.Add(Pair(Hint("可另存为文件，或选择安装目标。"), Nav("选择实例", Route.Instances)));
         else
@@ -70,7 +74,9 @@ internal sealed partial class DownloadPages : WorkspacePage
         if (mod && game is { HasDataDirectory: true, HasLoader: true })
         {
             target.Children.Add(include);
-            target.Children.Add(Hint("安装前会向 Modrinth 查询已启用 Mod 的 SHA-512 校验值，用于检查已有版本和前置。"));
+            target.Children.Add(Hint(CatalogIdentity.IsCurseForge(project.Id) ?
+                "向 CurseForge 查询所选文件与前置。仅在本机比对已启用 Mod 的校验值。" :
+                "安装前会向 Modrinth 查询已启用 Mod 的 SHA-512 校验值，用于检查已有版本和前置。"));
         }
         var rows = Stack();
         var destination = Card(target);
@@ -79,7 +85,7 @@ internal sealed partial class DownloadPages : WorkspacePage
         var loading = ResourceStatus("正在获取版本列表", 46, false);
         _ = LoadInto(rows, async () =>
         {
-            var files = await Catalog.Files(project.Id, "", "", ct);
+            var files = await Catalog.FilesFor(project, "", "", ct);
             ct.ThrowIfCancellationRequested();
             if (projectVersions.Count >= 100) projectVersions.Remove(projectVersions.Keys.First());
             projectVersions[project.Id] = files.Select(f => (f.GameVersions, f.Loaders)).ToArray();
@@ -227,8 +233,8 @@ internal sealed partial class DownloadPages : WorkspacePage
             button.Margin = new Thickness(0, 0, 10, 8);
             actions.Children.Add(button);
         }
-        Command(project.Type == "map" ? Nav("浏览地图", Route.Map) : Btn("转到 Modrinth",
-            () => Visit("https://modrinth.com/" + project.Type + "/" + Uri.EscapeDataString(project.Id))));
+        Command(project.Type == "map" && !CatalogIdentity.IsCurseForge(project.Id) ? Nav("浏览地图", Route.Map) :
+            Btn("转到 " + CatalogIdentity.Source(project), () => Visit(CatalogIdentity.Website(project))));
         var stars = new Button { Content = LauncherText.Get("模组星图"), IsVisible = false, Classes = { "slim" } };
         Avalonia.Automation.AutomationProperties.SetAutomationId(stars, "Resource.ProjectStars");
         Command(stars);
@@ -346,7 +352,7 @@ internal sealed partial class DownloadPages : WorkspacePage
         }
         if (!string.IsNullOrWhiteSpace(project.GameVersions)) Fact("支持版本", Text(project.GameVersions, 13));
         if (!string.IsNullOrWhiteSpace(project.Loaders)) Fact("加载器", Text(project.Loaders, 13));
-        Fact("来源", Text(project.Type == "map" ? "CurseForge" : "Modrinth", 13));
+        Fact("来源", Text(CatalogIdentity.Source(project), 13));
         if (project.Downloads > 0) Fact("下载次数", Text(project.Downloads.ToString("N0"), 13));
         if (project.Updated is { } time) Fact("更新时间", Text(time.ToLocalTime().ToString("yyyy-MM-dd"), 13));
         if (project.Tags is { Length: > 0 })
@@ -419,6 +425,6 @@ internal sealed partial class DownloadPages : WorkspacePage
         });
         if (target?.TryGetLocalPath() is not { } path || ct.IsCancellationRequested) return;
         await vm.Job("保存 " + file.Name, (_, token) =>
-            Downloads.GetAsync(new Fetch(file.Url, path, file.Hash, file.Size), token));
+            Downloads.GetAsync(file.Download(path), token));
     }
 }

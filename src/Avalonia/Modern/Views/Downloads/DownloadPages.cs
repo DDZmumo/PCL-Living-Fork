@@ -159,7 +159,10 @@ internal sealed partial class DownloadPages : WorkspacePage
         [Route.Shader] = "shader", [Route.Datapack] = "datapack", [Route.Map] = "map"
     };
     private sealed record ProjectSearch(string Query = "", string Version = "", string Loader = "", string Category = "",
-        int Order = 0, int Offset = 0, int Size = Catalog.PageSize);
+        int Order = 0, int Offset = 0, int Size = Catalog.PageSize)
+    {
+        public PCLCS.ResourcePlatforms Sources { get; init; } = PCLCS.ResourcePlatforms.Modrinth;
+    }
     private readonly Dictionary<Route, ProjectSearch> queries = new();
     private readonly Dictionary<Route, (ProjectSearch Filter, Results Results)> cached = new();
 

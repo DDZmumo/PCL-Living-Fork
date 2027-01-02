@@ -139,7 +139,7 @@ internal sealed partial class DownloadPages : WorkspacePage
     {
         var context = string.Join(" ", new[] { showLoader ? item.Loaders : null, showVersion ? item.GameVersions : null }
             .Where(s => !string.IsNullOrWhiteSpace(s)));
-        var metadata = SingleLine((context.Length > 0 ? context + " · " : "") + "Modrinth" +
+        var metadata = SingleLine((context.Length > 0 ? context + " · " : "") + CatalogIdentity.Source(item) +
             (unverified ? " · " + LauncherText.Get("兼容性待确认") : ""), 12);
         metadata.Classes.Add("muted");
         var labels = Stack(ProjectTitle(item), metadata);

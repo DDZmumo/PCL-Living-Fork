@@ -81,7 +81,7 @@ internal sealed partial class DownloadPages : WorkspacePage
         var query = Edit("搜索", applied.Query);
         query.Name = "ResourceSearchInput";
         findVersion = () => { query.Focus(); query.SelectAll(); };
-        if (page == Route.Map)
+        if (page == Route.Map && !Catalog.CurseForgeAvailable)
         {
             Task BrowseMaps()
             {
@@ -95,6 +95,9 @@ internal sealed partial class DownloadPages : WorkspacePage
             return;
         }
 
+        if (page == Route.Map) applied = applied with { Sources = ResourcePlatforms.CurseForge };
+        var source = ProviderPicker(applied.Sources);
+        source.IsEnabled = page != Route.Map;
         var version = VersionPicker(applied.Version, ct);
         var categories = new[] { "" }.Concat(Catalog.Tags.Keys).ToArray();
         var type = Combo(categories.Select(k => k == "" ? "全部" : Catalog.Tags[k]),
@@ -104,14 +107,27 @@ internal sealed partial class DownloadPages : WorkspacePage
         var host = documentHost;
         var list = viewer;
         var results = body;
-        var sorting = Combo(["相关性", "下载量", "关注数", "最新发布", "最近更新"]);
+        var sorting = Combo(["相关性", "下载量", "关注数 / 评分", "最新发布", "最近更新"]);
         sorting.SelectedIndex = applied.Order;
         sorting.Width = 106;
         Action<int> navigate = null!;
         var (pager, sizes, number, first, prev, next) = ProjectPager(applied.Size, step => navigate(step), sorting);
         CancellationTokenSource? running = null;
         navigate = step => _ = Search(applied with { Offset = step == 0 ? 0 : Math.Max(0, applied.Offset + step * applied.Size) });
-        ProjectFilters(query, version, type, loader, Apply);
+        void UpdateFilters()
+        {
+            var onlyModrinth = SelectedProvider(source) == ResourcePlatforms.Modrinth;
+            type.IsEnabled = onlyModrinth;
+            if (!onlyModrinth) type.SelectedIndex = 0;
+            if (page == Route.Shader)
+            {
+                loader.IsEnabled = onlyModrinth;
+                if (!onlyModrinth) loader.SelectedIndex = 0;
+            }
+        }
+        source.SelectionChanged += (_, _) => UpdateFilters();
+        UpdateFilters();
+        ProjectFilters(query, version, type, loader, source, Apply);
         sizes.SelectionChanged += (_, _) =>
         {
             if (sizes.SelectedIndex < 0) return;
@@ -129,7 +145,7 @@ internal sealed partial class DownloadPages : WorkspacePage
         {
             Query = query.Text?.Trim() ?? "", Version = version.Text?.Trim() ?? "", Offset = 0,
             Loader = loader.SelectedIndex > 0 ? (string)loader.SelectedItem! : "",
-            Category = categories[Math.Max(0, type.SelectedIndex)]
+            Category = categories[Math.Max(0, type.SelectedIndex)], Sources = SelectedProvider(source)
         });
 
         async Task Search(ProjectSearch search, bool reuse = false)
@@ -152,7 +168,7 @@ internal sealed partial class DownloadPages : WorkspacePage
             {
                 var rows = reuse && cached.TryGetValue(page, out var prior) && prior.Filter == search ? prior.Results :
                     await Catalog.Search(Kinds[page], search.Query, search.Version, offset, token, search.Order,
-                        search.Loader, search.Category, search.Size);
+                        search.Loader, search.Category, search.Size, search.Sources);
                 token.ThrowIfCancellationRequested();
                 cached[page] = (search, rows);
                 next.IsEnabled = offset + search.Size < rows.Total;
@@ -179,12 +195,21 @@ internal sealed partial class DownloadPages : WorkspacePage
         _ = Search(applied, true);
     }
 
-    private void ProjectFilters(TextBox query, ComboBox version, ComboBox type, ComboBox loader,
+    private static ComboBox ProviderPicker(ResourcePlatforms current)
+    {
+        var box = Combo(["Modrinth", "CurseForge", "全部平台"]);
+        box.SelectedIndex = current switch { ResourcePlatforms.Any => 2, ResourcePlatforms.CurseForge => 1, _ => 0 };
+        return box;
+    }
+
+    private static ResourcePlatforms SelectedProvider(ComboBox control) => control.SelectedIndex switch
+    {
+        2 => ResourcePlatforms.Any, 1 => ResourcePlatforms.CurseForge, _ => ResourcePlatforms.Modrinth
+    };
+
+    private void ProjectFilters(TextBox query, ComboBox version, ComboBox type, ComboBox loader, ComboBox source,
         Func<Task> apply, Button? notes = null, Func<bool>? escape = null)
     {
-        var source = Surface(SingleLine("Modrinth", 14), "Field");
-        source.Padding = new Thickness(12, 0);
-        source.Height = 34;
         var fields = new UniformGrid { Columns = 2 };
         void Field(string label, Control field)
         {
@@ -229,6 +254,7 @@ internal sealed partial class DownloadPages : WorkspacePage
         {
             version.SelectedIndex = -1;
             version.Text = "";
+            if (source.IsEnabled) source.SelectedIndex = notes == null ? 0 : 2;
             type.SelectedIndex = loader.SelectedIndex = 0;
             query.Text = "";
             if (notes != null) _ = Guard(() => Submit(true));
