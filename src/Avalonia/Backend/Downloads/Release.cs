@@ -7,6 +7,7 @@ public enum Channel { Stable, Preview, Historic, Special }
 
 public sealed record Release(string Id, DateTimeOffset Time, Channel Channel, string Url, string Hash, bool Installable)
 {
+    internal bool FromMirror { get; init; }
     public string Name => Id == "20w14infinite" ? "20w14∞" : Id;
     public string Date => Time.ToLocalTime().ToString("yyyy'/'MM'/'dd HH':'mm");
 

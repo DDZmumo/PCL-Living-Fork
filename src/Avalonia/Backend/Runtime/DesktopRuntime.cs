@@ -41,7 +41,7 @@ public sealed class DesktopRuntime
         if (DesktopBundle.Current is { } bundle) services = (services ?? new()) with { Bundle = bundle };
         var data = WorkspaceData.Load();
         DesktopPaths.ConfigureCache(data.CacheFolder);
-        DownloadBandwidth.Shared.SetLimit(data.DownloadLimitKiB);
+        data.ApplyDownloadSettings();
         PCLCS.LauncherText.Initialize(data.Language);
         return new(Preferences.Load(), data, logs: new DesktopLogs(DesktopPaths.Logs), services: services);
     }

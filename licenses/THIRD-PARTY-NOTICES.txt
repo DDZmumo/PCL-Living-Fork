@@ -2290,6 +2290,9 @@ tests/Avalonia/Backend/Launch/UnixJavaStoreTests.cs
 tests/PCLLF.Migration.Tests/WindowsMsiSample.cs
 tests/Avalonia/Scripts/Windows/VoxelWarp.targets
 tests/Avalonia/Scripts/Windows/Check-VoxelWarp.ps1
+src/Avalonia/Backend/Downloads/DownloadSources.cs
+src/Avalonia/Backend/Downloads/GameMirror.cs
+tests/Avalonia/Backend/Runtime/DownloadSourceTests.cs
 
 
 ========================================================================

@@ -94,11 +94,16 @@ internal sealed partial class SettingsPages : WorkspacePage
             DownloadBandwidth.Shared.SetLimit(Data.DownloadLimitKiB);
         });
         Avalonia.Automation.AutomationProperties.SetName(limit, "速度限制");
+        Control Source(GameDownloadSource current, Action<GameDownloadSource> update) =>
+            Choice(["仅使用官方源", "优先官方源", "优先 BMCLAPI"], Enum.IsDefined(current) ? (int)current : 0,
+                index => { update((GameDownloadSource)index); Data.ApplyDownloadSettings(); });
         Add(SectionBox("下载",
-            Setting("文件下载源", "下载游戏文件时使用的服务器。", Text("Minecraft 官方源")),
-            Setting("版本列表源", "获取可安装的游戏版本时使用的服务器。", Text("Minecraft 官方源")),
+            Setting("文件下载源", "仅对有校验值的游戏文件使用镜像。选择优先来源后，下载失败会尝试另一来源。",
+                Source(Data.GameFilesSource, value => Data.GameFilesSource = value)),
+            Setting("版本列表源", "下次加载列表时生效。使用镜像浏览后，安装或另存前仍会向官方核对版本。",
+                Source(Data.GameListSource, value => Data.GameListSource = value)),
             Setting("最大线程数", "游戏文件和资源并行下载时的最大线程数。下次开始下载时生效。", Pair(workers, count)),
-            Setting("速度限制", "游戏文件和社区资源共享带宽上限。调整后立即生效，不含元数据与独立的 Java 下载。", limit),
+            Setting("速度限制", "游戏文件和社区资源共享带宽上限。调整后立即生效，不含元数据和系统安装器。", limit),
             Setting("下载目标文件夹", vm.Root, Nav("文件夹列表", Route.Instances))),
             SectionBox("社区资源", Setting("资源来源", "浏览、安装和收藏社区资源。", Nav("Modrinth", Route.Mod)),
                 Setting("任务管理", "查看下载进度和历史记录。", Nav("任务管理", Route.Tasks))));

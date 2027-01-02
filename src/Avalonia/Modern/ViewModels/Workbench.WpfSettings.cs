@@ -65,7 +65,7 @@ public partial class Workbench
             CheckMods = Data.CheckMods;
             AutoFill = Data.AutoFill;
             ShowLog = Data.ShowLog;
-            DownloadBandwidth.Shared.SetLimit(Data.DownloadLimitKiB);
+            Data.ApplyDownloadSettings();
             OnPropertyChanged(nameof(UnconfirmedJavaPaths));
             ApplyGamePreferences();
             Wallpaper.Scene(this)?.Refresh();

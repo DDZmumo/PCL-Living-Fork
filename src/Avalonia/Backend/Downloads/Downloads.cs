@@ -30,7 +30,7 @@ public static partial class Downloads
     static readonly HttpClient Client = new(new SocketsHttpHandler
     {
         AutomaticDecompression = DecompressionMethods.All, ConnectTimeout = TimeSpan.FromSeconds(12),
-        AllowAutoRedirect = false
+        AllowAutoRedirect = false, UseCookies = false
     }) { MaxResponseContentBufferSize = 32 << 20, Timeout = TimeSpan.FromSeconds(90) };
 
     // Retain the desktop allowlist and no-redirect client for all bounded Core reads.
@@ -112,13 +112,17 @@ public static partial class Downloads
 
     public static Task GetAsync(Fetch file, CancellationToken token) => GetAsync(file, token, new(1));
 
-    private static Task GetAsync(Fetch file, CancellationToken token, DesktopTransfer.DownloadPool pool) =>
-        RetryTransfer(() => DownloadOnce(file, token, pool), token);
-
-    private static async Task<bool> DownloadOnce(Fetch file, CancellationToken token, DesktopTransfer.DownloadPool pool)
+    private static async Task GetAsync(Fetch file, CancellationToken token, DesktopTransfer.DownloadPool pool)
     {
         var uri = file.CurseForgeFileId is { } id ? CurseForgePackFiles.Cdn(file.Url, id) : Trusted(file.Url);
         _ = Algorithm(file.Hash);
+        var sources = GameFileCandidates(uri, file.Hash, fileSource);
+        await RetryTransfer(() => TrySources(sources, url => DownloadOnce(file, url, token, pool), token), token)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<bool> DownloadOnce(Fetch file, Uri uri, CancellationToken token, DesktopTransfer.DownloadPool pool)
+    {
         if (await Valid(file, file.Target, token)) return false;
         if (File.Exists(file.Target)) throw new IOException($"文件校验不符，已保留原文件，请移走后重试：{file.Target}");
         Directory.CreateDirectory(Path.GetDirectoryName(file.Target)!);
@@ -129,7 +133,7 @@ public static partial class Downloads
         {
             using (pool.Begin())
             using (var limit = DownloadBandwidth.Shared.BeginTransfer(token, TimeSpan.FromMinutes(8)))
-            using (var response = await Client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, limit.Token))
+            using (var response = await GameMirror.GetFile(Client, uri, file.Hash, limit.Token))
             {
                 response.EnsureSuccessStatusCode();
                 using var stream = await response.Content.ReadAsStreamAsync(limit.Token);
@@ -141,13 +145,13 @@ public static partial class Downloads
                 while ((n = await stream.ReadAsync(buffer.AsMemory(0, limit.ReadSize(buffer.Length)), limit.Token)) > 0)
                 {
                     DesktopTransfer.Downloaded(n);
-                    if ((left -= n) < 0) throw new IOException("下载文件超出声明大小。");
+                    if ((left -= n) < 0) throw new InvalidDataException("下载文件超出声明大小。");
                     await limit.PaceAsync(n);
                     await output.WriteAsync(buffer.AsMemory(0,n), limit.Token);
                     DesktopTransfer.Written(n);
                 }
             }
-            if (!await Valid(file, temp, token)) throw new IOException("下载校验失败：" + Path.GetFileName(file.Target));
+            if (!await Valid(file, temp, token)) throw new InvalidDataException("下载校验失败：" + Path.GetFileName(file.Target));
             token.ThrowIfCancellationRequested();
             File.Move(temp, file.Target);
             created = false;
@@ -199,26 +203,34 @@ public static partial class Downloads
 
     private static async Task<JToken[]> Manifest(CancellationToken token)
     {
-        var manifest = await Json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json", token);
+        var manifest = await Json(MojangManifest, token);
         return manifest["versions"]!.ToArray();
     }
 
     public static async Task<JToken[]> Versions(CancellationToken token) =>
         (await Manifest(token)).Where(v => (string?)v["type"] == "release" && InstanceService.SupportedRelease((string)v["id"]!)).ToArray();
 
-    public static async Task<Release[]> BrowseVersions(CancellationToken token) =>
-        (await Manifest(token)).Select(Release.Parse).OrderByDescending(v => v.Time).ToArray();
+    public static Task<Release[]> BrowseVersions(CancellationToken token) =>
+        BrowseFrom(listSource, async (url, ct) =>
+        {
+            if (url != MirrorManifest) return await Json(url, ct).ConfigureAwait(false);
+            var bytes = await GameMirror.ReadMetadata(Client, new(url), null, ct).ConfigureAwait(false);
+            return JToken.Parse(System.Text.Encoding.UTF8.GetString(bytes));
+        }, token);
 
     private static async Task<JObject> ReadVersion(string url, string hash, CancellationToken token)
     {
-        var bytes = await RetryTransfer(() => Client.GetByteArrayAsync(Trusted(url), token), token);
-        if (!Convert.ToHexString(SHA1.HashData(bytes)).Equals(hash, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("版本清单校验失败。");
-        return JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
+        var sources = GameFileCandidates(Trusted(url), hash, fileSource);
+        return await RetryTransfer(() => TrySources(sources, async candidate =>
+        {
+            var bytes = await GameMirror.ReadMetadata(Client, candidate, hash, token).ConfigureAwait(false);
+            return JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
+        }, token), token).ConfigureAwait(false);
     }
 
     public static async Task SaveJar(Release release, string path, bool server, CancellationToken token)
     {
+        release = await ResolveRelease(release.Id, release, Manifest, token).ConfigureAwait(false);
         var json = await ReadVersion(release.Url, release.Hash, token);
         var file = json["downloads"]?[server ? "server" : "client"] ?? throw new IOException("该版本没有此下载。");
         await GetAsync(new((string)file["url"]!, path, (string)file["sha1"]!, (long?)file["size"]), token);
@@ -320,8 +332,7 @@ public static partial class Downloads
         var folder = repair ? Child(root, "versions/" + Leaf(name)) : NewTarget(root, name);
         var repairTarget = repair ? RepairTarget.Capture(folder, name, version, fabric, token) : null;
         progress.Report(Transfer.Phase("正在校验 Minecraft 版本信息"));
-        var release = selected ?? (await BrowseVersions(token)).FirstOrDefault(v => v.Id == version) ??
-            throw new InvalidDataException("官方目录中没有这个游戏版本。");
+        var release = await ResolveRelease(version, selected, Manifest, token).ConfigureAwait(false);
         if (!release.Installable || release.Id != version ||
             !(InstanceService.SupportedRelease(version) || Release.SupportedSnapshot(version)) ||
             Trusted(release.Url).Host is not ("piston-meta.mojang.com" or "launchermeta.mojang.com"))

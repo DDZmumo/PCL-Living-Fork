@@ -132,8 +132,8 @@ public static partial class Downloads
         // Never run a processor, Java path, download URL or JAR named by the
         // local profile. Rebuild a clean installation from the official catalogues.
         progress.Report(Transfer.Phase("重新获取加载器安装信息"));
-        var release = (await BrowseVersions(token).ConfigureAwait(false)).SingleOrDefault(r => r.Installable && r.Id == game.Version)
-            ?? throw new IOException("无法确认加载器对应的原版游戏。");
+        var release = await ResolveRelease(game.Version, null, Manifest, token).ConfigureAwait(false);
+        if (!release.Installable) throw new IOException("无法确认加载器对应的原版游戏。");
         var vanilla = await ReadVersion(release.Url, release.Hash, token).ConfigureAwait(false);
         if (vanilla.Value<string>("id") != game.Version || vanilla["downloads"]?["client"] is not JObject client)
             throw new InvalidDataException("游戏主文件的来源无法核实。");

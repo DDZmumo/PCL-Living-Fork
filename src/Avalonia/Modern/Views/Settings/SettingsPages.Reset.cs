@@ -54,7 +54,9 @@ internal sealed partial class SettingsPages : WorkspacePage
             case Route.DownloadSettings:
                 Data.Parallelism = defaults.Parallelism;
                 Data.DownloadLimitKiB = defaults.DownloadLimitKiB;
-                DownloadBandwidth.Shared.SetLimit(Data.DownloadLimitKiB);
+                Data.GameFilesSource = defaults.GameFilesSource;
+                Data.GameListSource = defaults.GameListSource;
+                Data.ApplyDownloadSettings();
                 break;
             case Route.System:
                 Data.DebugDetails = defaults.DebugDetails;
