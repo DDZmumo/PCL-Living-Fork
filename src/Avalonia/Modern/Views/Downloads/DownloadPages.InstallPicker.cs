@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using PCLCS;
+using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
 using static PCLLF.Modern.InstancePages;
 
@@ -14,7 +15,8 @@ namespace PCLLF.Modern;
 
 internal sealed partial class DownloadPages : WorkspacePage
 {
-    private sealed record InstallChoice(string Id, string Title, string Subtitle, string Image, Action Select);
+    private sealed record InstallChoice(string Id, string Title, string Subtitle, string Image, Action Select,
+        ComponentFile? Download = null);
 
     // A component owns its lookup. Clearing it, changing Minecraft or leaving
     // the form cancels the read and retires its success, error and retry handlers.
@@ -231,7 +233,9 @@ internal sealed partial class DownloadPages : WorkspacePage
                     }
                     AutomationProperties.SetName(button, entry.Title + " " + entry.Subtitle);
                     ToolTip.SetTip(button, entry.Title + "\n" + entry.Subtitle);
-                    return button;
+                    if (entry.Download == null || PackGuard.Locked(PackFeature.Loader)) return button;
+                    return host.ComponentRow(button, entry.Download,
+                        () => Open && !lifetime.IsCancellationRequested && TopLevel.GetTopLevel(button) != null);
                 })
             };
             if (compact) list.ContainerPrepared += (_, e) => e.Container.Height = height;

@@ -227,6 +227,26 @@ internal sealed partial class DownloadPages : WorkspacePage
         await vm.Job("保存 " + item.Name, (_, token) => Downloads.SaveJar(item, path, server, token));
     }
 
+    private Control ComponentRow(Button choose, ComponentFile item, Func<bool> current)
+    {
+        async Task Save()
+        {
+            if (!current()) return;
+            PackGuard.ThrowIfLocked(PackFeature.Loader);
+            var file = await TopLevel.GetTopLevel(choose)!.StorageProvider.SaveFilePickerAsync(new()
+            {
+                Title = "另存为", SuggestedFileName = item.FileName, DefaultExtension = "jar"
+            });
+            if (file?.TryGetLocalPath() is not { } path || !current()) return;
+            await vm.Job("保存 " + item.FileName, (progress, ct) => Downloads.SaveComponent(item, path, progress, ct));
+        }
+        var save = Symbol(Filled(LegacyBaseIcons.IconButtonSave), "另存为", () => _ = Guard(Save));
+        var info = Symbol(Filled(LegacyBaseIcons.IconButtonInfo), "更新日志", () => { if (current()) Visit(item.ChangeLog); });
+        AutomationProperties.SetName(save, "另存为 " + item.FileName);
+        AutomationProperties.SetName(info, item.Name + " " + item.Version + " 更新日志");
+        return WithHoverActions(choose, Row(save, info));
+    }
+
     private Control VersionRow(Release item, Action<Release> choose)
     {
         var details = Stack(SingleLine(item.Name, 15, true), Hint(item.Date));

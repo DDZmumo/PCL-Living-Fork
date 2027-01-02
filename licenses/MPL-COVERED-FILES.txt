@@ -1467,3 +1467,5 @@ tests/Avalonia/Scripts/Windows/Check-VoxelWarp.ps1
 src/Avalonia/Backend/Downloads/DownloadSources.cs
 src/Avalonia/Backend/Downloads/GameMirror.cs
 tests/Avalonia/Backend/Runtime/DownloadSourceTests.cs
+src/Avalonia/Backend/Downloads/Downloads.ComponentFiles.cs
+tests/Avalonia/Backend/Runtime/ComponentFileTests.cs

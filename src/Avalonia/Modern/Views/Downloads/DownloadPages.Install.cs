@@ -378,7 +378,8 @@ internal sealed partial class DownloadPages : WorkspacePage
                 if (found) selection.SelectComponent(selection.RequestedComponent);
                 var rows = candidates.Select(row => new InstallChoice(row.Version, row.Version,
                     row.Stable ? "稳定版" : "测试版", ComponentIcon(title), () =>
-                    ChooseComponent(new LoaderComponent(title, row.Version)))).ToArray();
+                    ChooseComponent(new LoaderComponent(title, row.Version)),
+                    title is "Forge" or "NeoForge" ? new(game, title, row.Version) : null)).ToArray();
                 Update();
                 picker.Choices(rows, resolving && !found ? LauncherText.Format("原 {0} 版本不适用于 Minecraft {1}，请重新选择。", title, game) : null, !found);
                 if (found && selection.PreferredOptiFine != null && selection.OptiFine == null) ShowOptiFine();
@@ -448,7 +449,7 @@ internal sealed partial class DownloadPages : WorkspacePage
                 if (found) selection.SelectOptiFine(selection.PreferredOptiFine);
                 var rows = candidates.Select(row => new InstallChoice(row.Version, OptiFineName(row.Version)!,
                     string.IsNullOrWhiteSpace(row.Detail) ? (row.Stable ? "稳定版" : "预览版") : row.Detail, "GrassPath",
-                    () => ChooseOptiFine(row.Version))).ToArray();
+                    () => ChooseOptiFine(row.Version), new(game, "OptiFine", row.Version, component))).ToArray();
                 RefreshBridge();
                 opti.Choices(rows, resolving && !found ? "原 OptiFine 不兼容，请重新选择或移除。" : null, !found);
             });
