@@ -23,14 +23,14 @@ public sealed class MmcInstanceLaunchPreferences(MmcConfiguration package, IRead
     }
 
     public static Applications.JavaPreference RequestJava(MmcJavaRuntimePreference value) {
-        if (value.Force) return new(3, Path.Combine(MmcJavaRuntimeSelector.BinFolder(value.Path!), "java.exe"));
+        if (value.Force) return new(3, Path.Combine(MmcJavaRuntimeSelector.BinFolder(value.Path!), MmcJavaRuntimeSelector.JavaFile));
         return new(value.InstanceFolderOnly ? 2 : value.VersionRange != null ? 1 : 0, null);
     }
 
     /// <summary>Only a locally selected executable may override the catalogue. A pack's JavaPath is never permission to probe.</summary>
     public static MmcJavaRuntimePreference BindSelectedJava(MmcJavaRuntimePreference configured, string? selected) {
         if (selected != null && (!Path.IsPathFullyQualified(selected) ||
-            !Path.GetFileName(selected).Equals("java.exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(selected)))
+            !Path.GetFileName(selected).Equals(MmcJavaRuntimeSelector.JavaFile, MmcJavaRuntimeSelector.PathComparison) || !File.Exists(selected)))
             throw new FileNotFoundException("指定的 Java 不可用。");
         if (configured.InstanceFolderOnly && selected == null ||
             configured.Force && (selected == null || !PathUtils.IsSame(

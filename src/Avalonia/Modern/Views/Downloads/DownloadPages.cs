@@ -66,13 +66,14 @@ internal sealed partial class DownloadPages : WorkspacePage
         RequireIdle();
         if (root != vm.Root || !unchanged()) throw new IOException("游戏目录或实例已更改，请重新选择。");
         int workers = Data.Parallelism;
+        var localJava = vm.Runtimes.ToArray();
         await vm.Job("安装整合包 " + name, async (progress, ct) =>
         {
             if (root != vm.Root) throw new IOException("游戏目录已更改，请重新选择。");
             _ = Downloads.NewTarget(root, name);
             if (online != null) await Downloads.GetAsync(new Fetch(online.Url, file, online.Hash, online.Size), ct);
             if (root != vm.Root) throw new IOException("游戏目录已更改，请重新选择。");
-            await Modpacks.Install(file, root, name, workers, progress, ct);
+            await Modpacks.Install(file, root, name, workers, progress, ct, localJava);
         }, vm.AfterInstall(root, name), access: JobAccess.Install(root, name));
     }
 

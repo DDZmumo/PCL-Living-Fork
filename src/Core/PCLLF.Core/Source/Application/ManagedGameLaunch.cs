@@ -26,15 +26,15 @@ public sealed partial class InstalledGameService {
             // cannot provide interactive approval or execute commands.
             if (preferences.RequiresCommandConfirmation && (preferences.HasUserCommand || planOnly || login?.ReviewPackageCommands == null))
                 throw new ManagedGameDecisionRequiredException(ManagedGameDecision.Commands);
-            if (!OperatingSystem.IsWindows())
-                throw new PlatformNotSupportedException("受管会话需要 Windows Java 入口和进程身份检查。");
+            if (!OperatingSystem.IsWindows() && preferences.RequiresCommandConfirmation)
+                throw new PlatformNotSupportedException("此平台不能安全执行 MMC 包内命令。请先核对并在启动偏好中禁用这些命令。");
 
             var javaPreference = preferences.JavaPreference(options.JavaPath);
             // Do not probe JavaPath from an untrusted package or an old computer.
             var candidates = javaPreference.Force ? [] : JavaCatalog.LocalCandidates()
                 .Where(path => Path.IsPathFullyQualified(path) && File.Exists(path))
                 .Select(path => Path.GetDirectoryName(Path.GetFullPath(path))!)
-                .Distinct(StringComparer.OrdinalIgnoreCase).Select(folder => new Java(folder)).ToArray();
+                .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).Select(folder => new Java(folder)).ToArray();
             var selected = await MmcJavaRuntimeSelector.SelectAsync(target.Version, inspection.Definition!,
                 saved.Resolved.Resolution.Profile!, javaPreference, candidates, token).ConfigureAwait(false);
             if (selected.RequiresVariantAdoption)
@@ -44,7 +44,7 @@ public sealed partial class InstalledGameService {
             // isolated host out of that pool instead of creating an invisible workspace pin for it.
             string desktopRuntime = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 ".minecraft", "runtime") + Path.DirectorySeparatorChar;
-            if (!scope.Desktop && java.StartsWith(desktopRuntime, StringComparison.OrdinalIgnoreCase))
+            if (!scope.Desktop && java.StartsWith(desktopRuntime, MmcJavaRuntimeSelector.PathComparison))
                 throw new ManagedGameDecisionRequiredException(ManagedGameDecision.Java);
             var extra = ManagedGameArguments(scope, preferences.Game.IsEmpty && login != null ? login.ExtraGame : preferences.Game,
                 selected.CompiledProfile, options, target, version);

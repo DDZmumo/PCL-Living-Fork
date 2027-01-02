@@ -2,6 +2,7 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using PCLLF.Desktop.TestFixtures;
+using PCLLF.Desktop.Platform;
 using PCLCS;
 using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
@@ -190,15 +191,95 @@ public sealed class ManagedInstanceChangeTests : IDisposable
         Assert.Throws<IOException>(() => preferences.Save(preferences.Original with { Fullscreen = true }, default));
     }
 
-    // Opt in only with a locally trusted JDK 21. The Java version probe is the
-    // only process permitted during either test. No fixture command or JAR is run.
+    // Opt in only with a locally trusted JDK 21. The process fixture below
+    // builds a small local class. No downloaded game or package command runs.
     private sealed class JavaFixtureFactAttribute : FactAttribute
     {
-        public JavaFixtureFactAttribute()
+        public JavaFixtureFactAttribute(bool windowsOnly = false)
         {
-            if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCLLF_MMC_TEST_JAVA")))
-                Skip = "Set PCLLF_MMC_TEST_JAVA to a trusted Windows JDK 21 java.exe.";
+            if (windowsOnly && !OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCLLF_MMC_TEST_JAVA")))
+                Skip = "Requires a supported host and PCLLF_MMC_TEST_JAVA pointing at a trusted JDK 21 executable.";
         }
+    }
+
+    [Fact]
+    public async Task ImportDoesNotUseUnconfirmedRuntimeOrCreateInstance()
+    {
+        var archive = ManagedInstanceFixture.CreateArchive(root);
+        var before = File.ReadAllBytes(archive);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Modpacks.Install(archive, root, "fixture", 1, Progress, new(true), []));
+        var untrusted = new JavaRuntime(Path.Combine(root, "untrusted"), 21, DesktopTarget.Current.JavaArch);
+        var error = await Assert.ThrowsAsync<IOException>(() =>
+            Modpacks.Install(archive, root, "fixture", 1, Progress, default, [untrusted]));
+        Assert.Contains("Java", error.Message);
+        Assert.False(Directory.Exists(Folder));
+        Assert.Equal(before, File.ReadAllBytes(archive));
+    }
+
+    [JavaFixtureFact]
+    public async Task LocalPrismArchiveRunsInOwnedJvmAndLeavesSourceIntact()
+    {
+        var java = Environment.GetEnvironmentVariable("PCLLF_MMC_TEST_JAVA")!;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = deadline.Token;
+        var compiler = new System.Diagnostics.ProcessStartInfo(java)
+        {
+            UseShellExecute = false, WorkingDirectory = root, RedirectStandardError = true,
+            ArgumentList = { "-m", "jdk.compiler/com.sun.tools.javac.Main", "-d", ".", "Custom.java" }
+        };
+        File.WriteAllText(Path.Combine(root, "Custom.java"), """
+            package fixture;
+            public final class Custom {
+                public static void main(String[] args) throws Exception {
+                    if (!"1".equals(System.getProperty("fixture"))) throw new IllegalStateException("JVM args");
+                    if (!java.nio.file.Files.exists(java.nio.file.Path.of("config/test.cfg"))) throw new IllegalStateException("cwd");
+                    System.out.println("Created: 32x32 textures/test-atlas");
+                    System.err.println("fixture stderr");
+                    Thread.sleep(400);
+                    java.nio.file.Files.writeString(java.nio.file.Path.of("fixture-finished"), "ok");
+                }
+            }
+            """);
+        using (var javac = System.Diagnostics.Process.Start(compiler)!)
+        {
+            var diagnostics = javac.StandardError.ReadToEndAsync(ct);
+            await javac.WaitForExitAsync(ct);
+            Assert.True(javac.ExitCode == 0, await diagnostics);
+        }
+        using var jar = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(jar, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            using var file = zip.CreateEntry("fixture/Custom.class").Open();
+            file.Write(File.ReadAllBytes(Path.Combine(root, "fixture", "Custom.class")));
+        }
+        var archive = ManagedInstanceFixture.CreateArchive(root, testJar: jar.ToArray());
+        var sourceBytes = File.ReadAllBytes(archive);
+        var runtime = await new JavaDiscovery().ProbeAsync(java, ct);
+        var indexes = Directory.CreateDirectory(Path.Combine(root, "assets", "indexes"));
+        File.WriteAllBytes(Path.Combine(indexes.FullName, "fixture.json"), ManagedInstanceFixture.Index);
+        await Modpacks.Install(archive, root, "fixture", 1, Progress, ct, [runtime]);
+        var instance = Assert.Single(new InstanceService().Scan(root, ct));
+        Assert.Null(instance.Problem);
+        var selection = Assert.IsType<DesktopManagedSelection>(instance.ManagedSelection);
+        var session = new LauncherSession();
+        var options = new InstalledGameOptions("fixture", "Fixture", java, Decision: DependencyAction.Continue);
+        var account = new MmcRuntimeAccountSnapshot("Fixture", "00000000000000000000000000000001",
+            "test-only", "test-only", "legacy", "{}");
+        var output = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var login = new DesktopManagedLogin(AccountProvider.Offline, account, LaunchAccess.Demo, () => { })
+        {
+            Output = (_, line) => output.Enqueue(line.ToString())
+        };
+        var result = await InstalledGameService.LaunchDesktopManagedAsync(session, selection, options, login, false, ct);
+        Assert.True(result.Started);
+        Assert.True(result.ExitCode == 0, string.Join("\n", output));
+        Assert.Contains(output, line => line.Contains("fixture stderr"));
+        Assert.Equal("ok", File.ReadAllText(Path.Combine(Folder, selection.GameRootLeaf, "fixture-finished")));
+        Assert.False(session.Instances.IsAnyLocked);
+        Assert.Equal(sourceBytes, File.ReadAllBytes(archive));
+        Assert.True(result.Managed!.HostSupportsExecution);
+        Assert.Equal(DesktopTarget.Current.MinecraftOS, result.Managed.OperatingSystem);
     }
 
     [JavaFixtureFact]
@@ -206,9 +287,11 @@ public sealed class ManagedInstanceChangeTests : IDisposable
     {
         var java = Environment.GetEnvironmentVariable("PCLLF_MMC_TEST_JAVA")!;
         var view = await ManagedInstanceFixture.Publish(root);
-        var runtime = new JavaRuntime(java, 21, "x86_64") { ProbedVersion = new Version(21, 0) };
+        var runtime = new JavaRuntime(java, 21, DesktopTarget.Current.JavaArch) { ProbedVersion = new Version(21, 0) };
         var preview = await ManagedInstances.PreviewVariantAsync(view, runtime, default);
         Assert.Equal(21, preview.Environment.JavaMajor);
+        Assert.Equal(DesktopTarget.Current.MinecraftOS, preview.Environment.OperatingSystem);
+        Assert.True(DesktopTarget.Current.MatchesArchitecture(preview.Environment.Architecture));
         Assert.Empty(await ManagedInstances.HistoryAsync(view, default));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preview.AdoptAsync(2, Progress, new(true)));
         Assert.Empty(await ManagedInstances.HistoryAsync(view, default));
@@ -219,7 +302,7 @@ public sealed class ManagedInstanceChangeTests : IDisposable
         Assert.Single(await ManagedInstances.HistoryAsync(current, default));
     }
 
-    [JavaFixtureFact]
+    [JavaFixtureFact(windowsOnly: true)]
     public async Task InteractiveCommandDeclineAndChangedSettingsStopBeforeAnyStage()
     {
         var java = Environment.GetEnvironmentVariable("PCLLF_MMC_TEST_JAVA")!;

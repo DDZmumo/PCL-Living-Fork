@@ -238,7 +238,7 @@ internal sealed partial class DownloadPages : WorkspacePage
             actions.Children.Insert(0, AsyncBtn("安装已有整合包", async () =>
             {
                 var root = vm.Root;
-                if (await Pick("选择 Modrinth 整合包", "*.mrpack", "*.zip") is { } path)
+                if (await Pick("选择 Modrinth、MMC 或 Prism 整合包", "*.mrpack", "*.zip") is { } path)
                     await ImportPack(root, Path.GetFileNameWithoutExtension(path), path);
             }));
         foreach (var action in actions.Children) action.Margin = new Thickness(8, 2, 0, 2);

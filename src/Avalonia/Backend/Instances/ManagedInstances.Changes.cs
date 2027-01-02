@@ -262,7 +262,7 @@ public static partial class ManagedInstances
                 PackGuard.ThrowIfLocked(PackFeature.Java);
                 view.VersionBinding!.Validate();
                 view.GameBinding!.Validate();
-                var image = MmcComponentInputs.Observe("java.exe", Java.ExecutablePath, 64 << 20, token);
+                var image = MmcComponentInputs.Observe(DesktopTarget.Current.JavaFile, Java.ExecutablePath, 64 << 20, token);
                 if (image.Sha256 != Java.ExecutableSha256) throw new IOException("所选 Java 已变化，请重新预览。");
             }
             Check();

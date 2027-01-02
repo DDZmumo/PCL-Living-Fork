@@ -2159,6 +2159,8 @@ tests/Avalonia/Scripts/test_install.py
 src/Avalonia/Backend/Downloads/PreviewUpdates.cs
 tests/Avalonia/Backend/Runtime/PreviewUpdatesTests.cs
 src/Avalonia/Backend/Java/AutomaticJavaRuntime.Layout.cs
+src/Avalonia/Backend/Instances/ManagedInstances.Import.cs
+src/Core/PCLLF.Core/Source/Launch/MmcJavaRuntimeSelector.Platform.cs
 
 
 ========================================================================

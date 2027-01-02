@@ -49,7 +49,7 @@ public static partial class ManagedInstances
             var runtime = definition!.InstalledProjection?.RuntimeEnvironment;
             if (runtime == null || runtime.JavaMajor <= 0)
                 return game with { Problem = "此 MMC 实例尚未发布运行环境，请在实例设置中确认。" };
-            if (!OperatingSystem.IsWindows() || runtime.OperatingSystem != "windows" || runtime.JavaBitness != 64 ||
+            if (runtime.OperatingSystem != PCLLF.Desktop.Platform.DesktopTarget.Current.MinecraftOS || runtime.JavaBitness != 64 ||
                 !PCLLF.Desktop.Platform.DesktopTarget.Current.MatchesArchitecture(runtime.Architecture))
                 return game with { Problem = "此 MMC 实例的运行环境与本机不符，请在原平台启动或先转换环境。" };
             var loader = components.ModLoaderVersions.FirstOrDefault();

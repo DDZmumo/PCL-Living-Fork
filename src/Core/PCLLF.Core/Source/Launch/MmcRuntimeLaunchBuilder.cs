@@ -289,8 +289,8 @@ public static partial class MmcRuntimeLaunchBuilder {
             request.BoundPlan.CompiledProfile.RuntimePlanFingerprint != request.Definition.InstalledProjection?.RuntimePlanFingerprint) Fail("MMC_RUNTIME_DEFINITION", "Published definition and canonical bound runtime plan are inconsistent.");
         var environment = request.BoundPlan.CompiledProfile.Environment; var settings = request.Settings;
         string architecture = request.Java.Architecture switch { "amd64" => "x86_64", "i386" or "i686" => "x86", "aarch64" => "arm64", "arm" or "armhf" => "arm32", _ => request.Java.Architecture };
-        if (!OperatingSystem.IsWindows() || environment.OperatingSystem != "windows" || request.Java.Major != environment.JavaMajor || request.Java.Bitness != environment.JavaBitness || architecture != environment.Architecture)
-            Fail("MMC_RUNTIME_JAVA", "Selected Java must match the final compiled Windows runtime environment.");
+        if (!MmcJavaRuntimeSelector.MatchesHost(environment) || request.Java.Major != environment.JavaMajor || request.Java.Bitness != environment.JavaBitness || architecture != environment.Architecture)
+            Fail("MMC_RUNTIME_JAVA", "Selected Java must match the final compiled host runtime environment.");
         MmcRuntimeFiles.Hash(request.Java.ExecutableSha256); MmcRuntimeFiles.Hash(request.Java.IdentitySha256); MmcRuntimeFiles.Hash(request.Directories.ViewKey);
         var policy = MmcJavaPolicyEvaluator.Create(request.BoundPlan.CompiledProfile.JavaPolicy.Kind == MmcJavaPolicyKind.DeclaredCandidates ? request.BoundPlan.CompiledProfile.JavaPolicy.AllowedMajors : [],
             request.BoundPlan.CompiledProfile.JavaPolicy.RecommendedRuntimeName, request.BoundPlan.CompiledProfile.JavaPolicy.HardConstraints.Concat(settings.PlatformJavaConstraints).Concat(request.Account.JavaConstraints).Concat(AuthenticationJavaConstraints(request.Authentication)).ToArray());

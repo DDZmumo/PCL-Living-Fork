@@ -95,7 +95,15 @@ public static partial class MmcPlanBinder {
                 var item = new MmcArtifactInventoryRecord(artifact.Key, artifact.ComponentUid, artifact.Role, artifact.Scope, variant, artifact.SourceRevision,
                     artifact.RelativePath, MmcArtifactAdoptionState.Adopted, artifact.Sha1, artifact.Sha256, SourceMetadataObjectRelativePath: sourceObject);
                 if (inventory.TryGetValue(artifact.Key, out var previous)) {
-                    if (previous.ComponentUid != item.ComponentUid || previous.Role != item.Role || previous.Scope != item.Scope || previous.VariantTag != item.VariantTag || previous.RelativePath != item.RelativePath ||
+                    // Auxiliary keys intentionally omit the platform. When explicitly
+                    // adopting a different OS/CPU, retag only the old projection's
+                    // exact index/logging input. BindStatic still checks its byte lock.
+                    bool retag = options.Intent == MmcBindingIntent.AdoptDeclaredVariant &&
+                        artifact.Role is MmcArtifactRole.AssetIndex or MmcArtifactRole.LoggingConfiguration &&
+                        definition.InstalledProjection?.RuntimeEnvironment is { } former &&
+                        previous.VariantTag == VariantTag(artifact, former);
+                    if (previous.ComponentUid != item.ComponentUid || previous.Role != item.Role || previous.Scope != item.Scope ||
+                        previous.VariantTag != item.VariantTag && !retag || previous.RelativePath != item.RelativePath ||
                         !MmcDefinitionCodec.SameHash(previous.SourceRevision, item.SourceRevision) || !SameOptionalHash(previous.DeclaredSha1, item.DeclaredSha1) || !SameOptionalHash(previous.DeclaredSha256, item.DeclaredSha256))
                         Fail("MMC_BIND_IDENTITY", "An existing artifact key cannot change its declaration identity.");
                     item = item with { SourceObject = previous.SourceObject };

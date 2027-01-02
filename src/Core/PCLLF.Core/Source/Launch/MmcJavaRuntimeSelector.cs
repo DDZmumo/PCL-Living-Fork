@@ -29,7 +29,7 @@ public sealed class MmcJavaRuntimeException(string code, string message) : Inval
 }
 
 /// <summary>Read-only selection/probing before session admission. No ordinary MC/Forge inference, preference reset, installation or catalogue mutation.</summary>
-public static class MmcJavaRuntimeSelector {
+public static partial class MmcJavaRuntimeSelector {
     private static readonly string[] ProbeArguments = ["-Dsun.stdout.encoding=UTF-8", "-Dsun.stderr.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-XshowSettings:properties", "-version"];
     private static readonly string[] IdentityProperties = ["java.home", "java.version", "java.runtime.version", "java.specification.version", "java.vendor", "java.vm.name", "java.vm.vendor", "java.vm.version", "os.arch", "sun.arch.data.model", "file.encoding", "native.encoding"];
     private sealed record Image(string Sha256, string Architecture, int Bitness, ushort Machine, ushort OptionalMagic);
@@ -42,7 +42,7 @@ public static class MmcJavaRuntimeSelector {
         ArgumentNullException.ThrowIfNull(versionRoot); ArgumentNullException.ThrowIfNull(definition); ArgumentNullException.ThrowIfNull(resolved);
         ArgumentNullException.ThrowIfNull(preference); ArgumentNullException.ThrowIfNull(catalogue);
         token.ThrowIfCancellationRequested();
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("MMC Java 选择需要实际 Windows PE 入口。");
+        _ = HostPlatform;
         var validity = MmcDefinitionCodec.Validate(definition);
         if (!validity.IsEmpty || definition.SourceBundle.ResolutionFingerprint != resolved.SourceFingerprint) Fail("MMC_JAVA_DEFINITION", "MMC 已发布定义与保留组件来源不一致。");
         if (catalogue.Count > 512) Fail("MMC_JAVA_PREFERENCE", "Java 选择模式或候选数量无效。");
@@ -75,7 +75,7 @@ public static class MmcJavaRuntimeSelector {
                 folders.AddRange(candidates.Select(j => j.Folder));
             }
         }
-        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var visited = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         // The resolved source is fixed for this selection. Only component compilation is environment-wide.
         Dictionary<MmcRuntimeEnvironment, MmcCompilationResult> compilations = [];
         var constraints = (accountConstraints.IsDefault ? [] : accountConstraints).Concat(platformConstraints.IsDefault ? [] : platformConstraints).ToImmutableArray();
@@ -91,7 +91,7 @@ public static class MmcJavaRuntimeSelector {
                     continue;
                 }
                 if (actual.Java.Version is null || range is not null && !range.Contains(actual.Java.Version)) { if (preference.Force) Fail("MMC_JAVA_PREFERENCE_INCOMPATIBLE", "强制 Java 不满足玩家设置的版本范围。"); continue; }
-                var environment = new MmcRuntimeEnvironment("windows", actual.Runtime.Architecture, actual.Runtime.Major, actual.Runtime.Bitness);
+                var environment = new MmcRuntimeEnvironment(HostPlatform, actual.Runtime.Architecture, actual.Runtime.Major, actual.Runtime.Bitness);
                 if (!compilations.TryGetValue(environment, out var compiled)) {
                     compiled = MmcProfileCompiler.Compile(resolved, environment);
                     compilations.Add(environment, compiled);
@@ -139,9 +139,9 @@ public static class MmcJavaRuntimeSelector {
                 Fail("MMC_JAVA_IMAGE", "候选 Java 的实际位置不在当前实例目录内。");
             return resolved;
         }
-        string executable = Resolve(Path.Combine(folder, "java.exe"));
+        string executable = Resolve(Path.Combine(folder, JavaFile));
         string? redirectedVersion = null;
-        if (IsOracleJavaRedirector(executable)) {
+        if (OperatingSystem.IsWindows() && IsOracleJavaRedirector(executable)) {
             // Oracle's launcher stub owns a different PID than its JVM. Bind the JVM's executable for session tracking.
             var redirected = Properties(await CleanProbeAsync(executable, token).ConfigureAwait(false));
             if (!redirected.TryGetValue("java.home", out string? home) || !Path.IsPathFullyQualified(home) ||
@@ -151,7 +151,7 @@ public static class MmcJavaRuntimeSelector {
             if (IsOracleJavaRedirector(executable))
                 Fail("MMC_JAVA_IMAGE", "Oracle Java 运行时目录仍指向中转程序，无法绑定实际游戏进程。");
         }
-        var java = new Java(Path.GetDirectoryName(executable)!); // fresh object: never trust/overwrite catalogue cache
+        var java = Java.ForExecutable(executable); // fresh object: never trust/overwrite catalogue cache
         Image before = await ImageAsync(java.JavaExePath, token).ConfigureAwait(false);
         string? output = null;
         bool usable = await java.CheckAsync(token, async (file, cancellation) => output = await CleanProbeAsync(file, cancellation).ConfigureAwait(false)).ConfigureAwait(false);
@@ -164,7 +164,7 @@ public static class MmcJavaRuntimeSelector {
         if (!properties.TryGetValue("os.arch", out string? architecture) || NormalizeArchitecture(architecture) != before.Architecture ||
             !properties.TryGetValue("sun.arch.data.model", out string? model) || model != before.Bitness.ToString(CultureInfo.InvariantCulture) ||
             !properties.TryGetValue("java.specification.version", out string? specification) || ParseMajor(specification) != java.Version.Major)
-            Fail("MMC_JAVA_PROBE", "Java 实际报告的版本、架构或位数与入口 PE/版本检查不一致。");
+            Fail("MMC_JAVA_PROBE", "Java 实际报告的版本、架构或位数与程序文件/版本检查不一致。");
         string identity = Fingerprint(new[] { "PCLLF.MmcCleanJavaProbe/v1", CanonicalPath(java.JavaExePath), before.Sha256, before.Architecture,
             before.Bitness.ToString(CultureInfo.InvariantCulture), before.Machine.ToString("x4", CultureInfo.InvariantCulture), before.OptionalMagic.ToString("x4", CultureInfo.InvariantCulture), java.Version.ToString() }
             .Concat(ProbeArguments).Concat(IdentityProperties.SelectMany(key => new[] { key, properties.GetValueOrDefault(key) })));
@@ -206,6 +206,7 @@ public static class MmcJavaRuntimeSelector {
         using FileStream input = new(executable, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
         if (input.Length is < 64 or > 64 * 1024 * 1024) Fail("MMC_JAVA_IMAGE", "Java 入口大小无效或超过检查上限。");
         byte[] header = new byte[64]; await input.ReadExactlyAsync(header, token).ConfigureAwait(false);
+        if (!OperatingSystem.IsWindows()) return await UnixImageAsync(input, header, token).ConfigureAwait(false);
         int offset = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(0x3c));
         if (BinaryPrimitives.ReadUInt16LittleEndian(header) != 0x5a4d || offset < 64 || offset > input.Length - 26) Fail("MMC_JAVA_IMAGE", "Java 入口不是受支持的 Windows PE 程序。");
         input.Position = offset; byte[] pe = new byte[26]; await input.ReadExactlyAsync(pe, token).ConfigureAwait(false);
@@ -223,18 +224,23 @@ public static class MmcJavaRuntimeSelector {
         if (value.Length >= 2 && value[0] == '"' && value[^1] == '"') value = value[1..^1];
         if (!Path.IsPathFullyQualified(value)) throw new ArgumentException("Java preference path must be absolute.");
         string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(value));
-        if (File.Exists(path) || Path.GetFileName(path).Equals("java.exe", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(path).Equals("javaw.exe", StringComparison.OrdinalIgnoreCase)) {
-            if (!new[] { "java.exe", "javaw.exe" }.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)) throw new ArgumentException("Java executable name is unsupported.");
+        bool executable = Path.GetFileName(path).Equals(JavaFile, PathComparison) ||
+            OperatingSystem.IsWindows() && Path.GetFileName(path).Equals("javaw.exe", StringComparison.OrdinalIgnoreCase);
+        if (File.Exists(path) || executable && !Directory.Exists(path)) {
+            if (!executable) throw new ArgumentException("Java executable name is unsupported.");
             return Path.GetDirectoryName(path)!;
         }
-        if (File.Exists(Path.Combine(path, "java.exe"))) return path;
-        if (File.Exists(Path.Combine(path, "bin", "java.exe"))) return Path.Combine(path, "bin");
+        if (File.Exists(Path.Combine(path, JavaFile))) return path;
+        if (File.Exists(Path.Combine(path, "bin", JavaFile))) return Path.Combine(path, "bin");
         throw new FileNotFoundException("No Java executable in the selected folder.");
     }
-    private static string CanonicalPath(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)).ToLowerInvariant();
+    private static string CanonicalPath(string path) {
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        return OperatingSystem.IsWindows() ? full.ToLowerInvariant() : full;
+    }
     private static bool Within(string folder, string root) {
         string candidate = CanonicalPath(folder), parent = CanonicalPath(root);
-        return candidate == parent || candidate.StartsWith(parent + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        return candidate == parent || candidate.StartsWith(parent + Path.DirectorySeparatorChar, PathComparison);
     }
     private static List<string> InstanceFolders(string root, CancellationToken token) {
         List<string> result = []; Queue<string> directories = new(); directories.Enqueue(root); int visited = 0, entries = 0;
@@ -246,7 +252,7 @@ public static class MmcJavaRuntimeSelector {
                 var attributes = item.Attributes;
                 if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
                 if ((attributes & FileAttributes.Directory) != 0) directories.Enqueue(item.FullName);
-                else if (item.Name.Equals("java.exe", StringComparison.OrdinalIgnoreCase)) result.Add(directory);
+                else if (item.Name.Equals(JavaFile, PathComparison)) result.Add(directory);
             }
         }
         return result;

@@ -9,8 +9,16 @@ namespace PCLLF.Desktop.Backend;
 public static class Modpacks
 {
     public static async Task Install(string archive, string root, string name, int workers,
-        IProgress<Transfer> progress, CancellationToken token)
+        IProgress<Transfer> progress, CancellationToken token, IReadOnlyList<JavaRuntime>? localJava = null)
     {
+        token.ThrowIfCancellationRequested();
+        PackGuard.ThrowIfLocked(PackFeature.Import);
+        PackGuard.ThrowIfLocked(PackFeature.Create);
+        if (MmcBoundedArchiveClassifier.IsMmcCandidate(archive))
+        {
+            await ManagedInstances.ImportAsync(archive, root, name, localJava ?? [], workers, progress, token);
+            return;
+        }
         var temp = Child(root, ".pack-" + Guid.NewGuid().ToString("N"));
         progress.Report(Transfer.Phase("读取整合包…"));
         await ExtractNew(archive, temp, token);

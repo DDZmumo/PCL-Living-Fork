@@ -307,10 +307,15 @@ public static class MmcSessions {
             // Oracle javapath and directory aliases can point to a normal installed executable.
             using var handle = File.OpenHandle(full, FileMode.Open, FileAccess.Read, FileShare.Read);
             full = MmcCanonicalPaths.ForHandle(handle);
+        } else {
+            var executable = new FileInfo(full);
+            if (executable.LinkTarget != null)
+                full = executable.ResolveLinkTarget(true)?.FullName ?? throw new IOException("无法解析 Java 入口。");
+            full = Path.Combine(Applications.DirectoryBinding.Resolve(Path.GetDirectoryName(full)!), Path.GetFileName(full));
         }
         MmcInstancePaths.EnsureNoLinks(full);
-        if (!string.Equals(Path.GetFileName(full), "java.exe", StringComparison.OrdinalIgnoreCase))
-            throw new IOException("Java 入口没有解析到 java.exe。");
+        if (!string.Equals(Path.GetFileName(full), MmcJavaRuntimeSelector.JavaFile, MmcJavaRuntimeSelector.PathComparison))
+            throw new IOException($"Java 入口没有解析到 {MmcJavaRuntimeSelector.JavaFile}。");
         return full;
     }
 

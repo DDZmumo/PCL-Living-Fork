@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Collections.Immutable;
-using System.Diagnostics;
 using System.Security.Cryptography;
 using PCLLF.MMCC.Core;
 
@@ -112,51 +111,16 @@ public static class MmcComponentInputs {
         return result.ToImmutable();
     }
     private static (MmcRuntimeEnvironment Environment, MmcComponentFileFact Image) ProbeJava(string path, CancellationToken token) {
-        if (!Path.GetFileName(path).Equals("java.exe", StringComparison.OrdinalIgnoreCase)) throw new IOException("请选择实际的 java.exe 文件。");
-        var image = Observe("java.exe", path, 64 * 1024 * 1024, token);
-        string architecture;
-        using (var file = File.OpenRead(image.AbsolutePath)) using (var reader = new BinaryReader(file)) {
-            if (file.Length < 64 || reader.ReadUInt16() != 0x5a4d) throw new IOException("所选 Java 不是有效的 Windows 程序。");
-            file.Position = 0x3c; int offset = reader.ReadInt32();
-            if (offset < 64 || offset > file.Length - 26) throw new IOException("所选 Java 的程序头损坏。");
-            file.Position = offset; if (reader.ReadUInt32() != 0x4550) throw new IOException("所选 Java 的程序头无效。");
-            architecture = reader.ReadUInt16() switch { 0x8664 => "x86_64", 0xaa64 => "arm64", _ => throw new IOException("请选择受支持的 64 位 Java。") };
-        }
-        string? output = null; var java = new Java(Path.GetDirectoryName(image.AbsolutePath)
-            ?? throw new IOException("请选择实际的 java.exe 文件。"));
-        bool usable = java.CheckAsync(token, async (file, cancellation) => output = await CleanJavaProbe(file, cancellation).ConfigureAwait(false)).GetAwaiter().GetResult();
-        if (!usable || java.Version is null || output is null) throw new IOException("所选 Java 未通过实际运行检查。");
-        string? Property(string name) => output.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Select(value => value.Trim())
-            .FirstOrDefault(value => value.StartsWith(name + " = ", StringComparison.Ordinal))?[(name.Length + 3)..].Trim();
-        string? arch = Property("os.arch");
-        if (Property("sun.arch.data.model") != "64" || (arch switch { "amd64" or "x86_64" => "x86_64", "aarch64" or "arm64" => "arm64", _ => arch }) != architecture)
-            throw new IOException("Java 实际报告的架构或位数与其程序不一致。");
-        VerifyInputs([image], token); return (new("windows", architecture, java.Version.Major, 64), image);
-    }
-    private static async Task<string> CleanJavaProbe(string file, CancellationToken token) {
-        ProcessStartInfo start = new(file) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(file) };
-        foreach (string argument in new[] { "-Dsun.stdout.encoding=UTF-8", "-Dsun.stderr.encoding=UTF-8", "-XshowSettings:properties", "-version" }) start.ArgumentList.Add(argument);
-        foreach (string key in new[] { "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH" }) start.Environment.Remove(key);
-        using var process = Process.Start(start) ?? throw new IOException("Java 检查进程未能启动。");
-        var stdout = ReadOutput(process.StandardOutput, token); var stderr = ReadOutput(process.StandardError, token);
+        var image = Observe(MmcJavaRuntimeSelector.JavaFile, path, 64 * 1024 * 1024, token);
         try {
-            await Task.WhenAll(process.WaitForExitAsync(token), stdout, stderr).WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
-            if (process.ExitCode != 0) throw new IOException("Java 检查进程未成功退出。");
-            return stdout.Result + "\n" + stderr.Result;
-        } catch {
-            try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { }
-            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch (Exception) { }
-            try { await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch (Exception) { }
-            throw;
+            var java = MmcJavaRuntimeSelector.ProbeComponentAsync(image.AbsolutePath, token).GetAwaiter().GetResult();
+            VerifyInputs([image], token);
+            if (!string.Equals(image.Sha256, java.ExecutableSha256, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Java 检查期间程序已更改。");
+            return (new(MmcJavaRuntimeSelector.HostPlatform, java.Architecture, java.Major, java.Bitness), image);
+        } catch (MmcJavaRuntimeException error) {
+            throw new IOException(error.Message, error);
         }
-    }
-    private static async Task<string> ReadOutput(StreamReader reader, CancellationToken token) {
-        StringBuilder result = new(); char[] buffer = new char[4096]; int count;
-        while ((count = await reader.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0) {
-            if (result.Length + count > 1024 * 1024) throw new IOException("Java 检查输出超过允许的大小。");
-            result.Append(buffer, 0, count);
-        }
-        return result.ToString();
     }
     private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 }

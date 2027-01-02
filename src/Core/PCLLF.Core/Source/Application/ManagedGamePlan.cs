@@ -91,6 +91,6 @@ public sealed partial class InstalledGameService {
             prepared.Paths.GameRootLeaf, profile.MinecraftVersion, profile.MainClass, environment.OperatingSystem,
             environment.Architecture, environment.JavaMajor, environment.JavaBitness, profile.Classpath.Length,
             profile.NativeArtifacts.Length, prepared.Files.Length, classes.EffectiveClasses.Length,
-            commands, OperatingSystem.IsWindows() && environment.OperatingSystem == "windows");
+            commands, MmcJavaRuntimeSelector.MatchesHost(environment) && (!commands || OperatingSystem.IsWindows()));
     }
 }

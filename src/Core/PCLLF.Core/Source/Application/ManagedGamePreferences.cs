@@ -65,7 +65,10 @@ public sealed partial class InstalledGameService {
                 window?.Width ?? options.Width, window?.Height ?? options.Height, Guid.NewGuid()) {
                 UserJvmTokens = Jvm, ExtraGameTokens = game, Fullscreen = fullscreen,
                 EnvironmentOverride = package.EnvironmentOverride,
-                WrapperMode = preferences.WrapperMode(login?.DisableJavaWrapper == true),
+                // JLW reads a Windows command line. Unix starts the verified main
+                // class directly with ProcessStartInfo.ArgumentList.
+                WrapperMode = OperatingSystem.IsWindows() ? preferences.WrapperMode(login?.DisableJavaWrapper == true)
+                    : MmcRuntimeWrapperMode.DirectMain,
                 DisableKeybindPatch = preferences.DisableKeybindPatch(login?.DisableKeybindPatch == true)
             };
         }
