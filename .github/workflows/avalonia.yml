@@ -161,6 +161,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 2
           submodules: true
           persist-credentials: false
       - uses: actions/setup-dotnet@v5
@@ -194,6 +195,16 @@ jobs:
           filter+='|FullyQualifiedName~SessionTests.LateScan|FullyQualifiedName~SessionTests.CoreCancellation|FullyQualifiedName~SessionTests.CompletingAnInstall'
           dotnet test tests/Avalonia/Backend -c Release --filter "$filter"
           python tests/Avalonia/Scripts/test_install.py
+      - name: Run opt-in Apple Silicon audio and game checks
+        if: runner.os == 'macOS'
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$(git show -s --format=%s "$PR_HEAD")" != *"[mac-demo]"* ]]; then exit 0; fi
+          export PCLLF_TEST_MAC_AUDIO=1 PCLLF_TEST_MAC_DEMO=1 PCLLF_TEST_SCRIPTS="$PWD/tests/Avalonia/Scripts"
+          export PCLLF_MMC_TEST_JAVA="$(python -c 'import pathlib,os; print((pathlib.Path(os.environ["JAVA_HOME"])/"bin/java").resolve(strict=True))')"
+          dotnet test tests/Avalonia/Backend -c Release --no-build --filter "FullyQualifiedName~MacDemoTests|FullyQualifiedName~MacAudioTests" --logger 'console;verbosity=detailed'
       - name: Build and open the installed Linux x64 package in X11
         if: runner.os == 'Linux'
         run: |

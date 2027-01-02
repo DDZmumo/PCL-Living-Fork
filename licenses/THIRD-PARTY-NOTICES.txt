@@ -2309,6 +2309,8 @@ tests/Avalonia/Scripts/Windows/compare_resources.py
 tests/PCLLF.Native.Facade.Tests/ResourceDiskChecks.cs
 src/Avalonia/Backend/Resources/CurseForgeUpdateLookup.cs
 tests/Avalonia/Backend/Content/CurseForgeUpdateTests.cs
+tests/Avalonia/Backend/Launch/MacDemoTests.cs
+tests/Avalonia/Backend/Preferences/MacAudioTests.cs
 
 
 ========================================================================
