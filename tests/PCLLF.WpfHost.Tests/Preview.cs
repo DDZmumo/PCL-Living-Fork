@@ -38,6 +38,16 @@ internal static partial class Program {
         host.ConnectPreview(initial, Console.In, replies);
         Require(host.Open(app) && host.Current == initial && modern.Prompts == 0, "Wrong first shell");
         await replies.Expect("active");
+        if (File.Exists(log)) {
+            // The first companion exited while active. Exit this one while parked.
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            while (!File.Exists(Path.Combine(root, "return-again.txt"))) await Task.Delay(30, limit.Token);
+            File.WriteAllText(Path.Combine(root, "parked-pid.txt"), Environment.ProcessId.ToString());
+            host.ReturnToPreview();
+            await replies.Expect("parked");
+            while (!File.Exists(Path.Combine(root, "exit-parked.txt"))) await Task.Delay(30, limit.Token);
+            return;
+        }
         var first = app.MainWindow;
         await replies.Expect("parked");
         Require(!first.IsVisible, "A late Avalonia dialog did not recall the idle companion");

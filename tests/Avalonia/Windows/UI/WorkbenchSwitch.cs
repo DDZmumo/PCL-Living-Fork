@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -11,6 +12,9 @@ namespace PCLLF.Desktop.Tests;
 
 internal static partial class Program
 {
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
     private static async Task CheckWorkbenchSwitch(MainWindow window, Workbench vm, string profile)
     {
         Check(vm.OpenWindowsShell != null, "Windows preview hook was not installed");
@@ -21,10 +25,25 @@ internal static partial class Program
         Button? Tile(string kind) => window.GetVisualDescendants().OfType<Button>()
             .SingleOrDefault(b => b.IsEffectivelyVisible && AutomationProperties.GetAutomationId(b) == "Workbench." + kind);
         await Until(() => Tile("Classic") is { Bounds.Width: > 0 } && window.CanLeaveWorkbench, "open workbench picker");
+        async Task WaitForReturn(Func<bool> ready, string step, Button? tile = null)
+        {
+            try { await Until(ready, step); }
+            catch (TimeoutException)
+            {
+                var focused = window.FocusManager?.GetFocusedElement();
+                Console.WriteLine($"Timeout {step}: state={window.WindowState}, " +
+                    $"active={window.IsActive}, foreground={GetForegroundWindow() == window.TryGetPlatformHandle()?.Handle}, " +
+                    $"visible={window.IsVisible}, enabled={window.IsEnabled}, peer={window.ActivateCompanion != null}, " +
+                    $"focus={focused?.GetType().Name ?? "none"}, expected={focused == tile}, page={vm.Page}, " +
+                    $"blocked={window.WorkbenchSwitchBlockReason}");
+                Snapshot(window, "windows-workbench-focus-failure");
+                throw;
+            }
+        }
         async Task CheckFocus(string kind, string step)
         {
             var tile = Tile(kind)!;
-            await Until(() => window.IsActive && tile.IsFocused, "restore focus after " + step);
+            await WaitForReturn(() => window.IsActive && tile.IsFocused, "restore focus after " + step, tile);
             Check(Tile(kind) == tile && window.FocusManager?.GetFocusedElement() == tile,
                 "lost the focused tile after " + step);
         }
@@ -65,7 +84,7 @@ internal static partial class Program
                 await Until(() => File.Exists(Path.Combine(profile, "activated.txt")), "secondary launch restores WPF");
                 Console.WriteLine("PASS WindowsSession reactivation of the minimized companion and game log registration");
             }
-            await Until(() => window.IsVisible && window.IsEnabled && window.CanLeaveWorkbench, "Avalonia restoration " + i);
+            await WaitForReturn(() => window.IsVisible && window.IsEnabled && window.CanLeaveWorkbench, "Avalonia restoration " + i);
             Check(window.ActivateCompanion == null, "stale activation callback after return");
             await CheckFocus(kind, "return " + i);
             Check(!(vm.ToastVisible && vm.Toast.StartsWith("正在打开")), "kept the pending notice");
@@ -107,6 +126,30 @@ internal static partial class Program
             }
         }
         Console.WriteLine("PASS 20 returns, one companion, busy and duplicate clicks, missing and exited peer, rollback, decision, focus and retry");
+        // Unlike the active peer above, a parked peer may exit after the user
+        // has already returned to Avalonia and minimized it.
+        Choose("Modern");
+        await Until(() => !window.IsVisible, "restart companion after exit");
+        File.WriteAllText(Path.Combine(profile, "return-again.txt"), "");
+        await WaitForReturn(() => window.IsVisible && window.IsEnabled && window.CanLeaveWorkbench, "second companion return");
+        using var parked = Process.GetProcessById(int.Parse(File.ReadAllText(Path.Combine(profile, "parked-pid.txt"))));
+        MinimizeWorkbench(window);
+        File.WriteAllText(Path.Combine(profile, "exit-parked.txt"), "");
+        await parked.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
+        Check(parked.ExitCode == 0, "parked peer failed");
+        await Task.Delay(400);
+        Check(window.WindowState == WindowState.Minimized, "exiting parked peer restored Avalonia");
+        window.ShowFromHost();
+        await Until(() => window.IsActive, "restore after parked peer exit");
+        Console.WriteLine("PASS user minimize after manual return and parked peer exit");
+    }
+
+    private static void MinimizeWorkbench(MainWindow window)
+    {
+        var minimize = window.GetVisualDescendants().OfType<Button>().Single(b =>
+            b.IsEffectivelyVisible && AutomationProperties.GetName(b) == PCLCS.LauncherText.Get("最小化"));
+        minimize.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(window.WindowState == WindowState.Minimized, "minimize after return");
     }
 
     private static async Task CheckPreviewSwitchGuards(MainWindow window, Workbench vm)
@@ -173,8 +216,12 @@ internal static partial class Program
                     Check(vm.Toast.Contains("WPF 窗口") && window.IsEnabled, "duplicate request with two pending decisions");
                     window.WindowState = WindowState.Minimized;
                     File.WriteAllText(Path.Combine(profile, "resolved.txt"), "");
-                    await Until(() => File.Exists(Path.Combine(profile, "returned.txt")), "return after both decisions");
                     await Until(() => window.WindowState == WindowState.Normal, "restore minimized source on manual return");
+                    MinimizeWorkbench(window);
+                    await Task.Delay(400);
+                    Check(window.WindowState == WindowState.Minimized, "a stale workbench restore undid the new minimize");
+                    await Until(() => File.Exists(Path.Combine(profile, "returned.txt")), "return after both decisions");
+                    window.ShowFromHost();
                 }
                 await Until(() => window.CanLeaveWorkbench && window.IsActive, "dialog dismissal " + scenario);
             }

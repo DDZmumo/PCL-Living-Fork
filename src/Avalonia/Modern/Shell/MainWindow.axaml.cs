@@ -205,11 +205,12 @@ public sealed partial class MainWindow : Window
         // A dialog or a background operation can start while the companion loads.
         if (!CanLeaveWorkbench) return false;
         Host.Pages.Media.PausePreviewAudio();
+        restoreRequest++;
         Hide();
         return true;
     }
 
-    private void RestoreWindow()
+    internal void RestoreWindow()
     {
         if (!IsVisible) Show();
         int request = ++restoreRequest;

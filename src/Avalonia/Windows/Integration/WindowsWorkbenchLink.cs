@@ -187,8 +187,9 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
         stage = next;
         ClearOpeningNotice();
         window.IsEnabled = true;
-        if (!window.IsVisible) window.Show();
-        MainWindow.RestoreForActivation(window, () => stage == next);
+        // Share the main window's restore request so a newer minimize or
+        // handoff cancels the deferred native restore as well.
+        window.RestoreWindow();
         window.OwnedWindows.LastOrDefault(w => w.IsVisible)?.Activate();
         RestoreFocus();
     }
@@ -213,7 +214,9 @@ internal sealed class WindowsWorkbenchLink(MainWindow window, Workbench vm, stri
             try { previous.StandardInput.Close(); } catch (IOException) { }
             previous.Dispose();
         }
-        Restore();
+        // A parked companion can exit long after the user has returned.
+        // Releasing it must not unminimize or steal focus from another app.
+        if (stage != Stage.Here) Restore();
         if (error != null && stage != Stage.Closed) vm.Notify(error);
     }
 }
