@@ -38,6 +38,7 @@ public sealed class ToolboxDownload(HttpClient client)
             {
                 created = true;
                 progress.Report(new(0, 0, name) { Stage = "下载文件", RemainingFiles = 1 });
+                using var reader = new DesktopTransfer.Reader();
                 using var request = DesktopTransfer.BeginDownload();
                 using var response = await client.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, ct);
                 response.EnsureSuccessStatusCode();
@@ -54,8 +55,11 @@ public sealed class ToolboxDownload(HttpClient client)
                     long received = 0;
                     while (true)
                     {
+                        await reader.Checkpoint(ct).ConfigureAwait(false);
                         timeout.CancelAfter(TimeSpan.FromMinutes(1));
                         int n = await input.ReadAsync(buffer, timeout.Token);
+                        timeout.CancelAfter(Timeout.InfiniteTimeSpan);
+                        await reader.Checkpoint(ct).ConfigureAwait(false);
                         if (n == 0) break;
                         DesktopTransfer.Downloaded(n);
                         if (received + n > expected) throw new IOException("下载内容超过声明长度。");
@@ -109,6 +113,7 @@ public sealed class ToolboxDownload(HttpClient client)
                     await Write(response.Content, 0, length);
                     request?.Dispose();
                 }
+                await reader.CompleteAsync(ct).ConfigureAwait(false);
                 await output.FlushAsync(ct);
             }
             ct.ThrowIfCancellationRequested();

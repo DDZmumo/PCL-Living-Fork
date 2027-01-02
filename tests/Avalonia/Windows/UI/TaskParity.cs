@@ -141,7 +141,13 @@ internal static partial class Program
                 active.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == title).Bounds.Width > 50,
                 "worker updates reuse step rows and leave room for the title on a narrow window");
             Snapshot(window, "windows-tasks-compact");
+            Click(Command(active, "暂停"));
+            await Until(() => Label(active, "已暂停"), "pause is scoped to the current download");
             finish.TrySetResult();
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Check(!File.Exists(Path.Combine(folder, file)) && Label(active, "50%"), "paused task cannot publish");
+            Snapshot(window, "windows-tasks-paused");
+            Click(Command(active, "继续"));
             await Until(() => !poster.IsVisible && Rows(active).Length == 3 && measured.Count == 3,
                 "request ends before file copy, measured download, read and write rates");
             Check(ReferenceEquals(steps[1], Rows(active)[1]) && Rows(active)[1].GetVisualDescendants()
@@ -174,7 +180,7 @@ internal static partial class Program
             Click(Command(host, "清空记录"));
             Check(Part<TextBlock>("Empty").IsEffectivelyVisible && vm.Jobs.Count == 0 &&
                 Part<TextBlock>("Remaining").Text == "0", "empty page after clearing history");
-            Console.WriteLine("PASS task metrics, stages, worker figure, narrow progress, cancellation, retry and dismissal");
+            Console.WriteLine("PASS task metrics, stages, worker figure, narrow progress, pause, resume, cancellation, retry and dismissal");
         }
         finally
         {

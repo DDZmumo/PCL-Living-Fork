@@ -6,6 +6,73 @@ public sealed class DesktopTransfer
 {
     private static readonly AsyncLocal<DesktopTransfer?> current = new();
     private long downloaded, read, written;
+    private TaskCompletionSource? resume;
+    private int readers;
+
+    internal bool CanPause { get { lock (gate) return readers > 0; } }
+    public bool Paused => Volatile.Read(ref resume) != null;
+
+    internal bool SetPaused(bool value)
+    {
+        lock (gate)
+        {
+            if (readers == 0 || value == (resume != null)) return false;
+            if (value) Volatile.Write(ref resume, new(TaskCreationOptions.RunContinuationsAsynchronously));
+            else Interlocked.Exchange(ref resume, null)?.TrySetResult();
+            return true;
+        }
+    }
+
+    // Only the lifetime of a pausable stream participates. A stalled task may be
+    // cancelled, but cannot publish or let a queued writer enter while paused.
+    internal sealed class Reader : IDisposable
+    {
+        private DesktopTransfer? owner = current.Value;
+
+        internal Reader()
+        {
+            if (owner is { } meter)
+                lock (meter.gate) meter.readers++;
+        }
+
+        internal ValueTask Checkpoint(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return owner is { Paused: true } ? WaitAsync(token) : ValueTask.CompletedTask;
+        }
+
+        private async ValueTask WaitAsync(CancellationToken token)
+        {
+            while (owner is { } meter && Volatile.Read(ref meter.resume) is { } signal)
+                await signal.Task.WaitAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+        }
+
+        // Close the pause window under the same lock as SetPaused. No pause
+        // command can win between the final checkpoint and file publication.
+        internal async ValueTask CompleteAsync(CancellationToken token)
+        {
+            while (owner is { } meter)
+            {
+                await Checkpoint(token).ConfigureAwait(false);
+                lock (meter.gate)
+                {
+                    if (meter.resume != null) continue;
+                    Dispose();
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref owner, null) is not { } meter) return;
+            lock (meter.gate)
+            {
+                if (--meter.readers == 0)
+                    Interlocked.Exchange(ref meter.resume, null)?.TrySetResult();
+            }
+        }
+    }
     private readonly object gate = new();
     private int activeThreads, threadLimit;
     public long DownloadedBytes => Interlocked.Read(ref downloaded);

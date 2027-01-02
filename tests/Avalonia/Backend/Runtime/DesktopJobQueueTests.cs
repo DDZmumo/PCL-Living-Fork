@@ -333,20 +333,80 @@ public sealed class DesktopJobQueueTests
             Assert.Equal(3, download.Bytes.ActiveThreads);
             Assert.Equal(3, download.Bytes.ThreadLimit);
             Assert.Equal(TaskStageState.Running, Assert.Single(download.Stages).State);
+            Assert.True(queue.SetPaused(download, true));
+            Assert.False(queue.SetPaused(download, true));
+            handler.Finish.SetResult();
+            Assert.True(download.Paused);
+            Assert.False(download.Completion.IsCompleted);
+            Assert.Equal(0, download.Bytes.WrittenBytes);
+            Assert.False(File.Exists(Path.Combine(folder.FullName, "item.bin")));
             if (cancel) Assert.True(queue.Cancel(download));
-            else handler.Finish.SetResult();
+            else Assert.True(queue.SetPaused(download, false));
             await download.Completion.WaitAsync(Timeout);
             Assert.Equal(cancel ? DesktopJobState.Canceled : DesktopJobState.Succeeded, download.State);
             Assert.Equal((0, 0), download.Bytes.DownloadThreads);
             Assert.Equal(cancel ? 0 : 8 << 20, download.Bytes.DownloadedBytes);
+            Assert.False(download.CanPause || download.Paused);
+            Assert.False(queue.SetPaused(download, true));
+            Assert.Equal(cancel ? 0 : 1, folder.GetFileSystemInfos().Length);
             Assert.Equal(cancel ? TaskStageState.Canceled : TaskStageState.Succeeded, Assert.Single(download.Stages).State);
         }
         finally
         {
+            if (download.Paused) queue.SetPaused(download, false);
             handler.StartParts.TrySetResult();
             handler.Finish.TrySetResult();
             await download.Completion.WaitAsync(Timeout);
             folder.Delete(true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PausingTheWorkerExcludesUserTimeAndHoldsTheInstanceUntilCancelOrCommit(bool cancel)
+    {
+        var session = new LauncherSession();
+        var queue = Queue(session);
+        var active = Gate();
+        var checkpoint = Gate();
+        var paused = Gate();
+        bool committed = false;
+        var operation = queue.Enqueue(new("fixture", async (_, ct) =>
+        {
+            using var budget = new DownloadBandwidth().BeginTransfer(ct, TimeSpan.FromMilliseconds(350));
+            active.TrySetResult();
+            await checkpoint.Task.WaitAsync(ct);
+            var waiting = budget.Checkpoint(complete: true);
+            Assert.False(waiting.IsCompleted);
+            paused.TrySetResult();
+            await waiting;
+            committed = true;
+        }, Access: JobAccess.Install(Path.GetTempPath(), "paused-fixture")));
+        await active.Task.WaitAsync(Timeout);
+        var queued = queue.Enqueue(new("next", (_, _) => Task.CompletedTask));
+        try
+        {
+            Assert.False(queue.SetPaused(queued, true));
+            Assert.True(queue.SetPaused(operation, true));
+            checkpoint.SetResult();
+            await paused.Task.WaitAsync(Timeout);
+            await Task.Delay(425);
+            Assert.True(session.Instances.IsAnyLocked);
+            Assert.False(committed);
+            Assert.Equal(DesktopJobState.Waiting, queued.State);
+            if (cancel) Assert.True(queue.Cancel(operation));
+            else Assert.True(queue.SetPaused(operation, false));
+            await queued.Completion.WaitAsync(Timeout);
+            Assert.Equal(!cancel, committed);
+            Assert.Equal(cancel ? DesktopJobState.Canceled : DesktopJobState.Succeeded, operation.State);
+            Assert.False(queue.SetPaused(operation, false));
+            Assert.False(session.Instances.IsAnyLocked);
+        }
+        finally
+        {
+            checkpoint.TrySetResult();
+            queue.Cancel(operation);
         }
     }
 

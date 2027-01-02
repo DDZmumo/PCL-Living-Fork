@@ -69,17 +69,23 @@ public static partial class JavaSettingsDownloads
                 int total = 0;
                 while (true)
                 {
+                    if (budget != null) await budget.Checkpoint().ConfigureAwait(false);
                     int count = await input.ReadAsync(buffer.AsMemory(0, budget?.ReadSize(buffer.Length) ?? buffer.Length), token).AsTask().WaitAsync(TimeSpan.FromSeconds(45), token).ConfigureAwait(false);
                     if (count == 0) break;
                     DesktopTransfer.Downloaded(count);
                     total += count;
                     if (total > limit || expected > 0 && total > expected) throw new InvalidDataException("安装包超出大小限制。");
-                    if (budget != null) await budget.PaceAsync(count).ConfigureAwait(false);
+                    if (budget != null)
+                    {
+                        await budget.PaceAsync(count).ConfigureAwait(false);
+                        await budget.Checkpoint().ConfigureAwait(false);
+                    }
                     hash.AppendData(buffer, 0, count);
                     await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                     DesktopTransfer.Written(count);
                     progress.Report(new(total, (int)expected, "正在下载 Java…") { Stage = "正在下载 Java…" });
                 }
+                if (budget != null) await budget.Checkpoint(complete: true).ConfigureAwait(false);
                 if (total == 0 || expected > 0 && total != expected ||
                     !Convert.ToHexString(hash.GetHashAndReset()).Equals(digest, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("安装包校验失败。");

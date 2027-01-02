@@ -294,7 +294,9 @@ internal sealed partial class TaskPages : WorkspacePage
         var status = SingleLine("", 12);
         status.Classes.Add("muted");
         var percent = SingleLine("", 13, true);
-        var actions = Row(percent, retry, command);
+        var pause = TaskCommand(Btn("暂停", () => queue.SetPaused(item, !item.Paused)));
+        AutomationProperties.SetAutomationId(pause, "Tasks.Pause");
+        var actions = Row(percent, pause, retry, command);
         actions.Spacing = 8;
         var header = TaskHeader(title, status, actions);
         var bar = new TaskMeter(item.Title);
@@ -309,7 +311,7 @@ internal sealed partial class TaskPages : WorkspacePage
         {
             bool animate = Data.Motion && Data.VisualMode != 2;
             bool failed = item.State == DesktopJobState.Failed;
-            var state = LauncherText.Get(item.Cancelling ? "取消中" : item.State switch
+            var state = LauncherText.Get(item.Cancelling ? "取消中" : item.Paused ? "已暂停" : item.State switch
             {
                 DesktopJobState.Waiting => "等待中",
                 DesktopJobState.Finishing => "收尾中",
@@ -327,13 +329,16 @@ internal sealed partial class TaskPages : WorkspacePage
                     item.CanCancel ? "取消任务" : "正在收尾，等待文件操作结束"));
                 if (failed) error.Text = item.Error ?? LauncherText.Get("任务失败");
             }
+            pause.IsVisible = item.CanPause;
+            pause.Content = LauncherText.Get(item.Paused ? "继续" : "暂停");
+            AutomationProperties.SetName(pause, pause.Content + " " + item.Title);
             command.IsEnabled = failed || item.CanCancel;
             retry.IsVisible = failed && item.CanRetry;
             percent.IsVisible = bar.Bar.IsVisible = !failed;
             error.IsVisible = failed;
             double? fraction = item.Fraction;
             percent.Text = fraction is double value ? $"{Math.Floor(value * 100)}%" : "";
-            bar.Update(failed ? null : fraction, animate, !failed);
+            bar.Update(failed ? null : fraction, animate && !item.Paused, !failed && !item.Paused);
             rows.Update(item, animate);
         }
         return (card, Update);

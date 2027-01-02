@@ -70,6 +70,7 @@ public sealed class DownloadBandwidth
         private readonly CancellationTokenSource deadline;
         private readonly TimeSpan timeout;
         private readonly Stopwatch active = new();
+        private readonly DesktopTransfer.Reader reader;
         public CancellationToken Token => deadline.Token;
 
         internal TransferBudget(DownloadBandwidth owner, CancellationToken cancellation, TimeSpan timeout)
@@ -79,6 +80,7 @@ public sealed class DownloadBandwidth
             deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             active.Start();
             deadline.CancelAfter(timeout);
+            reader = new();
         }
 
         // Bound read-ahead on slow links. Unlimited streams keep their original buffer size.
@@ -86,6 +88,12 @@ public sealed class DownloadBandwidth
         {
             int rate = owner.Rate;
             return rate == 0 ? capacity : Math.Min(capacity, rate / 64);
+        }
+
+        public ValueTask Checkpoint(bool complete = false)
+        {
+            var pending = complete ? reader.CompleteAsync(Token) : reader.Checkpoint(Token);
+            return pending.IsCompletedSuccessfully ? pending : WaitAsync(pending);
         }
 
         public ValueTask PaceAsync(int count)
@@ -110,6 +118,10 @@ public sealed class DownloadBandwidth
             deadline.CancelAfter(remaining);
         }
 
-        public void Dispose() => deadline.Dispose();
+        public void Dispose()
+        {
+            reader.Dispose();
+            deadline.Dispose();
+        }
     }
 }

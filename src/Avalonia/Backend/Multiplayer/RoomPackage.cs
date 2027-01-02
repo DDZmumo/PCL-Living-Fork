@@ -112,17 +112,22 @@ internal static class RoomDownload
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[65536];
         var stage = LauncherText.Get("下载组件");
-        int received = 0, count;
-        while ((count = await input.ReadAsync(buffer.AsMemory(0, limit.ReadSize(buffer.Length)), limit.Token).ConfigureAwait(false)) != 0)
+        int received = 0;
+        while (true)
         {
+            await limit.Checkpoint().ConfigureAwait(false);
+            int count = await input.ReadAsync(buffer.AsMemory(0, limit.ReadSize(buffer.Length)), limit.Token).ConfigureAwait(false);
+            if (count == 0) break;
             DesktopTransfer.Downloaded(count);
             if ((received += count) > expected) throw new InvalidDataException("陶瓦联机安装包大小不符。");
             await limit.PaceAsync(count).ConfigureAwait(false);
+            await limit.Checkpoint().ConfigureAwait(false);
             await output.WriteAsync(buffer.AsMemory(0, count), limit.Token).ConfigureAwait(false);
             hash.AppendData(buffer, 0, count);
             DesktopTransfer.Written(count);
             progress?.Report(new(received, expected, release.ArchiveName) { Stage = stage });
         }
+        await limit.Checkpoint(complete: true).ConfigureAwait(false);
         if (received != expected || Convert.ToHexString(hash.GetHashAndReset()) != release.ArchiveHash)
             throw new InvalidDataException("陶瓦联机安装包的 SHA-256 校验失败。");
     }

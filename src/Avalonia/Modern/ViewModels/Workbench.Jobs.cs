@@ -64,6 +64,7 @@ public partial class Workbench
         DesktopJobState.Canceled => "已取消",
         DesktopJobState.Succeeded => item.Error == null ? "已完成" : "已完成 · " + item.Error,
         DesktopJobState.Failed => "失败 · " + item.Error,
+        _ when item.Paused => "已暂停",
         _ when item.Cancelling => "正在取消，等待文件操作结束",
         _ when item.Latest is { CountsFiles: true, Total: > 0 } p =>
             $"{p.Done} / {p.Total}   {p.Label}",

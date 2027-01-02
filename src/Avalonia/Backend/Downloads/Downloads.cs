@@ -138,23 +138,28 @@ public static partial class Downloads
         {
             using (pool.Begin())
             using (var limit = DownloadBandwidth.Shared.BeginTransfer(token, TimeSpan.FromMinutes(8)))
-            using (var response = await GameMirror.GetFile(Client, uri, file.Hash, limit.Token))
             {
+                await limit.Checkpoint().ConfigureAwait(false);
+                using var response = await GameMirror.GetFile(Client, uri, file.Hash, limit.Token);
                 response.EnsureSuccessStatusCode();
                 using var stream = await response.Content.ReadAsStreamAsync(limit.Token);
                 using var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
                 created = true;
                 var buffer = new byte[65536];
                 long left = Math.Min(file.Size ?? (1L << 30), Math.Min(file.MaximumBytes ?? long.MaxValue, 1L << 30));
-                int n;
-                while ((n = await stream.ReadAsync(buffer.AsMemory(0, limit.ReadSize(buffer.Length)), limit.Token)) > 0)
+                while (true)
                 {
+                    await limit.Checkpoint().ConfigureAwait(false);
+                    int n = await stream.ReadAsync(buffer.AsMemory(0, limit.ReadSize(buffer.Length)), limit.Token);
+                    if (n == 0) break;
                     DesktopTransfer.Downloaded(n);
                     if ((left -= n) < 0) throw new InvalidDataException("下载文件超出声明大小。");
                     await limit.PaceAsync(n);
+                    await limit.Checkpoint().ConfigureAwait(false);
                     await output.WriteAsync(buffer.AsMemory(0,n), limit.Token);
                     DesktopTransfer.Written(n);
                 }
+                await limit.Checkpoint(complete: true).ConfigureAwait(false);
             }
             if (!await Valid(file, temp, token)) throw new InvalidDataException("下载校验失败：" + Path.GetFileName(file.Target));
             token.ThrowIfCancellationRequested();

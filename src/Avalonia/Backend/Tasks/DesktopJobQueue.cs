@@ -37,6 +37,8 @@ public sealed class DesktopJobItem
     public bool Retired { get; private set; }
     public bool Cancelling => State == DesktopJobState.Running && Producer.CancellationRequested;
     public bool CanCancel => State == DesktopJobState.Waiting || State == DesktopJobState.Running && !Cancelling;
+    public bool CanPause => State == DesktopJobState.Running && !Cancelling && Bytes.CanPause;
+    public bool Paused => CanPause && Bytes.Paused;
     public bool CanRetry => Ended.HasValue && Request != null;
     public double? Fraction => State switch
     {
@@ -94,6 +96,13 @@ public sealed class DesktopJobQueue(Func<string, DesktopJob> create, Cancellatio
     {
         if (item.State != DesktopJobState.Failed || !item.Ended.HasValue || !history.Remove(item)) return false;
         item.Retire();
+        Publish();
+        return true;
+    }
+
+    public bool SetPaused(DesktopJobItem item, bool paused)
+    {
+        if (item != Current || !item.CanPause || !item.Bytes.SetPaused(paused)) return false;
         Publish();
         return true;
     }
