@@ -121,7 +121,7 @@ public sealed class JavaDiscovery(IJavaDiscoverySource? source = null) : IJavaDi
         var seen = new HashSet<string>(Paths);
         var registered = await RegisteredJava.Homes(token, source).ConfigureAwait(false);
         var candidates = new List<string>();
-        var local = target.Windows ? JavaSettingsDownloads.ManagedExecutables(token) : [];
+        var local = JavaSettingsDownloads.ManagedExecutables(token);
         foreach (var path in target.JavaCandidates(registered, token)
             .Concat(source?.Executables(token) ?? []).Concat(local).Distinct(Paths))
         {
@@ -186,7 +186,7 @@ public sealed class JavaDiscovery(IJavaDiscoverySource? source = null) : IJavaDi
             ?? throw new IOException("Java 检测失败，请确认可执行权限、版本和架构。");
         token.ThrowIfCancellationRequested();
         var runtime = FromInstallation(java, ReleaseProperties(path));
-        if (OperatingSystem.IsWindows() && JavaSettingsDownloads.InStore(path))
+        if (JavaSettingsDownloads.InStore(path))
             runtime = runtime with { ManagedPackage = JavaSettingsDownloads.PackageFor(path) };
         // Oracle 8 commonly ships a release file without IMPLEMENTOR. Read the
         // executable's version resource only after that exact JVM was verified.

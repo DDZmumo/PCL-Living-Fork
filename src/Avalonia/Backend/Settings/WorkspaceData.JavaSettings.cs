@@ -2,11 +2,11 @@
 using System.Security.Cryptography;
 using PCLCS;
 using PCLCS.Network;
+using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Backend;
 
-// The Core catalogue currently supplies Windows ZIPs. Saving an archive must
-// not register it in the WPF Java list or execute any downloaded programs.
+// Saving an archive never registers a runtime or executes a downloaded file.
 public static partial class JavaSettingsDownloads
 {
     private static readonly HttpClient Client = new(new SafeRedirectHandler(new HttpClientHandler
@@ -15,28 +15,45 @@ public static partial class JavaSettingsDownloads
     })) { Timeout = TimeSpan.FromSeconds(40) };
     public static JavaRuntimeCatalog Catalog { get; } = new(Client);
 
+    public static string Extension => DesktopTarget.Current.Archive;
+    private static string SystemName => DesktopTarget.Current.Linux ? "linux" : "macos";
+
+    public static Task<IReadOnlyList<JavaRuntimePackage>> SearchAsync(int major, string architecture,
+        string? distribution, string? packageType, CancellationToken token) =>
+        DesktopTarget.Current.Windows ? Catalog.SearchAsync(major, architecture, distribution, packageType, token) :
+            Catalog.SearchUnixArchivesAsync(SystemName, major, architecture, distribution, packageType, token);
+
     public static async Task Save(JavaRuntimePackage package, string path, IProgress<Transfer> progress, CancellationToken token)
     {
-        if (!OperatingSystem.IsWindows() || !Path.IsPathFullyQualified(path) || !path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-            throw new IOException("请选择 ZIP 文件。");
+        if (!Path.IsPathFullyQualified(path) || !path.EndsWith("." + Extension, StringComparison.OrdinalIgnoreCase))
+            throw new IOException($"请选择 .{Extension} 文件。");
         if (Path.Exists(path)) throw new IOException("目标文件已存在，请选择其他名称。");
-        var archive = await Catalog.ResolveAsync(package, token).ConfigureAwait(false);
+        var archive = DesktopTarget.Current.Windows
+            ? await Catalog.ResolveAsync(package, token).ConfigureAwait(false)
+            : await Catalog.ResolveUnixArchiveAsync(SystemName, package, token).ConfigureAwait(false);
+        await DownloadArchiveAsync(package, archive, path, progress, token).ConfigureAwait(false);
+    }
+
+    private static async Task DownloadArchiveAsync(JavaRuntimePackage package, JavaRuntimeArchive archive,
+        string path, IProgress<Transfer> progress, CancellationToken token)
+    {
         var uri = archive.DownloadUri;
         if (uri is not { Scheme: "https", UserInfo.Length: 0, IsDefaultPort: true })
             throw new InvalidDataException("Java 安装包地址无效。");
         progress.Report(Transfer.Phase("正在下载 Java…"));
         using var request = DesktopTransfer.BeginDownload();
-        using var response = await Client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        using var limit = DownloadBandwidth.Shared.BeginTransfer(token, TimeSpan.FromMinutes(6));
+        using var response = await Client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if (response.RequestMessage?.RequestUri?.Scheme != "https") throw new IOException("Java 安装包地址无效。");
-        await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        await using var input = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
         long expected = response.Content.Headers.ContentLength ?? package.Size;
         if (package.Size > 0 && expected != package.Size) throw new InvalidDataException("安装包大小与目录不符。");
-        await SaveVerified(input, path, expected, archive.Sha512 ?? archive.Sha256, progress, token).ConfigureAwait(false);
+        await SaveVerified(input, path, expected, archive.Sha512 ?? archive.Sha256, progress, limit.Token, count => limit.PaceAsync(count)).ConfigureAwait(false);
     }
 
     internal static async Task SaveVerified(Stream input, string path, long expected, string digest,
-        IProgress<Transfer> progress, CancellationToken token)
+        IProgress<Transfer> progress, CancellationToken token, Func<int, ValueTask>? pace = null)
     {
         const int limit = 768 * 1024 * 1024;
         if (expected is < 0 or > limit || digest.Length is not (64 or 128)) throw new InvalidDataException("安装包信息无效。");
@@ -57,6 +74,7 @@ public static partial class JavaSettingsDownloads
                     DesktopTransfer.Downloaded(count);
                     total += count;
                     if (total > limit || expected > 0 && total > expected) throw new InvalidDataException("安装包超出大小限制。");
+                    if (pace != null) await pace(count).ConfigureAwait(false);
                     hash.AppendData(buffer, 0, count);
                     await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                     DesktopTransfer.Written(count);

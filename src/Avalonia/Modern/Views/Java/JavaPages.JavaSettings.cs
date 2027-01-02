@@ -135,17 +135,11 @@ internal sealed partial class JavaPages : WorkspacePage
         }
         var open = Btn("Temurin 官网", () => Visit("https://adoptium.net/temurin/releases/" +
             $"?os={target.JavaOS}&arch={target.JavaArch}&version={Major()}" + (packageType == null ? "" : "&package=" + packageType)));
-        if (target.Windows) AddVendors();
+        AddVendors();
         Section("架构与包类型", "运行游戏只需要 JRE。JDK 还包含开发工具，体积更大。",
             Lines(4, Choices("架构", target.Windows ? [target.JavaArch, "x86"] : [target.JavaArch], value => architecture = value),
                 Choices("包类型", target.Windows ? ["全部", "JDK", "JRE"] : ["JDK", "JRE"],
                     value => packageType = value == "全部" ? null : value.ToLowerInvariant())));
-        if (!target.Windows)
-        {
-            sections.Children.Add(Card(Pair(Hint("在官网下载解压后，从本机 Java 列表中导入 bin/java。"), open)));
-            return sections;
-        }
-
         void AddVendors()
         {
             var grid = new UniformGrid { Columns = 3, Margin = new Thickness(-4, 6, -4, -4) };
@@ -199,7 +193,8 @@ internal sealed partial class JavaPages : WorkspacePage
                 "semeru", "graalvm_community", "graalvm", "jetbrains", "dragonwell", "kona", "sap_machine", "liberica_native",
                 "mandrel", "aoj", "aoj_openj9", "ojdk_build"];
             var ranks = order.Select((key, index) => (key, index)).ToDictionary(item => item.key, item => item.index);
-            foreach (var pair in JavaRuntimeCatalog.Distributions.OrderBy(v => ranks.GetValueOrDefault(v.Key, int.MaxValue)))
+            foreach (var pair in JavaRuntimeCatalog.Distributions
+                .Where(pair => target.Windows || JavaRuntimeCatalog.SupportsInstaller(pair.Key)).OrderBy(v => ranks.GetValueOrDefault(v.Key, int.MaxValue)))
             {
                 var vendor = JavaGraphics.VendorOf(pair.Key);
                 var tile = Tile(pair.Value, Body(vendor, pair.Value, Hint(vendor.Description)), () => PickVendor(pair.Key));
@@ -235,10 +230,11 @@ internal sealed partial class JavaPages : WorkspacePage
             SetBusy(true);
             try
             {
-                var packages = await JavaSettingsDownloads.Catalog.SearchAsync(major, architecture, distribution, packageType, next.Token);
+                var packages = await JavaSettingsDownloads.SearchAsync(major, architecture, distribution, packageType, next.Token);
                 if (next.IsCancellationRequested || request != next) return;
                 status.Text = packages.Count == 0 ? LauncherText.Get("没有符合条件的安装包。") :
-                    LauncherText.Format("共 {0} 个安装包。可直接安装到启动器，或仅保存 ZIP。", packages.Count);
+                    LauncherText.Format(target.Windows ? "共 {0} 个安装包。可直接安装到启动器，或仅保存 ZIP。" :
+                        "共 {0} 个安装包。可直接安装到启动器，或仅保存 tar.gz。", packages.Count);
                 if (architecture == "x86" && packages.Count > 0) status.Text += LauncherText.Get(" 当前启动环境不支持使用 32 位 Java。");
                 var items = packages.ToArray();
                 ResourcePager? pager = null;

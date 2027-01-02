@@ -236,16 +236,16 @@ internal sealed partial class JavaPages : WorkspacePage
                     try
                     {
                         var brand = JavaGraphics.VendorOf(runtime.Vendor);
-                        var vendor = JavaRuntimeCatalog.Distributions.FirstOrDefault(pair =>
+                        var vendor = runtime.ManagedPackage?.Distribution ?? JavaRuntimeCatalog.Distributions.FirstOrDefault(pair =>
                             pair.Value.Equals(brand.Name, StringComparison.OrdinalIgnoreCase)).Key ?? brand.Key;
                         if (JavaUpdates.ComparisonVersion(runtime.Version) is not { } current ||
                             !JavaRuntimeCatalog.Distributions.ContainsKey(vendor) && !runtime.Vendor.Contains("Debian", StringComparison.OrdinalIgnoreCase))
                             return ("未确认", "版本或发行版信息不足，请重新搜索", false, false);
-                        if (MainWindow.JavaInstaller != null)
+                        if (MainWindow.JavaInstaller != null || runtime.ManagedPackage != null)
                         {
                             var type = packages[runtime.Path].ToLowerInvariant();
                             string arch = runtime.Arch switch { "amd64" or "x86_64" => "x64", "aarch64" => "arm64", _ => runtime.Arch };
-                            var candidates = await JavaSettingsDownloads.Catalog.SearchAsync(current.Major, arch, vendor, type, next.Token);
+                            var candidates = await JavaSettingsDownloads.SearchAsync(current.Major, arch, vendor, type, next.Token);
                             var match = JavaRuntimeCatalog.CompareUpdates(vendor, arch, type, runtime.Version, candidates);
                             if (match is { State: JavaUpdateState.Available, Package: { } release })
                             {

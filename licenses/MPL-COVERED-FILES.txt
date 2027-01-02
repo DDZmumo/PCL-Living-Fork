@@ -1458,3 +1458,6 @@ src/Avalonia/Backend/Multiplayer/UnixRoomPlatform.Install.cs
 src/Avalonia/Backend/Multiplayer/UnixRoomPlatform.cs
 src/Core/PCLLF.Core/Source/Application/TerracottaConnection.Unix.cs
 tests/Avalonia/Backend/Multiplayer/UnixRoomTests.cs
+src/Avalonia/Backend/Java/UnixJavaStore.Archive.cs
+src/Avalonia/Backend/Java/UnixJavaStore.cs
+tests/Avalonia/Backend/Launch/UnixJavaStoreTests.cs

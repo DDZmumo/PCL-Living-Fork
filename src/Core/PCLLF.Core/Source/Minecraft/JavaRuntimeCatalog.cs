@@ -23,6 +23,7 @@ public sealed partial class JavaRuntimeCatalog(HttpClient client) {
     private const int MaxChecksumBytes = 4096;
     private static readonly Regex PackageId = new(@"\A[0-9a-fA-F]{1,32}\z");
     private static readonly Regex ZipFileName = new(@"\A[a-zA-Z0-9][a-zA-Z0-9._+-]{0,191}\.[zZ][iI][pP]\z");
+    private static readonly Regex TarFileName = new(@"\A[a-zA-Z0-9][a-zA-Z0-9._+-]{0,191}\.tar\.gz\z");
     private static readonly Regex VersionNumber = new(@"\A([0-9]{1,4})(?:[._][0-9]{1,8}){0,4}(?:\+[0-9]{1,9})?\z");
     private static readonly Regex RuntimeVersion = new(
         @"\A(?<core>[0-9]+(?:[._][0-9]+){0,3})(?:(?:\+|-b)(?<build>[0-9]+))?(?:-LTS)?\z", RegexOptions.IgnoreCase);
@@ -87,8 +88,15 @@ public sealed partial class JavaRuntimeCatalog(HttpClient client) {
         string? distribution, string? packageType, CancellationToken token) =>
         SearchPackagesAsync(major, architecture, distribution, packageType, false, token);
 
+    public Task<IReadOnlyList<JavaRuntimePackage>> SearchUnixArchivesAsync(string system, int major, string architecture,
+        string? distribution, string? packageType, CancellationToken token) =>
+        SearchPackagesAsync(major, architecture, distribution, packageType, false, token, system switch {
+            "macos" or "linux" => system, _ => throw new ArgumentException(nameof(system))
+        });
+
     private async Task<IReadOnlyList<JavaRuntimePackage>> SearchPackagesAsync(int major, string architecture,
-        string? distribution, string? packageType, bool installer, CancellationToken token) {
+        string? distribution, string? packageType, bool installer, CancellationToken token, string system = "windows") {
+        bool unix = system != "windows";
         token.ThrowIfCancellationRequested();
         if (major is < MinimumMajor or > MaximumMajor)
             throw new ArgumentOutOfRangeException(nameof(major), $"请输入 {MinimumMajor} 至 {MaximumMajor} 的 Java 主版本。");
@@ -100,14 +108,20 @@ public sealed partial class JavaRuntimeCatalog(HttpClient client) {
             throw new ArgumentException("所选 Java 发行版不受支持。", nameof(distribution));
         if (packageType != null && packageType is not ("jdk" or "jre"))
             throw new ArgumentException("请选择 JDK 或 JRE。", nameof(packageType));
+        if (unix && (arch == "x86" || distribution != null && !SupportsInstaller(distribution)))
+            throw new ArgumentException("暂不支持所选 Unix 架构或发行版。");
+        string archive = unix ? "tar.gz" : installer ? "msi" : "zip";
+        Regex filePattern = unix ? TarFileName : installer ? MsiFileName : ZipFileName;
 
         // A bare version selects the original release unless latest=available is also supplied.
         var query = new List<string> {
             $"version={major.ToString(CultureInfo.InvariantCulture)}", "latest=available",
-            "operating_system=windows", $"architecture={(arch == "arm64" ? "aarch64" : arch)}",
-            installer ? "archive_type=msi" : "archive_type=zip", "release_status=ga", "directly_downloadable=true"
+            $"operating_system={system}", $"architecture={(arch == "arm64" ? "aarch64" : arch)}",
+            $"archive_type={archive}", "release_status=ga", "directly_downloadable=true"
         };
+        if (system == "linux") query.Add("lib_c_type=glibc");
         IEnumerable<string> vendors = distribution == null ? Distributions.Keys : new[] { distribution };
+        if (unix) vendors = vendors.Where(SupportsInstaller);
         query.AddRange(vendors.Select(vendor => $"distro={vendor}"));
         if (packageType != null) query.Add($"package_type={packageType}");
 
@@ -121,9 +135,11 @@ public sealed partial class JavaRuntimeCatalog(HttpClient client) {
             string vendor = Field(row, "distribution");
             string type = Field(row, "package_type");
             if (!Distributions.ContainsKey(vendor) || (distribution != null && vendor != distribution) ||
+                unix && !SupportsInstaller(vendor) ||
+                system == "linux" && Field(row, "lib_c_type") is not ("" or "glibc") ||
                 type is not ("jdk" or "jre") || (packageType != null && type != packageType) ||
                 Integer(row, "major_version") != major || NormalizeArchitecture(Field(row, "architecture")) != arch ||
-                Field(row, "operating_system") != "windows" || Field(row, "archive_type") != (installer ? "msi" : "zip") ||
+                Field(row, "operating_system") != system || Field(row, "archive_type") != archive ||
                 Field(row, "release_status") != "ga" || !IsTrue(row, "directly_downloadable") ||
                 !IsTrue(row, "free_use_in_production")) continue;
 
@@ -132,7 +148,7 @@ public sealed partial class JavaRuntimeCatalog(HttpClient client) {
             string fileName = Field(row, "filename");
             long? size = Integer(row, "size");
             // The Corretto latest alias can change while the catalogue still has old size/version metadata.
-            if (!PackageId.IsMatch(id) || !MatchesVersion(version, major) || !(installer ? MsiFileName : ZipFileName).IsMatch(fileName) ||
+            if (!PackageId.IsMatch(id) || !MatchesVersion(version, major) || !filePattern.IsMatch(fileName) ||
                 (vendor == "corretto" && CorrettoAlias.IsMatch(fileName)) || size is null or < -1 or > ManagedJavaArchive.MaximumBytes || !seen.Add(id)) continue;
 
             packages.Add(new JavaRuntimePackage(id.ToLowerInvariant(), vendor, version, major, arch, type, fileName,
@@ -144,10 +160,19 @@ public sealed partial class JavaRuntimeCatalog(HttpClient client) {
     public Task<JavaRuntimeArchive> ResolveAsync(JavaRuntimePackage package, CancellationToken token) =>
         ResolveFileAsync(package, false, token);
 
-    private async Task<JavaRuntimeArchive> ResolveFileAsync(JavaRuntimePackage package, bool installer, CancellationToken token) {
+    public async Task<JavaRuntimeArchive> ResolveUnixArchiveAsync(string system, JavaRuntimePackage package, CancellationToken token) {
+        var list = await SearchUnixArchivesAsync(system, package.MajorVersion, package.Architecture,
+            package.Distribution, package.PackageType, token).ConfigureAwait(false);
+        if (!list.Any(p => p.IsSameArchive(package) && p.Size == package.Size))
+            throw new InvalidDataException("发行版或平台信息已变化，请重新搜索 Java。");
+        return await ResolveFileAsync(package, false, token, unix: true).ConfigureAwait(false);
+    }
+
+    private async Task<JavaRuntimeArchive> ResolveFileAsync(JavaRuntimePackage package, bool installer, CancellationToken token,
+        bool unix = false) {
         token.ThrowIfCancellationRequested();
         if (!PackageId.IsMatch(package.Id) || !Distributions.ContainsKey(package.Distribution) ||
-            !(installer ? MsiFileName : ZipFileName).IsMatch(package.FileName))
+            !(unix ? TarFileName : installer ? MsiFileName : ZipFileName).IsMatch(package.FileName))
             throw new ArgumentException("Java 安装包信息无效，请重新查询。", nameof(package));
 
         const string source = "Foojay Java 安装包信息";
@@ -160,6 +185,9 @@ public sealed partial class JavaRuntimeCatalog(HttpClient client) {
             throw new InvalidDataException("该 Java 安装包缺少有效的 HTTPS 下载链接。");
         if (installer && !OfficialInstaller(package, download))
             throw new InvalidDataException(LauncherText.Get("安装程序来源与发行版不符，请改用 ZIP 安装。"));
+        if (unix && (!OfficialRelease(package, download) || package.Architecture is not ("arm64" or "x64") ||
+            package.PackageType is not ("jre" or "jdk")))
+            throw new InvalidDataException("Java 运行环境来源与所选发行版不符。");
         string kind = Field(detail, "checksum_type").Trim().Replace("-", "");
         bool useSha512 = kind.Equals("sha512", StringComparison.OrdinalIgnoreCase);
         if (useSha512 || kind.Equals("sha256", StringComparison.OrdinalIgnoreCase)) {
@@ -167,7 +195,7 @@ public sealed partial class JavaRuntimeCatalog(HttpClient client) {
             string supplied = Field(detail, "checksum").Trim();
             string? checksum = supplied.Length == length && supplied.All(Uri.IsHexDigit) ? supplied.ToLowerInvariant() : null;
             if (checksum == null && HttpsUri(Field(detail, "checksum_uri")) is Uri checksumUri &&
-                (!installer || (checksumUri.IsDefaultPort && checksumUri.Host == download.Host &&
+                (!(installer || unix) || (checksumUri.IsDefaultPort && checksumUri.Host == download.Host &&
                     checksumUri.AbsolutePath.StartsWith(download.AbsolutePath + ".", StringComparison.Ordinal)))) {
                 string text = await ReadTextAsync(checksumUri, MaxChecksumBytes, "Java 安装包校验值", token)
                     .ConfigureAwait(false);

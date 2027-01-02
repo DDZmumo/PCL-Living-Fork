@@ -17,18 +17,20 @@ public static partial class JavaSettingsDownloads
         });
 
     internal static bool InStore(string exe) => Path.GetFullPath(exe)
-        .StartsWith(InstallationRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        .StartsWith(InstallationRoot + Path.DirectorySeparatorChar, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     internal static IEnumerable<string> ManagedExecutables(CancellationToken token)
     {
-        if (!OperatingSystem.IsWindows() || !Directory.Exists(InstallationRoot)) return [];
+        if (!Directory.Exists(InstallationRoot)) return [];
+        if (!OperatingSystem.IsWindows()) return new UnixJavaStore(InstallationRoot).Executables(token);
         try { return Store().InstalledExecutables(token).Take(256).ToArray(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         { return []; }
     }
 
-    internal static JavaRuntimePackage? PackageFor(string exe) => InStore(exe)
-        ? ManagedJavaRuntimeStore.GetInstalledPackage(InstallationRoot, new Java(Path.GetDirectoryName(exe)!)) : null;
+    internal static JavaRuntimePackage? PackageFor(string exe) => !InStore(exe) ? null :
+        !OperatingSystem.IsWindows() ? new UnixJavaStore(InstallationRoot).PackageFor(exe) :
+        ManagedJavaRuntimeStore.GetInstalledPackage(InstallationRoot, new Java(Path.GetDirectoryName(exe)!));
 
     private static Action<double> ProgressFor(IProgress<Transfer> report, string stage)
     {
@@ -46,9 +48,16 @@ public static partial class JavaSettingsDownloads
         CancellationToken token)
     {
         PackGuard.ThrowIfLocked(PackFeature.Java);
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        RequireHostArchitecture(package);
         token.ThrowIfCancellationRequested();
         progress.Report(Transfer.Phase("解析 Java 安装包"));
+        if (!OperatingSystem.IsWindows())
+        {
+            var archive = await Catalog.ResolveUnixArchiveAsync(SystemName, package, token).ConfigureAwait(false);
+            return await new UnixJavaStore(InstallationRoot).InstallAsync(package,
+                path => DownloadArchiveAsync(package, archive, path, progress, token), archive,
+                new JavaDiscovery(), progress, token).ConfigureAwait(false);
+        }
         var source = await Catalog.ResolveAsync(package, token).ConfigureAwait(false);
         return await InstallVerifiedAsync(Store(), package, source, progress, token).ConfigureAwait(false);
     }
@@ -82,12 +91,23 @@ public static partial class JavaSettingsDownloads
     public static async Task UninstallAsync(JavaRuntime selected, IProgress<Transfer> progress, CancellationToken token)
     {
         PackGuard.ThrowIfLocked(PackFeature.Java);
-        if (!OperatingSystem.IsWindows() || selected.ManagedPackage is not { } package ||
+        if (selected.ManagedPackage is not { } package ||
             PackageFor(selected.Path) is not { } installed || !installed.IsSameArchive(package))
             throw new IOException("此 Java 不是当前预览版安装的运行时，或已被替换。");
         progress.Report(Transfer.Phase("卸载 Java"));
+        if (!OperatingSystem.IsWindows())
+        {
+            await new UnixJavaStore(InstallationRoot).UninstallAsync(selected, token).ConfigureAwait(false);
+            return;
+        }
         await Store().UninstallAsync(new Java(Path.GetDirectoryName(selected.Path)!),
             () => PackageFor(selected.Path)?.IsSameArchive(package) == true, token).ConfigureAwait(false);
+    }
+
+    internal static void RequireHostArchitecture(JavaRuntimePackage package)
+    {
+        if (!DesktopTarget.Current.MatchesArchitecture(package.Architecture))
+            throw new InvalidDataException($"当前游戏运行环境需要 {DesktopTarget.Current.JavaArch}，请选择匹配架构或仅保存安装包。");
     }
 
     public static Task<JavaWindowsInstaller.Result> OfficialInstallerAsync(JavaRuntimePackage package, bool install,
@@ -95,6 +115,7 @@ public static partial class JavaSettingsDownloads
     {
         PackGuard.ThrowIfLocked(PackFeature.Java);
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        if (install) RequireHostArchitecture(package);
         var service = new JavaWindowsInstaller(Client, platform);
         const string stage = "下载并验证官方 Java 安装包";
         progress.Report(Transfer.Phase(stage));

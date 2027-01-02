@@ -35,8 +35,11 @@ public sealed partial class JavaRuntimeCatalog {
         return checksum;
     }
 
-    internal static bool OfficialInstaller(JavaRuntimePackage package, Uri uri) {
-        if (!IsHttps(uri) || !uri.IsDefaultPort || uri.Fragment.Length > 0 || !MsiFileName.IsMatch(package.FileName) ||
+    internal static bool OfficialInstaller(JavaRuntimePackage package, Uri uri) =>
+        MsiFileName.IsMatch(package.FileName) && OfficialRelease(package, uri);
+
+    private static bool OfficialRelease(JavaRuntimePackage package, Uri uri) {
+        if (!IsHttps(uri) || !uri.IsDefaultPort || uri.Fragment.Length > 0 ||
             !string.Equals(Uri.UnescapeDataString(uri.Segments[^1]), package.FileName, StringComparison.Ordinal)) return false;
         var major = package.MajorVersion.ToString(CultureInfo.InvariantCulture);
         bool GitHub(string repo) => ReleaseTag(uri, "github.com", "/" + repo + "/releases/download/", package.FileName) is { Length: > 0 };
