@@ -115,6 +115,12 @@ public partial class Workbench
                 Append(OptiFabricRemapping.Advice);
                 Notify(OptiFabricRemapping.Advice);
             }
+            else if (lines.WindowStartupHint(DesktopTarget.Current) is { } hint)
+            {
+                Status = PCLCS.LauncherText.Get("尚未确认游戏窗口，请查看游戏日志或 GLFW 弹窗。");
+                Append(hint);
+                Notify(hint);
+            }
             else Status = PCLCS.LauncherText.Get("游戏进程已启动，尚未确认就绪。");
         }
         Save();

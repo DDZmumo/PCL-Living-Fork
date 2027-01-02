@@ -1,11 +1,25 @@
 // SPDX-License-Identifier: MPL-2.0
 using PCLLF.Desktop.Backend;
+using PCLLF.Desktop.Platform;
 using Xunit;
 
 namespace PCLLF.Modern.Tests;
 
 public sealed class GameLogBufferTests
 {
+    [Fact]
+    public void MacWindowHintRequiresTheLwjglMarkerAndExpiresAfterStartup()
+    {
+        var log = new GameLogBuffer();
+        var mac = new DesktopTarget(DesktopFamily.MacOS, System.Runtime.InteropServices.Architecture.Arm64);
+        Assert.Null(log.WindowStartupHint(mac));
+        log.Report("<log4j:Message><![CDATA[Backend library: LWJGL version 3.3.1 build 7]]></log4j:Message>");
+        Assert.Contains("65545", log.WindowStartupHint(mac));
+        Assert.Null(log.WindowStartupHint(mac with { Family = DesktopFamily.Windows }));
+        log.Report("Reloading ResourceManager: vanilla");
+        Assert.Null(log.WindowStartupHint(mac));
+    }
+
     [Fact]
     public async Task DiskBatchesRetainBothPipesAndFlushSparseAndFinalLines()
     {

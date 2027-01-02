@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+using PCLLF.Desktop.Platform;
+
 namespace PCLLF.Desktop.Backend;
 
 // Both JVM pipes report directly after line assembly and redaction. Keep a
@@ -13,6 +15,18 @@ public sealed class GameLogBuffer : IProgress<string>
     public bool WaitingForOptiFabric
     {
         get { lock (entries) return remapping?.Waiting == true; }
+    }
+
+    private bool awaitingWindow;
+
+    // A Cocoa GLFW error may be a blocking native dialog and never reach stderr.
+    // The marker only suggests what to check, it does not prove a driver fault.
+    public string? WindowStartupHint(DesktopTarget target)
+    {
+        lock (entries)
+            return awaitingWindow && target.Family == DesktopFamily.MacOS
+                ? "已加载 LWJGL。请查看游戏是否弹出 GLFW 错误。如果提示 65545，当前桌面可能不支持游戏所需的 OpenGL 像素格式，请在支持图形加速的本机桌面重试。"
+                : null;
     }
 
     private const int MaxLines = 180, MaxLineLength = 1500;
@@ -79,6 +93,9 @@ public sealed class GameLogBuffer : IProgress<string>
         lock (entries)
         {
             remapping?.Observe(value);
+            if (value.Contains("Backend library: LWJGL version", StringComparison.Ordinal)) awaitingWindow = true;
+            else if (awaitingWindow && (value.Contains("Reloading ResourceManager:", StringComparison.Ordinal) ||
+                value.Contains("minecraft:textures/atlas/", StringComparison.Ordinal))) awaitingWindow = false;
             display?.Write(value);
             if (entries.Count == MaxLines) entries.Dequeue();
             entries.Enqueue(value.Length > MaxLineLength ? value[..MaxLineLength] : value);
