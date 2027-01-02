@@ -9,7 +9,7 @@
 | 编号及入口 | 已交付与验证 | 仍需验证 |
 | --- | --- | --- |
 | **A3-01** [随包导出与权限](../src/Avalonia/docs/BUNDLES.md) | `c1a6d316`、`0e31d3c4`。仅内容、附带启动器、整合包模式。Windows 自包含包、Linux 和 Apple Silicon 本地应用[实测三种导出](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53282145039)。校验清单、玩家权限、隐私样例、取消和失败清理，解压启动两个带程序的 ZIP | 发布前逐个核对第三方内容的分发权。任意模组的二进制隐私无法靠文本过滤保证 |
-| **A3-02** [随包启动](../src/Avalonia/Backend/Modpacks/DesktopBundle.Session.cs) | `47588abf`、`94022bbe`。模式标题、按包隔离、首次确认、写入检查、临时或永久解除与安装回执恢复。`6a1a5b5f` 三端两个包能并存并各自唤回，普通配置不变。Windows 首次取消后未提交安装 | 完整联网安装后进游戏、异常断电后的整轮实窗恢复。回执故障用夹具覆盖 |
+| **A3-02** [随包启动](../src/Avalonia/Backend/Modpacks/DesktopBundle.Session.cs) | `47588abf`、`94022bbe`。模式标题、按包隔离、首次确认、写入检查、临时或永久解除与安装回执恢复。`6a1a5b5f` 三端两个包能并存并各自唤回，普通配置不变。Windows 首次取消后未提交安装。`2007fdab` 修复禁止切换时的重启选择，Linux 完成[联网安装、回执恢复和试玩](#a3-02-受限包首次准备与恢复) | Windows 实窗从确认安装到进游戏、真实断电恢复 |
 | **A3-03** [MMC 来源、升级与修复](../src/Avalonia/Backend/Modpacks/DesktopPackUpdate.Managed.cs) | `2c301d45`、`de0cddf3`。原 ZIP 可按 Modrinth 摘要查找，也可按 Modrinth 或 CurseForge 的项目和版本编号在本机比对。核验后才允许绑定、显示差异、确认与回滚。另测缺失投影和损坏恢复。受控 Prism 包实际启动 Java，核对源包、工作目录、参数、锁和退出 | 外部整合包的在线多版本升级及真实账号进游戏 |
 | **A3-04** [普通包更新](../src/Avalonia/Backend/Modpacks/CurseForgePackFiles.cs) | `5fdd996f`、`af4b5c35`。Modrinth 和 CurseForge 的项目、文件、摘要与初装来源记录。用相同副本验明错误项目、过期、离线、缺文件、无来源、保留本地修改及新实例分流 | 真实 CurseForge 授权接口和第三方下载权限。未绑定 ZIP 不能获得原地更新权限 |
 | **A3-06** [授权配置及会话](microsoft-account-storage.md) | `da1db49b`、`dd70449d`。公共客户端 ID、可选持久化、刷新令牌轮换、切换、失效、取消及注销。Windows DPAPI、临时 Linux 密钥环和 macOS 测试钥匙串均有读写记录 | 有游戏授权的 Microsoft 账号、真实外置服务、多角色和远端撤销。模拟令牌不会算作登录成功 |
@@ -51,6 +51,14 @@
 | **A6-01** [启动与托盘](../tests/Avalonia/Windows/Integration/WindowsSessionChecks.cs) | `3092e38f`、`cf58cc18`、[`c4161f8b`](../tests/Avalonia/Windows/Integration/RestartHandoff.cs)。二次唤回、多配置、worker、语言延后、任务否决关窗和重启失败回退。第二进程按新语言启动，保留实例、主题和日志偏好，退出后能重新取得锁。模拟游戏状态，调用托盘图标和菜单的命令恢复 | 系统通知区实际鼠标输入、游戏与关窗交叠的长时间实机操作 |
 | **A6-02** [独立发布](../.github/workflows/avalonia.yml) | `34612c49`、`cf58cc18`。Windows x64 两类包启动及已加载模块检查，Linux x64 和 macOS arm64 原生包在目标系统安装、唤回和退出。`6e1217de` 完成 WPF 三种分发及后台进程检查 | 全新 Windows 客户机的真实下载、任务与日志串联，三个 WPF 主界面完整操作复测 |
 | **A7-02** [WPF 共存与回退](../src/Core/PCLLF.Core/Source/Minecraft/InstanceProcessLocks.cs) | `6d50971e`、`bad518a4`。配置导入取消、变化后拒绝、重复导入、重载和故障回滚。不同进程争用同一目录，正常退出和强制终止后均可再次取得锁 | 真实账号与历史收藏往返。互斥限采用这套协议的同用户进程，旧二进制、其他启动器和脱离宿主的游戏仍应避免并发写入 |
+
+## A3-02 受限包首次准备与恢复
+
+Linux x64 用导出的受限包，包名含中文和空格，版本 1.7，覆盖文件为一个本地测试配置。从空目录用 `DesktopBundle.PrepareAsync` 联网安装原版 1.20.1，经官方索引校验和下载支持库、原生文件与资源。去重后共 3,563 项，沿用现有音乐和唱片排除规则。实例写入完成后移走 `bundle-state.json`，重读随包信息，确认原实例、覆盖配置、安装回执和作者限制仍有效。此处模拟提交后丢失状态文件，没有强制断电。
+
+用相同目录和 `DesktopRuntime.LaunchAsync` 在断网的 Xvfb 桌面启动试玩，JDK 21，子进程带 `--demo`。12.57 秒报告就绪，确认纹理图集和 854 × 480 游戏窗口，发送系统关窗请求后 16.03 秒退出，退出码为 0。此轮通过后端入口执行。首次确认窗口与取消由三端随包检查另测。
+
+[策略回归](../tests/Avalonia/Backend/Content/BundlePolicyTests.cs)另测禁用切换时，临时解除后重启从随包目录选回原实例。原实例缺失时不选择可启动的相邻实例。选中后移除回执也会在启动前拒绝，刷新及重开后不覆盖无回执的同名目录。
 
 ## A3-07 离线角色外观
 
