@@ -43,6 +43,8 @@ def main() -> None:
         own = {"LivingPCL", "PCLCS", "PCLCS.Reference", "PCLLF.WPF.Core", "PCLLF.WPF.Core.Reference", "PCLLF.Presentation", "PCLLF.Presentation.Reference"}
         own.update({"PCLLF.Platform.Windows", "PCLLF.Headless", "PCLLF.WorldPreview.Core", "PCLLF.WorldPreview.Wpf", "SchematicKit.Core", "SchematicKit"})
         own.update({"PCLLF.Wpf.Shared", "PCLLF.Modern", "PCLLF.Modern.Reference", "PCLLF.Classic", "PCLLF.Classic.Reference", "PCLLF.Classic.Presentation", "PCLLF.Classic.WPF.Core"})
+        own.update({"PCLLF.Desktop.Platform", "PCLLF.Desktop.Backend", "PCLLF.Avalonia.Modern", "PCLLF.Avalonia.Shared",
+                    "PCLLF.Linux", "PCLLF.Desktop.MacOS", "PCLLF.Desktop.Windows"})
         missing = {name.rsplit("/", 1)[0] for name in deps["libraries"]} - names - own
         assert not missing, "Runtime dependencies absent from notices: " + ", ".join(sorted(missing))
     print(f"PASS licenses: {len(covered)} MPL source files, {len(manifest['components'])} components, embedded offline texts in sync.")

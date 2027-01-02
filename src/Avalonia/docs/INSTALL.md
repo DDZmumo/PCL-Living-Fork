@@ -45,3 +45,30 @@ python3 src/Avalonia/package.py --rid osx-arm64 --macos-app
 ```
 
 省略参数会检查并打包三端的默认形式。每个独立输出目录均需 `-p:PCLLFPortablePreview=true`，确保只携带对应的种子预测库。复核已有发布目录可使用 `--published <包含各RID目录的根目录>`。输出在 `src/Avalonia/artifacts`。每个包内的 `preview.json` 记录平台、通道、包型和逐文件 SHA-256，`*.deps.json` 提供托管依赖清单。已装包的配置根目录和应用内的诊断入口见随包 README。
+
+## 构建与依赖核对
+
+在仓库根目录运行，使用 Python 3.10+ 和 [.NET 10 SDK](../../../global.json)。版本策略从稳定版 10.0.100 开始，在已安装的 10.0 功能区间中选最新版本。本地验证使用 10.0.405。CI 按运行记录给出 SDK。Avalonia 版本在 [Directory.Build.props](../Directory.Build.props) 固定为 12.2.2。保留仓库固定的 MeloongCore 子模块版本。
+
+```sh
+git submodule update --init --recursive
+dotnet --version
+dotnet restore src/Avalonia/PCLLF.Avalonia.slnx --source https://api.nuget.org/v3/index.json
+dotnet build src/Avalonia/PCLLF.Avalonia.slnx -c Release --no-restore
+python3 src/Avalonia/package.py --rid win-x64 --windows-self-contained
+python3 src/Avalonia/package.py --rid linux-x64
+python3 src/Avalonia/package.py --rid osx-arm64 --macos-app
+python3 scripts/Check-Licenses.py
+```
+
+可按需求只选一个 RID。直接运行 `python3 src/Avalonia/package.py` 会同时生成三份常规预览包，并检查跨平台共享程序集是否一致。每个压缩包旁有对应的 `*.dependencies.json`，包含宿主、实际 SDK、压缩包哈希、宿主依赖文件哈希、运行时项目、NuGet 名称与版本、引用关系、包哈希和许可位置。传入 `--published` 仅核对现成目录时 SDK 记为 `null`。检查宿主条目的 `dependencies` 可看到直连依赖，继续沿名称查询就是传递依赖。仓库直接引用的 DLL 会按 `reference` 标记。`preview.json` 另列逐文件 SHA-256，涵盖原生桥和非 NuGet 文件。检查单个发布目录可用 `python3 scripts/Check-Licenses.py --deps <宿主.deps.json>`。保留包内的 `licenses`，包括[字体条款](../../../licenses/HarmonyOS-Sans.txt)及自包含包实际 SDK 带入的 .NET 声明。组件有登记不等于[六项历史证据](../../../docs/licensing-audit.md)已经补齐。
+
+### 系统边界
+
+| 目标 | 可复现的环境 | 仍需单列 |
+|---|---|---|
+| Windows x64 | 预览面向 Windows 10/11 桌面。CI 为 Windows Server 2025 build 26100 x64。普通包需要 Microsoft.NETCore.App 10.0，独立包随附运行时 | 具体最低可用 Win10 构建号尚未通过逐版本实测。系统磨砂、Media Foundation 和 D3D11 各自探测能力。未发 x86、ARM64 原生包 |
+| Linux x64 | Debian 13、Ubuntu 24.04 的 glibc 环境。默认 X11/XWayland，另可选原生 Wayland | musl、ARM64、其他桌面与驱动组合未覆盖 |
+| macOS arm64 | macOS 15.8.3 原生窗口，需图形登录会话 | 未覆盖更早系统、Intel 或其他版本。本地应用包未签名公证 |
+
+系统维护范围以 [.NET 10 官方清单](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md) 为前提。厂商生命周期、可启动和功能实测分别记录。禁止依赖 WPF 用户安装目录或本机额外安装的字体。

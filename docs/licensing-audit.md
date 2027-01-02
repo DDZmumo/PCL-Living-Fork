@@ -8,7 +8,7 @@
 
 继承的 PCL 主程序、混合来源文件、原控件和迁移适配不整体改为 MPL。MeloongCore WPF、CE、Microsoft/CoreCLR 等实际外源实现保留原协议。图片、头像、商标、Minecraft 资源、字体和第三方图形不因代码的 MPL 标记而取得新授权。
 
-当前 MPL 清单含 196 个原创源码／维护脚本文件，包含 LF 新增的工具箱切换流程、资源直接删除／旧回收站清理模块、依赖索引增量复用、资源身份和模组下载模块。`src/Core/PCLLF.Core/Source/Toolbox/LegacyDailyLuck.cs` 的算法及结果文案来自对维护者提供的 PCL 2.99 程序的静态分析，保留原 PCL 许可并排除在该清单之外；具体二进制身份及未移植的主题解锁行为见 [来源记录](../src/WPF/Modern/Main/SOURCE_PROVENANCE.md)。
+MPL 清单以版本库实际文件和许可检查脚本的输出为准，包含 LF 新增的工具箱切换流程、资源直接删除／旧回收站清理模块、依赖索引增量复用、资源身份和模组下载模块。`src/Core/PCLLF.Core/Source/Toolbox/LegacyDailyLuck.cs` 的算法及结果文案来自对维护者提供的 PCL 2.99 程序的静态分析，保留原 PCL 许可并排除在该清单之外；具体二进制身份及未移植的主题解锁行为见 [来源记录](../src/WPF/Modern/Main/SOURCE_PROVENANCE.md)。
 
 
 PCL Symbio Edition 仅在用户触发工具箱操作后从其官方 Release 另行下载，不随 LF 的 EXE／ZIP 分发；外部程序不因下载入口或启动流程而变为 LF 原创代码。用于分析的 PCL 2.99 程序及提取依赖同样只保留在忽略目录，不进入发行包。
@@ -41,6 +41,12 @@ PCL Symbio Edition 仅在用户触发工具箱操作后从其官方 Release 另�
 | System.Runtime.Caching 10.0.0 | 实际 NuGet 解析结果与包内 notices | MIT 与包内完整 THIRD-PARTY-NOTICES 一并保留。 |
 | Tabler 两个补充图标 | 固定提交与 `Tabler-Icons-LICENSE.txt` | 保留 MIT；不将原有 iconmonstr／Iconfont 图形归入 Tabler。 |
 | PolySharp 1.15.0 | NuGet source generator | 保留 MIT，注明构建期及生成兼容代码；不把没有分发的生成器 DLL 冒列为运行时组件。 |
+
+## Avalonia 预览包
+
+2027-01-02 核对了预览入口实际发布的运行时依赖。Avalonia、MicroCom、NWayland 和 Tmds.DBus 的许可与声明来自对应 NuGet 包元数据指定的 Git 提交。ANGLE 与 CommunityToolkit.Mvvm 使用包内文本。SkiaSharp 3.119.4 和 HarfBuzzSharp 8.3.1.3 的 Linux、Win32、macOS 原生包附带相同的第三方声明，离线文本只保留一份。HarmonyOS Sans SC 内嵌 Regular、Medium、Bold 三种未修改字重，来源、许可和实际适用范围见 [字体条款](../licenses/HarmonyOS-Sans.txt)。
+
+[预览包复现说明](../src/Avalonia/docs/INSTALL.md#构建与依赖核对)列出还原、发布、校验命令。发布脚本按实际 RID 和运行时版本另附 .NET 运行时许可。下方双界面历史样本的版本号不代表所有预览包。本次补充没有改变既有待核实项的结论。
 
 ## Windows x64 自包含包的运行时来源
 

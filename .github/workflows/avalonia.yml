@@ -62,6 +62,13 @@ jobs:
           python src/Avalonia/package.py --rid win-x64 --windows-self-contained
           python tests/Avalonia/Scripts/check_package.py win-x64
 
+      - name: Retain the Windows runtime inventories
+        uses: actions/upload-artifact@v7
+        with:
+          name: preview-dependencies-win-x64
+          retention-days: 7
+          if-no-files-found: error
+          path: src/Avalonia/artifacts/*.dependencies.json
       - name: Exercise the Windows handoff paths on an isolated desktop
         timeout-minutes: 6
         env:
@@ -141,3 +148,10 @@ jobs:
           sw_vers
           python src/Avalonia/package.py --rid "$RID" --macos-app
           python tests/Avalonia/Scripts/check_package.py "$RID"
+      - name: Retain the runtime inventory
+        uses: actions/upload-artifact@v7
+        with:
+          name: preview-dependencies-${{ matrix.rid }}
+          retention-days: 7
+          if-no-files-found: error
+          path: src/Avalonia/artifacts/*.dependencies.json

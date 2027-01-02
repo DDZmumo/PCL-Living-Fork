@@ -59,6 +59,46 @@ def verify_dependencies(deps):
             pending.extend(edges.get(current, set()) - seen)
 
 
+def dependency_inventory(path, rid, sdk):
+    """Describe the .deps.json actually shipped, never the developer's global package cache."""
+    entry = HOSTS[rid][1]
+    deps_file = path / (entry + ".deps.json")
+    deps = json.loads(deps_file.read_text(encoding="utf-8-sig"))
+    target = deps["targets"][deps["runtimeTarget"]["name"]]
+    licenses = REPO / "licenses" / "manifest.json"
+    manifest = json.loads(licenses.read_text(encoding="utf-8"))
+    catalog = {name: item for item in manifest["components"]
+               for name in [item["id"], *item.get("runtimeNames", [])]}
+    own = {*SHARED, entry, "PCLCS.Reference", "PCLLF.Platform.Windows"}
+    libraries = []
+    for key, info in sorted(deps["libraries"].items()):
+        name, version = key.rsplit("/", 1)
+        item = catalog.get(name)
+        if name in own and info["type"] in ("project", "reference"):
+            notices = ["LICENCE", "NOTICE.md", "LICENSE-MPL-2.0.txt"]
+            source = "https://github.com/DDZmumo/PCL-Living-Fork"
+        elif info["type"] == "runtimepack" and name == "runtimepack.Microsoft.NETCore.App.Runtime." + rid:
+            notices = ["licenses/dotnet-runtime/LICENSE.TXT", "licenses/dotnet-runtime/THIRD-PARTY-NOTICES.TXT"]
+            source = f"https://www.nuget.org/packages/Microsoft.NETCore.App.Runtime.{rid}/{version}"
+        elif item:
+            notices, source = item["texts"], item["source"]
+            for notice in notices:
+                if not (REPO / notice).is_file():
+                    raise ValueError(f"{key}: missing {notice}")
+        else:
+            raise ValueError(f"{rid}: {key} is missing from licenses/manifest.json")
+        row = target.get(key, {})
+        libraries.append({"name": name, "version": version, "kind": info["type"], "source": source,
+                          "notices": notices, "packageHash": info.get("sha512") or None,
+                          "dependencies": row.get("dependencies", {}),
+                          "assets": sorted(asset for group in ("runtime", "resources", "native")
+                                           for asset in row.get(group, {}) if not asset.endswith("/_._"))})
+    return {"schema": 1, "rid": rid, "host": entry, "sdk": sdk, "depsSha256": sha(deps_file),
+            "licensesSha256": sha(licenses), "libraries": libraries,
+            "openEvidence": [i["id"] for i in manifest["unresolved"]],
+            "embedded": {"font": catalog["HarmonyOS Sans SC"]["texts"], "cubiomes": catalog["cubiomes"]["texts"]}}
+
+
 def verify(path, rid, *, windows_self_contained=False, macos_app=False):
     _, entry, *specific = HOSTS[rid]
     files = {f.name for f in path.rglob("*") if f.is_file()}
@@ -224,7 +264,8 @@ def main():
     OUT.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUT) as staging:
         temp = Path(staging)
-        common, paths = None, {}
+        common, paths, reports = None, {}, {}
+        sdk = None if args.published else subprocess.check_output(["dotnet", "--version"], text=True).strip()
         for rid in dict.fromkeys(args.rid or HOSTS):
             directory = (args.published or temp) / rid / "PCLLF"
             if not args.published:
@@ -238,11 +279,18 @@ def main():
             if common is not None and observed != common:
                 raise ValueError(f"Different shared assemblies in {rid}: {observed.items() - common.items()}")
             common = observed
+            reports[rid] = dependency_inventory(directory, rid, sdk)
             paths[rid] = directory
             print(rid, "verified", common[COMMON[0]], flush=True)
         archives = [archive(path, rid, temp, windows_self_contained=args.windows_self_contained, macos_app=args.macos_app) for rid, path in paths.items()]
-        checksums = "".join(f"{sha(a)}  {a.name}\n" for a in archives)
-        for a in archives:
+        checksums = ""
+        for rid, a in zip(paths, archives, strict=True):
+            digest = sha(a)
+            checksums += f"{digest}  {a.name}\n"
+            inventory = temp / (a.name + ".dependencies.json")
+            reports[rid].update(archive=a.name, archiveSha256=digest)
+            inventory.write_text(json.dumps(reports[rid], indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+            inventory.replace(OUT / inventory.name)
             a.replace(OUT / a.name)
         sums = "SHA256SUMS" if len(paths) == len(HOSTS) else "SHA256SUMS-" + "-".join(paths)
         if args.windows_self_contained:

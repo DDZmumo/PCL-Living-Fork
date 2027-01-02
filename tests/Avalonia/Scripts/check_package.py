@@ -174,6 +174,14 @@ def main():
     def archive(name, suffix=""):
         sums = artifacts / ("SHA256SUMS-" + args.rid + suffix)
         digest = dict(reversed(line.split()) for line in sums.read_text("ascii").splitlines())[name]
+        inventory = json.loads((artifacts / (name + ".dependencies.json")).read_text(encoding="utf-8"))
+        libraries = {item["name"]: item for item in inventory["libraries"]}
+        if (inventory["archive"] != name or inventory["rid"] != args.rid or inventory["archiveSha256"] != digest or
+                not all(row["notices"] and row["version"] for row in libraries.values()) or
+                not {"Avalonia", "SkiaSharp", "HarfBuzzSharp", "PCLCS", "NAudio"} <= libraries.keys()):
+            raise ValueError("stale or incomplete runtime dependency inventory")
+        print(f"{name}: SDK {inventory['sdk']}, {len(libraries)} runtime components, "
+              f"{len(inventory['openEvidence'])} open repository evidence items", flush=True)
         return artifacts / name, digest
 
     windows = args.rid == "win-x64"

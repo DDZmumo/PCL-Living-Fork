@@ -13,6 +13,15 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 | 组件 | 版本／范围 | 适用许可 |
 | --- | --- | --- |
 | [HarmonyOS Sans SC](https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001/) | 1.0 · Copyright 2021 Huawei Device Co., Ltd. | HarmonyOS Sans Fonts License Agreement；[HarmonyOS-Sans.txt](licenses/HarmonyOS-Sans.txt) |
+| [Avalonia](https://github.com/AvaloniaUI/Avalonia/tree/544998eebf83ef4682b3201b40118a5554f9a69d) | 12.2.2 | MIT；[Avalonia-MIT.txt](licenses/texts/Avalonia-MIT.txt)、[Avalonia-NOTICE.txt](licenses/texts/Avalonia-NOTICE.txt) |
+| [Avalonia.Angle.Windows.Natives](https://github.com/AvaloniaUI/angle/tree/1c89805903c1482166356d3b950d474973180e61) | 2.1.27548.20260419 | BSD-3-Clause；[Avalonia-ANGLE.txt](licenses/texts/Avalonia-ANGLE.txt) |
+| [CommunityToolkit.Mvvm](https://www.nuget.org/packages/CommunityToolkit.Mvvm/8.4.0) | 8.4.0 | MIT；[CommunityToolkit-MIT.txt](licenses/texts/CommunityToolkit-MIT.txt)、[CommunityToolkit-NOTICE.txt](licenses/texts/CommunityToolkit-NOTICE.txt) |
+| [MicroCom.Runtime](https://github.com/kekekeks/MicroCom/tree/cd2fa3c89525fbe7b46bd13f9ec8c77bd829e815) | 0.11.7 | MIT；[MicroCom-MIT.txt](licenses/texts/MicroCom-MIT.txt) |
+| [NWayland](https://github.com/kekekeks/NWayland/tree/2c37c6f84c45e2e0428221b24ff486187e8ae873) | 0.11.0 | MIT；[NWayland-MIT.txt](licenses/texts/NWayland-MIT.txt) |
+| [Tmds.DBus.Protocol](https://github.com/tmds/Tmds.DBus/tree/b4a7fed0b878f74cb54f7cca84d2889af4e596ba) | 0.94.1 | MIT；[Tmds-DBus-MIT.txt](licenses/texts/Tmds-DBus-MIT.txt) |
+| [SkiaSharp](https://www.nuget.org/packages/SkiaSharp/3.119.4) | 3.119.4 | MIT；[SkiaSharp-HarfBuzzSharp-MIT.txt](licenses/texts/SkiaSharp-HarfBuzzSharp-MIT.txt)、[SkiaSharp-HarfBuzzSharp-NOTICES.txt](licenses/texts/SkiaSharp-HarfBuzzSharp-NOTICES.txt) |
+| [HarfBuzzSharp](https://www.nuget.org/packages/HarfBuzzSharp/8.3.1.3) | 8.3.1.3 | MIT；[SkiaSharp-HarfBuzzSharp-MIT.txt](licenses/texts/SkiaSharp-HarfBuzzSharp-MIT.txt)、[SkiaSharp-HarfBuzzSharp-NOTICES.txt](licenses/texts/SkiaSharp-HarfBuzzSharp-NOTICES.txt) |
+| [Microsoft.NETCore.App.Runtime (Unix preview)](https://github.com/dotnet/runtime) | 10.0.x | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt) |
 | [Prism Launcher 图标](https://github.com/PrismLauncher/PrismLauncher#license) | Prism Launcher Contributors 提供的原始标志，未作修改 | CC-BY-SA-4.0；[SOURCES.md](src/Shared/Desktop/Main/Images/Links/SOURCES.md) |
 | [友情链接图标](src/Shared/Desktop/Main/Images/Links/SOURCES.md) | 除 Prism Launcher 外的其他官网或仓库原始图标 | NOASSERTION；[SOURCES.md](src/Shared/Desktop/Main/Images/Links/SOURCES.md) |
 | [authlib-injector](https://github.com/yushijinhun/authlib-injector/tree/5437f5b465ee3f5be0a1e5e1ae3c50978114f6fb) | 1.2.8 (build 56) | AGPL-3.0-or-later WITH AUTHLIB-INJECTOR exception；[authlib-injector-AGPL-3.0-exception.txt](licenses/texts/authlib-injector-AGPL-3.0-exception.txt) |
