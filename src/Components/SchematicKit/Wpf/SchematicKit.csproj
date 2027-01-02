@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!-- Schematic preview kit: Minecraft 投影（.litematic / .schem / .nbt）解析与 WPF 3D 预览。
+         Standalone library so the launcher only needs a ProjectReference. -->
+    <PropertyGroup>
+        <TargetFramework>net10.0-windows</TargetFramework>
+        <UseWPF>true</UseWPF>
+        <EnableWindowsTargeting>true</EnableWindowsTargeting>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <LangVersion>latest</LangVersion>
+        <AssemblyName>SchematicKit</AssemblyName>
+        <RootNamespace>SchematicKit</RootNamespace>
+        <Deterministic>true</Deterministic>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+        <NoWarn>$(NoWarn);CS1591</NoWarn>
+        <Description>Minecraft 投影原理图（.litematic / .schem / .nbt）解析与 WPF 3D 预览控件</Description>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../WorldPreview/Core/PCLLF.WorldPreview.Core.csproj" />
+        <ProjectReference Include="../Core/SchematicKit.Core.csproj" />
+    </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Materials/BlockColors.cs" Link="Assets/BlockColors.cs" />
+    <Compile Include="../Materials/BlockNames.cs" Link="Assets/BlockNames.cs" />
+    <Compile Include="../Materials/BlockModelLoader.cs" Link="Assets/BlockModelLoader.cs" />
+    <Compile Include="../Materials/SchematicAssets.cs" Link="Assets/SchematicAssets.cs" />
+    <Compile Include="../Materials/TextureAtlas.Rules.cs" Link="Assets/TextureAtlas.Rules.cs" />
+    <Compile Include="../Materials/VoxelMaterialLibrary.cs" Link="Assets/VoxelMaterialLibrary.cs" />
+  </ItemGroup>
+</Project>

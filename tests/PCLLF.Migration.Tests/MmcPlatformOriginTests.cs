@@ -13,6 +13,7 @@ internal static class MmcPlatformOriginTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("MMC platform evidence validates exact MR secondary files and refuses ambiguous or changed API relationships", Relationships);
         yield return ("MMC platform evidence requires CF game modpack type availability SHA1 and measured ZIP size", CurseForgeBoundaries);
+        yield return ("MMC manual release IDs never cross provider keys or substitute changed original archives", DesktopOrigin);
         yield return ("MMC CF official-shaped HTTP metadata attaches only the exact available SHA1 verified original ZIP", CurseForgeHttp);
         yield return ("MMC historical platform strings preserve null shape and cannot become verified from a mutable mirror", HistoricalIdentity);
         yield return ("MMC original ZIP verification survives rename and roundtrips identity through clone history online ZIP and unverified local ZIP", Continuity);
@@ -81,6 +82,36 @@ internal static class MmcPlatformOriginTests {
         Equal(null, MmcInstancePlatformOriginBackend.ReadVerified(fixture.Selection()));
         Throws(() => fixture.Origin.GetAvailableReleasesAsync(fixture.Selection()).GetAwaiter().GetResult());
     }
+    private static void DesktopOrigin() {
+        const string key = "header-fixture";
+        var cf = new Uri("https://api.curseforge.com/v1/mods/123/files/456");
+        using var curse = MmcPlatformOriginCatalog.DesktopRequest(cf, key);
+        Equal(key, curse.Headers.GetValues("x-api-key").Single());
+        using var mr = MmcPlatformOriginCatalog.DesktopRequest(new Uri("https://api.modrinth.com/v2/project/ProjectA"), key);
+        Equal(false, mr.Headers.Contains("x-api-key"));
+        Throws(() => MmcPlatformOriginCatalog.CreateDesktop("bad\r\nvalue"));
+        Throws(() => MmcPlatformOriginCatalog.DesktopRequest(cf, null));
+        foreach (string url in new[] { "http://api.curseforge.com/v1/mods/123", "https://api.curseforge.com:81/v1/mods/123",
+            "https://api.curseforge.com/v1/games", "https://cdn.modrinth.com/v2/file", "https://edge.forgecdn.net/files/4/123/Mod.zip",
+            "https://api.curseforge.com@example.invalid/v1/mods/123" })
+            Throws(() => MmcPlatformOriginCatalog.DesktopRequest(new(url), key));
+        using Fixture fixture = new();
+        string zip = fixture.Pack("original", "runtime", "author");
+        string wrong = fixture.Pack("different", "runtime", "other");
+        fixture.PublishCurseForge(zip);
+        var catalog = fixture.Catalog;
+        var original = catalog.FindExactCandidatesAsync(zip, ResourcePlatforms.CurseForge, "123", "456").GetAwaiter().GetResult().Single();
+        Equal("456", original.File.FileId);
+        Equal(0, catalog.FindExactCandidatesAsync(wrong, ResourcePlatforms.CurseForge, "123", "456").GetAwaiter().GetResult().Length);
+        fixture.Server.Json["/v1/mods/123"]["data"]!["allowModDistribution"] = false;
+        Throws(() => catalog.FindExactCandidatesAsync(zip, ResourcePlatforms.CurseForge, "123", "456").GetAwaiter().GetResult());
+        fixture.Publish("VersionA", zip, secondary: true);
+        var secondary = catalog.FindExactCandidatesAsync(zip, ResourcePlatforms.Modrinth, "ProjectA", "VersionA").GetAwaiter().GetResult().Single();
+        Equal("VersionA.zip", secondary.File.FileName);
+        fixture.Server.Json["/v2/version/VersionA"]["files"]![1]!["hashes"]!["sha1"] = new string('0', 40);
+        Equal(0, catalog.FindExactCandidatesAsync(zip, ResourcePlatforms.Modrinth, "ProjectA", "VersionA").GetAwaiter().GetResult().Length);
+    }
+
     private static void CurseForgeHttp() {
         using Fixture fixture = new(); string a = fixture.Pack("CF", "runtimeCF", "CF author"); fixture.Import(a); fixture.PublishCurseForge(a);
         MmcPlatformReleaseDescriptor Get() => fixture.Catalog.GetReleaseAsync(ResourcePlatforms.CurseForge, "123", "456").GetAwaiter().GetResult().Single();

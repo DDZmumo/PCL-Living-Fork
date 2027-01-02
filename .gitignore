@@ -75,7 +75,7 @@ StyleCopReport.xml
 *.pgc
 *.pgd
 *.rsp
-!modern/Core/CoreResources.rsp
+!src/Core/PCLLF.Core/CoreResources.rsp
 *.sbr
 *.tlb
 *.tli

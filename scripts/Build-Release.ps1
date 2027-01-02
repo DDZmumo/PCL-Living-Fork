@@ -10,7 +10,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
-$project = if ($NativeProjectPath) { [IO.Path]::GetFullPath($NativeProjectPath) } else { Join-Path $projectRoot 'desktop/Host/PCLLF.WpfHost.csproj' }
+$project = if ($NativeProjectPath) { [IO.Path]::GetFullPath($NativeProjectPath) } else { Join-Path $projectRoot 'src/WPF/Host/PCLLF.WpfHost.csproj' }
 $output = if ($OutputPath) { [IO.Path]::GetFullPath($OutputPath) } else { Join-Path $projectRoot ('artifacts/release/' + $Configuration) }
 if ($Slim) {
     & (Join-Path $PSScriptRoot 'Build-SlimRelease.ps1') -ProjectPath $project -OutputPath $output -Configuration $Configuration -DotNetPath $DotNetPath -OfficialRelease:$OfficialRelease -EnableLegacyLink:$EnableLegacyLink -ShellFlavor $ShellFlavor

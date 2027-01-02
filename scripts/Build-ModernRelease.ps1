@@ -12,7 +12,7 @@
 $ErrorActionPreference = 'Stop'
 if ($NativePayload -and $Slim) { throw 'Choose either the self-contained payload or the slim payload.' }
 $projectRoot = Split-Path $PSScriptRoot -Parent
-$projectFile = if ($ProjectPath) { [IO.Path]::GetFullPath($ProjectPath) } else { Join-Path $projectRoot 'desktop/Host/PCLLF.WpfHost.csproj' }
+$projectFile = if ($ProjectPath) { [IO.Path]::GetFullPath($ProjectPath) } else { Join-Path $projectRoot 'src/WPF/Host/PCLLF.WpfHost.csproj' }
 $projectFolder = [IO.Path]::GetDirectoryName($projectFile)
 if (-not [IO.File]::Exists($projectFile)) { throw 'The modern C# product project is missing.' }
 $generatedRoot = [IO.Path]::GetFullPath((Join-Path $projectFolder 'obj/CredentialBuild'))

@@ -33,16 +33,16 @@
 
 | 当前入口 | 已核实行为 | 设计要求 |
 | --- | --- | --- |
-| [ModpackInstallEngine](../PCLCS/Minecraft/ModpackInstallEngine.cs) / [ModpackInstallLocal](../PCLCS/Minecraft/ModpackInstallLocal.cs) | MMC 识别，读取 cfg，复制游戏文件，提取常见加载器版本，跳过 LWJGL；缺 cfg 拒绝；首行 name 不能正常作为候选 | 改为读取完整组件定义与来源，允许缺 cfg，正确处理根目录、首行及转义 |
-| [安装契约](../PCLCS/Minecraft/MinecraftInstallContracts.cs) / [导入契约](../PCLCS/Minecraft/ModpackInstallContracts.cs) | 以扁平 McComponents 传递游戏/加载器目标 | 增加可选的完整 MMC 安装上下文，贯穿所有调用者，避免信息在适配层丢失 |
-| [MinecraftInstallPlans](../PCLCS/Minecraft/MinecraftInstallPlans.cs) | 普通组件安装与 JObject.Merge，支持库补全，写安装清单 | 为 MMC 接入显式编译结果和安装动作；普通安装器不得重写包已经接管的启动字段 |
-| [LegacyMinecraftLibraries](../PCLCS/Minecraft/LegacyMinecraftLibraries.cs) / [LegacyLaunchArguments](../PCLCS/Launch/LegacyLaunchArguments.cs) | 常规 Maven 全局库路径、版本 JAR、全局 library_directory、既有参数拆分/去重 | 接入统一的制品定位、MMC 本地库、mainJar、原生库及有序参数；防止旧去重再次改变编译结果 |
-| [LegacyJavaRequirements](../PCLCS/Minecraft/LegacyJavaRequirements.cs) / [LegacyJavaSelection](../PCLCS/Minecraft/LegacyJavaSelection.cs) | 现有 Java 搜索、实例偏好、连续区间、旧 Forge 的 Java 8 上限推断 | 加入声明候选集合与有来源的约束，只对被替换的启动组件停用对应经验推断 |
-| [MinecraftInstallWorkflow](../PCLCS/Minecraft/MinecraftInstallWorkflow.cs) | 现有修改流程直接删除/移动版本 JSON/JAR，再写配置 | 新 MMC 修改不能直接套用此多步写入路径，必须先接入完整事务；其他调用者范围另行评估 |
-| [EnvironmentHistoryEngine](../PCLCS/Minecraft/EnvironmentHistoryEngine.cs) / [Restore](../PCLCS/Minecraft/EnvironmentHistoryEngine.Restore.cs) / [InstanceCloneEngine](../PCLCS/Minecraft/InstanceCloneEngine.cs) | 配置和依赖有固定收集/还原白名单 | 增加实例定义、源快照、用户组件覆盖及私有制品的覆盖版本；旧快照按原覆盖范围恢复 |
-| [PackUpdateEngine.Package](../PCLCS/Minecraft/PackUpdateEngine.Package.cs) | 识别 CurseForge/Modrinth 作者清单 | 第二阶段新增 MMC 适配器，复用既有三方比较、预览、备份和回滚 |
+| [ModpackInstallEngine](../src/Core/PCLLF.Core/Source/Minecraft/ModpackInstallEngine.cs) / [ModpackInstallLocal](../src/Core/PCLLF.Core/Source/Minecraft/ModpackInstallLocal.cs) | MMC 识别，读取 cfg，复制游戏文件，提取常见加载器版本，跳过 LWJGL；缺 cfg 拒绝；首行 name 不能正常作为候选 | 改为读取完整组件定义与来源，允许缺 cfg，正确处理根目录、首行及转义 |
+| [安装契约](../src/Core/PCLLF.Core/Source/Minecraft/MinecraftInstallContracts.cs) / [导入契约](../src/Core/PCLLF.Core/Source/Minecraft/ModpackInstallContracts.cs) | 以扁平 McComponents 传递游戏/加载器目标 | 增加可选的完整 MMC 安装上下文，贯穿所有调用者，避免信息在适配层丢失 |
+| [MinecraftInstallPlans](../src/Core/PCLLF.Core/Source/Minecraft/MinecraftInstallPlans.cs) | 普通组件安装与 JObject.Merge，支持库补全，写安装清单 | 为 MMC 接入显式编译结果和安装动作；普通安装器不得重写包已经接管的启动字段 |
+| [LegacyMinecraftLibraries](../src/Core/PCLLF.Core/Source/Minecraft/LegacyMinecraftLibraries.cs) / [LegacyLaunchArguments](../src/Core/PCLLF.Core/Source/Launch/LegacyLaunchArguments.cs) | 常规 Maven 全局库路径、版本 JAR、全局 library_directory、既有参数拆分/去重 | 接入统一的制品定位、MMC 本地库、mainJar、原生库及有序参数；防止旧去重再次改变编译结果 |
+| [LegacyJavaRequirements](../src/Core/PCLLF.Core/Source/Minecraft/LegacyJavaRequirements.cs) / [LegacyJavaSelection](../src/Core/PCLLF.Core/Source/Minecraft/LegacyJavaSelection.cs) | 现有 Java 搜索、实例偏好、连续区间、旧 Forge 的 Java 8 上限推断 | 加入声明候选集合与有来源的约束，只对被替换的启动组件停用对应经验推断 |
+| [MinecraftInstallWorkflow](../src/Core/PCLLF.Core/Source/Minecraft/MinecraftInstallWorkflow.cs) | 现有修改流程直接删除/移动版本 JSON/JAR，再写配置 | 新 MMC 修改不能直接套用此多步写入路径，必须先接入完整事务；其他调用者范围另行评估 |
+| [EnvironmentHistoryEngine](../src/Core/PCLLF.Core/Source/Minecraft/EnvironmentHistoryEngine.cs) / [Restore](../src/Core/PCLLF.Core/Source/Minecraft/EnvironmentHistoryEngine.Restore.cs) / [InstanceCloneEngine](../src/Core/PCLLF.Core/Source/Minecraft/InstanceCloneEngine.cs) | 配置和依赖有固定收集/还原白名单 | 增加实例定义、源快照、用户组件覆盖及私有制品的覆盖版本；旧快照按原覆盖范围恢复 |
+| [PackUpdateEngine.Package](../src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Package.cs) | 识别 CurseForge/Modrinth 作者清单 | 第二阶段新增 MMC 适配器，复用既有三方比较、预览、备份和回滚 |
 | [MmcImportChecks](../tests/PCLLF.Native.Facade.Tests/MmcImportChecks.cs) | 捕获实际导入器的安装请求，未验证真实 Java、库和游戏 | 保留原边界断言，更新有意改变的旧预期，增加完整产品及实机证据 |
-| [LegacyMinecraftInstances](../PCLCS/Minecraft/LegacyMinecraftInstances.cs) | 版本列表按名称/路径缓存，并可能刷新后保存安装清单 | 在有副作用的旧加载/刷新之前读取管理记录；统一入口按后端分派，损坏 MMC 记录不得落入普通修复 |
+| [LegacyMinecraftInstances](../src/Core/PCLLF.Core/Source/Minecraft/LegacyMinecraftInstances.cs) | 版本列表按名称/路径缓存，并可能刷新后保存安装清单 | 在有副作用的旧加载/刷新之前读取管理记录；统一入口按后端分派，损坏 MMC 记录不得落入普通修复 |
 
 ## 3. 架构 map
 
@@ -181,7 +181,7 @@ Core 拥有 InstanceDefinition、组件、制品、计划等领域类型及其�
 
 ### 4.1 设置写入协调协议（首期前置）
 
-安装 manifest 与强制 Java 共用 [Configs](../PCLCS/Configs.cs) 和 config.json；[Shared 配置提供器](../MeloongCore/Shared/General/Config.cs) 会用对象级锁、缓存 JObject 与延迟任务保存整个文件。因此，单独写新定义并清缓存不能保证旧提供器不再写回旧 manifest。
+安装 manifest 与强制 Java 共用 [Configs](../src/Core/PCLLF.Core/Source/Configs.cs) 和 config.json；[Shared 配置提供器](../MeloongCore/Shared/General/Config.cs) 会用对象级锁、缓存 JObject 与延迟任务保存整个文件。因此，单独写新定义并清缓存不能保证旧提供器不再写回旧 manifest。
 
 为 MMC 实例增加按规范路径唯一的 InstanceWriteCoordinator，所有相关 JsonConfigProvider、INI 设置、自动保存、读取时 Reset、清单刷新、克隆/还原写入都必须经此入口。不能只修改新安装器。旧普通实例保留原路径；进入 MMC 模式前先注册/重绑定该路径已有的所有提供器。不能完整接管某个写入者时，该实例的新写流程不得启用。
 
@@ -224,7 +224,7 @@ Core 拥有 InstanceDefinition、组件、制品、计划等领域类型及其�
 
 `libraries/a.jar` 与 `minecraft/libraries/a.jar` 可合法同名异内容：前者属于实例本地制品，后者属于游戏文件。Core 的路径引用始终带 InstanceRoot/GameRoot/LocalLibraryRoot 等角色，由宿主映射；`$INST_DIR` 指向 InstanceRoot，`$INST_MC_DIR`、game_directory 和进程工作目录指向 GameRoot，不能统一替换成版本根。
 
-新 MMC 的 PathIndie/资源目录、下载目标、预启动变量、WorldBackup、EnvironmentHistory、Clone 与恢复验证全部从经过管理记录验证的路径集读取。必须适配 [InstanceCloneEngine](../PCLCS/Minecraft/InstanceCloneEngine.cs) 中“游戏根仅能等于版本目录或公共根”的旧限定及旧隔离值推导，不能只改导入复制位置或放宽成任意子目录。设置/管理记录仍在 VersionRoot/PCL；库与源快照按角色进入快照/克隆，避免漏掉 private 库或重复收集游戏库。路径适配未完成的入口继续能力阻断。
+新 MMC 的 PathIndie/资源目录、下载目标、预启动变量、WorldBackup、EnvironmentHistory、Clone 与恢复验证全部从经过管理记录验证的路径集读取。必须适配 [InstanceCloneEngine](../src/Core/PCLLF.Core/Source/Minecraft/InstanceCloneEngine.cs) 中“游戏根仅能等于版本目录或公共根”的旧限定及旧隔离值推导，不能只改导入复制位置或放宽成任意子目录。设置/管理记录仍在 VersionRoot/PCL；库与源快照按角色进入快照/克隆，避免漏掉 private 库或重复收集游戏库。路径适配未完成的入口继续能力阻断。
 
 新 MMC 实例创建 GUID 身份，路径/展示名不参与身份。改名保留 ID；克隆和重新导入生成新 ID，克隆记录 ParentInstanceId。外部复制产生重复 ID 时，两份路径在身份消歧前都不允许以该 ID 写共享索引；提示按副本导入，事务分配新 ID。路径注册表仅是定位缓存，磁盘定义和规范化路径一起校验。
 
@@ -565,33 +565,33 @@ Core 与宿主是同进程类库调用，不经 IPC，不为每个字段做 JSON
 | Core / Parsing、Resolution | MmcManifestReader、MmcComponentResolver、归属记录内容校验 | 任意本机目录访问、HTTP、弹窗、静态设置 |
 | Core / Planning、Diagnostics | MmcProfileCompiler、ArtifactRuleResolver、Java 候选过滤、指纹和结构化缺失/冲突 | 下载线程、JVM 探测进程、文件权限授权、落盘事务 |
 | PCLCS 宿主适配 | 实际 ZIP/流读取、InstanceManagementReader 的文件门禁、VersionBackendRouter、类型映射、MmcArtifactMaterializer | 不另算一套组件/Java/库合成规则 |
-| PCLCS/现有服务 | 网络、Loader/Worker、Java 发现/安装、账号注入、设置协调、文件事务/恢复、视图物化、缓存存储清理 | 不绕过 Core 输出的约束和事务前置条件 |
+| src/Core/PCLLF.Core/Source/现有服务 | 网络、Loader/Worker、Java 发现/安装、账号注入、设置协调、文件事务/恢复、视图物化、缓存存储清理 | 不绕过 Core 输出的约束和事务前置条件 |
 | Main / Presentation | 展示已有列表、计划预览、诊断、任务阶段与原生交互 | 不在页面重做依赖解析和管理模式判断 |
 
 允许 Core 校验传入的只读 cfg/JSON/记录内容，不等于 Core 拥有实际文件或设置写权限。宿主负责获取资料、消除路径歧义并执行，Core 返回尚缺什么、语义结果及执行前置条件；规则与副作用不能按同一个 ArtifactResolver 大类名一股脑迁入。
 
 ### 14.2 工程、测试与发布接入
 
-现有 [现代 PCLCS](../modern/Core/PCLLF.Core.csproj) 只链接 PCLCS 源目录，根目录新文件夹不会自动形成独立编译边界。拟议类库须登记到 [传统 solution](../PCL-Living-Fork.sln) 和 [Modern.slnx](../PCL-Living-Fork.Modern.slnx)，再由 modern/PCLCS 增加 ProjectReference。根目录 [旧 PCLCS 工程](../PCLCS/PCLCS.csproj) 的 net48 不是当前现代产品入口，不能直接引用 net10 Core；本阶段不因保留该文件就扩展 multi-target 或改写全部历史脚本。若另行承诺旧工程继续可构建，需要单独确定支持范围。
+现有 [现代 PCLCS](../src/Core/PCLLF.Core/PCLLF.Core.csproj) 只链接 PCLCS 源目录，根目录新文件夹不会自动形成独立编译边界。拟议类库须登记到 [传统 solution](../PCL-Living-Fork.sln) 和 [Modern.slnx](../PCL-Living-Fork.Modern.slnx)，再由 modern/PCLCS 增加 ProjectReference。根目录 [旧 PCLCS 工程](../src/Core/PCLLF.Core/Source/PCLCS.csproj) 的 net48 不是当前现代产品入口，不能直接引用 net10 Core；本阶段不因保留该文件就扩展 multi-target 或改写全部历史脚本。若另行承诺旧工程继续可构建，需要单独确定支持范围。
 
 新 MMC 纯测试直接引用真正 Core 程序集，不再次链接同一批 Core 源码；现有其他纯规则的源码链接测试保持原组织。新增 `mmc-profile` 并接入执行入口/选择器/golden；新根目录当前会安全回退全量检查，但这既不会自动创造新测试，也会有 CI 时间成本。Native facade 继续验证真实 Main 的宿主接线，并检查其预构建 DLL 引用模式是否看得到新增依赖；不要无依据重写已经递归复制 Main 输出的脚本。
 
 单文件发布继续通过 [Build-ModernRelease](../scripts/Build-ModernRelease.ps1) 的正常依赖图和 [Build-SlimRelease](../scripts/Build-SlimRelease.ps1) 布局检查，新 Core 保持纯托管、无产品资源归属迁移。预期可进入 bundle，但必须实际验证发布输出、冷启动及一次真实 Core 调用；不手工再嵌入一份 DLL 资源或增加公开附件。本轮没有创建 `.csproj`、修改 solution 或运行发布实验。
 
-依赖方向：格式适配器 → Core 模型/规则/计划 → 宿主执行服务（这里指数据流）；程序集仅由宿主引用 Core。表现层仅展示真实诊断/阶段，不另算一次依赖图。新增可选 MMC 上下文须审查 [ModModpack](../modern/Main/Modules/Minecraft/ModModpack.cs)、安装请求、组件修改页、启动库/参数、修复和清单所有消费者；遗漏调用者不能被扁平 McComponents 隐藏。
+依赖方向：格式适配器 → Core 模型/规则/计划 → 宿主执行服务（这里指数据流）；程序集仅由宿主引用 Core。表现层仅展示真实诊断/阶段，不另算一次依赖图。新增可选 MMC 上下文须审查 [ModModpack](../src/WPF/Modern/Main/Modules/Minecraft/ModModpack.cs)、安装请求、组件修改页、启动库/参数、修复和清单所有消费者；遗漏调用者不能被扁平 McComponents 隐藏。
 
-扩展 [McInstallManifest](../PCLCS/Minecraft/McInstallManifest.cs) 为兼容投影时新增可选定义 ID/代数/输入摘要并版本化，保留旧读取与未知字段策略。普通实例保持现有代码路径；新 MMC 实例的组件修改在独立事务适配完成前不能进入旧直接覆盖入口。
+扩展 [McInstallManifest](../src/Core/PCLLF.Core/Source/Minecraft/McInstallManifest.cs) 为兼容投影时新增可选定义 ID/代数/输入摘要并版本化，保留旧读取与未知字段策略。普通实例保持现有代码路径；新 MMC 实例的组件修改在独立事务适配完成前不能进入旧直接覆盖入口。
 
 ### 14.3 MPL-2.0 与独立实现规则
 
 1. `PCLLF.MMCC.Core` 中有权授权的新原创实现使用 MPL-2.0。实际建项时放置官方完整许可文本，并在对应源码文件使用 `SPDX-License-Identifier: MPL-2.0` 或官方文件头，准确记录贡献者；本轮只更新设计，不创建 Core/LICENSE 或变更任何现存源码许可。
 2. 上游文档/源码用于理解格式、观察机制、设计行为对照和确定兼容测试。Core 的 C# 类型、算法组织和实现独立编写，不直接复制、机械改写或逐行翻译 Prism/HMCL/PCL/PCL-CE 的受限实现后标成 MPL。读过参考源码不被包装成已经完成正式 clean-room 或代码权属认证。
 3. 每项新实现附机制依据（固定 ref/文件或文档）、独立设计决定、测试编号及实际来源说明。若某项必须复用上游代码，先单独核查该文件的授权与组合分发条件，取得需要的授权或调整实施方式；未解决前不将该代码纳入 MPL Core。不能把“保留原文件头”当成全部兼容义务已满足。
-4. 宿主 Main/PCLCS/Presentation 的既存文件和修改继续服从原许可及第三方声明；新增宿主适配也按明确的宿主许可范围登记。根 [LICENCE](../LICENCE)、[NOTICE](../NOTICE.md) 与既有署名不被统一改为 MPL。第三方依赖、GTNH 原包、游戏资产、源快照和测试输入的许可不会因由 Core 处理而自动变为 MPL。
+4. 宿主 Main/src/Core/PCLLF.Core/Source/Presentation 的既存文件和修改继续服从原许可及第三方声明；新增宿主适配也按明确的宿主许可范围登记。根 [LICENCE](../LICENCE)、[NOTICE](../NOTICE.md) 与既有署名不被统一改为 MPL。第三方依赖、GTNH 原包、游戏资产、源快照和测试输入的许可不会因由 Core 处理而自动变为 MPL。
 5. 对外分发 MPL 覆盖的 Core 二进制时，提供对应 MPL 文件（含修改）的源码取得方式、许可和必要声明；即使 DLL 被打入 single-file EXE 也需保留这些信息。发行说明/关于页/第三方声明应准确区分 Core 与宿主，不能用宿主条款限制接收者对 MPL 源码享有的权利。制作独立包时，其许可元数据与源码范围保持一致。
 6. MPL 不自行赋予重新许可第三方代码的权利。是否可适用由实际代码来源和贡献授权决定，不能只靠文件夹名字判断；首次实现和正式分发前分别做来源/许可范围核查。本次政策选择不等于现有 PCL 分发有限许可及最终组合分发的全部条件已确认。
 
-规范依据见 R8。已有来源与版权记录继续维护 [SOURCE_PROVENANCE](../modern/Main/SOURCE_PROVENANCE.md)，Core 自有文件与宿主/第三方文件明确分开；不为“统一许可”迁移或重写原作者署名。
+规范依据见 R8。已有来源与版权记录继续维护 [SOURCE_PROVENANCE](../src/WPF/Modern/Main/SOURCE_PROVENANCE.md)，Core 自有文件与宿主/第三方文件明确分开；不为“统一许可”迁移或重写原作者署名。
 
 ## 15. 开发路线 map 与完成门槛
 
@@ -635,7 +635,7 @@ P0 的阻断问题不能用模板填写“真实包结果”。P1–P3 可使用
 | MMC-10 | 兼容回归 | 普通 Forge/Fabric、既有 PCL 数据/图标/设置、账号命名空间、备份、整合包更新和旧更新入口 |
 | MMC-11 | 识别/共存 | 有效/缺失/损坏 mmc-pack、可选 cfg、归属记录同事务发布、旧版本无记录、未知 schema、删除/损坏定义但保留提示、提示不一致、缓存命中扫描也须先过门禁、记录变化与旧列表缓存失效、定义丢失不触发普通补库 |
 | MMC-12 | 混合管理 | 同一游戏根中的原版/普通 Forge/Fabric 与两种 MMC 包交替扫描、收藏、分组、启动、修复、修改、克隆、还原、删除；同名导入不得覆盖既有目录、名称/选择缓存不乱、私有库和 Java 偏好不串、旧普通入口不会覆盖 MMC 配置 |
-| MMC-13 | Core 边界/工程 | Core 无 PCLCS/Main/WPF 反向引用；相同输入产生相同语义计划；不访问玩家目录/网络/令牌；真实程序集引用、无重复源链接、新路径路由与测试入口、预构建引用可见性、最终 single-file/冷启动调用 |
+| MMC-13 | Core 边界/工程 | Core 无 src/Core/PCLLF.Core/Source/Main/WPF 反向引用；相同输入产生相同语义计划；不访问玩家目录/网络/令牌；真实程序集引用、无重复源链接、新路径路由与测试入口、预构建引用可见性、最终 single-file/冷启动调用 |
 | MMC-14 | 重度链路 | lwjgl3ify/RFB/early forgePatches、多层入口覆盖、系统类加载器与 JVM token、compatibleJavaName 与离散 majors、local/远端来源差异、不同版本参数、修复后顺序一致；实验 Relauncher 未验不计支持 |
 | MMC-15 | 批量与性能 | 相同缺失请求去重、有界并发而非逐个串行、批次取消与继续、热缓存不重新解包/联网、跨边界不反复 JSON 往返/复制整包、分别统计 CPU/网络/磁盘及原件/视图峰值 |
 | MMC-16 | 三根路径 | 实例 libraries/a.jar 与游戏 minecraft/libraries/a.jar 同名异内容、仅 .minecraft/两树同时存在/无游戏树、变量与进程工作目录、资源下载/WorldBackup/History/Clone 接受已验证 GameRoot，不用旧隔离值误推导 |
@@ -667,7 +667,7 @@ Windows 产品接线扩展 `mmc-import-contract`，结合 `pack-root-install`、
 | R7 | [.NET 10 File.Replace](https://learn.microsoft.com/en-us/dotnet/api/system.io.file.replace?view=net-10.0)、[FileStream.Flush](https://learn.microsoft.com/en-us/dotnet/api/system.io.filestream.flush?view=net-10.0) | 带备份替换和刷新边界；单文件 API 不被解释为多文件事务或无竞态 CAS，实际行为须由 P3 Windows 故障实验验证 |
 | R8 | [MPL-2.0 官方文本](https://www.mozilla.org/en-US/MPL/2.0/)、[官方 FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)、[MPL 与 GPL 组合指南](https://www.mozilla.org/en-US/MPL/2.0/combining-mpl-and-gpl/) | Core 许可文本/文件声明、源码与可执行分发、Larger Work 的范围依据；组合机制不被解释为可以把 GPL/PCL 文件直接改标 MPL |
 
-开发条目必须记录：参考机制的源文件/固定 ref → 独立语义设计 → Core 或宿主类型/入口 → 用例编号 → 实测结果和来源/许可范围。Core 独立实现按14.3执行；若确有复用需求，先解决逐文件授权与组合分发条件，再决定纳入方式，更新 [SOURCE_PROVENANCE](../modern/Main/SOURCE_PROVENANCE.md)，不以一份统一许可覆盖各来源条件。
+开发条目必须记录：参考机制的源文件/固定 ref → 独立语义设计 → Core 或宿主类型/入口 → 用例编号 → 实测结果和来源/许可范围。Core 独立实现按14.3执行；若确有复用需求，先解决逐文件授权与组合分发条件，再决定纳入方式，更新 [SOURCE_PROVENANCE](../src/WPF/Modern/Main/SOURCE_PROVENANCE.md)，不以一份统一许可覆盖各来源条件。
 
 ## 18. 审查关注点与当前状态
 

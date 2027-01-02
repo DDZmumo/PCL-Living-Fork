@@ -63,9 +63,9 @@ try {
   # The migrated inspector lives in PCLCS. Build that library and its pinned
   # project dependencies; the main VB launcher and its credentials are not needed.
   $dotnetCommand=(Get-Command dotnet -CommandType Application -ErrorAction Stop).Source
-  & $dotnetCommand build (Join-Path $root 'PCLCS/PCLCS.csproj') --configuration Release --verbosity minimal -warnaserror
+  & $dotnetCommand build (Join-Path $root 'src/Core/PCLLF.Core/Source/PCLCS.csproj') --configuration Release --verbosity minimal -warnaserror
   if($LASTEXITCODE -ne 0){throw 'Standalone dependency core build failed.'}
-  $coreReference=Join-Path $root 'PCLCS/bin/PCLCS.dll'
+  $coreReference=Join-Path $root 'src/Core/PCLLF.Core/Source/bin/PCLCS.dll'
   $sharedReference=Join-Path $root 'MeloongCore/Shared/bin/MeloongCore.dll'
   foreach($reference in @($coreReference,$sharedReference)){
    if(-not [IO.File]::Exists($reference)){throw ('Missing standalone production dependency: '+$reference)}
@@ -100,7 +100,7 @@ End Class
   if($LASTEXITCODE -ne 0){throw 'Isolated ModDependencyInspector compilation failed.'}
  }else{
   $ExecutablePath=[IO.Path]::GetFullPath($ExecutablePath)
-  foreach($dependency in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','PCLCS/bin/PCLCS.dll')){
+  foreach($dependency in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','src/Core/PCLLF.Core/Source/bin/PCLCS.dll')){
    $dependencyPath=Join-Path $root $dependency
    if([IO.File]::Exists($dependencyPath)){[Reflection.Assembly]::LoadFrom($dependencyPath)|Out-Null}
   }
@@ -567,7 +567,7 @@ version="1.0"
   [IO.File]::WriteAllText($child,@'
 param($Executable,$Project,$Mods,$Cache)
 $ErrorActionPreference='Stop'
-foreach($file in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','PCLCS/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){if(Test-Path -LiteralPath (Join-Path $Project $file)){[Reflection.Assembly]::LoadFrom((Join-Path $Project $file))|Out-Null}}
+foreach($file in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','src/Core/PCLLF.Core/Source/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){if(Test-Path -LiteralPath (Join-Path $Project $file)){[Reflection.Assembly]::LoadFrom((Join-Path $Project $file))|Out-Null}}
 $a=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes($Executable));$f=[Reflection.BindingFlags]'Public,NonPublic,Static,Instance'
 $a.GetType('PCL.ModDependencyIndex').GetProperty('CacheDirectory',$f).SetValue($null,$Cache,$null)
 $c=[Activator]::CreateInstance($a.GetType('PCL.ModDependencyInspector+InspectionContext'));$c.MinecraftVersion='1.20.1';$c.JavaVersion='21.0.2';$c.LoaderKnown=$true;$c.LoaderVersions.Add('fabricloader','0.16.0')

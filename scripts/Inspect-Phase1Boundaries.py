@@ -17,22 +17,23 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "artifacts/phase1/boundaries"
 PROJECTS = {
-    "core": "modern/Core/PCLLF.Core.csproj",
-    "windows": "PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj",
-    "host": "desktop/Host/PCLLF.WpfHost.csproj",
-    "shared-wpf": "desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj",
-    "modern-main": "modern/Main/PCL-Living-Fork.Modern.csproj",
-    "classic-main": "classic/modern/Main/PCLLF.Classic.csproj",
-    "modern-wpf": "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj",
-    "classic-wpf": "classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj",
-    "modern-presentation": "modern/Presentation/PCLLF.Presentation.Modern.csproj",
-    "classic-presentation": "classic/modern/Presentation/PCLLF.Classic.Presentation.csproj",
+    "core": "src/Core/PCLLF.Core/PCLLF.Core.csproj",
+    "windows": "src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj",
+    "host": "src/WPF/Host/PCLLF.WpfHost.csproj",
+    "shared-wpf": "src/WPF/Shared/HostContracts/PCLLF.Wpf.Shared.csproj",
+    "modern-main": "src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj",
+    "classic-main": "src/WPF/Classic/Main/PCLLF.Classic.csproj",
+    "modern-wpf": "src/WPF/Shared/ModernCore/PCLLF.WPF.Core.csproj",
+    "classic-wpf": "src/WPF/Shared/ClassicCore/PCLLF.Classic.WPF.Core.csproj",
+    "modern-presentation": "src/WPF/Modern/Presentation/PCLLF.Presentation.Modern.csproj",
+    "classic-presentation": "src/WPF/Classic/Presentation/PCLLF.Classic.Presentation.csproj",
 }
 SCOPES = (
-    "PCLCS", "PCLLF.Platform.Windows", "desktop/Shared", "desktop/Host", "desktop/Wpf.Shared", "modern/Main/Modules", "classic/modern/Main/Modules",
-    "modern/Main/Application", "classic/modern/Main/Application",
-    "PCLLF.WPF.Core", "classic/PCLLF.WPF.Core", "presentation", "classic/presentation",
-    "modern/Presentation", "classic/modern/Presentation",
+    "src/Core/PCLLF.Core/Source", "src/Shared/Platform/Windows", "src/Shared/Desktop",
+    "src/Shared/WindowsGraphics", "src/Shared/Presentation/Shell", "src/WPF/Host", "src/WPF/Shared/HostContracts", "src/WPF/Modern/Main/Modules", "src/WPF/Classic/Main/Modules",
+    "src/WPF/Modern/Main/Application", "src/WPF/Classic/Main/Application",
+    "src/WPF/Shared/ModernCore", "src/WPF/Shared/ClassicCore", "presentation", "classic/presentation",
+    "src/WPF/Modern/Presentation", "src/WPF/Classic/Presentation",
 )
 
 # Use the SDK's own parser. In particular, a regex over lines would miscount multi-variable

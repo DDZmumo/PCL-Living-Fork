@@ -17,7 +17,7 @@ $ErrorActionPreference='Stop'
 $NativeProjectPath=[IO.Path]::GetFullPath($NativeProjectPath)
 $OutputPath=[IO.Path]::GetFullPath($OutputPath)
 if(-not $NativeInspectorProject){$NativeInspectorProject=Join-Path $PSScriptRoot 'native-update-inspector/NativeUpdateInspector.csproj'}
-if(-not $NativeUpdaterSource){$NativeUpdaterSource=Join-Path (Split-Path $PSScriptRoot -Parent) 'desktop/Shared/Main/Modules/ModernBundleIdentity.cs'}
+if(-not $NativeUpdaterSource){$NativeUpdaterSource=Join-Path (Split-Path $PSScriptRoot -Parent) 'src/Shared/Desktop/Main/Modules/ModernBundleIdentity.cs'}
 $temporary=Join-Path ([IO.Path]::GetTempPath()) ('PclNativeRelease-'+[Guid]::NewGuid().ToString('N'))
 try{
  [IO.Directory]::CreateDirectory($temporary)|Out-Null

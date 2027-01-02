@@ -12,7 +12,7 @@
 - [x] `WrapperCommand`：已通过受管 Windows Job Object 进程组（无 `KILL_ON_JOB_CLOSE`）、`CREATE_SUSPENDED` 入口核验、匿名管道注入、nonce 进程发现及双身份登记接通包装程序及其 Java 子进程，日志经 `ModWatcher` / `LegacyWatcher` 退出前流式脱敏，窗口监控与退出/取消覆盖整个受管进程组，并采用 `WrapperManagedExit` 退出证明区分包装先退出与游戏存活；活动会话与失败清空回收已接通 Main 启动链。
 - [x] 补全 console／PermGen 的保留原值与用户可见差异说明（`MmcDisplayDifference`）：导入时按严重级别通用路由到 `ModMain.Hint`（`Warning` 及以上）或 `Logger.Info`（`Information`），可移植导出以显式调整说明披露；不把关闭独立控制台映射为关闭整个 PCL，不将 Java 8 的 PermGen 参数替换为 Metaspace 参数。
 
-以上四项已在当前集成分支 `codex/mmc-compatibility` 完成 `PCLLF.MMCC.Core`、`PCLCS`、`modern/Main` 与 `Migration / Mmc.Runtime / Mmc.Export / Native.Facade` 自动化回归接入；真实作者整合包实机启动、外部认证服务与下文其余待办仍保留跟踪。
+以上四项已在当前集成分支 `codex/mmc-compatibility` 完成 `PCLLF.MMCC.Core`、`PCLCS`、`src/WPF/Modern/Main` 与 `Migration / Mmc.Runtime / Mmc.Export / Native.Facade` 自动化回归接入；真实作者整合包实机启动、外部认证服务与下文其余待办仍保留跟踪。
 
 ## 已有功能：补充实测与缺陷跟踪
 
@@ -50,9 +50,9 @@
 | --- | --- | --- |
 | **Pure Core** | `PCLLF.MMCC.Core`（`net10.0`、`MPL-2.0`，零外部引用） | 仅作确定性输入→输出：读取 `mmc-pack.json`/`instance.cfg`/补丁、解析组件依赖与冲突、编译运行计划及指纹、校验/序列化 `MmcDefinitionCodec` 持久化结构与诊断。不包含任何主机路径、进程、网络、注册表、P/Invoke 或非确定性时钟/随机数。 |
 | **Host** | `PCLCS`（保留原仓库许可） | 拥有物理文件系统访问与 `MmcInstancePaths`（严格分离 `InstanceRoot = VersionRoot`、`GameRoot = InstanceRoot/Layout.GameRootLeaf` 且仅允许已验证 `minecraft`/`.minecraft`、`LocalLibraryRoot = InstanceRoot/libraries`、`RuntimeRoot = InstanceRoot/PCL/MmcRuntime`）；维护稳定 `InstanceId` 与单调递增 `Generation`（改名保留 ID 并升代、克隆生新 ID 并记 `ParentInstanceId`）；协调跨进程 `MmcAdmissionGate`、`MmcConfigurationCoordinator` 键级重基与结构事务、`MmcArtifactPrefetchAdapter`/`MmcArtifactMaterializer`、`CreatorWindowsSessionId` + Windows Job 会话控制。 |
-| **Main UI** | `modern/Main`（保留原仓库许可） | 负责版本展示、更新/组件/克隆/删除差异预览、D13 确认与任务阶段提示；不在 UI 层重算依赖图或绕过宿主准入门禁。普通 PCL 实例继续沿用传统目录、隔离与分派逻辑，不自动写入 MMC 身份，无需第二套通用实例框架。 |
+| **Main UI** | `src/WPF/Modern/Main`（保留原仓库许可） | 负责版本展示、更新/组件/克隆/删除差异预览、D13 确认与任务阶段提示；不在 UI 层重算依赖图或绕过宿主准入门禁。普通 PCL 实例继续沿用传统目录、隔离与分派逻辑，不自动写入 MMC 身份，无需第二套通用实例框架。 |
 
-- **真实二进制纯度门禁（`tests/PCLLF.Migration.Tests/MmcProfileTests.cs` / `mmc-profile`，已实测 90/90 通过）**：替代原本仅检查 `GetReferencedAssemblies()` 的浅校验，改用 `System.Reflection.Metadata` + `System.Reflection.PortableExecutable` 对实际编译产物 `PCLLF.MMCC.Core.dll` 执行全表及 IL/签名扫描（覆盖 `AssemblyReference`、`TypeReference`、`TypeSpecification`、`MemberReference`、`MethodSpecification`、`MethodDefinition` 的 `PinvokeImpl`/`MethodImport`/`DllImport`/`LibraryImport` 与方法体/局部/异常处理 `IL` token，含编译器生成的 lambda 与状态机嵌套类型）。允许 `MemoryStream`、`SHA256`、JSON、不可变集合、UTF 编码与纯 `Path` 字符串操作；对 `System.AppContext` 仅放行 `[GeneratedRegex]` 源生成 `<RegexGenerator_g>...__Utilities::.cctor` 的只读 `GetData`/`TryGetSwitch` 开关读取（且表级延后条目须在方法体扫描中全部核销），继续拒绝手工/常规 `AppContext` 读写及 `typeof(AppContext)`；其余拒绝宿主/WPF 程序集、磁盘/控制台/网络/进程/环境/注册表/P/Invoke 及 `DateTime.Now`/`UtcNow`、`Stopwatch`、`Guid.NewGuid`、`Random` 等非确定性来源。按 `scripts/Select-MigrationChecks.py` 规则，`PCLLF.MMCC.Core/**` 与 `MmcProfileTests.cs` 变更均路由至 `mmc-profile`。
+- **真实二进制纯度门禁（`tests/PCLLF.Migration.Tests/MmcProfileTests.cs` / `mmc-profile`，已实测 90/90 通过）**：替代原本仅检查 `GetReferencedAssemblies()` 的浅校验，改用 `System.Reflection.Metadata` + `System.Reflection.PortableExecutable` 对实际编译产物 `PCLLF.MMCC.Core.dll` 执行全表及 IL/签名扫描（覆盖 `AssemblyReference`、`TypeReference`、`TypeSpecification`、`MemberReference`、`MethodSpecification`、`MethodDefinition` 的 `PinvokeImpl`/`MethodImport`/`DllImport`/`LibraryImport` 与方法体/局部/异常处理 `IL` token，含编译器生成的 lambda 与状态机嵌套类型）。允许 `MemoryStream`、`SHA256`、JSON、不可变集合、UTF 编码与纯 `Path` 字符串操作；对 `System.AppContext` 仅放行 `[GeneratedRegex]` 源生成 `<RegexGenerator_g>...__Utilities::.cctor` 的只读 `GetData`/`TryGetSwitch` 开关读取（且表级延后条目须在方法体扫描中全部核销），继续拒绝手工/常规 `AppContext` 读写及 `typeof(AppContext)`；其余拒绝宿主/WPF 程序集、磁盘/控制台/网络/进程/环境/注册表/P/Invoke 及 `DateTime.Now`/`UtcNow`、`Stopwatch`、`Guid.NewGuid`、`Random` 等非确定性来源。按 `scripts/Select-MigrationChecks.py` 规则，`src/Core/PCLLF.MMCC.Core/**` 与 `MmcProfileTests.cs` 变更均路由至 `mmc-profile`。
 
 ### 2. 存储、缓存演进与安全不变量评估
 

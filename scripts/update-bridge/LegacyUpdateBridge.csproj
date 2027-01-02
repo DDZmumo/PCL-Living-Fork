@@ -12,12 +12,12 @@
     <Optimize>true</Optimize>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
-    <ApplicationIcon>../../desktop/Shared/Main/Images/Branding/LivingPCL.ico</ApplicationIcon>
+    <ApplicationIcon>../../src/Shared/Desktop/Main/Images/Branding/LivingPCL.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />
     <Compile Include="Program.cs" />
-    <Compile Include="../../PCLCS/Foundation/LauncherUpdatePaths.cs" Link="LauncherUpdatePaths.cs" />
+    <Compile Include="../../src/Core/PCLLF.Core/Source/Foundation/LauncherUpdatePaths.cs" Link="LauncherUpdatePaths.cs" />
     <Compile Include="$(BridgePayloadDirectory)/PayloadInfo.cs" Link="PayloadInfo.cs" />
     <EmbeddedResource Include="$(BridgePayloadDirectory)/Payload.gz" LogicalName="PCLLivingFork.Payload.gz" />
   </ItemGroup>

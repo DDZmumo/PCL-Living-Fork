@@ -39,6 +39,7 @@ internal static class PackUpdateThreeWayTests {
         yield return ("pack update commit failure and cancellation roll back renamed files and the manifest", CommitRollback);
         yield return ("pack update rollback preserves external writes and leaves incomplete recovery pending", RollbackExternalWrites);
         yield return ("pack update replacement detects concurrent write during copy and preserves conflict copy", ReplaceConcurrentWriteDuringCopy);
+        yield return ("pack update recovery isolates an interrupted copy and leaves unrelated staging names alone", StagingRecovery);
         yield return ("pack update crash recovery preserves swapped concurrent saves and blocks deletion under open writer", TransactionRecoveryAndSwappedPreservation);
         yield return ("manual modpack install never deletes user-selected modpack.zip or modpack.mrpack", ManualModpackSourcePreserved);
         yield return ("pack update rejects changed renamed files and new mods after preview", StalePreview);
@@ -388,6 +389,38 @@ internal static class PackUpdateThreeWayTests {
         Require(conflictPath == deleteConflictBackup && !unrestored, "DeleteChecked did not report restored conflict backup.");
         Require(File.Exists(deleteTarget) && File.ReadAllText(deleteTarget) == markerDel, "DeleteChecked failed to restore concurrently modified file.");
         Require(File.Exists(deleteConflictBackup) && File.ReadAllText(deleteConflictBackup) == markerDel, "Conflict backup copy for delete race was not preserved.");
+    }
+
+    private static void StagingRecovery() {
+        using Context f = new();
+        string target = f.Path("config/recover.json");
+        f.Text("config/recover.json", "before");
+        string incoming = Path.Combine(f.StagePath(), "incoming");
+        File.WriteAllText(incoming, "after");
+        string backup = f.Engine.ApplyTransaction(f.Game, f.Game,
+            [new Tuple<string, string?, string?>(target, incoming, Digest(target))], default);
+        string journal = Path.Combine(backup, "transaction.json");
+        var log = JObject.Parse(File.ReadAllText(journal));
+        string id = (string)log["stagingId"]!;
+        Require(Guid.TryParseExact(id, "N", out _), "Transaction did not reserve a staging name.");
+        string partial = target + ".pcl-update-" + id;
+        string rollback = target + ".pcl-rollback-" + id;
+        string unrelated = target + ".pcl-update-" + Guid.NewGuid().ToString("N");
+        File.WriteAllText(partial, "aft");
+        File.WriteAllText(rollback, "before");
+        File.WriteAllText(unrelated, "after");
+        log["complete"] = false;
+        log["stagingId"] = "../invalid";
+        File.WriteAllText(journal, log.ToString());
+        Throws<IOException>(() => f.Engine.Recover(f.Game, f.Game));
+        Require(File.ReadAllText(target) == "after" && File.Exists(partial), "Accepted a malformed staging identifier.");
+        log["stagingId"] = id;
+        File.WriteAllText(journal, log.ToString());
+        f.Engine.Recover(f.Game, f.Game);
+        Require(File.ReadAllText(target) == "before" && f.Engine.Pending(f.Game).Count == 0, "Transaction did not roll back.");
+        Require(!File.Exists(partial) && !File.Exists(rollback), "The live directory still contains a staged file.");
+        Require(File.ReadAllText(Path.Combine(backup, "0.update.partial.bak")) == "aft", "Partial data was lost.");
+        Require(File.ReadAllText(unrelated) == "after", "Recovery touched a file outside its transaction.");
     }
 
     private static void TransactionRecoveryAndSwappedPreservation() {

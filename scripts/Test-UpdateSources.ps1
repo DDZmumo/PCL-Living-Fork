@@ -3,7 +3,7 @@ param([Parameter(Mandatory=$true)][string]$ExecutablePath)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
-foreach($file in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','PCLCS/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){[Reflection.Assembly]::LoadFrom((Join-Path $root $file))|Out-Null}
+foreach($file in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','src/Core/PCLLF.Core/Source/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){[Reflection.Assembly]::LoadFrom((Join-Path $root $file))|Out-Null}
 $ExecutablePath=[IO.Path]::GetFullPath($ExecutablePath);$asm=[Reflection.Assembly]::LoadFrom($ExecutablePath);$type=$asm.GetType('PCL.ModLauncherUpdate',$true);$flags=[Reflection.BindingFlags]'Public,NonPublic,Static,Instance'
 $settings=$asm.GetType('PCL.Settings').GetField('Entries').GetValue($null);foreach($entry in $settings.Values){$entry.ValueCache['']=$entry.DefaultValue};$settings['Identify'].ValueCache['']='update-sources-fixture'
 $cnb=$type.GetField('CnbManifestUrl',$flags).GetRawConstantValue();$github=$type.GetField('GitHubLatestUrl',$flags).GetRawConstantValue()

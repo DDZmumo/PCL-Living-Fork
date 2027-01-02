@@ -5,7 +5,7 @@ $projectRoot=Split-Path $PSScriptRoot -Parent
 Add-Type -AssemblyName Microsoft.VisualBasic
 # Run the actual migrated two-parameter folder loader, keeping the original
 # GUID fixture/store assertions. No launcher startup or user catalog is used.
-$corePath=Join-Path $projectRoot 'PCLCS/bin/PCLCS.dll'
+$corePath=Join-Path $projectRoot 'src/Core/PCLLF.Core/Source/bin/PCLCS.dll'
 $sharedPath=Join-Path $projectRoot 'MeloongCore/Shared/bin/MeloongCore.dll'
 $jsonPath=Join-Path $projectRoot 'Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll'
 foreach($dependency in @($sharedPath,$jsonPath,$corePath)){

@@ -60,7 +60,7 @@ static object? Inspect(string path, string mode) {
 
 static IEnumerable<string> ShellLiterals(MetadataReader reader) {
     // Only boundary markers, never dump unrelated literals from the product.
-    var filter = new Regex(@"PCLLF\.(Classic|Modern|Presentation|WPF\.Core|Wpf\.Shared|Platform\.Windows)|LivingPCL|pack://|;component/|Avalonia\.|System\.Windows\.|PresentationFramework|WindowsBase",
+    var filter = new Regex(@"PCLLF\.(Classic|Modern|Presentation|WPF\.Core|Wpf\.Shared|Platform\.Windows)|src[/\\]Shared[/\\]Platform[/\\]Windows[/\\]|LivingPCL|pack://|;component/|Avalonia\.|System\.Windows\.|PresentationFramework|WindowsBase",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     for (var item = reader.GetNextHandle(default(UserStringHandle)); !item.IsNil; item = reader.GetNextHandle(item)) {
         var value = reader.GetUserString(item);

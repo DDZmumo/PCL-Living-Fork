@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>PCLLF.Desktop.MacOS</AssemblyName>
+    <RootNamespace>PCLLF.Desktop.MacOS</RootNamespace>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../../native/cubiomes_bridge/libcubiomes_pcl.dylib.bin" Link="libcubiomes_pcl.dylib"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="../Platform/PCLLF.Desktop.Platform.csproj" />
+    <ProjectReference Include="../Backend/PCLLF.Desktop.Backend.csproj" />
+    <ProjectReference Include="../Modern/PCLLF.Avalonia.Modern.csproj" />
+    <PackageReference Include="Avalonia.Native" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />
+  </ItemGroup>
+</Project>
