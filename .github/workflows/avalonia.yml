@@ -193,9 +193,14 @@ jobs:
         with:
           python-version: '3.13'
       - name: Check native architecture, preview storage and managed JVM
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$(git show -s --format=%s "$PR_HEAD")" == *"[bundle-sample]"* ]]; then
+            echo 'PACK_SAMPLE=--bundles' >> "$GITHUB_ENV"
+          fi
           uname -ms
           dotnet --version
           python -c "import sys; sys.path.insert(0, 'src/Avalonia'); import install, os; assert install.target() == os.environ['RID']"
@@ -230,13 +235,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends xvfb xauth x11-utils libfontconfig1 libice6 libsm6 libgl1
           python src/Avalonia/package.py --rid "$RID"
-          xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' python tests/Avalonia/Scripts/check_package.py "$RID" --skin
+          xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' python tests/Avalonia/Scripts/check_package.py "$RID" --skin ${PACK_SAMPLE:-}
       - name: Build and open the local arm64 app on macOS
         if: runner.os == 'macOS'
         run: |
           sw_vers
           python src/Avalonia/package.py --rid "$RID" --macos-app
-          python tests/Avalonia/Scripts/check_package.py "$RID" --skin
+          python tests/Avalonia/Scripts/check_package.py "$RID" --skin ${PACK_SAMPLE:-}
       - name: Retain the runtime inventory
         uses: actions/upload-artifact@v7
         with:

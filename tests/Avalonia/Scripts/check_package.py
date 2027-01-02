@@ -3,6 +3,7 @@
 """Start the installed preview in a disposable profile on a native CI runner."""
 import argparse
 import ctypes as c
+import filecmp
 import json
 import os
 from pathlib import Path
@@ -22,7 +23,7 @@ import install
 
 def x11_window(pid):
     tree = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True, errors="replace")
-    for match in re.finditer(r'(0x[0-9a-f]+) "PCL Living Fork[^"]*".*?(\d+)x(\d+)\+', tree, re.I):
+    for match in re.finditer(r'(0x[0-9a-f]+) "[^"]*PCL Living Fork[^"]*".*?(\d+)x(\d+)\+', tree, re.I):
         if int(match[2]) > 350 and int(match[3]) > 200:
             wid = match[1]
             owner = subprocess.run(["xprop", "-id", wid, "_NET_WM_PID"], capture_output=True, text=True)
@@ -206,6 +207,15 @@ def check_start(exe, profile, rid, root, *, bundled=True, delivery=None, while_o
                 close_mac(app.pid)
             else:
                 close_x11(current)
+                if delivery:
+                    # The first window close dismisses a pending pack confirmation.
+                    for _ in range(3):
+                        try:
+                            app.wait(timeout=1.5)
+                            break
+                        except subprocess.TimeoutExpired:
+                            if observe(app.pid) == current:
+                                close_x11(current)
             if app.wait(timeout=25) != 0:
                 raise RuntimeError(f"abnormal close ({app.returncode})")
         finally:
@@ -215,7 +225,7 @@ def check_start(exe, profile, rid, root, *, bundled=True, delivery=None, while_o
     print("PASS native desktop window, two external activations and normal quit", flush=True)
 
 
-def check_windows_bundles(directory, payload):
+def check_bundles(directory, payload, rid):
     export = directory / "三种交付"
     export.mkdir()
     backend = SOURCE.parents[1] / "tests/Avalonia/Backend"
@@ -234,12 +244,25 @@ def check_windows_bundles(directory, payload):
     # Cancelling preparation is deliberately read-only. A Windows mutex
     # does not create a profile folder. Prove isolation by overlapping owners.
     def host(folder):
-        return export / folder / "PCLLF" / install.ENTRIES["win-x64"]
+        root = export / folder / "PCLLF"
+        if rid == "osx-arm64":
+            app = root / "PCL Living Fork Pack.app"
+            original = payload.parents[1]
+            for item in original.rglob("*"):
+                if item.is_file() and not filecmp.cmp(item, app / item.relative_to(original), shallow=False):
+                    raise RuntimeError(f"unexpected modification to {item.name}")
+            root = app
+        exe = root / install.ENTRIES[rid]
+        if not os.access(exe, os.X_OK):
+            raise RuntimeError("missing execute bit on exported app")
+        return exe
 
     def restricted():
-        check_start(host("Restricted"), profile, "win-x64", None, delivery="整合包模式")
+        check_start(host("Restricted"), profile, rid, None, delivery="整合包模式")
 
-    check_start(host("Launcher"), profile, "win-x64", None, delivery="随包启动器", while_open=restricted)
+    check_start(host("Launcher"), profile, rid, None, delivery="随包启动器", while_open=restricted)
+    if rid != "win-x64" and len(list(config.glob("Bundles/*/.preview-session"))) != 2:
+        raise RuntimeError("expected two independent pack session directories")
     if sentinel.read_bytes() != b"ordinary profile" or any(config.glob("Bundles/*/bundle-state.json")):
         raise RuntimeError("cancelled preparation touched the ordinary profile or published bundle state")
     print("PASS three formats, two unpacked hosts and independent profiles", flush=True)
@@ -248,11 +271,9 @@ def check_windows_bundles(directory, payload):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rid", choices=list(install.ENTRIES))
-    parser.add_argument("--bundles", action="store_true", help="Exercise the installed Windows standalone payload")
+    parser.add_argument("--bundles", action="store_true", help="Exercise the installed standalone payload")
     parser.add_argument("--skin", action="store_true", help="Check the installed offline appearance worker with a local JDK 21")
     args = parser.parse_args()
-    if args.bundles and args.rid != "win-x64":
-        parser.error("--bundles requires the Windows package fixture")
     if install.target() != args.rid:
         raise ValueError("must run on the actual target OS and architecture")
     mac = args.rid == "osx-arm64"
@@ -313,7 +334,7 @@ def main():
                                 "--logger", "console;verbosity=normal"], check=True, timeout=120, env=env)
             check_start(exe, profile, args.rid, root)
             if args.bundles:
-                check_windows_bundles(directory, exe.parent)
+                check_bundles(directory, exe.parent, args.rid)
             if mac:
                 check_launch_services(exe, profile)
             if windows:
