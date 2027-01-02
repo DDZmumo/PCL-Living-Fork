@@ -2295,6 +2295,8 @@ src/Avalonia/Backend/Downloads/GameMirror.cs
 tests/Avalonia/Backend/Runtime/DownloadSourceTests.cs
 src/Avalonia/Backend/Downloads/Downloads.ComponentFiles.cs
 tests/Avalonia/Backend/Runtime/ComponentFileTests.cs
+src/Avalonia/Backend/Modpacks/PlatformPackInstall.cs
+tests/Avalonia/Backend/Content/DesktopPackUpdateTests.Install.cs
 
 
 ========================================================================

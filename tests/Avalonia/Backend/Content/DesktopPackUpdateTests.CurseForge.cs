@@ -111,7 +111,7 @@ public sealed partial class DesktopPackUpdateTests
             using var preview = await Check();
             Assert.Equal(2, copied);
             Assert.True(preview.CanApply, preview.Status);
-            Assert.False(preview.CanInstall);
+            Assert.True(preview.CanInstall);
             Assert.Equal("player=one", File.ReadAllText(config));
             if (mode == "stale")
             {
@@ -151,7 +151,7 @@ public sealed partial class DesktopPackUpdateTests
         using var preview = await DesktopPackPreview.Prepare(new(game, default), next.Url, null, null, progress, default,
             _ => throw new InvalidOperationException(), (_, _, _) => throw new InvalidOperationException(), service);
         Assert.False(preview.CanApply);
-        Assert.False(preview.CanInstall);
+        Assert.True(preview.CanInstall);
         Assert.Contains(preview.Differences, item => item.Path == "mods/mod.jar");
         Assert.False(File.Exists(manifest));
         Assert.Equal("player=one", File.ReadAllText(config));

@@ -17,6 +17,7 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
     private readonly List<DesktopPackDifference> differences = [];
     private DesktopPackPlan? prepared;
     private string? digest;
+    private CatalogFile? selectedArchive;
     private string Archive => Child(stage.LogicalPath, "candidate.mrpack");
     public string Title { get; private set; } = "";
     public IReadOnlyList<DesktopPackDifference> Differences => differences;
@@ -70,7 +71,8 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
             var package = preview.ReadArchive(preview.Archive, "next", ct, out bool supported, out bool curse,
                 expectedCurseForge: selected == null ? null : source.IsCurseForge);
             preview.Title = $"{package.Name} {package.Version} · Minecraft {package.Minecraft}";
-            preview.CanInstall = !curse && supported && (selected == null || ProjectCompatibility.SupportsPack(selected));
+            preview.selectedArchive = selected;
+            preview.CanInstall = supported && (selected == null || ProjectCompatibility.SupportsPack(selected));
             var baseline = source.Baseline;
             bool verified = false;
             if (original != null && baseline == null && local != null)
@@ -100,14 +102,14 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
         catch { preview.Dispose(); throw; }
     }, ct);
 
-    private static void VerifyArchive(CatalogFile file, string path, CancellationToken ct)
+    internal static void VerifyArchive(CatalogFile file, string path, CancellationToken ct)
     {
         var algorithm = file.Platform == ResourcePlatforms.CurseForge ? "sha1:" : "sha512:";
         if (new FileInfo(path).Length != file.Size || !PackEngine.Matches(path, algorithm + file.Hash, ct))
             throw new IOException("整合包与平台校验值不一致。");
     }
 
-    private static Task FetchArchive(CatalogFile file, string destination, CancellationToken ct)
+    public static Task FetchArchive(CatalogFile file, string destination, CancellationToken ct)
     {
         if (file.Platform == ResourcePlatforms.CurseForge)
         {
@@ -124,7 +126,7 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
         return Downloads.GetAsync(new(file.Url, destination, file.Hash, file.Size), ct);
     }
 
-    private static async Task CopyArchive(string path, string target, CancellationToken ct)
+    internal static async Task CopyArchive(string path, string target, CancellationToken ct)
     {
         if (new FileInfo(path) is not { Exists: true, LinkTarget: null, Length: > 0 and <= 1073741824 })
             throw new IOException("请选择不超过 1 GiB 的普通整合包文件。");
@@ -137,6 +139,12 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
         bool? expectedCurseForge = null)
     {
         stage.Validate();
+        return Inspect(engine, path, Child(stage.LogicalPath, name), ct, out supported, out curse, expectedCurseForge);
+    }
+
+    internal static DesktopPack Inspect(PackEngine engine, string path, string destination, CancellationToken ct,
+        out bool supported, out bool curse, bool? expectedCurseForge)
+    {
         using var stream = File.OpenRead(path);
         using var archive = InstanceResourcePackageRules.OpenRead(stream, leaveOpen: true);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -169,7 +177,7 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
                     !CurseForgePackFiles.Id((string?)file["fileID"])))
                 throw new InvalidDataException("CurseForge 整合包清单不完整。");
             supported = Modpacks.SupportsGame((string)minecraft["version"]!);
-            return engine.ReadPackage(path, Child(stage.LogicalPath, name), ct);
+            return engine.ReadPackage(path, destination, ct);
         }
         var index = archive.GetEntry("modrinth.index.json") ?? throw new IOException("请选择含有效清单的 CurseForge 或 Modrinth 整合包。");
         var manifest = PackEngine.JsonEntry(index);
@@ -178,7 +186,7 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
             throw new InvalidDataException("整合包清单格式无效。");
         try { _ = Modpacks.ReadLoader(dependencies); supported = true; }
         catch (InvalidDataException) { supported = false; }
-        return engine.ReadPackage(path, Child(stage.LogicalPath, name), ct);
+        return engine.ReadPackage(path, destination, ct);
     }
 
     internal static bool VerifiedDeclaration(JObject record, DesktopPack original)
@@ -309,7 +317,7 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
         source.Validate(token);
         _ = Downloads.NewTarget(source.Game.Root, name);
         if (!PackEngine.Matches(Archive, digest, token)) throw new IOException("预览后文件已变化。");
-        return Modpacks.Install(Archive, source.Game.Root, name, workers, progress, token);
+        return Modpacks.Install(Archive, source.Game.Root, name, workers, progress, token, online: selectedArchive);
     }
 
     public void Dispose()

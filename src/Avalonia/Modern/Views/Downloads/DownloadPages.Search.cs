@@ -240,7 +240,7 @@ internal sealed partial class DownloadPages : WorkspacePage
             actions.Children.Insert(0, AsyncBtn("安装已有整合包", async () =>
             {
                 var root = vm.Root;
-                if (await Pick("选择 Modrinth、MMC 或 Prism 整合包", "*.mrpack", "*.zip") is { } path)
+                if (await Pick("选择 Modrinth、CurseForge、MMC 或 Prism 整合包", "*.mrpack", "*.zip") is { } path)
                     await ImportPack(root, Path.GetFileNameWithoutExtension(path), path);
             }));
         }

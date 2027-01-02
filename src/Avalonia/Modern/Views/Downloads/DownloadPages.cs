@@ -61,7 +61,7 @@ internal sealed partial class DownloadPages : WorkspacePage
         var target = Downloads.NewTarget(root, name);
         if (online != null) file = ProjectCompatibility.PackCache(DesktopPaths.Cache, online);
         var source = fromDesktop ? file : online?.Name ?? Path.GetFileName(file);
-        if (!await vm.Confirm("安装整合包", $"将 {source} 安装到新实例。\n{target}\n整合包可能含有可执行的 Mod，请确认来源可信。")) return;
+        if (!await vm.Confirm("安装整合包", $"将 {source} 安装到新实例。\n{target}\n整合包可能含有可执行的 Mod，请确认来源可信。若清单引用 CurseForge 文件，将向该平台发送文件编号以核对下载和校验信息。")) return;
         page.ThrowIfCancellationRequested();
         RequireIdle();
         if (root != vm.Root || !unchanged()) throw new IOException("游戏目录或实例已更改，请重新选择。");
@@ -71,9 +71,9 @@ internal sealed partial class DownloadPages : WorkspacePage
         {
             if (root != vm.Root) throw new IOException("游戏目录已更改，请重新选择。");
             _ = Downloads.NewTarget(root, name);
-            if (online != null) await Downloads.GetAsync(new Fetch(online.Url, file, online.Hash, online.Size), ct);
+            if (online != null) await DesktopPackPreview.FetchArchive(online, file, ct);
             if (root != vm.Root) throw new IOException("游戏目录已更改，请重新选择。");
-            await Modpacks.Install(file, root, name, workers, progress, ct, localJava);
+            await Modpacks.Install(file, root, name, workers, progress, ct, localJava, online);
         }, vm.AfterInstall(root, name), access: JobAccess.Install(root, name));
     }
 

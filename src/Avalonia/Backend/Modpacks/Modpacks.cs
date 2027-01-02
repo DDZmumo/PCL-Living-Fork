@@ -9,22 +9,31 @@ namespace PCLLF.Desktop.Backend;
 public static class Modpacks
 {
     public static async Task Install(string archive, string root, string name, int workers,
-        IProgress<Transfer> progress, CancellationToken token, IReadOnlyList<JavaRuntime>? localJava = null)
+        IProgress<Transfer> progress, CancellationToken token, IReadOnlyList<JavaRuntime>? localJava = null, CatalogFile? online = null)
     {
         token.ThrowIfCancellationRequested();
         PackGuard.ThrowIfLocked(PackFeature.Import);
         PackGuard.ThrowIfLocked(PackFeature.Create);
-        if (MmcBoundedArchiveClassifier.IsMmcCandidate(archive))
+        if (online == null && MmcBoundedArchiveClassifier.IsMmcCandidate(archive))
         {
             await ManagedInstances.ImportAsync(archive, root, name, localJava ?? [], workers, progress, token);
             return;
         }
         var temp = Child(root, ".pack-" + Guid.NewGuid().ToString("N"));
-        await InstallContent(archive, root, name, workers, progress, token, temp, null);
+        if (online == null)
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(archive);
+            if (zip.GetEntry("manifest.json") == null)
+            {
+                await InstallContent(archive, root, name, workers, progress, token, temp, null);
+                return;
+            }
+        }
+        await PlatformPackInstall.Install(archive, root, name, workers, progress, token, temp, online);
     }
 
     internal static async Task InstallContent(string archive, string root, string name, int workers,
-        IProgress<Transfer> progress, CancellationToken token, string temp, DesktopBundle? bundle)
+        IProgress<Transfer> progress, CancellationToken token, string temp, DesktopBundle? bundle, PlatformPackInstall? content = null)
     {
         var owner = DirectoryBinding.Capture(Directory.CreateDirectory(root).FullName);
         bundle?.CheckInstall(root, name, temp);
@@ -41,7 +50,7 @@ public static class Modpacks
             var loader = ReadLoader(dependencies);
             progress.Report(new(0, 0, "准备 Minecraft " + version) { Stage = "准备 Minecraft" });
             await Downloads.InstallCore(bundle, root, Leaf(name), version, loader?.Name == "Fabric" ? loader.Version : null,
-                workers, progress, token, pack: temp, component: loader?.Name == "Fabric" ? null : loader);
+                workers, progress, token, pack: temp, component: loader?.Name == "Fabric" ? null : loader, content: content);
         }
         finally { owner.Validate(); if (Directory.Exists(temp)) Directory.Delete(temp, true); }
     }
@@ -135,6 +144,11 @@ public static class Modpacks
             }
         }
 
+        EnforceIsolation(stage, ct);
+    }
+
+    internal static void EnforceIsolation(string stage, CancellationToken ct)
+    {
         // Only the new install stage belongs to this pack. Apply policy after all
         // three sources and read it back with the same resolver used by Scan.
         ct.ThrowIfCancellationRequested();

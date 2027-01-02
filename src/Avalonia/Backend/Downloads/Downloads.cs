@@ -304,7 +304,7 @@ public static partial class Downloads
         IProgress<Transfer> progress, CancellationToken token, bool repair = false, string? pack = null, bool isolated = true,
         Release? selected = null, CatalogFile? fabricApi = null, LoaderComponent? component = null,
         string? optiFine = null, OptiFabricRelease? optiFabric = null, bool manualOrigins = false,
-        IJavaDiscoverySource? javaSource = null)
+        IJavaDiscoverySource? javaSource = null, PlatformPackInstall? content = null)
     {
         token.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(root)) throw new InvalidDataException("请选择游戏目录。");
@@ -398,7 +398,9 @@ public static partial class Downloads
                 repairTarget.Finish(missing ? client.Target : null, token);
                 return;
             }
-            if (pack != null) await Modpacks.Populate(pack, stage, name, workers, progress, token);
+            if (content is { CurseForge: true }) await content.ApplyCurseForge(stage, name, workers, progress, token);
+            else if (pack != null) await Modpacks.Populate(pack, stage, name, workers, progress, token);
+            content?.RecordOrigin(stage, token);
             token.ThrowIfCancellationRequested();
             progress.Report(Transfer.Phase("正在写入实例配置"));
             await File.WriteAllTextAsync(Child(stage, name + ".json"), json.ToString(), token);
