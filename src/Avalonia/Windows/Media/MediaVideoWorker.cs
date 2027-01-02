@@ -116,6 +116,15 @@ public static class MediaVideoWorker
                 commands.Flush();
             }
         }
-        finally { Terminate(); }
+        finally
+        {
+            // Disposing the command stream signals EOF to a paused reader. A
+            // native codec can ignore EOF, so keep termination and joining bounded.
+            if (!process.WaitForExit(500))
+            {
+                Terminate();
+                if (!process.WaitForExit(2000)) throw new TimeoutException("视频解码进程未退出。");
+            }
+        }
     }
 }

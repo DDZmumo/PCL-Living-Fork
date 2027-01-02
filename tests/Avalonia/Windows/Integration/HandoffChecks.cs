@@ -65,6 +65,7 @@ internal static partial class Program
             await CheckManagedInstances(window, vm);
             await CheckFastSwitch(window, vm, pages);
             await CheckTaskParity(window, vm);
+            await CheckMediaLifetime(window, vm);
             await CheckProfileSessionAsync(window, vm);
             await CheckInstanceAdmission(vm.Selected!);
             await CheckLists(window, vm);

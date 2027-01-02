@@ -14,15 +14,23 @@ $metadata = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($assembly)
 if (-not $metadata.Contains([Text.Encoding]::Latin1.GetString([Text.Encoding]::Unicode.GetBytes($switch)))) {
     throw 'The Windows entry point does not have the video worker switch. Build the current host first.'
 }
-$ffmpeg = (Get-Command ffmpeg.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $id = [Guid]::NewGuid()
 $video = Join-Path ([IO.Path]::GetTempPath()) ("PCLLF-Video-$id.mp4")
 $map = $view = $process = $writer = $null
 try {
     $source = if ($Large) { '2560x1440' } else { '320x180' }
     $target = if ($Large) { '1280x720' } else { '320x180' }
-    & $ffmpeg -nostdin -hide_banner -loglevel error -n -f lavfi -i "color=c=red:s=${source}:r=12:d=0.5" -vf 'drawbox=x=0:y=ih/2:w=iw:h=ih/2:color=blue:t=fill' -an -c:v libx264 -threads 1 -pix_fmt yuv420p -movflags +faststart $video
-    if ($LASTEXITCODE -ne 0) { throw 'Failed to prepare the silent 6-frame test clip.' }
+    # The small clip is six locally generated red/blue frames with no
+    # audio track. Regenerate the large variant on demand with local FFmpeg.
+    if ($Large) {
+        $ffmpeg = (Get-Command ffmpeg.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+        & $ffmpeg -nostdin -hide_banner -loglevel error -n -f lavfi -i "color=c=red:s=${source}:r=12:d=0.5" -vf 'drawbox=x=0:y=ih/2:w=iw:h=ih/2:color=blue:t=fill' -an -c:v libx264 -threads 1 -pix_fmt yuv420p -movflags +faststart $video
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to prepare the silent 6-frame test clip.' }
+    }
+    else {
+        $fixture = Join-Path $PSScriptRoot '../../Fixtures/red-blue.mp4'
+        Copy-Item -LiteralPath $fixture -Destination $video
+    }
     $name = 'Local\PCLLF-Video-' + $id.ToString('N')
     $map = [IO.MemoryMappedFiles.MemoryMappedFile]::CreateNew($name, 1920 * 1920 * 4)
     $view = $map.CreateViewAccessor()
@@ -67,6 +75,15 @@ try {
         if ($view.ReadByte($upper + 2) -lt 210 -or $view.ReadByte($upper) -gt 45 -or
             $view.ReadByte($lower) -lt 210 -or $view.ReadByte($lower + 2) -gt 45) {
             throw "Unexpected BGRX colours or orientation at frame $frame."
+        }
+        if ($frame -eq 4) {
+            # Pause without acknowledging a borrowed frame. A decoder must
+            # never race ahead and overwrite that frame or write another header.
+            $cpu = $process.TotalProcessorTime
+            Start-Sleep -Milliseconds 250
+            if ($process.HasExited -or ($process.TotalProcessorTime - $cpu).TotalMilliseconds -gt 220) {
+                throw 'Paused decoder unexpectedly exited or spun.'
+            }
         }
         $writer.Write([byte]($frame -lt 9))
         $writer.Flush()

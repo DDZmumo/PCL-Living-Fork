@@ -12,6 +12,7 @@ public sealed class QueuedAudioTests
         internal readonly TaskCompletionSource Paused = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Released = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal int Clears;
+        internal Action? Closing;
         internal volatile bool Consume;
         private int frames;
         public int QueuedFrames => Consume ? 0 : frames;
@@ -22,7 +23,7 @@ public sealed class QueuedAudioTests
         }
         public void SetPaused(bool paused) => (paused ? Paused : Ready).TrySetResult();
         public void Clear() { frames = 0; Interlocked.Increment(ref Clears); }
-        public void Dispose() => Released.TrySetResult();
+        public void Dispose() { Closing?.Invoke(); Released.TrySetResult(); }
     }
 
     private sealed class Decoder : IPcmDecoder
@@ -68,6 +69,41 @@ public sealed class QueuedAudioTests
             Assert.False(player.Loaded);
         }
         finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task RapidChangesWaitForTheRetiredDeviceAndSkipAbandonedRequests()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".flac");
+        using var finish = new ManualResetEventSlim();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = new Device { Closing = () => { closed.TrySetResult(); finish.Wait(timeout.Token); } };
+        var last = new Device();
+        int count = 0, callbacks = 0;
+        try
+        {
+            File.WriteAllBytes(path, "fLaC"u8);
+            using var player = new MediaMusic(action => action(), () => callbacks++, _ => callbacks++,
+                new QueuedAudioOutput("fixture", (_, _) => Interlocked.Increment(ref count) == 1 ? first : last,
+                    _ => new Decoder()));
+            player.Play(path);
+            await first.Ready.Task.WaitAsync(timeout.Token);
+            player.Pause(true);
+            await first.Paused.Task.WaitAsync(timeout.Token);
+            for (int i = 0; i < 10; i++) player.Play(path);
+            await closed.Task.WaitAsync(timeout.Token);
+            Assert.Equal(1, count);
+            finish.Set();
+            await last.Ready.Task.WaitAsync(timeout.Token);
+            Assert.True(first.Released.Task.IsCompletedSuccessfully);
+            player.Dispose();
+            await last.Released.Task.WaitAsync(timeout.Token);
+            Assert.False(player.Loaded);
+            Assert.Equal(2, count);
+            Assert.Equal(0, callbacks);
+        }
+        finally { finish.Set(); File.Delete(path); }
     }
 
     [Fact]

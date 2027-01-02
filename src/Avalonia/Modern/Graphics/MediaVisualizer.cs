@@ -29,7 +29,7 @@ internal sealed class MediaVisualizer : Control
 
     public void Update(Workbench vm, bool active)
     {
-        if (!active || !vm.Data.MusicVisualizer || vm.Data.VisualMode == 2) { Stop(); return; }
+        if (!active || !player.Playing || !vm.Data.MusicVisualizer || vm.Data.VisualMode == 2) { Stop(); return; }
         model = vm;
         timer.Interval = TimeSpan.FromMilliseconds(1000d / (vm.Data.VisualMode == 0 ? 60 : 30));
         line = vm.Data.MusicLineStyle;
@@ -43,6 +43,8 @@ internal sealed class MediaVisualizer : Control
     {
         if (!IsVisible) return;
         timer.Stop();
+        model = null;
+        spectrum = null;
         IsVisible = false;
         player.Samples.CaptureEnabled = false;
         Array.Clear(levels);

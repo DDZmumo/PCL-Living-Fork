@@ -16,6 +16,7 @@ internal sealed class MediaWallpaper : IDisposable
     private readonly Action<WriteableBitmap?, WriteableBitmap?> onFrame;
     private WriteableBitmap? sharp, frost;
     private Session? current;
+    private readonly SemaphoreSlim decoder = new(1, 1);
     private bool closed, sleeping, resume;
 
     private sealed class Session
@@ -66,7 +67,7 @@ internal sealed class MediaWallpaper : IDisposable
     internal void ReleasePausedResources(bool hidden)
     {
         if (!sleeping || closed) return;
-        resume = current != null;
+        resume |= current != null;
         current?.Stop.Cancel();
         current = null;
         // A still frame remains visible behind the game until focus returns.
@@ -106,8 +107,13 @@ internal sealed class MediaWallpaper : IDisposable
     private async Task PlayAsync(Session session, string path, int mode)
     {
         var token = session.Stop.Token;
+        bool entered = false;
         try
         {
+            // Cancellation is only a request. Wait for the previous decoder's
+            // worker and borrowed frame to retire, skipping superseded sources.
+            await decoder.WaitAsync(token);
+            entered = true;
             await Task.Run(() =>
             {
                 var (edge, fps, preview) = mode switch { 0 => (1920, 60, 320), 2 => (960, 1, 0), _ => (1280, 30, 224) };
@@ -122,7 +128,7 @@ internal sealed class MediaWallpaper : IDisposable
                     // Synchronous handoff bounds pending frames to one, even under sustained input.
                     Dispatcher.UIThread.Invoke(() =>
                     {
-                        if (current != session || token.IsCancellationRequested || sleeping) return;
+                        if (current != session || token.IsCancellationRequested || sleeping || !session.Visible.IsSet) return;
                         Upload(source, ref sharp);
                         if (sample != null) Upload(sample, ref frost);
                         onFrame(sharp, frost);
@@ -144,6 +150,7 @@ internal sealed class MediaWallpaper : IDisposable
             if (current == session) current = null;
             session.Stop.Dispose();
             session.Visible.Dispose();
+            if (entered) decoder.Release();
         }
     }
 
