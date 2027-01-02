@@ -61,7 +61,7 @@ jobs:
         run: |
           python src/Avalonia/package.py --rid win-x64
           python src/Avalonia/package.py --rid win-x64 --windows-self-contained
-          python tests/Avalonia/Scripts/check_package.py win-x64 --bundles
+          python tests/Avalonia/Scripts/check_package.py win-x64 --bundles --skin
 
       - name: Retain the Windows runtime inventories
         uses: actions/upload-artifact@v7
@@ -211,13 +211,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends xvfb xauth x11-utils libfontconfig1 libice6 libsm6 libgl1
           python src/Avalonia/package.py --rid "$RID"
-          xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' python tests/Avalonia/Scripts/check_package.py "$RID"
+          xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' python tests/Avalonia/Scripts/check_package.py "$RID" --skin
       - name: Build and open the local arm64 app on macOS
         if: runner.os == 'macOS'
         run: |
           sw_vers
           python src/Avalonia/package.py --rid "$RID" --macos-app
-          python tests/Avalonia/Scripts/check_package.py "$RID"
+          python tests/Avalonia/Scripts/check_package.py "$RID" --skin
       - name: Retain the runtime inventory
         uses: actions/upload-artifact@v7
         with:

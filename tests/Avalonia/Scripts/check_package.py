@@ -249,6 +249,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rid", choices=list(install.ENTRIES))
     parser.add_argument("--bundles", action="store_true", help="Exercise the installed Windows standalone payload")
+    parser.add_argument("--skin", action="store_true", help="Check the installed offline appearance worker with a local JDK 21")
     args = parser.parse_args()
     if args.bundles and args.rid != "win-x64":
         parser.error("--bundles requires the Windows package fixture")
@@ -303,6 +304,13 @@ def main():
                     subprocess.run(["/usr/bin/plutil", "-lint", app.current / "Contents/Info.plist"], check=True)
                 elif not windows:
                     app.integrate()
+            if args.skin:
+                java = Path(os.environ["JAVA_HOME"]) / "bin" / ("java.exe" if windows else "java")
+                env = {**os.environ, "PCLLF_TEST_SKIN_HOST": str(exe), "PCLLF_PREVIEW_HOME": str(profile),
+                       "PCLLF_MMC_TEST_JAVA": str(java.resolve(strict=True))}
+                subprocess.run(["dotnet", "test", str(SOURCE.parents[1] / "tests/Avalonia/Backend"), "-c", "Release",
+                                "--no-build", "--filter", "FullyQualifiedName~InstalledWorker",
+                                "--logger", "console;verbosity=normal"], check=True, timeout=120, env=env)
             check_start(exe, profile, args.rid, root)
             if args.bundles:
                 check_windows_bundles(directory, exe.parent)
