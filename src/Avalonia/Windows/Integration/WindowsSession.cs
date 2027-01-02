@@ -43,6 +43,11 @@ internal sealed class WindowsSession : IDisposable
 
     internal void Attach(MainWindow owner, Workbench vm)
     {
+        if (vm.Services.Notifications is WindowsNotifications notifications)
+        {
+            notifications.Window = () => owner.TryGetPlatformHandle()?.Handle ?? 0;
+            owner.Closed += (_, _) => notifications.Window = null;
+        }
         void Restore()
         {
             if (disposed || vm.Lifetime.IsCancellationRequested) return;

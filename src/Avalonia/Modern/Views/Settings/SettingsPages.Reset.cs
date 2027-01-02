@@ -60,6 +60,7 @@ internal sealed partial class SettingsPages : WorkspacePage
                 Data.DebugDetails = defaults.DebugDetails;
                 Data.ShowModUpdateBanner = defaults.ShowModUpdateBanner;
                 Data.DefaultChinese = defaults.DefaultChinese;
+                Data.BackgroundNotifications = defaults.BackgroundNotifications;
                 Data.AnnouncementPreference = defaults.AnnouncementPreference;
                 Data.CacheFolder = defaults.CacheFolder;
                 break;

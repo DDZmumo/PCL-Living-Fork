@@ -62,6 +62,17 @@ public sealed partial class MainWindow : Window
         vm.ReviewLaunchMods = ReviewLaunchMods;
         vm.ReviewManagedLaunch = ReviewManagedLaunch;
         BindGameLog(vm);
+        if (Services.Notifications is { } notifications)
+        {
+            void Finished(bool attention)
+            {
+                if (IsVisible && WindowState != WindowState.Minimized) return;
+                _ = notifications.TryShowAsync(attention ? DesktopNotice.Attention : DesktopNotice.Completed,
+                    vm.Data.Language == PCLCS.LauncherText.English, vm.Lifetime.Token);
+            }
+            vm.BackgroundJobsFinished += Finished;
+            detachModel += () => vm.BackgroundJobsFinished -= Finished;
+        }
         vm.LauncherSize = () =>
         {
             var pixels = PixelSize.FromSize(new Size(Math.Max(MinWidth, ClientSize.Width - NormalRailAllowance),

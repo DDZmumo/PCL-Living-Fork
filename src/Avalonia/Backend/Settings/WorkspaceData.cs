@@ -118,6 +118,7 @@ public sealed partial class WorkspaceData
     public double Opacity { get; set; } = 0.85;
     public bool DefaultChinese { get; set; } = true;
     public bool ShowModUpdateBanner { get; set; } = true;
+    public bool BackgroundNotifications { get; set; }
     public int AnnouncementPreference { get; set; }
     public string CacheFolder { get; set; } = "";
     public string? ProfileName { get; set; }

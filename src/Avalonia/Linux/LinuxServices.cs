@@ -10,6 +10,7 @@ internal static class LinuxServices
     {
         Rooms = new LinuxRoomPlatform(),
         Audio = LinuxAudio.Create(),
+        Notifications = new LinuxNotifications(),
         Credentials = new LinuxCredentials(DesktopPaths.Config),
         Capabilities = LinuxSession.Detect(nativeWayland),
         GameWindow = new X11GameWindow(),

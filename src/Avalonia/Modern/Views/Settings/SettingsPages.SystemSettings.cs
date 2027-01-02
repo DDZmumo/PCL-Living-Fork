@@ -126,6 +126,17 @@ internal sealed partial class SettingsPages : WorkspacePage
                 Setting("启动器公告", "预留的公告显示偏好，当前版本暂未接入联网公告。", activity),
                 Setting("缓存文件夹", "留空则使用默认位置，重启启动器后生效。", cache),
                 Setting("设置文件", "导出当前设置以便备份或迁移，或从文件导入。", actions)));
+        if (vm.Services.Notifications is { } notifications)
+        {
+            var enabled = Toggle("后台任务通知", Data.BackgroundNotifications, v => Data.BackgroundNotifications = v);
+            var test = AsyncBtn("测试通知", async () =>
+            {
+                bool sent = await notifications.TryShowAsync(DesktopNotice.Test, Data.Language == PCLCS.LauncherText.English, token);
+                if (!token.IsCancellationRequested) vm.Notify(sent ? "已请求系统显示通知，请检查通知权限和免打扰设置。" :
+                    "系统通知不可用，任务结果仍可在任务页查看。");
+            });
+            Add(SectionBox("桌面通知", Setting("后台任务通知", "窗口最小化或隐藏时，在任务队列结束后通知。只显示结果状态。", Row(test, enabled))));
+        }
         string os = System.Runtime.InteropServices.RuntimeInformation.OSDescription;
         var platform = SingleLine(os);
         platform.MaxWidth = 220;

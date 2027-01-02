@@ -18,6 +18,8 @@ public partial class Workbench
     private DesktopJobQueue? queue;
     private readonly DispatcherTimer jobClock = new() { Interval = TimeSpan.FromMilliseconds(150) };
     internal event Action? JobProgressChanged;
+    internal event Action<bool>? BackgroundJobsFinished;
+    private bool jobError, jobSucceeded;
     internal DesktopJobQueue JobQueue
     {
         get
@@ -85,6 +87,15 @@ public partial class Workbench
             DesktopJobState.Failed => GlassToastKind.Error,
             _ => GlassToastKind.Info
         });
+        jobError |= finished.State == DesktopJobState.Failed || finished.Error != null;
+        jobSucceeded |= finished.State == DesktopJobState.Succeeded;
+        if (!Working)
+        {
+            bool report = jobSucceeded || jobError;
+            bool attention = jobError;
+            jobError = jobSucceeded = false;
+            if (report && Data.BackgroundNotifications) BackgroundJobsFinished?.Invoke(attention);
+        }
         if (Page is Route.Login or Route.Component) Redraw();
     }
 

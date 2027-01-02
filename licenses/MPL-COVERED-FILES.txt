@@ -1411,3 +1411,8 @@ src/Avalonia/Modern/ViewModels/Workbench.MacSettings.cs
 tests/Avalonia/Backend/Preferences/MacSettingsImportTests.cs
 src/Avalonia/Backend/Home/OnlineHome.cs
 tests/Avalonia/Backend/Runtime/OnlineHomeTests.cs
+src/Avalonia/Linux/DBus/LinuxNotifications.cs
+src/Avalonia/MacOS/Integration/MacNotifications.cs
+src/Avalonia/Platform/Contracts/DesktopNotifications.cs
+src/Avalonia/Windows/Integration/WindowsNotifications.cs
+tests/Avalonia/Backend/Runtime/DesktopNotificationTests.cs
