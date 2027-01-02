@@ -150,6 +150,45 @@ public static partial class Downloads
 
     private static readonly SemaphoreSlim InstallerGate = new(1, 1);
 
+    // Some vendor processors query Mojang even when the verified client mappings are
+    // already staged. Java's HTTPS client does not read the launcher's proxy variables.
+    // Keep credentials, PAC rules and unsupported bypass syntax out of JVM arguments.
+    internal static string[] InstallerProxy(string? proxy, string? bypass)
+    {
+        if (string.IsNullOrWhiteSpace(proxy) || proxy.Length > 512 || bypass?.Length > 2048 ||
+            !Uri.TryCreate(proxy, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp ||
+            uri.UserInfo.Length != 0 || uri.PathAndQuery != "/" || uri.Fragment.Length != 0 ||
+            uri.Port is <= 0 or > 65535 || uri.HostNameType is not (UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6))
+            return [];
+        var exclude = new List<string> { "localhost", "127.*", "[::1]", "0.0.0.0", "[::0]" };
+        foreach (string value in (bypass ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            bool suffix = value.StartsWith('.') || value.StartsWith("*.", StringComparison.Ordinal);
+            var domain = suffix ? value[(value.IndexOf('.') + 1)..] : value;
+            if (domain.Length == 0 || domain.Contains('%') || domain.Contains('|') ||
+                Uri.CheckHostName(domain) == UriHostNameType.Unknown) return [];
+            if (Uri.CheckHostName(domain) == UriHostNameType.IPv6 && !domain.StartsWith('[')) domain = "[" + domain + "]";
+            exclude.Add(domain);
+            if (suffix) exclude.Add("*." + domain);
+        }
+        return ["-Dhttps.proxyHost=" + uri.IdnHost, "-Dhttps.proxyPort=" + uri.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "-Dhttp.nonProxyHosts=" + string.Join('|', exclude.Distinct(StringComparer.OrdinalIgnoreCase))];
+    }
+
+    internal static string? InstallerFailure(string line)
+    {
+        if (line.Contains("PKIX path building failed", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("unable to find valid certification path", StringComparison.OrdinalIgnoreCase))
+            return "安装器 Java 无法验证服务器证书，请检查所用 Java 的信任库和网络代理。";
+        if (line.Contains("java.net.ConnectException", StringComparison.Ordinal) ||
+            line.Contains("java.net.UnknownHostException", StringComparison.Ordinal) ||
+            line.Contains("java.net.SocketTimeoutException", StringComparison.Ordinal))
+            return "安装器无法连接下载服务，请检查网络和 HTTPS 代理。";
+        if (line.Contains("No space left on device", StringComparison.OrdinalIgnoreCase))
+            return "安装器可用磁盘空间不足，请先释放空间。";
+        return null;
+    }
+
     private static async Task RunInstaller(InstallerHome workspace, JavaRuntime java, string name,
         IProgress<Transfer> progress, CancellationToken token)
     {
@@ -168,6 +207,10 @@ public static partial class Downloads
         start.ArgumentList.Add("-Dfile.encoding=UTF-8");
         if (forgeLike)
         {
+            string? Option(string lower) => start.Environment.TryGetValue(lower, out var value) ||
+                start.Environment.TryGetValue(lower.ToUpperInvariant(), out value) ? value : null;
+            foreach (var option in InstallerProxy(Option("https_proxy"), Option("no_proxy")))
+                start.ArgumentList.Add(option);
             // Both Forge and NeoForge provide this entry point. Use the verified
             // vendor installer directly; no third-party bootstrapper is needed.
             start.ArgumentList.Add("-jar");
@@ -193,12 +236,16 @@ public static partial class Downloads
             progress.Report(Transfer.Phase(stage));
             if (!process.Start()) throw new IOException("无法启动 " + name + " 安装器。");
             int last = 0;
+            string? cause = null;
             async Task Drain(StreamReader reader, bool output)
             {
+                var redactor = new LogExportBackend.LineSanitizer();
                 while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
                 {
+                    if (InstallerFailure(line) is { } hint) Interlocked.CompareExchange(ref cause, hint, null);
+                    var safe = redactor.Clean(line);
                     if (!output || line.Contains("error", StringComparison.OrdinalIgnoreCase) ||
-                        line.Contains("failed", StringComparison.OrdinalIgnoreCase)) Trace.WriteLine($"[{name}] {line}");
+                        line.Contains("failed", StringComparison.OrdinalIgnoreCase)) Trace.WriteLine($"[{name}] {safe}");
                     if (!output) continue;
                     int step = line.Trim() switch
                     {
@@ -226,6 +273,8 @@ public static partial class Downloads
                 token.ThrowIfCancellationRequested();
                 throw new IOException(name + " 安装超时。请检查下载网络和安全软件后重试。");
             }
+            if (process.ExitCode != 0 && cause != null)
+                throw new IOException($"{name} · {LauncherText.Get(cause)} ({process.ExitCode})");
             if (process.ExitCode != 0)
                 throw new IOException($"{name} 安装器未完成，请检查所选版本、Java 和网络连接（退出码 {process.ExitCode}）。");
             progress.Report(new(100, 100, stage) { Stage = stage });

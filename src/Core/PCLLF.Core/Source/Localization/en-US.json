@@ -1,4 +1,7 @@
 {
+  "安装器 Java 无法验证服务器证书，请检查所用 Java 的信任库和网络代理。": "The installer JVM could not verify the server certificate. Check the Java trust store and network proxy.",
+  "安装器无法连接下载服务，请检查网络和 HTTPS 代理。": "The installer could not reach the download service. Check the network and HTTPS proxy.",
+  "安装器可用磁盘空间不足，请先释放空间。": "The installer is out of disk space. Free up space before retrying.",
   "更新已完成": "Update complete",
   "从 Modrinth 更新 {0} 项？保留本地文件名，旧版将移到系统回收站。": "Update {0} items from Modrinth? Local filenames will stay the same. Old files will be moved to the system trash.",
   "预览版默认使用 Modrinth。使用 CurseForge 需设置 PCL_CURSEFORGE_API_KEY 并重启。": "The preview uses Modrinth by default. To use CurseForge, set PCL_CURSEFORGE_API_KEY and restart.",

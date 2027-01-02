@@ -11,6 +11,33 @@ public sealed class LoaderProfileTests : IDisposable
     private readonly string root = Directory.CreateTempSubdirectory("lf-profile-").FullName;
     public void Dispose() => Directory.Delete(root, true);
 
+    [Fact]
+    public void OnlySimpleCredentialFreeProxiesCanBeForwardedToTheLoaderInstaller()
+    {
+        var options = Downloads.InstallerProxy("http://proxy.test:3128", "localhost, .example.test, ::1");
+        Assert.Equal("-Dhttps.proxyHost=proxy.test", options[0]);
+        Assert.Equal("-Dhttps.proxyPort=3128", options[1]);
+        Assert.Contains("|example.test|*.example.test", options[2]);
+        Assert.Contains("[::1]", options[2]);
+        Assert.Equal(3, options.Length);
+        foreach (var proxy in new[] { null, "http://user:secret@proxy.test", "https://proxy.test", "http://proxy.test/file",
+            "http://proxy.test/?value", "socks5://127.0.0.1:1234", "url" })
+            Assert.Empty(Downloads.InstallerProxy(proxy, null));
+        foreach (var bypass in new[] { "*", "internal|*", "foo:123", "10.0.0.0/8" })
+            Assert.Empty(Downloads.InstallerProxy("http://localhost:3128", bypass));
+    }
+
+    [Fact]
+    public void InstallerDiagnosticsDoNotEchoArgumentsOrServerDetails()
+    {
+        Assert.Contains("证书", Downloads.InstallerFailure("PKIX path building failed: private detail"));
+        var message = Downloads.InstallerFailure("java.net.ConnectException: failed for private endpoint");
+        Assert.Contains("代理", message);
+        Assert.DoesNotContain("private", message);
+        Assert.Contains("磁盘", Downloads.InstallerFailure("No space left on device at private path"));
+        Assert.Null(Downloads.InstallerFailure("Considering library error_prone_annotations"));
+    }
+
     private string Write(string name, JObject json)
     {
         var path = Directory.CreateDirectory(Path.Combine(root, "versions", name)).FullName;
