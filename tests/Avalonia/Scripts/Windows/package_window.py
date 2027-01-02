@@ -95,4 +95,4 @@ def check_delivery(hwnd, mode):
     for message in (0x100, 0x101):
         if not user.PostMessageW(hwnd, message, 0x1B, 0):
             raise c.WinError(c.get_last_error())
-    print("PASS Windows exported " + mode, flush=True)
+    print("PASS Windows export title and mode", flush=True)
