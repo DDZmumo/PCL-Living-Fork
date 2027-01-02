@@ -7,13 +7,13 @@
 | 原编号和场景 | 当前入口与行为 | 局部检查及保留差异 |
 |---|---|---|
 | 1. 已有实例改组件 | [普通实例](../Modern/Views/Instances/InstancePages.Modify.cs)列出变更并安装为新实例。[托管实例](../Backend/Instances/ManagedInstances.Changes.cs)使用组件计划和回退 | `ManagedInstanceChangeTests`。普通修改不自动迁移模组与存档 |
-| 2. 整合包更新与导出 | [更新](../Backend/Modpacks)核对来源、摘要和本地改动，[导出](BUNDLES.md)可保存配置 | `DesktopPackUpdateTests`、`ExportHostedTests`。Mac 支持内容导出，不能直接打包 .app 随包启动器 |
+| 2. 整合包更新与导出 | [更新](../Backend/Modpacks)核对来源、摘要和本地改动，[导出](BUNDLES.md)可保存配置 | `DesktopPackUpdateTests`、`ExportHostedTests`。Mac 本地测试包可附带完整 .app，签名或隔离标记无法保留时只支持内容导出 |
 | 3. 实例环境还原点 | [历史页](../Modern/Views/Instances/InstancePages.CloneHistory.cs)查看、筛选、创建和恢复副本 | `CloneTests`。退出前未确认就绪的游戏不应记作健康运行 |
 | 4. 跨启动器整合包 | [导入预检](../Modern/Views/Downloads/DownloadPages.ManagedImport.cs)和[修复](../Backend/Instances/ManagedInstances.Repair.cs)区分普通包和 MMC 或 Prism | `ManagedInstanceChangeTests`。在隔离目录内启动 JDK 21 样例，拒绝未经确认的外部操作 |
 | 5. 存档自动备份 | [备份](../Backend/Instances/AutomaticBackups.cs)和[设置](../Modern/Views/Settings/SettingsPages.BackupSettings.cs) | `AutomaticBackupsTests`。拔出外置磁盘及换卷仍需人工复测 |
 | 6. 崩溃原因 | [更多 → 日志](../Modern/Views/Logs/LogPages.cs)用[共享分析器](../../../src/Core/PCLLF.Core/Source/Application/CrashReportService.cs)给出本地建议，拒绝过期运行记录 | `InformationTests`。不输出原始错误行和私密参数，历史变更需在还原点页核对 |
 | 7. 登录与皮肤站 | [账号](../Modern/Views/Accounts)可配置应用、外置服务和实例固定方式，[凭据](../../../docs/microsoft-account-storage.md)单独授权保存 | `CredentialTests`、`MacKeychainTests`。未接管实验版钥匙串，真实授权另验 |
-| 8. 皮肤与披风 | [皮肤库](../Modern/Views/Accounts/AccountPages.Skins.cs)和[角色外观](../Backend/Accounts/PlayerWardrobe.cs) | `DesktopAccountTests`。可用操作取决于账号和服务权限 |
+| 8. 皮肤与披风 | [皮肤库](../Modern/Views/Accounts/AccountPages.Skins.cs)、[角色外观](../Backend/Accounts/PlayerWardrobe.cs)和[本地服务](../Backend/Launch/DesktopSkin.cs) | `DesktopAccountTests`、`DesktopSkinTests`。可用操作取决于账号和服务权限 |
 | 9. 陶瓦联机 | [组件与会话](../Backend/Multiplayer)按平台校验归档和可执行文件 | `UnixRoomTests`、`DesktopMultiplayerTests`。Mac 使用用户态组件，未验证两台设备进入同一世界 |
 | 10. 启动器更新 | [检查](../Backend/Downloads/PreviewUpdates.cs)按系统、架构和包型过滤，[安装](INSTALL.md)保留上一版本 | `PreviewUpdatesTests`。本地 .app 使用校验后的手动更新，尚无签名分发 |
 | 11. 启动参数与覆盖 | [启动设置](../Backend/Settings/WorkspaceData.LaunchSettings.cs)、[启动计划](../Backend/Launch/LaunchPlan.cs)和[脚本](../Backend/Launch/LaunchScriptExport.cs) | `LaunchSettingsTests`、`LaunchScriptExportTests`。旧命令不自动执行 |
@@ -33,7 +33,7 @@
 | 25. 种子与世界探索器 | [视口](../Modern/Views/Worlds)及[可选真实区块](../Backend/Worlds/WorldPreviewSession.Generation.cs) | `WorldPreviewTests`。验证原生预测库架构，缺少原版文件或 Java 时保留已有视图 |
 | 26. 投影预览 | [投影](../Modern/Views/Schematics)与[共享模型](../Backend/Schematics) | `WorldSchematicMaterialTests`。使用通用渲染，未引入 SwiftUI 的 Metal 视图 |
 | 27. 主页与首次引导 | [自定义主页](CUSTOM-HOME.md)和[引导](../Modern/Shell/MainWindow.Guide.cs) | `CustomHomeTests`、`OnlineHomeTests`。旧标记仅解析允许的标签和动作 |
-| 28. LivingAgent | [会话](../Backend/Living/AgentThread.cs)、[本地检查](../Backend/Living/AgentInspection.cs)和 [MCP](../Modern/Views/Living/LivingPage.Mcp.cs) | `AgentThreadTests`、`AgentMcpTests`。真实模型及第三方工具需另外授权 |
+| 28. LivingAgent | [会话](../Backend/Living/AgentThread.cs)、[本地检查](../Backend/Living/AgentInspection.cs)和 [MCP](../Modern/Views/Living/LivingPage.Mcp.cs) | `AgentThreadTests`、`AgentMcpTests`。Linux 已测本地模型和受控 MCP 工具，第三方服务需另外授权 |
 | 29. 语言与实验功能 | [语言](../Modern/Views/Settings/SettingsPages.Language.cs)、[系统选项](../Modern/Views/Settings/SettingsPages.SystemSettings.cs)和[会话](../Backend/Runtime/DesktopSession.cs) | `DesktopSessionTests`。Windows 已实测新进程接管，macOS 另验 |
 | 30. 外观与音频 | [个性化](../Modern/Views/Settings/SettingsPages.Appearance.cs)、[音频](../Backend/Media)与[视频](../Platform/Media) | `QueuedAudioTests`、`FfmpegWallpaperTests`。Mac 使用系统音频服务，视频需本机 FFmpeg |
 | 31. 帮助内容 | [帮助与信息](../Modern/Views/About)和[索引](../Backend/Home/InformationCatalog.cs) | `InformationTests`。部分帮助示例的启动和下载动作不执行 |

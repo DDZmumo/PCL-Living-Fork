@@ -42,15 +42,21 @@
 | **A1-02** [依赖与许可](licensing-audit.md) | `3ea3b993`。干净 CI 还原、构建、打包，按实际发布文件生成 `.dependencies.json`。57 个组件、离线许可及三档内嵌字体可核查 | 6 项既有证据待补，最低 Windows 客户端版未实测，清单不能替代锁定全部传递依赖 |
 | **A2-03** [缩放和文字](../tests/Avalonia/Windows/UI) | `ac357e99`、`f164cfe8`。虚拟桌面 100%，448 组模拟布局含负坐标和切屏。过去 125% / 150% 实机见[历史记录](PHASE3-PROGRESS.md) | 实体 100% / 200% 显示器、拔屏、多语言、读屏与字体回退 |
 | **A3-05** [托管启动与命令](../src/Avalonia/Backend/Launch) | `f8ed5a35`。JDK 21 托管实例夹具、一次性命令审阅、拒绝、取消、输出脱敏、进程退出与锁。未授予旧版命令自动执行权限 | 正版游戏与真实第三方包装器退出时的收尾故障 |
-| **A3-07** [账号与皮肤](../src/Avalonia/Modern/Views/Accounts) | `dd70449d`、`2fa08ecb`。[Windows 实窗](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53275572726)验证实例登录方式、取消和保存冲突、离线角色切换、UUID、皮肤及披风、返回实例页 | 正版授权、XSTS 恢复、在线皮肤披风、外置站点多角色及迟到头像 |
+| **A3-07** [账号与皮肤](../src/Avalonia/Modern/Views/Accounts) | `dd70449d`、`2fa08ecb`。[Windows 实窗](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53275572726)验证实例登录方式、取消和保存冲突、离线角色切换、UUID、皮肤及披风、返回实例页。`54026f2f`、`b619c2a1` 接入本机服务，[三端安装包](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53280615808)实测回环纹理、Prism 试玩参数和退出 | 正版授权、XSTS 恢复、在线皮肤披风、外置站点多角色及迟到头像 |
 | **A3-09** [Java 管理](../src/Avalonia/Backend/Java) | `b570d6f6`、`7b15336a`。Windows 官方 Temurin MSI 保存、摘要、签名、错误发布者拒绝。`msiexec /a` 隔离解包探测到 8.0.514 x64。Linux 受管 21.0.13.1+2 安装、重扫、拒绝删除已编辑目录和卸载 | Windows 系统安装、UAC 拒绝和安装后重新发现。旧版正版游戏主菜单与正常退出另验 |
 | **A3-10** [下载与事务](../src/Avalonia/Backend/Downloads) | `6a8ddf81`、`6b3ed136`、`22ba75b2`。换源、另存、双平台收藏、前置审查、暂停和重试。修复更新后游戏仍引用旧文件名及过早显示 100% 的问题。两端 7 组资源包操作的[逐文件哈希](evidence/avalonia/22ba75b2-resources.json)一致。`a571e115` 支持按次选源，已测 Modrinth 实际批量更新 | CurseForge 真实接口、低空间断点及从补齐前置、收藏、备份还原到再次启动的整轮双端实窗对照 |
 | **A3-11** [陶瓦联机](../src/Avalonia/Backend/Multiplayer) | `1f9d4625`。校验正式 0.4.2 归档。Linux 隔离网络中两次本地握手、退出、释放并卸载。端口和进程生命周期另有模拟测试 | 两台获准设备进入同一世界、直连、回退和重连均未验证 |
 | **A5-02** [媒体生命周期](../tests/Avalonia/Windows/Integration/MediaLifetime.cs) | `df828e85`。阻塞解码器夹具 8 次创建、3 次恢复、0 重叠。Windows 真实 Media Foundation 对静音片段解码 9 帧，验证方向、循环及退出 | 物理音频设备与热拔插、长时间游戏遮挡、频谱和句柄趋势 |
 | **A5-03** [三维渲染](../tests/Avalonia/Windows/Worlds/VoxelRendering.cs) | `00df45dc`、`7b15336a`。私有测试构建用 WARP 执行 D3D11。每类 6 帧，各比较 155897 像素。超出 24/255 容差的像素，Anvil、Sponge 分别 0，种子 4。超宽场景回退、释放与两端拾取通过 | 不同物理 GPU、驱动重置、真实大存档与材质包 |
 | **A6-01** [启动与托盘](../tests/Avalonia/Windows/Integration/WindowsSessionChecks.cs) | `3092e38f`、`cf58cc18`、[`c4161f8b`](../tests/Avalonia/Windows/Integration/RestartHandoff.cs)。二次唤回、多配置、worker、语言延后、任务否决关窗和重启失败回退。第二进程按新语言启动，保留实例、主题和日志偏好，退出后能重新取得锁。模拟游戏状态，调用托盘图标和菜单的命令恢复 | 系统通知区实际鼠标输入、游戏与关窗交叠的长时间实机操作 |
-| **A6-02** [独立发布](../.github/workflows/avalonia.yml) | `34612c49`、`cf58cc18`。Windows x64 两类包启动及已加载模块检查，Linux x64 和 macOS arm64 原生包在目标系统安装、唤回和退出 | 全新 Windows 客户机的真实下载、任务与日志串联，稳定 WPF 三种包完整回归 |
+| **A6-02** [独立发布](../.github/workflows/avalonia.yml) | `34612c49`、`cf58cc18`。Windows x64 两类包启动及已加载模块检查，Linux x64 和 macOS arm64 原生包在目标系统安装、唤回和退出。`6e1217de` 完成 WPF 三种分发及后台进程检查 | 全新 Windows 客户机的真实下载、任务与日志串联，三个 WPF 主界面完整操作复测 |
 | **A7-02** [WPF 共存与回退](../src/Core/PCLLF.Core/Source/Minecraft/InstanceProcessLocks.cs) | `6d50971e`、`bad518a4`。配置导入取消、变化后拒绝、重复导入、重载和故障回滚。不同进程争用同一目录，正常退出和强制终止后均可再次取得锁 | 真实账号与历史收藏往返。互斥限采用这套协议的同用户进程，旧二进制、其他启动器和脱离宿主的游戏仍应避免并发写入 |
+
+## A3-07 离线角色外观
+
+`5f4b627d` 的三个已装宿主分别通过 [进程与纹理检查](../tests/Avalonia/Backend/Launch/DesktopSkinTests.cs)和 [Prism 进程检查](../tests/Avalonia/Backend/Content/ManagedInstanceChangeTests.cs)。前者核对单个 UUID、细手臂标记、签名字段、两份 PNG 及游戏退出后停止监听。后者用 JDK 21 本地类检查进程实际接收 `--demo` 和宿主组件，原 ZIP 保持不变。微软和外置账号不走这条服务。
+
+Linux x64 另用 1.20.1 原版试玩和测试皮肤启动，隔离环境只开放回环，看到纹理图集及 854 × 480 窗口。进程创建后直接请求本地服务，确认自定义 UUID 可取回细手臂皮肤和披风，其他 UUID 无内容。关窗后退出码为 0，端口和原生库目录已清理。没有检查第三人称画面，也未登录在线账号。Linux 的 `Process.StartTime` 在不同进程中可相差几毫秒，现按内核启动时刻关联工作进程。运行记录与实例维护也使用同一判断。旧记录缺少内核时刻且 PID 仍存在时继续保护目录。
 
 ## A3-10 同副本磁盘对照
 
@@ -89,6 +95,10 @@
 | 实窗在结果预览时更换游戏目录 | 1 次 | 取消本轮，没有第二次请求。返回原目录后可另发新消息 |
 
 前三项使用实际的 `AgentProviderFactory`、`AgentLocalTools.ConnectTurn` 和 `ReviewedMcpServers`，在回环转发处核对后续请求中的标记和拒绝状态。另在实窗的「扩展」页审阅并连接，完成表中最后一项后重新提问，允许发送成功，手动断开后子进程退出。[实窗回归](../tests/Avalonia/Windows/UI/AgentHelpParity.cs)使用离线服务，不依赖模型下载。
+
+## A6-02 WPF 共存
+
+[Windows 专项](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53281103488)用 `python scripts/Test-LocalCi.py --config Release --suite shells` 从同一提交和固定子模块分别构建三个干净目录。ModernOnly、ClassicOnly、Both 发布文件数分别为 78、78、84，资源键数分别为 134、196、330。默认入口仍选择 Both。三种宿主分别执行皮肤服务和壁纸进程，验证协议、生命周期、无意外 UI 或配置变更。[发布清单](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53281103488/artifacts/18459726330)预计 2027-01-09 到期。该专项未逐个操作三种 WPF 主窗口。
 
 ## 复现和证据
 

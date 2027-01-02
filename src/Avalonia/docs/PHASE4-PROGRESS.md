@@ -9,7 +9,7 @@
 - [三端检查 c4161f8b](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53273106332)实际使用 .NET SDK 10.0.405、Avalonia 12.2.2 和固定子模块。构建机器在干净工作区还原和打包。每份压缩包旁有摘要与 `.dependencies.json`，[离线许可](../../../docs/licensing-audit.md)有 6 项历史证据待补。尚未锁定所有传递依赖。
 - Linux x64 使用 Ubuntu 24.04、glibc 2.39、Xvfb 和 JDK 21，筛选后端 108 项通过、2 项跳过。另在 Debian 13 x64 用隔离的 X11 及 Weston 14 无头合成器复核。没有将 XWayland 算成原生 Wayland。
 - macOS 15.8.3 arm64 使用原生 .app、JDK 21 和临时测试钥匙串，筛选后端 109 项通过、1 项跳过。通过 Launch Services 启动后检查 CoreGraphics 窗口，再由第二进程唤起。未测手动 Finder 双击、Intel 和 Rosetta。
-- Windows Server 2025 x64 build 26100 使用 Win32 实窗、软件绘制、JDK 21。普通包与自包含包分别检查实际模块。另有[同机 WPF 对照](../../../docs/PHASE3-PERFORMANCE.md)和[WARP、MSI 专项](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53270136158)。现有 125% 与 150% 用户桌面记录见[第三阶段历史](../../../docs/PHASE3-PROGRESS.md)。
+- Windows Server 2025 x64 build 26100 使用 Win32 实窗、软件绘制、JDK 21。普通包与自包含包分别检查实际模块。另有[三种 WPF 分发和进程协议](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53281103488)、[同机 WPF 对照](../../../docs/PHASE3-PERFORMANCE.md)和[WARP、MSI 专项](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53270136158)。现有 125% 与 150% 用户桌面记录见[第三阶段历史](../../../docs/PHASE3-PROGRESS.md)。
 
 ## 验收矩阵
 
@@ -24,6 +24,7 @@
 | P3 OptiFabric 1.20.1 | [兼容提示](../Backend/Downloads/Downloads.OptiFabric.cs) | 失败，Loader 0.18.4、0.20.1 重映射停滞 | 未测 | 受限，有历史阻塞记录 | 可另建 0.16.10 组合，不修改原实例 | [复现及直接 Java 对照](OPTIFABRIC.md) |
 | P4 系统凭据 | [可选保存与续期](../../../docs/microsoft-account-storage.md) | 通过，临时 Secret Service | 通过，独立测试钥匙串 | 通过，当前用户 DPAPI | 锁定或不可用时使用本次会话 | `CredentialTests` 和 `MacKeychainTests`。各端真实账号、远程撤销另验 |
 | P4 单实例、桌面与通知 | [DesktopSession](../Backend/Runtime/DesktopSession.cs) | 受限，X11、Wayland 首帧、二次唤起和 D-Bus | 受限，Launch Services 与终端进程唤起、正常退出 | 受限，唤起、托盘命令、语言重启和忙时否决 | 协议仅允许指定页面，打开文件先预检。通知默认关闭 | [实窗验证](../../../tests/Avalonia/Windows/Integration/RestartHandoff.cs)和 `DesktopSessionTests` |
+| P5 离线皮肤与披风 | [启动适配](../Backend/Launch/DesktopSkin.cs)及[服务进程](../../Core/PCLLF.Core/Source/Application/LocalSkinServiceProcess.cs) | 通过，进程检查、Prism 和原版试玩 | 通过，安装包进程与 Prism 夹具 | 通过，安装包进程与 Prism 夹具 | 无外观时不启服务，组件或端口不可用时提示并继续 | [实测与限制](../../../docs/PHASE3-HANDOFF.md#a3-07-离线角色外观)，未验角色画面 |
 | P5 安装、更新与导出 | [文件源](../Backend/Downloads)、[整合包](../Backend/Modpacks)、[任务](../Backend/Tasks) | 受限，换源、保存组件、下载暂停及随包隔离 | 受限，托管变更与取消 | 受限，实窗任务、三种导出和两个随包程序并存 | 暂存后提交，来源失效或冲突时保留原件 | [整合包与权限](BUNDLES.md)、`DesktopJobQueueTests`。CurseForge 真实授权另验 |
 | P5 多人及 Agent | [陶瓦](../Backend/Multiplayer)、[工具](../Backend/Living) | 受限，0.4.2 本地握手、本地模型实窗调用 MCP | 受限，归档架构与受控进程 | 受限，权限窗及本地模拟服务 | 校验或连接失败后退出子进程，保留本地功能 | `UnixRoomTests`、`AgentMcpTests`。双设备入服与远程模型授权未测 |
 | P6 世界与投影 | [共享会话](../Backend/Worlds)和[投影](../Backend/Schematics) | 通过，原生预测、CPU 和 Java 真实区块 | 受限，原生预测库实测，3D 交互未测 | 受限，CPU 和 WARP 逐帧对照，无物理 GPU 记录 | 缺少可选库时保留存档和史莱姆视图，生成失败保留原预览 | `WorldPreviewTests.PackagedSeedBridge`、[像素对照](../../../tests/Avalonia/Windows/Worlds/VoxelRendering.cs) |
