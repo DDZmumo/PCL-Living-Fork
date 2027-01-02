@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
+using Avalonia.Platform.Storage;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using PCLLF.Modern;
@@ -36,6 +37,8 @@ internal static class MacApplicationMenu
         void Activated(object? sender, ActivatedEventArgs e)
         {
             if (e is ProtocolActivatedEventArgs link) session.Request(DesktopSession.Parse(link.Uri.OriginalString));
+            else if (e is FileActivatedEventArgs files)
+                session.ReviewPack(files.Files.OfType<IStorageFile>().FirstOrDefault()?.TryGetLocalPath());
             else if (e.Kind == ActivationKind.Reopen) session.Request(DesktopRequest.Restore);
         }
         activation.Activated += Activated;

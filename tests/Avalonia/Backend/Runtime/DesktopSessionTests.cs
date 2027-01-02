@@ -31,11 +31,16 @@ public sealed class DesktopSessionTests : IDisposable
             var received = new List<DesktopRequest>();
             Send("pcllf-preview://open/help");
             Send("--ignored");
-            owner.Attach(received.Add);
+            owner.Attach((request, _) => received.Add(request));
             Assert.Equal([DesktopRequest.Help], received);
             Send("pcllf-preview://open/instances");
             Send("pcllf-preview://open/instances?path=/tmp/other");
             Assert.Equal([DesktopRequest.Help, DesktopRequest.Instances, DesktopRequest.Restore], received);
+            var pack = Path.Combine(temp.FullName, "测试 模组.mrpack");
+            string? reviewed = null;
+            owner.Attach((kind, value) => { if (kind == DesktopRequest.ReviewPack) reviewed = value; });
+            Send(new Uri(pack).AbsoluteUri);
+            Assert.Equal(pack, reviewed);
         }
         using var next = new DesktopSession(temp.FullName, ["--wait"]);
         Assert.False(next.Secondary);
@@ -47,12 +52,23 @@ public sealed class DesktopSessionTests : IDisposable
         using var owner = new DesktopSession(temp.FullName,
             ["--wayland", "--software", "--launch-script", "ticket", "pcllf-preview://open/java"]);
         var received = new List<DesktopRequest>();
-        owner.Attach(received.Add);
+        owner.Attach((request, _) => received.Add(request));
         Assert.Equal([DesktopRequest.Java], received);
         var command = owner.RestartCommand(Path.Combine(temp.FullName, "dotnet"), Path.Combine(temp.FullName, "host.dll"));
         Assert.False(command.UseShellExecute);
         Assert.Equal([Path.Combine(temp.FullName, "host.dll"), "--wait", "--software", "--wayland"], command.ArgumentList);
     }
+
+    [Theory]
+    [InlineData("file://remote/path/a.mrpack")]
+    [InlineData("file:///tmp/a.mrpack?launch=true")]
+    [InlineData("https://example.invalid/a.mrpack")]
+    [InlineData("pcllf-preview://open/file/a.mrpack")]
+    [InlineData("file:///tmp/line%0A.mrpack")]
+    [InlineData("relative.mrpack")]
+    [InlineData("/tmp/test.zip")]
+    public void OnlyLocalModrinthFilesCanRequestReview(string input) =>
+        Assert.Null(DesktopSession.LocalPack(input));
 
     [Theory]
     [InlineData("pcllf-preview://open/../help")]

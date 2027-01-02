@@ -7,7 +7,7 @@ namespace PCLLF.Modern;
 
 public sealed partial class MainWindow
 {
-    internal void HandleRequest(Workbench vm, DesktopRequest request)
+    internal void HandleRequest(Workbench vm, DesktopRequest request, string? pack)
     {
         ShowFromHost();
         // Reopening must not discard a modal choice, an edit, or a sign-in in progress.
@@ -15,6 +15,16 @@ public sealed partial class MainWindow
             vm.Lifetime.IsCancellationRequested || dismissDialog != null || guide is { Modal: true } ||
             vm.CancelDeviceLogin != null || OwnedWindows.Any(w => w.IsVisible) ||
             Host.Pages.Layout.RestartBlocked || request == DesktopRequest.Restore) return;
+        if (request == DesktopRequest.ReviewPack)
+        {
+            if (pack == null || vm.IsPageHidden(Route.Modpack)) return;
+            if (!vm.ReadyForPackReview) { vm.Notify("请等待任务结束，再重新打开整合包。"); return; }
+            vm.Go(Route.Modpack);
+            var downloads = Host.Pages.Downloads;
+            _ = downloads.Guard(() => downloads.ImportPack(vm.Root, Path.GetFileNameWithoutExtension(pack), pack,
+                fromDesktop: true));
+            return;
+        }
         vm.Go(request switch
         {
             DesktopRequest.Home => Route.Home,

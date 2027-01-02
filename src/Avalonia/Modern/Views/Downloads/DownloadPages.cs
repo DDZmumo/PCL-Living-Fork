@@ -51,7 +51,8 @@ internal sealed partial class DownloadPages : WorkspacePage
         return frame;
     }
 
-    internal async Task ImportPack(string root, string name, string file, CatalogFile? online = null)
+    internal async Task ImportPack(string root, string name, string file, CatalogFile? online = null,
+        bool fromDesktop = false)
     {
         RequireIdle();
         var page = Token;
@@ -59,7 +60,7 @@ internal sealed partial class DownloadPages : WorkspacePage
         name = LibraryFiles.Leaf(name.Trim());
         var target = Downloads.NewTarget(root, name);
         if (online != null) file = ProjectCompatibility.PackCache(DesktopPaths.Cache, online);
-        var source = online?.Name ?? Path.GetFileName(file);
+        var source = fromDesktop ? file : online?.Name ?? Path.GetFileName(file);
         if (!await vm.Confirm("安装整合包", $"将 {source} 安装到新实例。\n{target}\n整合包可能含有可执行的 Mod，请确认来源可信。")) return;
         page.ThrowIfCancellationRequested();
         RequireIdle();

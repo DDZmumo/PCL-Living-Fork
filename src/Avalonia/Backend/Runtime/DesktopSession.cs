@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Reflection;
@@ -9,8 +10,8 @@ using PCLCS.Startup;
 
 namespace PCLLF.Desktop.Backend;
 
-// Never forward arguments, paths, launch tickets or account data to another process.
-public enum DesktopRequest : byte { Restore, Home, Instances, Java, Tasks, Settings, Help }
+// Forward only named pages and a bounded local pack selection. Never relay command lines.
+public enum DesktopRequest : byte { Restore, Home, Instances, Java, Tasks, Settings, Help, ReviewPack }
 
 public sealed class DesktopSession : IDisposable
 {
@@ -19,8 +20,10 @@ public sealed class DesktopSession : IDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly object gate = new();
     private readonly bool software, wayland;
-    private Action<DesktopRequest>? handler;
-    private DesktopRequest? pending;
+    private const int MaxPathBytes = 4096;
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private Action<DesktopRequest, string?>? handler;
+    private (DesktopRequest Kind, string? Pack)? pending;
     private bool disposed;
     public bool Secondary => lease == null;
     public bool Forwarded { get; }
@@ -37,6 +40,34 @@ public sealed class DesktopSession : IDisposable
         _ => DesktopRequest.Restore
     };
 
+    internal static string? LocalPack(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > MaxPathBytes || value.Any(char.IsControl)) return null;
+        try
+        {
+            if (value.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!Uri.TryCreate(value, UriKind.Absolute, out var file) || !file.IsFile ||
+                    file.Host.Length != 0 || file.Query.Length != 0 || file.Fragment.Length != 0) return null;
+                value = file.LocalPath;
+            }
+            if (!Path.IsPathFullyQualified(value) || value.StartsWith("//", StringComparison.Ordinal) ||
+                value.StartsWith(@"\\", StringComparison.Ordinal) || value.Any(char.IsControl) ||
+                !Path.GetExtension(value).Equals(".mrpack", StringComparison.OrdinalIgnoreCase) ||
+                OperatingSystem.IsWindows() && (!char.IsAsciiLetter(value[0]) || value[1] != ':' || value.AsSpan(2).Contains(':')))
+                return null;
+            var path = Path.GetFullPath(value);
+            return Utf8.GetByteCount(path) <= MaxPathBytes ? path : null;
+        }
+        catch (Exception error) when (error is NotSupportedException or ArgumentException or IOException)
+        { return null; }
+    }
+
+    public void ReviewPack(string? path)
+    {
+        if (LocalPack(path) is { } pack) Request(DesktopRequest.ReviewPack, pack);
+    }
+
     public static DesktopSession? Open(string profile, string[] args)
     {
         try { return new DesktopSession(profile, args); }
@@ -52,7 +83,9 @@ public sealed class DesktopSession : IDisposable
         software = args.Contains("--software", StringComparer.OrdinalIgnoreCase);
         wayland = args.Contains("--wayland");
         var timeout = args is ["--wait", ..] ? 10000 : 0;
-        var request = Parse(args.LastOrDefault());
+        var argument = args.LastOrDefault();
+        var pack = LocalPack(argument);
+        var request = pack == null ? Parse(argument) : DesktopRequest.ReviewPack;
         var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(profile));
         if (OperatingSystem.IsWindows()) path = path.ToUpperInvariant();
         else
@@ -69,10 +102,10 @@ public sealed class DesktopSession : IDisposable
         string pipe = "lf-" + hash[..24]; // sockaddr_un also includes the user's temporary directory
         if (Secondary)
         {
-            Forwarded = ForwardAsync(pipe, request).GetAwaiter().GetResult();
+            Forwarded = ForwardAsync(pipe, request, pack).GetAwaiter().GetResult();
             return;
         }
-        if (request != DesktopRequest.Restore) pending = request;
+        if (request != DesktopRequest.Restore) pending = (request, pack);
         try
         {
             server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
@@ -103,7 +136,7 @@ public sealed class DesktopSession : IDisposable
     private static bool PipeUnavailable(Exception e) => e is IOException or UnauthorizedAccessException
         or OperationCanceledException or TimeoutException or PlatformNotSupportedException or ObjectDisposedException;
 
-    private static async Task<bool> ForwardAsync(string pipe, DesktopRequest request)
+    private static async Task<bool> ForwardAsync(string pipe, DesktopRequest request, string? pack)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         try
@@ -112,6 +145,14 @@ public sealed class DesktopSession : IDisposable
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             await client.ConnectAsync(deadline.Token).ConfigureAwait(false);
             await client.WriteAsync(new byte[] { (byte)request }, deadline.Token).ConfigureAwait(false);
+            if (pack != null)
+            {
+                var bytes = Utf8.GetBytes(pack);
+                var length = new byte[2];
+                BinaryPrimitives.WriteUInt16LittleEndian(length, checked((ushort)bytes.Length));
+                await client.WriteAsync(length, deadline.Token).ConfigureAwait(false);
+                await client.WriteAsync(bytes, deadline.Token).ConfigureAwait(false);
+            }
             var reply = new byte[1];
             return await client.ReadAsync(reply, deadline.Token).ConfigureAwait(false) == 1 && reply[0] == 1;
         }
@@ -139,7 +180,21 @@ public sealed class DesktopSession : IDisposable
                 if (await pipe.ReadAsync(message, deadline.Token).ConfigureAwait(false) == 1 &&
                     Enum.IsDefined((DesktopRequest)message[0]))
                 {
-                    Request((DesktopRequest)message[0]);
+                    var kind = (DesktopRequest)message[0];
+                    string? pack = null;
+                    if (kind == DesktopRequest.ReviewPack)
+                    {
+                        var length = new byte[2];
+                        await pipe.ReadExactlyAsync(length, deadline.Token).ConfigureAwait(false);
+                        int count = BinaryPrimitives.ReadUInt16LittleEndian(length);
+                        if (count is 0 or > MaxPathBytes) continue;
+                        var bytes = new byte[count];
+                        await pipe.ReadExactlyAsync(bytes, deadline.Token).ConfigureAwait(false);
+                        try { pack = LocalPack(Utf8.GetString(bytes)); }
+                        catch (DecoderFallbackException) { continue; }
+                        if (pack == null) continue;
+                    }
+                    Request(kind, pack);
                     await pipe.WriteAsync(new byte[] { 1 }, deadline.Token).ConfigureAwait(false);
                 }
             }
@@ -157,23 +212,25 @@ public sealed class DesktopSession : IDisposable
 
     // The first process may still be creating its window. Coalesce requests until
     // the workspace is ready without dropping a route on a subsequent plain reopen.
-    public void Request(DesktopRequest request)
+    public void Request(DesktopRequest request) => Request(request, null);
+
+    private void Request(DesktopRequest request, string? pack)
     {
         lock (gate)
         {
             if (disposed) return;
-            if (handler != null) handler(request);
-            else if (!pending.HasValue || request != DesktopRequest.Restore) pending = request;
+            if (handler != null) handler(request, pack);
+            else if (!pending.HasValue || request != DesktopRequest.Restore) pending = (request, pack);
         }
     }
 
-    public void Attach(Action<DesktopRequest> receive)
+    public void Attach(Action<DesktopRequest, string?> receive)
     {
         lock (gate)
         {
             if (disposed) return;
             handler = receive;
-            if (pending is { } request) receive(request);
+            if (pending is { } request) receive(request.Kind, request.Pack);
             pending = null;
         }
     }

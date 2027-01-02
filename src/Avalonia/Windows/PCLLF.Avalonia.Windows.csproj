@@ -5,6 +5,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);AVALONIA_WIN32</DefineConstants>
     <OutputType>WinExe</OutputType>
+    <ApplicationIcon>../../Shared/Desktop/Main/Images/Branding/LivingPCL.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <None Include="../../../native/cubiomes_bridge/cubiomes_pcl.dll.bin" Link="cubiomes_pcl.dll" Condition="'$(PCLLFPortablePreview)' == 'true'"
@@ -26,11 +27,4 @@
     <PackageReference Include="Avalonia.Win32" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />
   </ItemGroup>
-  <Target Name="PublishWindowsRuntimeNotices" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true' and '$(RuntimeIdentifier)' == 'win-x64'">
-    <ItemGroup>
-      <_RuntimeNotice Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT;%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT"
-                      Condition="'%(ResolvedRuntimePack.NuGetPackageId)' == 'Microsoft.NETCore.App.Runtime.win-x64'" />
-    </ItemGroup>
-    <Copy SourceFiles="@(_RuntimeNotice)" DestinationFolder="$(PublishDir)Licenses/dotnet-runtime" SkipUnchangedFiles="true" />
-  </Target>
 </Project>

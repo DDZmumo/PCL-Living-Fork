@@ -51,7 +51,7 @@ public sealed partial class App : Application
                 window.Opened -= InitializeWindow;
                 await window.OpenWorkspaceAsync(vm);
                 if (!vm.Lifetime.IsCancellationRequested && session != null)
-                    session.Attach(request => Avalonia.Threading.Dispatcher.UIThread.Post(() => window.HandleRequest(vm, request)));
+                    session.Attach((request, pack) => Avalonia.Threading.Dispatcher.UIThread.Post(() => window.HandleRequest(vm, request, pack)));
             }
             window.Closing += (_, e) => {
                 if (!vm.MayExitWithGame && (vm.Running || vm.Working || runtime.HasActiveWork))

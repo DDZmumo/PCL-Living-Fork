@@ -1391,3 +1391,5 @@ tests/Avalonia/Backend/Preferences/AgentMcpTests.cs
 tests/Avalonia/Backend/Preferences/CredentialTests.cs
 tests/Avalonia/Backend/Preferences/QueuedAudioTests.cs
 tests/Avalonia/Backend/Runtime/DesktopSessionTests.cs
+src/Avalonia/install.py
+tests/Avalonia/Scripts/test_install.py

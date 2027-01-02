@@ -5,7 +5,7 @@ namespace PCLLF.Modern;
 public partial class Workbench
 {
     internal Action? RestartLauncher { get; set; }
-    internal bool ReadyForRestart => !Running && !Scanning && !Working && !JavaScanning && !awaitingAccess &&
-        !runtime.HasActiveWork && JobQueue.Current == null && CancelDeviceLogin == null &&
-        Multiplayer.ReadSnapshot().CanChangeComponent && !Lifetime.IsCancellationRequested;
+    internal bool ReadyForPackReview => !Running && !Scanning && !Working && !awaitingAccess &&
+        !runtime.HasActiveWork && JobQueue.Current == null && CancelDeviceLogin == null && !Lifetime.IsCancellationRequested;
+    internal bool ReadyForRestart => ReadyForPackReview && !JavaScanning && Multiplayer.ReadSnapshot().CanChangeComponent;
 }

@@ -4,6 +4,8 @@
 import argparse
 import hashlib
 import json
+import plistlib
+import struct
 from pathlib import Path
 import subprocess
 import tarfile
@@ -57,7 +59,7 @@ def verify_dependencies(deps):
             pending.extend(edges.get(current, set()) - seen)
 
 
-def verify(path, rid, *, windows_self_contained=False):
+def verify(path, rid, *, windows_self_contained=False, macos_app=False):
     _, entry, *specific = HOSTS[rid]
     files = {f.name for f in path.rglob("*") if f.is_file()}
     required = {*COMMON, *specific, entry + ".dll", entry + ".deps.json", entry + ".runtimeconfig.json",
@@ -68,9 +70,15 @@ def verify(path, rid, *, windows_self_contained=False):
         required.add(entry + ".exe")
         if windows_self_contained:
             required.update(("coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "System.Private.CoreLib.dll"))
-            for notice in ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"):
-                if not (path / "Licenses" / "dotnet-runtime" / notice).is_file():
-                    raise ValueError(f"Standalone .NET runtime notice missing: {notice}")
+    if macos_app:
+        required.update((entry, "libcoreclr.dylib", "libhostfxr.dylib", "libhostpolicy.dylib", "System.Private.CoreLib.dll"))
+        for binary in [path / entry, *path.glob("*.dylib")]:
+            if not includes_arm64(binary):
+                raise ValueError(f"No Apple Silicon slice in {binary.name}")
+    if rid == "linux-x64" or windows_self_contained or macos_app:
+        for notice in ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"):
+            if not (path / "Licenses" / "dotnet-runtime" / notice).is_file():
+                raise ValueError(f"Standalone .NET runtime notice missing: {notice}")
     bridge = CUBIOMES[rid]
     if not (path / bridge).is_file() or sha(path / bridge) != sha(REPO / "native/cubiomes_bridge" / (bridge + ".bin")):
         raise ValueError(f"{rid} missing or incorrect cubiomes library")
@@ -89,39 +97,110 @@ def verify(path, rid, *, windows_self_contained=False):
         raise ValueError(f"{rid} has a different runtime target")
     verify_dependencies(deps)
     runtime = json.loads((path / (entry + ".runtimeconfig.json")).read_text(encoding="utf-8-sig"))["runtimeOptions"]
-    bundled = rid == "linux-x64" or (rid == "win-x64" and windows_self_contained)
+    bundled = rid == "linux-x64" or windows_self_contained or macos_app
     if runtime["tfm"] != "net10.0" or ("includedFrameworks" in runtime) != bundled:
         raise ValueError(f"{rid} has an unexpected runtime mode")
     return {name: sha(path / name) for name in COMMON}
 
 
-def payload(path):
-    for base, prefix in ((path, Path("PCLLF")), (REPO / "licenses", Path("PCLLF/licenses"))):
+APP = "PCL Living Fork Preview.app"
+ICON = REPO / "src/Shared/Desktop/Main/Images/Branding/LivingPCL-256.png"
+
+
+def includes_arm64(path):
+    with path.open("rb") as binary:
+        header = binary.read(4096)
+    if len(header) < 8:
+        return False
+    magic, field = struct.unpack_from(">II", header)
+    if magic == 0xcffaedfe:  # little-endian Mach-O 64
+        return struct.unpack_from("<I", header, 4)[0] == 0x0100000c
+    if magic not in (0xcafebabe, 0xcafebabf) or field > 32:
+        return False
+    step = 20 if magic == 0xcafebabe else 32
+    return len(header) >= 8 + field * step and any(
+        struct.unpack_from(">I", header, 8 + index * step)[0] == 0x0100000c for index in range(field))
+
+
+def mac_resources(temp, path):
+    entry = HOSTS["osx-arm64"][1]
+    libraries = json.loads((path / (entry + ".deps.json")).read_text(encoding="utf-8-sig"))["libraries"]
+    version = next(key.split("/", 1)[1] for key in libraries if key.startswith(entry + "/")).split("-")[0]
+    metadata = {
+        "CFBundleIdentifier": "org.pcllf.ModernPreview",
+        "CFBundleName": APP[:-4], "CFBundleDisplayName": APP[:-4],
+        "CFBundlePackageType": "APPL", "CFBundleExecutable": entry,
+        "CFBundleShortVersionString": version, "CFBundleVersion": version,
+        "CFBundleIconFile": "PCLLF.icns", "NSHighResolutionCapable": True,
+        "CFBundleURLTypes": [{"CFBundleURLName": "org.pcllf.ModernPreview",
+                              "CFBundleURLSchemes": ["pcllf-preview"], "CFBundleTypeRole": "Viewer"}],
+        "CFBundleDocumentTypes": [{"CFBundleTypeName": "Modrinth Modpack", "CFBundleTypeRole": "Viewer",
+                                   "LSHandlerRank": "Alternate", "LSItemContentTypes": ["com.modrinth.mrpack"]}],
+        "UTImportedTypeDeclarations": [{"UTTypeIdentifier": "com.modrinth.mrpack",
+                                        "UTTypeConformsTo": ["public.zip-archive"],
+                                        "UTTypeTagSpecification": {"public.filename-extension": ["mrpack"]}}],
+    }
+    plist = temp / "Info.plist"
+    plist.write_bytes(plistlib.dumps(metadata))
+    yield plist, "Contents/Info.plist"
+    # ic08 is a 256x256 PNG. Wrap the existing icon without transcoding.
+    png = ICON.read_bytes()
+    if not png.startswith(b"\x89PNG") or struct.unpack_from(">II", png, 16) != (256, 256):
+        raise ValueError("Expected the shared 256 px icon")
+    icon = temp / "PCLLF.icns"
+    icon.write_bytes(struct.pack(">4sI4sI", b"icns", len(png) + 16, b"ic08", len(png) + 8) + png)
+    yield icon, "Contents/Resources/PCLLF.icns"
+
+
+def payload(path, rid, temp, macos_app):
+    runtime = "Contents/MacOS/" if macos_app else ""
+    resources = "Contents/Resources/" if macos_app else ""
+    if macos_app:
+        yield from mac_resources(temp, path)
+    for base, prefix in ((path, ""), (REPO / "licenses", "licenses/")):
         for item in sorted(base.rglob("*")):
             if not item.is_file() or item.suffix == ".pdb":
                 continue
-            name = (prefix / item.relative_to(base)).as_posix().replace("PCLLF/Licenses/", "PCLLF/licenses/")
-            yield item, name
+            if item.is_symlink():
+                raise ValueError(f"Unexpected link in distribution: {item}")
+            name = prefix + item.relative_to(base).as_posix()
+            if name.startswith("Licenses/"):
+                name = "licenses/" + name[len("Licenses/"):]
+            yield item, (resources if name.startswith("licenses/") else runtime) + name
     for item in ("LICENCE", "NOTICE.md", "LICENSE-MPL-2.0.txt", "THIRD-PARTY-NOTICES.md"):
-        yield REPO / item, "PCLLF/" + item
-    yield ROOT / "README.md", "PCLLF/README.md"
-    yield ROOT / "docs/PHASE4-PROGRESS.md", "PCLLF/docs/PHASE4-PROGRESS.md"
+        yield REPO / item, resources + item
+    for item in ("README.md", "docs/PHASE4-PROGRESS.md", "docs/INSTALL.md", "install.py"):
+        yield ROOT / item, resources + item
+    if rid == "linux-x64":
+        yield ICON, "PCLLF.png"
 
 
-def archive(path, rid, temp, *, windows_self_contained=False):
+def archive(path, rid, temp, *, windows_self_contained=False, macos_app=False):
+    mode = "app" if macos_app else "standalone" if rid == "linux-x64" or windows_self_contained else "framework"
+    root = APP if macos_app else "PCLLF"
+    files = list(payload(path, rid, temp, macos_app))
+    manifest = temp / "preview.json"
+    manifest.write_text(json.dumps({
+        "product": "org.pcllf.ModernPreview", "rid": rid, "channel": "preview", "mode": mode,
+        "files": {name: sha(src) for src, name in files}
+    }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    files.append((manifest, "Contents/MacOS/preview.json" if macos_app else "preview.json"))
+    if len({name.casefold() for _, name in files}) != len(files):
+        raise ValueError(f"Duplicate payload paths for {rid}")
     if rid == "win-x64":
         suffix = "-standalone" if windows_self_contained else ""
         dest = temp / f"PCLLF-{rid}-preview{suffix}.zip"
         with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as z:
-            for src, name in payload(path):
-                z.write(src, name)
+            for src, name in files:
+                z.write(src, root + "/" + name)
     else:
-        suffix = "" if rid == "linux-x64" else "-preview"
+        suffix = "-preview-app" if macos_app else "" if rid == "linux-x64" else "-preview"
         dest = temp / f"PCLLF-{rid}{suffix}.tar.gz"
+        executable = {"PCLLF.Linux", "createdump", "Contents/MacOS/PCLLF.Desktop.MacOS", "Contents/MacOS/createdump"}
         with tarfile.open(dest, "w:gz", compresslevel=5) as t:
-            for src, name in payload(path):
-                info = t.gettarinfo(str(src), name)
-                info.mode = 0o755 if name == "PCLLF/PCLLF.Linux" else 0o644
+            for src, name in files:
+                info = t.gettarinfo(str(src), root + "/" + name)
+                info.mode = 0o755 if name in executable else 0o644
                 info.uid = info.gid = 0
                 info.uname = info.gname = ""
                 with src.open("rb") as f:
@@ -135,7 +214,11 @@ def main():
     parser.add_argument("--rid", choices=HOSTS, action="append", help="Default: all three desktop hosts")
     parser.add_argument("--windows-self-contained", action="store_true",
                         help="Bundle the .NET runtime for the standalone Windows x64 preview")
+    parser.add_argument("--macos-app", action="store_true",
+                        help="Build a local self-contained arm64 .app, without distribution signing or notarization")
     args = parser.parse_args()
+    if args.macos_app and args.rid != ["osx-arm64"]:
+        parser.error("--macos-app requires --rid osx-arm64 by itself")
     if args.windows_self_contained and args.rid != ["win-x64"]:
         parser.error("--windows-self-contained requires --rid win-x64 by itself")
     OUT.mkdir(exist_ok=True)
@@ -145,25 +228,28 @@ def main():
         for rid in dict.fromkeys(args.rid or HOSTS):
             directory = (args.published or temp) / rid / "PCLLF"
             if not args.published:
-                options = ["--self-contained", "true" if rid == "linux-x64" or args.windows_self_contained else "false"]
+                options = ["--self-contained", "true" if rid == "linux-x64" or args.windows_self_contained or args.macos_app else "false"]
                 if rid == "osx-arm64":
-                    options.append("-p:UseAppHost=false")
+                    options.append("-p:UseAppHost=" + str(args.macos_app).lower())
                 subprocess.run(["dotnet", "publish", str(ROOT / HOSTS[rid][0]), "-r", rid, "-c", "Release",
                                 *options, "-p:PCLLFPortablePreview=true", "-p:PublishTrimmed=false", "-p:DebugType=None", "-o", str(directory)],
                                check=True)
-            observed = verify(directory, rid, windows_self_contained=args.windows_self_contained)
+            observed = verify(directory, rid, windows_self_contained=args.windows_self_contained, macos_app=args.macos_app)
             if common is not None and observed != common:
                 raise ValueError(f"Different shared assemblies in {rid}: {observed.items() - common.items()}")
             common = observed
             paths[rid] = directory
             print(rid, "verified", common[COMMON[0]], flush=True)
-        archives = [archive(path, rid, temp, windows_self_contained=args.windows_self_contained) for rid, path in paths.items()]
+        archives = [archive(path, rid, temp, windows_self_contained=args.windows_self_contained, macos_app=args.macos_app) for rid, path in paths.items()]
         checksums = "".join(f"{sha(a)}  {a.name}\n" for a in archives)
         for a in archives:
             a.replace(OUT / a.name)
         sums = "SHA256SUMS" if len(paths) == len(HOSTS) else "SHA256SUMS-" + "-".join(paths)
         if args.windows_self_contained:
             sums += "-standalone"
+        if args.macos_app:
+            sums += "-app"
+            print("Local macOS test bundle only. No distribution signature or notarization.")
         (OUT / sums).write_text(checksums, encoding="ascii", newline="\n")
         print(checksums, end="")
 
