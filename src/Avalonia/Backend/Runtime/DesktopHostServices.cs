@@ -6,6 +6,7 @@ namespace PCLLF.Desktop.Backend;
 /// <summary>Backend adapters supplement the UI-free platform services. All are scoped to one runtime.</summary>
 public sealed record DesktopHostServices : DesktopServices
 {
+    public string? LegacyMacProfile { get; init; }
     public IRoomPlatform? Rooms { get; init; }
     public ILaunchScriptPlatform? LaunchScripts { get; init; }
     public IAudioOutput? Audio { get; init; }

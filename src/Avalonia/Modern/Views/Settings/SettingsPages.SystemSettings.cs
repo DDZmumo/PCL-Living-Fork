@@ -69,6 +69,27 @@ internal sealed partial class SettingsPages : WorkspacePage
             import = Btn("导入设置", () => files.Open(import));
             import.ContextMenu = files;
         }
+        else if (vm.Services.LegacyMacProfile is { } profile)
+        {
+            var files = new ContextMenu
+            {
+                Classes = { "folderMenu" }, Placement = PlacementMode.Bottom,
+                Items = { Menu("从 JSON 文件导入", Icon(Route.Backups), Import), new Separator() }
+            };
+            if (Data.HasMacImport)
+                files.Items.Add(Menu("回退 Mac 实验版设置", ReloadIcon, () => vm.ReviewMacSettings(null, token)));
+            else
+            {
+                files.Items.Add(Menu("从本机 Mac 实验版导入", ReloadIcon, () => vm.ReviewMacSettings(profile, token)));
+                files.Items.Add(Menu("选择 Mac 实验版设置", Icon(Route.Instances), async () =>
+                {
+                    if (await Pick("选择 workbench-v1.json 或 Mac 设置导出文件", "*.json") is { } path)
+                        await vm.ReviewMacSettings(path, token);
+                }));
+            }
+            import = Btn("导入设置", () => files.Open(import));
+            import.ContextMenu = files;
+        }
         Avalonia.Automation.AutomationProperties.SetAutomationId(import, "System.Import");
 
         var chinese = Toggle("游戏语言自动设为中文", Data.DefaultChinese, v => Data.DefaultChinese = v);

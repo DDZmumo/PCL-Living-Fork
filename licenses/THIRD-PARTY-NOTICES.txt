@@ -2168,6 +2168,10 @@ src/Avalonia/Modern/Views/Instances/InstancePages.Managed.Repair.cs
 src/Avalonia/Modern/Views/Instances/InstancePages.Managed.Update.cs
 src/Core/PCLLF.Core/Source/Resources/MmcPlatformOriginCatalog.Desktop.cs
 src/Avalonia/Backend/Home/CustomHomeDocument.Compatibility.cs
+src/Avalonia/Backend/Settings/MacSettingsImport.Fields.cs
+src/Avalonia/Backend/Settings/MacSettingsImport.cs
+src/Avalonia/Modern/ViewModels/Workbench.MacSettings.cs
+tests/Avalonia/Backend/Preferences/MacSettingsImportTests.cs
 
 
 ========================================================================

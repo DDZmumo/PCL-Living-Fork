@@ -6,14 +6,14 @@ namespace PCLLF.Modern;
 
 public partial class Workbench
 {
-    private bool importingWpf;
+    private bool importingSettings;
     internal event Action? LauncherSizeImported;
 
     // Only offer the bridge once, including on an existing preview installation.
     // A preview never writes back to WPF or silently replaces its own preferences.
     internal async Task<bool> ImportWpfAsync(string? location, bool startup, CancellationToken token)
     {
-        if (importingWpf || Services.WpfSettings is not { } reader || startup && (Data.WpfImportOffered ||
+        if (importingSettings || Services.WpfSettings is not { } reader || startup && (Data.WpfImportOffered ||
             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PCLLF_PREVIEW_HOME")))) return false;
         bool Busy() => Working || Running || Scanning || JavaScanning || runtime.HasActiveWork;
         if (Busy())
@@ -21,7 +21,7 @@ public partial class Workbench
             if (!startup) Notify("请等待当前任务完成后再导入。");
             return false;
         }
-        importingWpf = true;
+        importingSettings = true;
         try
         {
             var (snapshot, preview) = await Task.Run(() =>
@@ -89,6 +89,6 @@ public partial class Workbench
             if (!token.IsCancellationRequested) Notify("无法导入 WPF 设置 · " + error.Message);
             return false;
         }
-        finally { importingWpf = false; }
+        finally { importingSettings = false; }
     }
 }

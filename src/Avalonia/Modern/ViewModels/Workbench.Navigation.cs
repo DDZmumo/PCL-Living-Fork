@@ -118,9 +118,9 @@ public partial class Workbench
         if (!IsHome) Go(navigation.Previous);
     }
 
-    partial void OnCheckModsChanged(bool value) { Data.CheckMods = value; if (!importingWpf) Save(); }
-    partial void OnAutoFillChanged(bool value) { Data.AutoFill = value; if (!importingWpf) Save(); }
-    partial void OnShowLogChanged(bool value) { Data.ShowLog = value; if (!importingWpf) Save(); }
+    partial void OnCheckModsChanged(bool value) { Data.CheckMods = value; if (!importingSettings) Save(); }
+    partial void OnAutoFillChanged(bool value) { Data.AutoFill = value; if (!importingSettings) Save(); }
+    partial void OnShowLogChanged(bool value) { Data.ShowLog = value; if (!importingSettings) Save(); }
 
     public void Notify(string text) => Notify(text, GlassToastKind.Info);
 

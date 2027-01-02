@@ -8,6 +8,8 @@ internal static class MacServices
 {
     internal static DesktopHostServices Create() => new()
     {
+        LegacyMacProfile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "PCL Living Fork Mac", "workbench-v1.json"),
         Credentials = new MacCredentials(DesktopPaths.Config),
         Capabilities = DesktopCapabilities.Default with { CanEditManagedLaunch = DesktopTarget.Current.Cpu == System.Runtime.InteropServices.Architecture.Arm64,
             ReopenFromDock = true, Session = "macOS  ·  " + DesktopTarget.Current.Cpu },
