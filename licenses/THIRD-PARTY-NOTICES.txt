@@ -2202,6 +2202,8 @@ src/Avalonia/Backend/Accounts/MicrosoftApplication.cs
 src/Avalonia/Modern/Views/Accounts/AccountPages.Application.cs
 src/Avalonia/Modern/Views/Accounts/AccountPages.ExternalCredentials.cs
 tests/Avalonia/Backend/Preferences/CredentialTests.External.cs
+src/Avalonia/Backend/Logs/OptiFabricRemapping.cs
+tests/Avalonia/Scripts/check_optifabric_log.py
 
 
 ========================================================================

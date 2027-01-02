@@ -68,7 +68,7 @@ public partial class Workbench
         // Old pipe readers can drain after cancellation. Never let a late
         // callback from the previous process pollute the next launch.
         GameLogRetired?.Invoke();
-        lines = new();
+        lines = new(game);
         LaunchInstanceName = game.Id;
         StartedGame = false;
         RunningSince = null;
@@ -108,8 +108,14 @@ public partial class Workbench
         {
             try { await Task.Delay(TimeSpan.FromSeconds(60), readyTimeout.Token); }
             catch (OperationCanceledException) { return; }
-            if (Launching && launch == stop && !readyTimeout.IsCancellationRequested)
-                Status = PCLCS.LauncherText.Get("游戏进程已启动，尚未确认就绪。");
+            if (!Launching || launch != stop || readyTimeout.IsCancellationRequested) return;
+            if (lines.WaitingForOptiFabric)
+            {
+                Status = PCLCS.LauncherText.Get("正在等待 OptiFabric 重映射，可查看游戏日志。");
+                Append(OptiFabricRemapping.Advice);
+                Notify(OptiFabricRemapping.Advice);
+            }
+            else Status = PCLCS.LauncherText.Get("游戏进程已启动，尚未确认就绪。");
         }
         Save();
         try

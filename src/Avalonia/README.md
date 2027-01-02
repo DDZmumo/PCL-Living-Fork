@@ -4,7 +4,7 @@
 
 [第三阶段进度](../../docs/PHASE3-PROGRESS.md) 记录 Windows 现代版的控件、启动和列表验证。在有 JDK 21 的 Windows 桌面运行 `python scripts/Test-LocalCi.py --suite avalonia-desktop --config Release` 可复测。各端覆盖范围见[跨平台矩阵](docs/PHASE4-PROGRESS.md)。稳定 WPF 入口仍保留。
 
-[三、四阶段功能映射](../../docs/design-maps/AVALONIA_MIGRATION_MAP.md) · [自定义主页](docs/CUSTOM-HOME.md) · [迁移 Mac 实验设置](docs/MAC-MIGRATION.md) · [安装、升级与回退](docs/INSTALL.md)
+[三、四阶段功能映射](../../docs/design-maps/AVALONIA_MIGRATION_MAP.md) · [自定义主页](docs/CUSTOM-HOME.md) · [迁移 Mac 实验设置](docs/MAC-MIGRATION.md) · [安装、升级与回退](docs/INSTALL.md) · [OptiFabric 重映射排障](docs/OPTIFABRIC.md)
 
 ## 运行时边界
 

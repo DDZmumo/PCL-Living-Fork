@@ -77,6 +77,7 @@ internal sealed partial class DownloadPages : WorkspacePage
         var warning = Notice("如果不安装 Fabric API，大多数 Mod 都会无法使用！", "DangerInk");
         var bridgeHint = Notice("必须安装 OptiFabric 才能正常使用 OptiFine！", "DangerInk");
         var originsHint = Notice("安装结束后，请在 Mod 下载中搜索 OptiFabric Origins 并下载，否则 OptiFine 会无法使用！", "WarningInk");
+        var remapHint = Notice(OptiFabricRemapping.Advice, "WarningInk");
         var optiHint = Notice("OptiFine 与一部分 Mod 的兼容性不佳，请谨慎安装。", "WarningInk");
         var form = Stack(nameCard);
         form.Spacing = 16;
@@ -96,6 +97,7 @@ internal sealed partial class DownloadPages : WorkspacePage
         form.Children.Add(warning);
         form.Children.Add(bridgeHint);
         form.Children.Add(originsHint);
+        form.Children.Add(remapHint);
         form.Children.Add(optiHint);
         void AddPicker(string title)
         {
@@ -281,7 +283,9 @@ internal sealed partial class DownloadPages : WorkspacePage
             Reveal(bridge.View, selection.FabricWithOptiFine, snap);
             Reveal(bridgeHint, selection.NeedsOptiFabric && chosen == null, snap);
             Reveal(originsHint, old, snap);
-            Reveal(optiHint, selection.OptiFine != null && (loader != null || selection.Component?.Name is "Forge" or "NeoForge")
+            bool remapping = OptiFabricRemapping.Matches(version, loader, selection.OptiFine, activeApi, chosen);
+            Reveal(remapHint, remapping, snap);
+            Reveal(optiHint, !remapping && selection.OptiFine != null && (loader != null || selection.Component?.Name is "Forge" or "NeoForge")
                 && !old, snap);
             Reveal(warning, loader != null && selection.PreferredApiId == null && !keepApi && !recommending, snap);
             destination.Text = selection.Api != null ? "安装到独立游戏目录。将校验 Fabric API 与所选组件的兼容性。"

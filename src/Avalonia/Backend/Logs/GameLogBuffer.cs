@@ -6,6 +6,15 @@ namespace PCLLF.Desktop.Backend;
 // line. The full log still goes to DesktopLogs independently.
 public sealed class GameLogBuffer : IProgress<string>
 {
+    private readonly OptiFabricRemapping? remapping;
+
+    public GameLogBuffer(Instance? game = null) => remapping = OptiFabricRemapping.For(game);
+
+    public bool WaitingForOptiFabric
+    {
+        get { lock (entries) return remapping?.Waiting == true; }
+    }
+
     private const int MaxLines = 180, MaxLineLength = 1500;
     private readonly Queue<string> entries = new(MaxLines);
     private string? rendered;
@@ -69,6 +78,7 @@ public sealed class GameLogBuffer : IProgress<string>
         Action? request = null;
         lock (entries)
         {
+            remapping?.Observe(value);
             display?.Write(value);
             if (entries.Count == MaxLines) entries.Dequeue();
             entries.Enqueue(value.Length > MaxLineLength ? value[..MaxLineLength] : value);

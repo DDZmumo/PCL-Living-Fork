@@ -20,6 +20,48 @@ public sealed class OptiFabricTests
     private static OptiFabricRelease[] Parse(params JObject[] files) =>
         Downloads.ParseOptiFabric(new JObject { ["data"] = new JArray(files) }, Minecraft.Id);
 
+    [Theory]
+    [InlineData("0.16.10", false)]
+    [InlineData("0.18.4", true)]
+    [InlineData("0.20.1", true)]
+    [InlineData("0.20.10", false)]
+    public void RemappingAdviceRequiresTheObservedCombinationAndUnfinishedOutput(string loader, bool affected)
+    {
+        const string api = "0.92.13+1.20.1";
+        Assert.Equal(affected, OptiFabricRemapping.Matches(Minecraft.Id, loader, File, api, "1.14.3"));
+        Assert.False(OptiFabricRemapping.Matches(Minecraft.Id, loader, File, api, "1.14.30"));
+        Assert.False(OptiFabricRemapping.Matches(Minecraft.Id, loader, File, "0.92.1", "1.14.3"));
+        Assert.False(OptiFabricRemapping.Matches(Minecraft.Id, loader, "other.jar", api, "1.14.3"));
+        var instance = new Instance("sample", "test", Minecraft.Id, null) { Fabric = loader, OptiFineFile = File };
+        var log = new GameLogBuffer(instance);
+        using var output = new DesktopGameOutput(log, null, null);
+        output.Receive(false, "\t- fabric-api 0.92.13+1.20.1\n\t- optifabric 1.14.3\n");
+        output.Receive(false, "Remapping optifine from offi");
+        Assert.False(log.WaitingForOptiFabric);
+        output.Receive(false, "cial to intermediary\n");
+        for (int i = 0; i < 200; i++) output.Receive(true, "another line\n");
+        Assert.Equal(affected, log.WaitingForOptiFabric);
+        output.Receive(false, "Found 412 patched classes\n");
+        Assert.False(log.WaitingForOptiFabric);
+        output.Receive(false, "Remapping optifine from official to intermediary\n");
+        Assert.False(log.WaitingForOptiFabric);
+    }
+
+    [Fact]
+    public void CacheHitAndUnrelatedOutputNeverReportStalledRemapping()
+    {
+        var instance = new Instance("sample", "test", Minecraft.Id, null) { Fabric = "0.18.4", OptiFineFile = File };
+        var log = new GameLogBuffer(instance);
+        log.Report("- fabric-api 0.92.13+1.20.1");
+        log.Report("- optifabric 1.14.30");
+        log.Report("Remapping optifine from official to intermediary");
+        Assert.False(log.WaitingForOptiFabric);
+        log.Report("- optifabric 1.14.3");
+        log.Report("Found existing patched optifine jar, using that");
+        log.Report("Remapping optifine from official to intermediary");
+        Assert.False(log.WaitingForOptiFabric);
+    }
+
     [Fact]
     public void FilesMustMatchProjectReleaseAndArtifact()
     {
