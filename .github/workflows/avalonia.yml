@@ -92,7 +92,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
           path: ${{ runner.temp }}/avalonia-handoff/windows-*.png
-      - name: Select the opt-in paired window sample
+      - name: Select opt-in Windows checks
         id: sample
         if: "!cancelled()"
         shell: pwsh
@@ -103,6 +103,15 @@ jobs:
           if ($subject -match '\[window-sample\]') { "run=true" >> $env:GITHUB_OUTPUT }
           if ($subject -match '\[java-sample\]') { "java=true" >> $env:GITHUB_OUTPUT }
           if ($subject -match '\[voxel-sample\]') { "voxel=true" >> $env:GITHUB_OUTPUT }
+          if ($subject -match '\[resource-sample\]') { "resource=true" >> $env:GITHUB_OUTPUT }
+      - name: Compare WPF and Avalonia resource transactions on the same samples
+        if: "!cancelled() && steps.sample.outputs.resource == 'true'"
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          dotnet build tests/PCLLF.Native.Facade.Tests -c Release -v:q -p:RunAnalyzers=false -m:1
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build the isolated WPF resource checks.' }
+          python tests/Avalonia/Scripts/Windows/compare_resources.py
       - name: Compare the private D3D11 WARP fixture with CPU tracing
         if: "!cancelled() && steps.sample.outputs.voxel == 'true'"
         timeout-minutes: 6

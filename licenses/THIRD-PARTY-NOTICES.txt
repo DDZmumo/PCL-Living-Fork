@@ -2303,6 +2303,10 @@ tests/Avalonia/Backend/Runtime/CatalogProviderTests.cs
 tests/Avalonia/Windows/Integration/RestartHandoff.cs
 src/Avalonia/Backend/Logs/GameCrashReview.cs
 src/Avalonia/Backend/Downloads/CurseForgeApplication.cs
+tests/Avalonia/Backend/Content/ResourceDiskTests.cs
+tests/Avalonia/Fixtures/ResourceDiskSample.cs
+tests/Avalonia/Scripts/Windows/compare_resources.py
+tests/PCLLF.Native.Facade.Tests/ResourceDiskChecks.cs
 
 
 ========================================================================
