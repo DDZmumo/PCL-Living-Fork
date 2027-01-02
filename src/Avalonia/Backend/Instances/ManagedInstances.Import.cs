@@ -8,8 +8,9 @@ namespace PCLLF.Desktop.Backend;
 
 public static partial class ManagedInstances
 {
-    internal static async Task ImportAsync(string archive, string root, string name,
-        IReadOnlyList<JavaRuntime> localJava, int workers, IProgress<Transfer> progress, CancellationToken token)
+    public static async Task ImportAsync(string archive, string root, string name,
+        IReadOnlyList<JavaRuntime> localJava, int workers, IProgress<Transfer> progress, CancellationToken token,
+        MmcImportRecoveryEntry? retry = null)
     {
         var target = Downloads.NewTarget(root, name);
         MmcInstancePaths.EnsureNoLinks(target);
@@ -27,6 +28,12 @@ public static partial class ManagedInstances
         Validate();
         progress.Report(Transfer.Phase("核对 MMC / Prism 整合包"));
         using var source = await MmcArchiveSourceReader.ReadAsync(archive, cancellationToken: token).ConfigureAwait(false);
+        if (retry != null)
+        {
+            owner.Validate(retry.MinecraftRoot);
+            if (!retry.CanRetry || source.PackageSha256 != retry.PackageSha256)
+                throw new IOException("原始整合包或游戏目录不一致，不能重试。");
+        }
         var metadata = Downloads.ManagedMetadata(root);
         progress.Report(Transfer.Phase("解析 MMC 组件及平台规则"));
         var resolved = await MmcMetadataResolution.ResolveAsync(source.Package, metadata, cancellationToken: token).ConfigureAwait(false);
@@ -39,18 +46,21 @@ public static partial class ManagedInstances
         var backend = new MmcInstanceBackend<Fetch>(metadata, Caches(root), Downloads.ManagedArtifact,
             (files, ct) => Downloads.Batch(files, workers, progress, ct, "校验和下载 MMC 运行文件"));
         progress.Report(Transfer.Phase($"安装 MMC 实例 · {environment.OperatingSystem} · Java {environment.JavaMajor}"));
-        var result = await backend.ImportPreparedAutomaticallyAsync(source, new(archive, target, name, environment)
+        var request = new MmcInstanceImportRequest(archive, target, name, environment)
         {
             TransactionCheckpoint = (stage, _) =>
             {
                 if (stage is MmcTransactionCheckpoint.BeforeMutation or MmcTransactionCheckpoint.BeforeDecision)
                     Validate();
             }
-        }, token, preparedResolution: resolved).ConfigureAwait(false);
+        };
+        var result = retry == null
+            ? await backend.ImportPreparedAutomaticallyAsync(source, request, token, preparedResolution: resolved).ConfigureAwait(false)
+            : await backend.RetryInitialImportAsync(retry, request, token).ConfigureAwait(false);
         RequireSuccess(result.Status, result.Failure, token);
     }
 
-    private static async Task<MmcRuntimeEnvironment> EnvironmentForImport(MmcResolvedProfile profile,
+    internal static async Task<MmcRuntimeEnvironment> EnvironmentForImport(MmcResolvedProfile profile,
         IReadOnlyList<JavaRuntime> localJava, CancellationToken token)
     {
         var target = DesktopTarget.Current;

@@ -235,12 +235,15 @@ internal sealed partial class DownloadPages : WorkspacePage
         }));
         actions.Children.Add(AsyncBtn("应用筛选", () => Submit(true), true));
         if (vm.Page == Route.Modpack)
+        {
+            actions.Children.Insert(0, AsyncBtn("恢复 MMC 导入", RestoreManagedImport));
             actions.Children.Insert(0, AsyncBtn("安装已有整合包", async () =>
             {
                 var root = vm.Root;
                 if (await Pick("选择 Modrinth、MMC 或 Prism 整合包", "*.mrpack", "*.zip") is { } path)
                     await ImportPack(root, Path.GetFileNameWithoutExtension(path), path);
             }));
+        }
         foreach (var action in actions.Children) action.Margin = new Thickness(8, 2, 0, 2);
         var filters = Btn("筛选设置", () => Filters(!opened));
         filters.Name = "ResourceFilterButton";

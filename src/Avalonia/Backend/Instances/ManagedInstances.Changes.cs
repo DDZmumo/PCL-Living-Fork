@@ -53,11 +53,11 @@ public static partial class ManagedInstances
         return MmcRuntimePreferenceEditor.Open(Selection(view), token);
     }
 
-    private static MmcArtifactCacheRoots Caches(string root) =>
+    internal static MmcArtifactCacheRoots Caches(string root) =>
         new(Path.Combine(root, "libraries"), Path.Combine(root, "assets"),
             Path.Combine(root, "PCL", "MmcCache", "sources"), Path.Combine(root, "versions"));
 
-    private static void RequireSuccess(MmcInstanceBackendStatus status, string? failure, CancellationToken token)
+    internal static void RequireSuccess(MmcInstanceBackendStatus status, string? failure, CancellationToken token)
     {
         if (status == MmcInstanceBackendStatus.Cancelled) throw new OperationCanceledException(token);
         if (status != MmcInstanceBackendStatus.Succeeded)

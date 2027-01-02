@@ -142,7 +142,7 @@ internal sealed partial class InstancePages : WorkspacePage
             var summary = Card(details);
             InformationRise(summary, 60);
             return [header, summary, ManagedIdentity(info),
-                Card(Caption("受管实例", game.Problem ?? "按已发布的组件、Java 和游戏目录启动。执行整合包命令前会单独确认。"),
+                Card(Caption("受管实例", game.Problem ?? "按已发布的组件、Java 和游戏目录启动。包内命令仅在支持的平台经单独确认后执行。"),
                     game.ManagedSelection == null ? Hint("尚未确认可用的运行环境。") : AsyncBtn("启动游戏", () => vm.StartAsync()),
                     editable ? Row(Nav("启动偏好", Route.GameJava), Nav("诊断与修复", Route.GameOptions)) : Nav("诊断与修复", Route.GameOptions))];
         }, token, Card(Pages.Logs.LogBusy("正在检查实例管理记录…")));
@@ -169,18 +169,20 @@ internal sealed partial class InstancePages : WorkspacePage
     {
         var (title, instruction) = view.Status switch
         {
-            ManagedStatus.Consistent => ("管理记录一致", "主定义、兼容版本 JSON 和安装清单已通过一致性检查。若组件来源读取失败，请保留原实例和原始整合包，在完整的 PCL Living Fork 中检查 MMC 实例并修复。"),
-            ManagedStatus.Pending => ("有尚未完成的事务", "请等待导入、更新或移动完成。若上次操作意外中断，请用原启动器恢复事务，保留现有日志和暂存文件。"),
-            ManagedStatus.Unsupported => ("管理格式暂不支持", "请使用写入此实例的启动器或兼容的新版本。请勿删除管理记录或手动降低格式版本。"),
-            ManagedStatus.MissingProjection => ("缺少兼容版本 JSON", "主定义与安装清单中的身份一致。请在完整的 PCL Living Fork 中选择“修复 MMC 实例”，从保留来源重建兼容文件。"),
-            ManagedStatus.ChangedProjection => ("兼容版本 JSON 已修改", "请先保留改动，在完整的 PCL Living Fork 中查看版本 JSON 差异，确认后再修复。"),
-            ManagedStatus.NeedsRepair => ("管理记录需要检查", "请保留实例目录和原始整合包，检查访问权限及备份。在完整的 PCL Living Fork 中核对 MMC 管理信息后再修复。"),
+            ManagedStatus.Consistent => ("管理记录一致", "可以按已发布的组件定义检查和补全运行文件，不会自动切换 Java 或整合包版本。"),
+            ManagedStatus.Pending => ("有尚未完成的事务", "请等待导入、更新或移动完成。若导入意外中断，可到整合包页面选择「恢复 MMC 导入」。请勿删除管理目录。"),
+            ManagedStatus.Unsupported => ("管理格式暂不支持", "请使用写入此实例的启动器或兼容的新版本。请勿删除管理目录。"),
+            ManagedStatus.MissingProjection => ("缺少兼容版本 JSON", "主定义与安装清单中的身份一致。可以从已保存的定义重建兼容文件。"),
+            ManagedStatus.ChangedProjection => ("兼容版本 JSON 已修改", "可以先核对内容，保留当前文件副本后从原组件定义重建。"),
+            ManagedStatus.NeedsRepair => ("管理记录需要检查", "请保留实例目录和原始整合包，检查存储设备和访问权限。证据不完整时无法自动修复。"),
             ManagedStatus.Replaced => ("实例身份已变化", "请刷新实例列表，核对目录和实例名称后重新选择。此页面不会接管新的实例。"),
             _ => ("暂时无法使用此实例", "请检查版本文件和目录访问权限。若这是由其他启动器创建的实例，请先用原启动器检查配置和组件，再重新扫描。")
         };
         var panel = Lines(10, Text(title, 16, true), Text(instruction));
         if (view.Diagnostic is { Length: > 0 } diagnostic)
             panel.Children.Add(Disclosure("查看检查结果", () => Hint(diagnostic.Length > 1600 ? diagnostic[..1600] + "…" : diagnostic)));
+        if (view.Status is ManagedStatus.Consistent or ManagedStatus.MissingProjection or ManagedStatus.ChangedProjection)
+            panel.Children.Add(AsyncBtn("检查并修复运行文件", () => ReviewRepair(view)));
         panel.Children.Add(AsyncBtn("重新扫描实例列表", async () =>
         {
             Go(Route.Instances);

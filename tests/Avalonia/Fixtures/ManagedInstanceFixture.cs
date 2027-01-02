@@ -18,9 +18,9 @@ internal static class ManagedInstanceFixture
 
     internal static readonly byte[] Index = "{\"objects\":{}}"u8.ToArray();
 
-    internal static string CreateArchive(string root, bool command = false, byte[]? testJar = null)
+    internal static string CreateArchive(string root, bool command = false, byte[]? testJar = null, bool revised = false)
     {
-        var zipPath = Path.Combine(root, "fixture.zip");
+        var zipPath = Path.Combine(root, revised ? "second.zip" : "fixture.zip");
         using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
         {
             void Add(string name, string text)
@@ -38,7 +38,8 @@ internal static class ManagedInstanceFixture
                 using var output = zip.CreateEntry("pack/libraries/game.jar").Open();
                 output.Write(testJar);
             }
-            Add("minecraft/config/test.cfg", "fixture");
+            Add("minecraft/config/test.cfg", revised ? "revision 2" : "fixture");
+            if (revised) Add("minecraft/config/new.cfg", "added");
         }
         return zipPath;
     }

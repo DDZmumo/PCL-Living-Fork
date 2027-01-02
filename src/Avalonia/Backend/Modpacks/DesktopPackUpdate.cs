@@ -17,7 +17,7 @@ public sealed record DesktopPackDifference(string Path, string Action, string De
 
 // Hold the same instance and the same origin record from discovery to confirmation.
 // Mutable ModpackOrigin.json is an index for discovery, never proof of authorship.
-public sealed class DesktopPackUpdate
+public sealed partial class DesktopPackUpdate
 {
     private readonly DirectoryBinding folder;
     private readonly JObject? record;
@@ -34,7 +34,7 @@ public sealed class DesktopPackUpdate
     public string? Release { get; }
     public bool IsManaged => managed != null;
     public bool HasBaseline => !PackEngine.RequiresBaselineRepair(record);
-    public bool Online => !IsManaged && Platform == "Modrinth" && ValidId(Project) && !PackGuard.Locked(PackFeature.OnlineUpdate);
+    public bool Online => Platform == "Modrinth" && ValidId(Project) && !PackGuard.Locked(PackFeature.OnlineUpdate);
     public bool IsCurrent(CatalogFile item) => !string.IsNullOrWhiteSpace(Release) ? Release == item.VersionId : Version == item.Version;
     private static bool ValidId(string? id) => ResourceFavoriteIdentity.TryCreate(ResourcePlatforms.Modrinth, id, out _);
 
@@ -53,7 +53,8 @@ public sealed class DesktopPackUpdate
             if (managed.Details is not { } info) throw new IOException(managed.Diagnostic ?? "管理记录不完整，请先检查实例。");
             var verified = MmcInstancePlatformOriginBackend.ReadVerified(
                 new(game.Folder, info.Id, info.Generation, info.PrimarySha256), token);
-            Version = verified?.Identity.VersionId ?? Path.GetFileNameWithoutExtension(info.PackageName);
+            Release = verified?.Identity.VersionId;
+            Version = Release ?? Path.GetFileNameWithoutExtension(info.PackageName);
             Minecraft = info.Minecraft;
             Platform = verified?.Identity.Platform;
             Project = verified?.Identity.ProjectId;
@@ -101,6 +102,7 @@ public sealed class DesktopPackUpdate
     public async Task<CatalogFile[]> Versions(CancellationToken token)
     {
         if (!Online) throw new IOException("无法核实在线整合包项目。");
+        if (IsManaged) return await ManagedVersionsAsync(token).ConfigureAwait(false);
         var detail = await Downloads.Json("https://api.modrinth.com/v2/project/" + Project, token).ConfigureAwait(false);
         if ((string?)detail["id"] != Project || (string?)detail["project_type"] != "modpack")
             throw new IOException("来源与所记录的整合包项目不符。");

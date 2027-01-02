@@ -42,7 +42,7 @@ public sealed record MmcPlatformReleaseDescriptor(ResourcePlatforms Platform, st
     [property: System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore] MmcPlatformReleaseDisplay? Display = null);
 
 /// <summary>Exact-file adapter over ResourceCatalog's existing metadata request. No HTTP client, credentials, UI or downloader.</summary>
-public sealed class MmcPlatformOriginCatalog {
+public sealed partial class MmcPlatformOriginCatalog {
     private sealed class RequestBudget {
         private int requests;
         private long bytes;

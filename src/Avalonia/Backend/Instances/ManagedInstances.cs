@@ -96,7 +96,10 @@ public static partial class ManagedInstances
                 observed.Error ?? game.Problem);
         if (!observed.IsConsistent || definition == null || observed.Paths == null ||
             observed.PrimarySha256 == null || observed.Manifest?.Components is not { } components)
-            return new(game, DiagnoseProjection(observed, token), observed.Error);
+            return new ManagedView(game, DiagnoseProjection(observed, token), observed.Error)
+            {
+                VersionBinding = DirectoryBinding.Capture(game.Folder)
+            };
 
         // A now-healthy replacement at a formerly unidentified location must first be selected afresh.
         if (game.ManagedId != definition.InstanceId) return new(game, ManagedStatus.Replaced, null);

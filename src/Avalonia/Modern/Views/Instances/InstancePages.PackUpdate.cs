@@ -62,8 +62,9 @@ internal sealed partial class InstancePages : WorkspacePage
         var local = AsyncBtn("从文件更新", async () =>
         {
             CheckTarget();
-            if (managed) { await InspectManaged(); return; }
-            if (await Pick("选择新版 Modrinth 整合包", "*.mrpack", "*.zip") is { } file)
+            var file = managed ? await Pick("选择新版 MMC / Prism 整合包", "*.zip") :
+                await Pick("选择新版 Modrinth 整合包", "*.mrpack", "*.zip");
+            if (file != null)
                 await Review(file, null);
         });
         var backups = Btn(managed ? "环境记录" : "更新备份", () =>
@@ -87,9 +88,12 @@ internal sealed partial class InstancePages : WorkspacePage
         }
         if (managed)
         {
-            var origin = new Button { Content = LauncherText.Get("核实平台来源"), Classes = { "slim" }, IsEnabled = false,
-                MinWidth = 88, Height = 34, FontSize = 13.5, Padding = new Thickness(14, 0), Margin = new Thickness(0, 4, 15, 4) };
-            ToolTip.SetTip(origin, "平台绑定需要支持 MMC 事务的完整启动器。可用「从文件更新」核对原始 ZIP。");
+            var origin = AsyncBtn("核实平台来源", async () =>
+            {
+                if (state != null) await AttachManagedOrigin(state, Selected, page);
+            });
+            origin.IsEnabled = !PackGuard.Locked(PackFeature.OnlineUpdate);
+            origin.Margin = new Thickness(0, 4, 15, 4);
             actions.Children.Add(origin);
         }
         body.Margin = new(0, 12, 0, 10);
@@ -201,13 +205,13 @@ internal sealed partial class InstancePages : WorkspacePage
                     var row = AsyncBtn(file.Title, async () =>
                     {
                         if (current) return;
-                        if (!ProjectCompatibility.SupportsPack(file)) { await Pages.Downloads.SaveProjectFile(file); return; }
+                        if (!managed && !ProjectCompatibility.SupportsPack(file)) { await Pages.Downloads.SaveProjectFile(file); return; }
                         await Review(null, file);
                     });
                     var detail = current ? "当前已安装版本" : $"{file.Published:yyyy-MM-dd} · Minecraft {games}";
                     int kind = Array.IndexOf(kinds, file.Channel);
                     VersionRow(row, file.Title, detail, current, kind is >= 0 and < 3 ? labels[kind] : "发布类型未知",
-                        !current && !ProjectCompatibility.SupportsPack(file));
+                        !current && !managed && !ProjectCompatibility.SupportsPack(file));
                     offset++;
                 }
                 if (offset < rows.Length) list.Children.Add(more);
@@ -230,15 +234,6 @@ internal sealed partial class InstancePages : WorkspacePage
                 list.Children.Add(empty);
             }
         }
-        async Task InspectManaged()
-        {
-            if (state == null || await Pick("选择 MMC / Prism 整合包", "*.zip") is not { } file) return;
-            var report = await Task.Run(() => state.InspectManagedZip(file, page), page);
-            CheckTarget();
-            await Pages.Downloads.ResourceDialog("核对 MMC 整合包", Stack(Text(report.Original ? "与原始 ZIP 的 SHA-256 一致。" :
-                "与原始 ZIP 不同，无法仅凭文件名确认平台来源。"), Hint($"归档内有 {report.Files.Length} 个实例文件。"),
-                Text(string.Join("\n", report.Files.Take(30)), 12), Hint("只读核对。请在支持 MMC 更新事务的启动器中完成平台核实和更新。")), "关闭", page);
-        }
         async Task Review(string? file, CatalogFile? release)
         {
             if (state == null || waiting.Children.Count != 0) return;
@@ -255,6 +250,24 @@ internal sealed partial class InstancePages : WorkspacePage
             actions.IsEnabled = versionCard.IsEnabled = false;
             try
             {
+                if (managed)
+                {
+                    var localJava = vm.Runtimes.ToArray();
+                    int workers = Data.Parallelism;
+                    if (file != null)
+                    {
+                        var report = await Task.Run(() => state.InspectManagedZip(file, work.Token), work.Token);
+                        if (report.Original) { vm.Notify("与原始 ZIP 一致，无需更新。可在诊断与修复中检查缺失文件。"); return; }
+                        if (!await vm.Confirm("预览本地 MMC 更新", $"将读取 {Path.GetFileName(file)}，核对 {report.Files.Length} 个文件并下载缺少的运行库。请确认来源可信。\n采用本地 ZIP 后，原平台来源需要重新核实。")) return;
+                    }
+                    CheckTarget();
+                    await using var update = await Task.Run(() => state.PrepareManaged(file, release,
+                        localJava, workers, progress, work.Token), work.Token);
+                    work.Token.ThrowIfCancellationRequested();
+                    CheckTarget();
+                    await DecideManagedUpdate(state.Managed, update, Selected, work.Token);
+                    return;
+                }
                 await using var preview = await DesktopPackPreview.Prepare(state, file, release,
                     string.IsNullOrWhiteSpace(previous.Text) ? null : previous.Text, progress, work.Token);
                 work.Token.ThrowIfCancellationRequested();
@@ -283,7 +296,7 @@ internal sealed partial class InstancePages : WorkspacePage
                 local.IsEnabled = !PackGuard.Locked(PackFeature.LocalUpdate);
                 original.IsVisible = !managed && !state.HasBaseline && local.IsEnabled;
                 backups.IsEnabled = true;
-                Notice(managed ? "从文件更新可只读核对原始 ZIP。平台绑定和更新需要支持 MMC 事务的完整启动器。" :
+                Notice(managed ? "可从新版 ZIP 预览更新。用原始 ZIP 核实 Modrinth 项目后，还可检查该项目的在线版本。" :
                     !state.HasBaseline ? "尚未找到完整的整合包记录。从文件更新时，可选择正确的原始整合包补全记录。" :
                     "以整合包新版为准，保留兼容的个人修改。确认更新前可查看全部文件变更。", managed || !state.HasBaseline);
                 if (state.Online) releases = await Task.Run(() => state.Versions(page), page);

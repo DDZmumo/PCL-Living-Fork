@@ -217,6 +217,87 @@ public sealed class ManagedInstanceChangeTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(archive));
     }
 
+    [Fact]
+    public async Task RepairRequiresFreshReviewAndPreservesExternallyEditedJson()
+    {
+        var view = await ManagedInstanceFixture.Publish(root);
+        var projection = Path.Combine(Folder, "fixture.json");
+        File.AppendAllText(projection, " ");
+        var changed = ManagedInstances.Read(view.Owner, default);
+        Assert.Equal(ManagedStatus.ChangedProjection, changed.Status);
+        var first = await ManagedInstances.PreviewRepair(changed, default);
+        Assert.NotNull(first.Difference);
+        await Assert.ThrowsAsync<IOException>(() => first.Apply(null, 1, Progress, default));
+        File.AppendAllText(projection, "  ");
+        var external = File.ReadAllBytes(projection);
+        await Assert.ThrowsAsync<IOException>(() => first.Apply(first.Difference.ObservedProjectionSha256, 1, Progress, default));
+        Assert.Equal(external, File.ReadAllBytes(projection));
+        var current = await ManagedInstances.PreviewRepair(ManagedInstances.Read(view.Owner, default), default);
+        await current.Apply(current.Difference!.ObservedProjectionSha256, 1, Progress, default);
+        Assert.Equal(external, File.ReadAllBytes(Path.Combine(Folder, current.Difference.BackupRelativePath)));
+        Assert.Equal(MmcInstanceInspector.Read(Folder).Definition!.InstalledProjection!.OutputJsonSha256,
+            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(projection))));
+        var rebuilt = ManagedInstances.Read(view.Owner, default);
+        Assert.Equal(ManagedStatus.Consistent, rebuilt.Status);
+        Assert.True(rebuilt.Details!.Generation > view.Details!.Generation);
+        File.Delete(projection);
+        var missing = await ManagedInstances.PreviewRepair(ManagedInstances.Read(view.Owner, default), default);
+        Assert.Null(missing.Difference);
+        await missing.Apply(null, 1, Progress, default);
+        Assert.Equal(MmcInstanceInspector.Read(Folder).Definition!.InstalledProjection!.OutputJsonSha256,
+            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(projection))));
+        Assert.Equal(ManagedStatus.Consistent, ManagedInstances.Read(view.Owner, default).Status);
+    }
+
+    [JavaFixtureFact]
+    public async Task ManagedUpdateBindsConfirmationToPlanAndRestoresPersonalChanges()
+    {
+        var java = Environment.GetEnvironmentVariable("PCLLF_MMC_TEST_JAVA")!;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = deadline.Token;
+        var runtime = await new JavaDiscovery().ProbeAsync(java, ct);
+        var original = ManagedInstanceFixture.CreateArchive(root);
+        var indexes = Directory.CreateDirectory(Path.Combine(root, "assets", "indexes"));
+        File.WriteAllBytes(Path.Combine(indexes.FullName, "fixture.json"), ManagedInstanceFixture.Index);
+        await Modpacks.Install(original, root, "fixture", 1, Progress, ct, [runtime]);
+        var game = Assert.Single(new InstanceService().Scan(root, ct));
+        var state = new DesktopPackUpdate(game, ct);
+        var config = Path.Combine(Folder, state.Managed.Details!.GameLeaf, "config");
+        var local = Path.Combine(config, "test.cfg");
+        var added = Path.Combine(config, "new.cfg");
+        File.WriteAllText(local, "mine");
+        var revised = ManagedInstanceFixture.CreateArchive(root, revised: true);
+        Assert.False(state.Online);
+        Assert.True((await state.InspectManagedZip(original, ct)).Original);
+        Assert.False((await state.InspectManagedZip(revised, ct)).Original);
+        string temporary;
+        await using (var candidate = await state.PrepareManaged(revised, null, [runtime], 1, Progress, ct))
+        {
+            var preview = candidate.Preview;
+            temporary = preview.WorkingRoot;
+            Assert.NotEmpty(preview.Files);
+            Assert.Empty(preview.Errors);
+            await Assert.ThrowsAsync<IOException>(() => candidate.Apply(new string('0', 64), Progress, ct));
+            Assert.False(File.Exists(added));
+            Assert.Equal("mine", File.ReadAllText(local));
+            var choices = preview.Files.Where(f => f.CanChoose && !f.MergeConfiguration)
+                .Select(f => new MmcPackageFileDecision(f.ChangeId, f.RelativePath.EndsWith("test.cfg")
+                    ? PackUpdateChoice.PreservePersonal : PackUpdateChoice.UseAuthor)).ToArray();
+            await candidate.Choose(preview.PreviewSha256, new([], [.. choices]), ct);
+            Assert.False(candidate.Preview.RequiresChoices);
+            await candidate.Apply(candidate.Preview.PreviewSha256, Progress, ct);
+        }
+        Assert.False(Directory.Exists(temporary));
+        Assert.Equal("mine", File.ReadAllText(local));
+        Assert.Equal("added", File.ReadAllText(added));
+        var updated = ManagedInstances.Read(game, ct);
+        Assert.Equal(2, updated.Details!.Generation);
+        await ManagedInstances.RestoreAsync(updated, Assert.Single(await ManagedInstances.HistoryAsync(updated, ct)), ct);
+        Assert.False(File.Exists(added));
+        Assert.Equal("mine", File.ReadAllText(local));
+        Assert.Equal(3, ManagedInstances.Read(game, ct).Details!.Generation);
+    }
+
     [JavaFixtureFact]
     public async Task LocalPrismArchiveRunsInOwnedJvmAndLeavesSourceIntact()
     {

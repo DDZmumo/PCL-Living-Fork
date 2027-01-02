@@ -2161,6 +2161,12 @@ tests/Avalonia/Backend/Runtime/PreviewUpdatesTests.cs
 src/Avalonia/Backend/Java/AutomaticJavaRuntime.Layout.cs
 src/Avalonia/Backend/Instances/ManagedInstances.Import.cs
 src/Core/PCLLF.Core/Source/Launch/MmcJavaRuntimeSelector.Platform.cs
+src/Avalonia/Backend/Instances/ManagedInstances.Repair.cs
+src/Avalonia/Backend/Modpacks/DesktopPackUpdate.Managed.cs
+src/Avalonia/Modern/Views/Downloads/DownloadPages.ManagedImport.cs
+src/Avalonia/Modern/Views/Instances/InstancePages.Managed.Repair.cs
+src/Avalonia/Modern/Views/Instances/InstancePages.Managed.Update.cs
+src/Core/PCLLF.Core/Source/Resources/MmcPlatformOriginCatalog.Desktop.cs
 
 
 ========================================================================
