@@ -89,9 +89,9 @@ try {
   # Reuse the actual migrated inspector while keeping the original injected
   # online transport and instance adapters; no main launcher build is required.
   $dotnetCommand=(Get-Command dotnet -CommandType Application -ErrorAction Stop).Source
-  & $dotnetCommand build (Join-Path $root 'PCLCS/PCLCS.csproj') --configuration Release --verbosity minimal -warnaserror
+  & $dotnetCommand build (Join-Path $root 'src/Core/PCLLF.Core/Source/PCLCS.csproj') --configuration Release --verbosity minimal -warnaserror
   if($LASTEXITCODE -ne 0){throw 'Standalone online dependency core build failed.'}
-  $coreReference=Join-Path $root 'PCLCS/bin/PCLCS.dll'
+  $coreReference=Join-Path $root 'src/Core/PCLLF.Core/Source/bin/PCLCS.dll'
   $sharedReference=Join-Path $root 'MeloongCore/Shared/bin/MeloongCore.dll'
   foreach($reference in @($coreReference,$sharedReference)){
    if(-not [IO.File]::Exists($reference)){throw ('Missing standalone production dependency: '+$reference)}
@@ -129,7 +129,7 @@ End Module
   & $VbcPath @('/nologo','/target:library','/rootnamespace:PCL','/optioninfer+','/optionstrict+','/utf8output',('/sdkpath:'+$framework),('/out:'+$ExecutablePath),('/reference:'+($refs -join ',')),('/reference:'+$jsonPath),(Export-LfFixedSource -Name 'deps-inspector-lf50' -Directory (Join-Path $fixture 'fixed-baseline')),(Export-LfFixedSource -Name 'deps-index-lf50' -Directory (Join-Path $fixture 'fixed-baseline')),(Export-LfFixedSource -Name 'deps-online-lf50' -Directory (Join-Path $fixture 'fixed-baseline')),$stub)
   if($LASTEXITCODE -ne 0){throw 'Isolated online dependency compilation failed.'}
  }else {
-  foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','PCLCS/bin/PCLCS.dll')){
+  foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','src/Core/PCLLF.Core/Source/bin/PCLCS.dll')){
    $dependency=Join-Path $root $path;if([IO.File]::Exists($dependency)){[Reflection.Assembly]::LoadFrom($dependency)|Out-Null}
   }
  }

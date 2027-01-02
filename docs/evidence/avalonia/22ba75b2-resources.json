@@ -1,0 +1,77 @@
+{
+  "run": "https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53274777303",
+  "commit": "22ba75b29f0fa56f8eda75de689d9f2d8aeacc36",
+  "platform": "Windows Server 2025 x64",
+  "fixture": "tests/Avalonia/Fixtures/ResourceDiskSample.cs",
+  "localNames": [
+    "本地 A.zip",
+    "本地 B.zip",
+    "本地 C.zip"
+  ],
+  "initialSha256": "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956",
+  "results": [
+    {
+      "scenario": "Single",
+      "transfers": 1,
+      "wpfAndAvaloniaSha256": [
+        "35f72ffee754cfa669b49b35b7db6dd55e6381d93ef4a85d8c5d4c0e54999443",
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956",
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956"
+      ]
+    },
+    {
+      "scenario": "Batch",
+      "transfers": 2,
+      "wpfAndAvaloniaSha256": [
+        "35f72ffee754cfa669b49b35b7db6dd55e6381d93ef4a85d8c5d4c0e54999443",
+        "35f72ffee754cfa669b49b35b7db6dd55e6381d93ef4a85d8c5d4c0e54999443",
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956"
+      ]
+    },
+    {
+      "scenario": "Cancel",
+      "transfers": 1,
+      "wpfAndAvaloniaSha256": [
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956",
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956",
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956"
+      ]
+    },
+    {
+      "scenario": "Corrupt",
+      "transfers": 2,
+      "wpfAndAvaloniaSha256": [
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956",
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956",
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956"
+      ]
+    },
+    {
+      "scenario": "NoSpace",
+      "transfers": 2,
+      "wpfAndAvaloniaSha256": [
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956",
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956",
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956"
+      ]
+    },
+    {
+      "scenario": "LockDuring",
+      "transfers": 2,
+      "wpfAndAvaloniaSha256": [
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956",
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956",
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956"
+      ]
+    },
+    {
+      "scenario": "FileInUse",
+      "transfers": 2,
+      "wpfAndAvaloniaSha256": [
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956",
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956",
+        "d54d5cb50e3c3f9944ecc28abef6c44ce23d3d1bb5631db86bf235904113c956"
+      ]
+    }
+  ]
+}

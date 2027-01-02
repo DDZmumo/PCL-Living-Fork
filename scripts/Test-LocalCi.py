@@ -17,16 +17,16 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / "artifacts/local-ci"
-MAIN = "desktop/Host/PCLLF.WpfHost.csproj"
+MAIN = "src/WPF/Host/PCLLF.WpfHost.csproj"
 MIGRATION = Path("tests/PCLLF.Migration.Tests/PCLLF.Migration.Tests.csproj")
-FRONTENDS = {"Modern": "modern/Main/PCL-Living-Fork.Modern.csproj",
-             "Classic": "classic/modern/Main/PCLLF.Classic.csproj"}
-HEADLESS = Path("PCLLF.Headless/PCLLF.Headless.csproj")
+FRONTENDS = {"Modern": "src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj",
+             "Classic": "src/WPF/Classic/Main/PCLLF.Classic.csproj"}
+HEADLESS = Path("src/Headless/PCLLF.Headless.csproj")
 FACADE = "tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj"
 BASELINE = "f4aa0fae62c3ee8af24c81e61844c8fdd13c8983"
 SHARED = "c774ae4c85fd94e0eaa171db21e78a65870df19b"
-STRICT = ("modern/Core/PCLLF.Core.csproj", "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj",
-          "modern/Presentation/PCLLF.Presentation.Modern.csproj",
+STRICT = ("src/Core/PCLLF.Core/PCLLF.Core.csproj", "src/WPF/Shared/ModernCore/PCLLF.WPF.Core.csproj",
+          "src/WPF/Modern/Presentation/PCLLF.Presentation.Modern.csproj",
           "modern/BuildResources/ResourceGenerator.csproj", "modern/BuildEvents/filter-task/Lf.Build.Tasks.csproj")
 EXPLICIT = ("glass-onboarding-tour", "launch-relaunch", "mmc-launch-replay", "mmc-phase2-launch")
 REVIEW = (
@@ -387,7 +387,7 @@ def package(config, credential_runtime=None):
             "-ManagedPayloadPath", managed / "LivingPCL.dll", "-UnbundledAppHostPath", managed / "LivingPCL.exe",
             "-ForeignManagedPath", f"modern/BuildResources/bin/{config}/net10.0/ResourceGenerator.dll",
             "-NativeInspectorProject", "scripts/native-update-inspector/NativeUpdateInspector.csproj",
-            "-NativeUpdaterSource", "desktop/Shared/Main/Modules/ModernBundleIdentity.cs", "-EvidenceRoot", Path(temp) / "identity")
+            "-NativeUpdaterSource", "src/Shared/Desktop/Main/Modules/ModernBundleIdentity.cs", "-EvidenceRoot", Path(temp) / "identity")
         if config == "Release":
             run("Release-slim", "pwsh", "-NoProfile", "-File", "scripts/Build-Release.ps1",
                 "-Configuration", config, "-Slim", "-OutputPath", Path(temp) / "slim")
@@ -396,7 +396,7 @@ def package(config, credential_runtime=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", action="append", choices=(*SUITES, "review", "all"), help="Repeat to combine. Default: quick")
+    parser.add_argument("--suite", action="append", choices=(*SUITES, "avalonia", "avalonia-desktop", "review", "all"), help="Repeat to combine. Default: quick")
     parser.add_argument("--config", choices=["Debug", "Release", "both"])
     parser.add_argument("--dotnet", help="Path to the .NET 10 dotnet executable")
     parser.add_argument("--x64-dotnet", type=Path,
@@ -437,7 +437,7 @@ def main():
     config = args.config or ("both" if "all" in (args.suite or []) else "Release")
     configs = ["Release", "Debug"] if config == "both" else [config]
     if suites - {"tools", "quick"}:
-        if os.name != "nt" and suites - {"quick", "migration", "headless", "portable", "architecture", "shells", "tools", "package"}:
+        if os.name != "nt" and suites - {"quick", "migration", "headless", "portable", "architecture", "shells", "tools", "package", "avalonia"}:
             parser.error("Use Windows for WPF, Main and historical checks")
         configure_sdk(args.dotnet)
     if suites & {"quick", "tools"}:
@@ -458,7 +458,16 @@ def main():
         migration(args.group, links)
     if "history" in suites:
         history(links)
+    if suites & {"avalonia", "avalonia-desktop"}:
+        run("avalonia-layout", sys.executable, "scripts/Check-AvaloniaLayout.py")
     for cfg in configs:
+        if suites & {"avalonia", "avalonia-desktop"}:
+            run(cfg+"-avalonia-build", "dotnet", "build", "src/Avalonia/PCLLF.Avalonia.slnx", "-c", cfg,
+                "-p:ShouldUnsetParentConfigurationAndPlatform=false")
+        if "avalonia" in suites:
+            run(cfg+"-avalonia-tests", "dotnet", "test", "tests/Avalonia/Backend", "-c", cfg, "--no-build")
+        if "avalonia-desktop" in suites:
+            run(cfg+"-avalonia-desktop", "dotnet", "run", "--project", "tests/Avalonia/Windows", "-c", cfg, "--no-build")
         if "headless" in suites:
             headless(cfg)
         if "portable" in suites:

@@ -24,16 +24,16 @@ MODERN = ("PCLLF.Modern", "PCLLF.Presentation", "PCLLF.WPF.Core")
 CLASSIC = ("PCLLF.Classic", "PCLLF.Classic.Presentation", "PCLLF.Classic.WPF.Core")
 FLAVORS = {"ModernOnly": MODERN, "ClassicOnly": CLASSIC, "Both": MODERN + CLASSIC}
 PROJECTS = {
-    HOST: "desktop/Host/PCLLF.WpfHost.csproj",
-    SHARED: "desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj",
-    MODERN[0]: "modern/Main/PCL-Living-Fork.Modern.csproj",
-    CLASSIC[0]: "classic/modern/Main/PCLLF.Classic.csproj",
+    HOST: "src/WPF/Host/PCLLF.WpfHost.csproj",
+    SHARED: "src/WPF/Shared/HostContracts/PCLLF.Wpf.Shared.csproj",
+    MODERN[0]: "src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj",
+    CLASSIC[0]: "src/WPF/Classic/Main/PCLLF.Classic.csproj",
 }
-# modern/Core, modern/BuildResources, modern/ThirdParty and modern/Java are
-# common inputs. The root presentation and PCLLF.WPF.Core trees contain
+# src/Core, modern/BuildResources, modern/ThirdParty and modern/Java are
+# common inputs. The root presentation and src/WPF/Shared/ModernCore trees contain
 # shared sources as well. The modern WPF project itself is private.
-PRIVATE = {MODERN: ("modern/Main", "modern/Presentation", "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj"),
-           CLASSIC: ("classic",)}
+PRIVATE = {MODERN: ("src/WPF/Modern/Main", "src/WPF/Modern/Presentation", "src/WPF/Shared/ModernCore/PCLLF.WPF.Core.csproj"),
+           CLASSIC: ("src/WPF/Classic", "src/WPF/Shared/ClassicCore", "classic")}
 INSPECTOR = "scripts/shared-architecture/SharedArchitecture.csproj"
 MSBUILD = ("-m:1", "-nr:false", "-v:q", "--nologo", "-p:NuGetInteractive=false")
 

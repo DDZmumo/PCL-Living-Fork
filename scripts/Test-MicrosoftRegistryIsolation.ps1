@@ -3,7 +3,7 @@ param([Parameter(Mandatory=$true)][string]$ExecutablePath)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
-foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','PCLCS/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){[Reflection.Assembly]::LoadFrom((Join-Path $root $path))|Out-Null}
+foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','src/Core/PCLLF.Core/Source/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){[Reflection.Assembly]::LoadFrom((Join-Path $root $path))|Out-Null}
 $asm=[Reflection.Assembly]::LoadFrom([IO.Path]::GetFullPath($ExecutablePath));$type=$asm.GetType('PCL.Settings');$flags=[Reflection.BindingFlags]'Public,NonPublic,Static'
 $entries=$type.GetField('Entries',$flags).GetValue($null);$name=$type.GetMethod('RegistryValueName',$flags);$snapshot=$type.GetMethod('ReadPclAccountRegistrySnapshot',$flags)
 if(-not $name -or -not $snapshot){throw 'Microsoft registry isolation is missing'}

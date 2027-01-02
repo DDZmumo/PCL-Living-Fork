@@ -104,6 +104,9 @@ def matches(path, pattern):
 
 
 def group_for(path):
+    # Keep historical LF inventory groups comparable across the source-tree move.
+    if path.startswith("src/Core/PCLLF.Core/Source/"):
+        path = "PCLCS/" + path.removeprefix("src/Core/PCLLF.Core/Source/")
     parts = PurePosixPath(path).parts
     if parts[0] == "Plain Craft Launcher 2":
         if len(parts) > 2 and parts[1] in {"Modules", "Pages"}:
@@ -115,7 +118,7 @@ def group_for(path):
 
 
 def source_role(path):
-    if path.startswith(("Plain Craft Launcher 2/", "PCLCS/")):
+    if path.startswith(("Plain Craft Launcher 2/", "PCLCS/", "src/")):
         return "product"
     if path.startswith("tests/"):
         return "test"

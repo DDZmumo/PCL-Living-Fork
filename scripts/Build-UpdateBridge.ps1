@@ -67,8 +67,8 @@ internal static class PayloadInfo { internal const string Sha256 = "$hash"; inte
   $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
   $compiler=(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\Current\Bin\Roslyn\csc.exe'|Select-Object -First 1)
   if(-not $compiler){throw 'Visual Studio C# compiler unavailable'}
-  $icon=Join-Path (Split-Path $PSScriptRoot -Parent) 'desktop/Shared/Main/Images/Branding/LivingPCL.ico'
-  $updatePaths=Join-Path (Split-Path $PSScriptRoot -Parent) 'PCLCS/Foundation/LauncherUpdatePaths.cs'
+  $icon=Join-Path (Split-Path $PSScriptRoot -Parent) 'src/Shared/Desktop/Main/Images/Branding/LivingPCL.ico'
+  $updatePaths=Join-Path (Split-Path $PSScriptRoot -Parent) 'src/Core/PCLLF.Core/Source/Foundation/LauncherUpdatePaths.cs'
   & $compiler /nologo /target:winexe /optimize+ ('/out:'+$compiled) ('/win32icon:'+$icon) ('/resource:'+$packed+',PCLLivingFork.Payload.gz') /reference:System.dll /reference:System.Core.dll /reference:System.Windows.Forms.dll (Join-Path $PSScriptRoot 'update-bridge/Program.cs') $updatePaths $info
  }else{
   # Preserve the .NET Framework 4.8 target and the original entry protocol.

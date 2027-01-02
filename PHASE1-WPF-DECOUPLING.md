@@ -11,7 +11,7 @@
 1. 先读仓库及子目录适用的 AGENTS.md、[架构说明](docs/ARCHITECTURE.md)、项目文件、[本地 CI](scripts/Test-LocalCi.py) 和相关测试。记录工作区状态、实际 HEAD、SDK 与子模块版本。保留用户已有改动。文中新增类型名是设计建议，现有等价实现优先。
 2. 从最新 main 建立工作分支。只读检出实验分支作对照。每次完成一个可构建的纵向改动，先补行为测试，再接入现代和经典两个调用方，验证后删除被替代的业务分支。每个里程碑可拆成多个提交。不要一次性移动全部目录或一次性重写所有 Host。
 3. 在实施分支维护 `docs/PHASE1-PROGRESS.md`，逐项记录里程碑、涉及文件、旧入口与新入口、测试命令和结果、剩余调用者、回退办法、下一步。每次恢复任务先读进度并复核 git diff。遇到环境限制，记录具体缺口，继续可独立验证的工作。未运行的测试不能标为通过。
-4. 第一阶段不引入 Avalonia，不更改 UI 设计，不重写 Loader 调度模型，不更换用户配置和账号格式，不要求将全部页面改为 MVVM。两套 WPF 的纯页面复用、跨界面导航和宿主热切换留给第二阶段。后续 Windows 两套界面均迁至 Avalonia，Linux、macOS 只交付现代界面。
+4. 第一阶段不引入 Avalonia，不更改 UI 设计，不重写 Loader 调度模型，不更换用户配置和账号格式，不要求将全部页面改为 MVVM。两套 WPF 的纯页面复用、跨界面导航和宿主热切换留给第二阶段。后续只迁移现代界面到 Avalonia。Windows 经典界面暂时保留 WPF，Linux、macOS 只交付现代界面。
 5. 尽量保持每个提交可单独回退。并行对照只适用于无副作用的计算，下载、授权、写文件、启动进程只执行一次。用临时目录、测试账号和可控子进程，禁止对用户真实游戏目录做清理、恢复、迁移或故障注入。
 
 ### 基线与复核
@@ -37,7 +37,7 @@ git show "${MAC}:PCL-Living-Fork.macOS.slnx"
 git show "${MAC}:macOS/Core/Host.cs"
 git ls-tree -r --name-only "$MAC" -- macOS/Core macOS/Tests macOS/InstallChecks SchematicKit.Core
 git diff --stat origin/main..."$MAC" -- PCLCS modern/Core PCLLF.WorldPreview.Core PCLLF.MMCC.Core
-git diff --stat "$MAC" origin/main -- PCLCS/Network PCLCS/Launch
+git diff --stat "$MAC" origin/main -- src/Core/PCLLF.Core/Source/Network src/Core/PCLLF.Core/Source/Launch
 ```
 
 若远程分支已更新，另查固定快照之后的变动。不得整体合并实验分支、用其解决方案替换 Windows 解决方案，或把实验分支移除 Windows 工程的提交带回主线。
@@ -48,8 +48,8 @@ git diff --stat "$MAC" origin/main -- PCLCS/Network PCLCS/Launch
 
 | 层 | 保留或新增的职责 | 禁止依赖 |
 |---|---|---|
-| [PCLLF.Core](modern/Core/PCLLF.Core.csproj) 与独立核心库 | 规则、解析、业务引擎、文件事务。保留 PCLCS.dll 身份和命名空间 | Main、Presentation、WPF、Avalonia、具体窗口 |
-| [PCLCS/Application](PCLCS/Application) | 先在现有服务上统一输入、快照、状态与命令 | 从页面读取状态、需要 UI 消息泵才能完成的命令 |
+| [PCLLF.Core](src/Core/PCLLF.Core/PCLLF.Core.csproj) 与独立核心库 | 规则、解析、业务引擎、文件事务。保留 PCLCS.dll 身份和命名空间 | Main、Presentation、WPF、Avalonia、具体窗口 |
+| [src/Core/PCLLF.Core/Source/Application](src/Core/PCLLF.Core/Source/Application) | 先在现有服务上统一输入、快照、状态与命令 | 从页面读取状态、需要 UI 消息泵才能完成的命令 |
 | 可选 PCLLF.Application | 跨核心库的编排、会话与服务装配，net10.0 | WPF、平台具体类型、对 Main 的反向引用 |
 | 平台契约与实现 | 契约由调用方可引用的中立层定义，Windows 实现由入口注入 | 核心反向引用平台实现、用窗口句柄表示业务输入 |
 | 两套 WPF 适配层 | 读取控件、调度、导航、对话框、动画、窗口及音乐策略 | 重复实现业务检查、锁、账号写入和文件提交 |
@@ -59,10 +59,10 @@ git diff --stat "$MAC" origin/main -- PCLCS/Network PCLCS/Launch
 
 | 已有实现 | 首要改造点 |
 |---|---|
-| [TaskApplicationService](PCLCS/Application/TaskApplicationService.cs) 与 [ApplicationSnapshots](PCLCS/Application/ApplicationSnapshots.cs) | 复用 RuntimeTasks、句柄、取消和 IsSettled 语义。把真实任务注册放到共享会话 |
-| [LaunchApplicationService](PCLCS/Application/LaunchApplicationService.cs) | 沿用 LaunchRuntimeState，查清 commands.Read、Start 和取消的实际绑定，替换依赖页面的泛型实参与委托 |
-| [AccountApplicationService](PCLCS/Application/AccountApplicationService.cs) | 追踪 VerifyAccess、Validate 和账号写入。分开 UI 线程访问检查与业务同步 |
-| [InstanceSelectionApplicationService](PCLCS/Application/InstanceSelectionApplicationService.cs) | 统一目录、实例选择与变更通知。页面临时选中项不能覆盖运行中的启动目标 |
+| [TaskApplicationService](src/Core/PCLLF.Core/Source/Application/TaskApplicationService.cs) 与 [ApplicationSnapshots](src/Core/PCLLF.Core/Source/Application/ApplicationSnapshots.cs) | 复用 RuntimeTasks、句柄、取消和 IsSettled 语义。把真实任务注册放到共享会话 |
+| [LaunchApplicationService](src/Core/PCLLF.Core/Source/Application/LaunchApplicationService.cs) | 沿用 LaunchRuntimeState，查清 commands.Read、Start 和取消的实际绑定，替换依赖页面的泛型实参与委托 |
+| [AccountApplicationService](src/Core/PCLLF.Core/Source/Application/AccountApplicationService.cs) | 追踪 VerifyAccess、Validate 和账号写入。分开 UI 线程访问检查与业务同步 |
+| [InstanceSelectionApplicationService](src/Core/PCLLF.Core/Source/Application/InstanceSelectionApplicationService.cs) | 统一目录、实例选择与变更通知。页面临时选中项不能覆盖运行中的启动目标 |
 
 在两个 Main 的装配点追踪上述类型被实例化的位置、泛型参数所属程序集、静态字段和实际回调。两个界面的同名类型可能来自不同程序集。跨边界传中立的实例标识、路径和不可变快照，不强制转换两个 Main 中的 McInstance、Loader 或页面类型。一个启动器会话只创建一套业务服务，切换界面仅替换订阅者。
 
@@ -72,7 +72,7 @@ git diff --stat "$MAC" origin/main -- PCLCS/Network PCLCS/Launch
 
 | 来源 | 复用方式及目标 | 保留差异与验收 |
 |---|---|---|
-| SchematicKit.Core/SchematicKit.Core.csproj 与格式读取器 | 候选源码。对比主线 SchematicKit 的读者、模型、资源及 fNbt 依赖。先用同一投影样本比较两端解析，再提取唯一的纯格式读取实现 | 实验工程只承载格式读取。旧 WPF 查看器保留程序集和渲染依赖。防止类型同名冲突。验证尺寸、方块统计、损坏文件和取消 |
+| src/Components/SchematicKit/Core/SchematicKit.Core.csproj 与格式读取器 | 候选源码。对比主线 SchematicKit 的读者、模型、资源及 fNbt 依赖。先用同一投影样本比较两端解析，再提取唯一的纯格式读取实现 | 实验工程只承载格式读取。旧 WPF 查看器保留程序集和渲染依赖。防止类型同名冲突。验证尺寸、方块统计、损坏文件和取消 |
 | macOS/Core/SchematicPreview.cs、WorldPreview.cs | 提取投影摘要、坐标和维度校验、世界数据查询。优先调用 WorldPreview.Core 现有数据源，JObject 到强类型请求的转换留在边界 | 不搬 Metal、相机、纹理、窗口、arm64 二进制或 Swift 展示字段。验证相同存档、维度和坐标的结果及越界行为 |
 | macOS/Core/BackupStorage.cs | 对照 GuardBackupStorage、VerifyBackupIdle、BackupLocationRoot，提取备份位置归属、操作互斥和迁移复核规则 | 主线保留配置路径和备份事务。测试共享存档、实例存档、还原点、目标变化和写入失败后的原数据 |
 | macOS/Core/Paths.cs | 提取绑定目录后在写入前重新核对身份的策略。将卷、文件身份查询放入平台实现 | 不直接复制 Darwin 原生调用或静态 boundDirectory 到常驻进程。按操作保存绑定值。覆盖软链接替换、路径别名、目录重建 |
@@ -103,7 +103,7 @@ git diff --stat "$MAC" origin/main -- PCLCS/Network PCLCS/Launch
 ### M1 记录依赖和现有行为
 
 - 先运行第 5 节现有基线。检查现代和经典 csproj 的 Compile、Link、ProjectReference、Aliases、条件编译、生成文件和资源，记录实际编译归属。以编译后的依赖和调用链为准。
-- 在 PCLCS、两套 Main/Modules、modern/Main/Application、两套 WPF.Core 与 Presentation 追踪 FrmMain、Page、Dispatcher、RunInUi、DispatchWait、MyMsgBox、Hint、DllImport、LibraryImport 和静态可变字段。区分未使用的 using、真正的业务决策和纯显示。
+- 在 PCLCS、两套 Main/Modules、src/WPF/Modern/Main/Application、两套 WPF.Core 与 Presentation 追踪 FrmMain、Page、Dispatcher、RunInUi、DispatchWait、MyMsgBox、Hint、DllImport、LibraryImport 和静态可变字段。区分未使用的 using、真正的业务决策和纯显示。
 - 输出“入口 → 状态所有者 → 读写副作用 → 旧 UI 回调 → 目标服务 → 测试”映射。先覆盖启动、登录、取消、安装和退出。记录双界面同一场景的差异，保留有意的显示差异。
 
 ### M2 证明一个不依赖窗口的纵向调用
@@ -114,7 +114,7 @@ git diff --stat "$MAC" origin/main -- PCLCS/Network PCLCS/Launch
 
 ### M3 统一任务、互斥和状态
 
-- 对照两套 ModLoader、PCLCS/Loaders/LegacyLoaderContracts.cs、LegacyLoaderTaskEngine.cs。将输入委托在边界转换为快照，任务进度、日志、取消、完成分别通知。DispatcherOperation、任务栏刷新和按钮状态留在前端。
+- 对照两套 ModLoader、src/Core/PCLLF.Core/Source/Loaders/LegacyLoaderContracts.cs、LegacyLoaderTaskEngine.cs。将输入委托在边界转换为快照，任务进度、日志、取消、完成分别通知。DispatcherOperation、任务栏刷新和按钮状态留在前端。
 - 在 ModLaunch.CreateLaunchHost 追踪 PageOtherTest.IsCleaningGameFiles、WorldBackupsUi.IsBusy、InstanceClonerUi.IsBusy、EnvironmentHistoryUi.IsBusy。把实际操作从准备到提交或回滚的完整周期纳入业务租约。不能只删除 UI 忙碌检查。以现有 McInstanceLock 为基础，明确全局操作与实例级写入的冲突矩阵。
 - 校验与获取锁须原子化。等待用户输入时不得持有会阻塞回调的内部互斥锁。恢复执行前复核操作代次、取消和目录身份。保留 Loader 工作线程身份、重入、迟到回调、StartIfNeeded 与取消语义。
 - 验收：同一实例恢复与启动互斥，不同实例允许的任务仍可并发。取消两次、回滚异常、旧工作线程迟到、切换界面都不重复释放、不覆盖新任务。任务显示完成与实际文件工作结束分开验证。
@@ -127,7 +127,7 @@ git diff --stat "$MAC" origin/main -- PCLCS/Network PCLCS/Launch
 
 ### M5 账号与微软授权
 
-- 复用 PCLCS/Network 下 MicrosoftLoginNetwork、MicrosoftDeviceAuthorization、MicrosoftLoginDiagnostics 和 PCLCS/Launch/LegacyLaunchOAuth。保留 main 的网络重试、取消分类和双界面诊断。不要用较早 Mac 实现覆盖。
+- 复用 src/Core/PCLLF.Core/Source/Network 下 MicrosoftLoginNetwork、MicrosoftDeviceAuthorization、MicrosoftLoginDiagnostics 和 src/Core/PCLLF.Core/Source/Launch/LegacyLaunchOAuth。保留 main 的网络重试、取消分类和双界面诊断。不要用较早 Mac 实现覆盖。
 - 设备授权发出带有效期的挑战，前端负责显示和打开浏览器。以账号和请求代次关联结果。成功后通过现有会话保存路径一次提交。移除核心对 MicrosoftLoginDialog.Report、等待弹窗队列及登录控件的调用。
 - 验收：离线登录、授权成功、拒绝、过期、重试、超时、取消后迟到成功、旧账号刷新与新账号切换竞争。用模拟 HTTP 验证协议与写入时序。真实授权单列人工验证。令牌、设备码与凭据不得进入日志或测试快照。
 
@@ -167,7 +167,7 @@ git diff --stat "$MAC" origin/main -- PCLCS/Network PCLCS/Launch
 先核对当前脚本帮助。以下为审阅基线已有命令，按改动选择定向回归，最终覆盖完整相关套件。
 
 ```bash
-dotnet build modern/Core/PCLLF.Core.csproj -c Release
+dotnet build src/Core/PCLLF.Core/PCLLF.Core.csproj -c Release
 python scripts/Test-LocalCi.py --suite quick
 python scripts/Test-LocalCi.py --suite migration
 ```

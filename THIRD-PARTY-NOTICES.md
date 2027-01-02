@@ -12,10 +12,20 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 
 | 组件 | 版本／范围 | 适用许可 |
 | --- | --- | --- |
-| [Prism Launcher 图标](https://github.com/PrismLauncher/PrismLauncher#license) | Prism Launcher Contributors 提供的原始标志，未作修改 | CC-BY-SA-4.0；[SOURCES.md](desktop/Shared/Main/Images/Links/SOURCES.md) |
-| [友情链接图标](desktop/Shared/Main/Images/Links/SOURCES.md) | 除 Prism Launcher 外的其他官网或仓库原始图标 | NOASSERTION；[SOURCES.md](desktop/Shared/Main/Images/Links/SOURCES.md) |
+| [HarmonyOS Sans SC](https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001/) | 1.0 · Copyright 2021 Huawei Device Co., Ltd. | HarmonyOS Sans Fonts License Agreement；[HarmonyOS-Sans.txt](licenses/HarmonyOS-Sans.txt) |
+| [Avalonia](https://github.com/AvaloniaUI/Avalonia/tree/544998eebf83ef4682b3201b40118a5554f9a69d) | 12.2.2 | MIT；[Avalonia-MIT.txt](licenses/texts/Avalonia-MIT.txt)、[Avalonia-NOTICE.txt](licenses/texts/Avalonia-NOTICE.txt) |
+| [Avalonia.Angle.Windows.Natives](https://github.com/AvaloniaUI/angle/tree/1c89805903c1482166356d3b950d474973180e61) | 2.1.27548.20260419 | BSD-3-Clause；[Avalonia-ANGLE.txt](licenses/texts/Avalonia-ANGLE.txt) |
+| [CommunityToolkit.Mvvm](https://www.nuget.org/packages/CommunityToolkit.Mvvm/8.4.0) | 8.4.0 | MIT；[CommunityToolkit-MIT.txt](licenses/texts/CommunityToolkit-MIT.txt)、[CommunityToolkit-NOTICE.txt](licenses/texts/CommunityToolkit-NOTICE.txt) |
+| [MicroCom.Runtime](https://github.com/kekekeks/MicroCom/tree/cd2fa3c89525fbe7b46bd13f9ec8c77bd829e815) | 0.11.7 | MIT；[MicroCom-MIT.txt](licenses/texts/MicroCom-MIT.txt) |
+| [NWayland](https://github.com/kekekeks/NWayland/tree/2c37c6f84c45e2e0428221b24ff486187e8ae873) | 0.11.0 | MIT；[NWayland-MIT.txt](licenses/texts/NWayland-MIT.txt) |
+| [Tmds.DBus.Protocol](https://github.com/tmds/Tmds.DBus/tree/b4a7fed0b878f74cb54f7cca84d2889af4e596ba) | 0.94.1 | MIT；[Tmds-DBus-MIT.txt](licenses/texts/Tmds-DBus-MIT.txt) |
+| [SkiaSharp](https://www.nuget.org/packages/SkiaSharp/3.119.4) | 3.119.4 | MIT；[SkiaSharp-HarfBuzzSharp-MIT.txt](licenses/texts/SkiaSharp-HarfBuzzSharp-MIT.txt)、[SkiaSharp-HarfBuzzSharp-NOTICES.txt](licenses/texts/SkiaSharp-HarfBuzzSharp-NOTICES.txt) |
+| [HarfBuzzSharp](https://www.nuget.org/packages/HarfBuzzSharp/8.3.1.3) | 8.3.1.3 | MIT；[SkiaSharp-HarfBuzzSharp-MIT.txt](licenses/texts/SkiaSharp-HarfBuzzSharp-MIT.txt)、[SkiaSharp-HarfBuzzSharp-NOTICES.txt](licenses/texts/SkiaSharp-HarfBuzzSharp-NOTICES.txt) |
+| [Microsoft.NETCore.App.Runtime (Unix preview)](https://github.com/dotnet/runtime) | 10.0.x | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt) |
+| [Prism Launcher 图标](https://github.com/PrismLauncher/PrismLauncher#license) | Prism Launcher Contributors 提供的原始标志，未作修改 | CC-BY-SA-4.0；[SOURCES.md](src/Shared/Desktop/Main/Images/Links/SOURCES.md) |
+| [友情链接图标](src/Shared/Desktop/Main/Images/Links/SOURCES.md) | 除 Prism Launcher 外的其他官网或仓库原始图标 | NOASSERTION；[SOURCES.md](src/Shared/Desktop/Main/Images/Links/SOURCES.md) |
 | [authlib-injector](https://github.com/yushijinhun/authlib-injector/tree/5437f5b465ee3f5be0a1e5e1ae3c50978114f6fb) | 1.2.8 (build 56) | AGPL-3.0-or-later WITH AUTHLIB-INJECTOR exception；[authlib-injector-AGPL-3.0-exception.txt](licenses/texts/authlib-injector-AGPL-3.0-exception.txt) |
-| [PCL](https://github.com/Meloong-Git/PCL/tree/5ef81e490ae46b1100d61e33d0183094c7a80ca8) | inherited source/assets; PCL 2.99 daily-luck reconstruction (see modern/Main/SOURCE_PROVENANCE.md) | LicenseRef-PCL；[LICENCE](LICENCE) |
+| [PCL](https://github.com/Meloong-Git/PCL/tree/5ef81e490ae46b1100d61e33d0183094c7a80ca8) | inherited source/assets; PCL 2.99 daily-luck reconstruction (see src/WPF/Modern/Main/SOURCE_PROVENANCE.md) | LicenseRef-PCL；[LICENCE](LICENCE) |
 | [PCL-CE](https://github.com/PCL-Community/PCL-CE/tree/1a7653127d578efdb2a9388999a3fdc67d9e49d5) | reference/selectively adapted source; license depends on path | Apache-2.0 AND LicenseRef-PCL-CE-Application；[PCL-CE-Apache-2.0.txt](licenses/texts/PCL-CE-Apache-2.0.txt)、[PCL-CE-Application-LICENCE.txt](licenses/texts/PCL-CE-Application-LICENCE.txt) |
 | [MeloongCore](https://github.com/Meloong-Git/MeloongCore/tree/c774ae4c85fd94e0eaa171db21e78a65870df19b) | c774ae4c85fd94e0eaa171db21e78a65870df19b | Apache-2.0；[MeloongCore-Apache-2.0.txt](licenses/texts/MeloongCore-Apache-2.0.txt) |
 | [Apache Maven Artifact](https://github.com/apache/maven/tree/maven-3.8.5/maven-artifact) | 3.8.5 | Apache-2.0；[Apache-Maven-3.8.5-LICENSE.txt](licenses/texts/Apache-Maven-3.8.5-LICENSE.txt)、[Apache-Maven-3.8.5-NOTICE.txt](licenses/texts/Apache-Maven-3.8.5-NOTICE.txt) |
@@ -47,8 +57,8 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 | [ClipboardInterceptor / uye](https://github.com/DDZmumo/PCL-Living-Fork/blob/f4aa0fae62c3ee8af24c81e61844c8fdd13c8983/Plain%20Craft%20Launcher%202/Controls/Behaviors/ClipboardInterceptor.vb) | file-specific Apache grant; not the whole MAA project | Apache-2.0；[ClipboardInterceptor-permission.txt](licenses/texts/ClipboardInterceptor-permission.txt)、[MeloongCore-Apache-2.0.txt](licenses/texts/MeloongCore-Apache-2.0.txt) |
 | [Tabler Icons](https://github.com/tabler/tabler-icons/tree/ed177a085b652fe04ec4f37ced867c94621e7840) | ed177a085b652fe04ec4f37ced867c94621e7840 | MIT；[Tabler-Icons-MIT.txt](licenses/texts/Tabler-Icons-MIT.txt) |
 | [PolySharp](https://github.com/Sergio0694/PolySharp/tree/02753db24d9685e54db06739eb63183d86eb5b62) | 1.15.0 | MIT；[PolySharp-MIT.txt](licenses/texts/PolySharp-MIT.txt) |
-| [PCLLF.MMCC.Core](https://github.com/DDZmumo/PCL-Living-Fork/tree/main/PCLLF.MMCC.Core) | original independent MMC component, patch and launch-definition semantic core; host and inherited sources retain their existing scope | MPL-2.0；[LICENSE](PCLLF.MMCC.Core/LICENSE) |
-| [PCLLF.Agent.Core](https://github.com/DDZmumo/PCL-Living-Fork/tree/main/PCLLF.Agent.Core) | original independent embedded C# agent harness core, multi-root workspace guard, and launcher toolchains | MPL-2.0；[LICENSE](PCLLF.Agent.Core/LICENSE) |
+| [PCLLF.MMCC.Core](https://github.com/DDZmumo/PCL-Living-Fork/tree/main/PCLLF.MMCC.Core) | original independent MMC component, patch and launch-definition semantic core; host and inherited sources retain their existing scope | MPL-2.0；[LICENSE](src/Core/PCLLF.MMCC.Core/LICENSE) |
+| [PCLLF.Agent.Core](https://github.com/DDZmumo/PCL-Living-Fork/tree/main/PCLLF.Agent.Core) | original independent embedded C# agent harness core, multi-root workspace guard, and launcher toolchains | MPL-2.0；[LICENSE](src/Core/PCLLF.Agent.Core/LICENSE) |
 | [Microsoft Agent Framework](https://github.com/microsoft/agent-framework) | 1.29.0 | MIT；[Microsoft-Agent-Framework-MIT.txt](licenses/texts/Microsoft-Agent-Framework-MIT.txt) |
 | [System.Security.Cryptography.ProtectedData](https://github.com/dotnet/runtime/tree/v10.0.0/src/libraries/System.Security.Cryptography.ProtectedData) | 10.0.0 | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt) |
 | [Microsoft.Extensions.AI and .NET Extensions](https://github.com/dotnet/extensions) | 10.0.10–11.1.0 | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt) |
@@ -58,7 +68,7 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 | [Anthropic](https://github.com/anthropics/anthropic-sdk-csharp) | 12.53.0 | MIT AND Apache-2.0；[Anthropic-DotNet-Apache-2.0.txt](licenses/texts/Anthropic-DotNet-Apache-2.0.txt) |
 | [ModelContextProtocol](https://github.com/modelcontextprotocol/csharp-sdk) | 2.4.1 | Apache-2.0；[ModelContextProtocol-Apache-2.0.txt](licenses/texts/ModelContextProtocol-Apache-2.0.txt) |
 | [Google.Protobuf](https://github.com/protocolbuffers/protobuf) | 3.30.2 | BSD-3-Clause；[Google-Protobuf-BSD-3-Clause.txt](licenses/texts/Google-Protobuf-BSD-3-Clause.txt) |
-| [Lobe Icons](https://github.com/lobehub/lobe-icons) | official AI provider SVG vector paths embedded in desktop/Shared/Features/Agent/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama) | MIT；[lobe-icons-MIT.txt](licenses/texts/lobe-icons-MIT.txt) |
+| [Lobe Icons](https://github.com/lobehub/lobe-icons) | official AI provider SVG vector paths embedded in src/Shared/Desktop/Features/Agent/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama) | MIT；[lobe-icons-MIT.txt](licenses/texts/lobe-icons-MIT.txt) |
 
 ## 设计参考
 

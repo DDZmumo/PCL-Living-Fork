@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>PCLLF.Desktop.Tests</AssemblyName>
+    <RootNamespace>PCLLF.Desktop.Tests</RootNamespace>
+    <DefineConstants Condition="'$(WorkbenchPreview)' == 'true'">$(DefineConstants);WORKBENCH_PREVIEW</DefineConstants>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="UI/WorkbenchSwitch.cs" Condition="'$(WorkbenchPreview)' != 'true'" />
+    <ProjectReference Include="../../../src/Avalonia/Windows/PCLLF.Avalonia.Windows.csproj" />
+    <Compile Include="../Fixtures/WindowSampling.cs" Link="WindowSampling.cs" />
+    <Compile Include="../Fixtures/ManagedInstanceFixture.cs" Link="ManagedInstanceFixture.cs" />
+    <None Update="Main.java" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

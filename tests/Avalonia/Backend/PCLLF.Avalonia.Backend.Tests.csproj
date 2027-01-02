@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>PCLLF.Linux.Tests</AssemblyName>
+    <RootNamespace>PCLLF.Linux.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../../Plain Craft Launcher 2/Resources/Custom.xaml" LogicalName="PCLLF.Tests.Custom.xaml" />
+    <None Condition="'$(NETCoreSdkRuntimeIdentifier)' == 'linux-x64'"
+          Include="../../../native/cubiomes_bridge/libcubiomes_pcl.so.bin" Link="libcubiomes_pcl.so" CopyToOutputDirectory="PreserveNewest" />
+    <None Condition="'$(NETCoreSdkRuntimeIdentifier)' == 'osx-arm64'"
+          Include="../../../native/cubiomes_bridge/libcubiomes_pcl.dylib.bin" Link="libcubiomes_pcl.dylib" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../Fixtures/ResourceDiskSample.cs" Link="ResourceDiskSample.cs" />
+    <Compile Include="../Fixtures/ManagedInstanceFixture.cs" Link="ManagedInstanceFixture.cs" />
+    <Compile Include="../../../src/Avalonia/MacOS/Media/MacAudio.cs" Link="MacAudio.cs" />
+    <Compile Include="../../../src/Avalonia/MacOS/Integration/MacCredentials.cs" Link="MacCredentials.cs" />
+    <Compile Include="../../../src/Avalonia/Modern/Shell/ShellNavigation.cs" Link="ShellNavigation.cs" />
+    <Compile Include="../../../src/Shared/Desktop/Main/Glass/AccountCarousel.cs" Link="AccountCarousel.cs" />
+    <Compile Include="../../../src/Shared/Desktop/Features/Multiplayer/TerracottaDiagnostics.cs" Link="TerracottaDiagnostics.cs" />
+    <PackageReference Include="Stun.Net.Protocol" Version="11.0.0" />
+    <ProjectReference Include="../../../src/Avalonia/Backend/PCLLF.Desktop.Backend.csproj" />
+    <Reference Include="NAudio" HintPath="../../../Plain Craft Launcher 2/Resources/NAudio.dll" Private="true" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

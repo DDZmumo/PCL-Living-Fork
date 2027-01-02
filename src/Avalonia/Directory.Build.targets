@@ -1,0 +1,11 @@
+<Project>
+  <!-- SPDX-License-Identifier: MPL-2.0 -->
+  <Target Name="PublishDesktopRuntimeNotices" AfterTargets="Publish"
+          Condition="'$(SelfContained)' == 'true' and ('$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe')">
+    <ItemGroup>
+      <_RuntimeNotice Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT;%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT"
+                      Condition="'%(ResolvedRuntimePack.NuGetPackageId)' == 'Microsoft.NETCore.App.Runtime.$(RuntimeIdentifier)'" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_RuntimeNotice)" DestinationFolder="$(PublishDir)Licenses/dotnet-runtime" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

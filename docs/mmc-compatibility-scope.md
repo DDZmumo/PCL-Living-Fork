@@ -8,11 +8,11 @@
 
 | 输入 | 当前处理 | 依据 |
 | --- | --- | --- |
-| `mmc-pack.json` | `formatVersion=1`；定位唯一根，保留组件顺序；根歧义、重复 UID、未知关键字段拒绝 | [包读取器](../PCLLF.MMCC.Core/Parsing/MmcPackageReader.cs) |
-| `instance.cfg` | 可缺失；旧 MMC scalar、Qt ConfigVersion 1.1–1.3 scalar，首行、转义、引号与续行有专用解析 | [cfg 读取器](../PCLLF.MMCC.Core/Parsing/MmcConfigurationReader.cs) |
-| 启用状态 | 综合 `disabled`、`important`、`dependencyOnly`，保留无效来源；不能仅按文件名或单个禁用标志跳过重要组件 | [包读取器](../PCLLF.MMCC.Core/Parsing/MmcPackageReader.cs) |
-| 本地补丁与依赖 | 本地优先；UID／旧 `fileId` 核对；精确 `equals`、建议 `suggests`、缺失批次与推荐索引、依赖插入／重选、循环与冲突诊断 | [解析器](../PCLLF.MMCC.Core/Resolution/MmcComponentResolver.cs) |
-| 不认识的能力 | 活动关键字段／trait／下载规则错误；无效来源中的未实现能力保留并告警，启用时重新验证 | [能力表](../PCLLF.MMCC.Core/Parsing/MmcPatchReader.cs) |
+| `mmc-pack.json` | `formatVersion=1`；定位唯一根，保留组件顺序；根歧义、重复 UID、未知关键字段拒绝 | [包读取器](../src/Core/PCLLF.MMCC.Core/Parsing/MmcPackageReader.cs) |
+| `instance.cfg` | 可缺失；旧 MMC scalar、Qt ConfigVersion 1.1–1.3 scalar，首行、转义、引号与续行有专用解析 | [cfg 读取器](../src/Core/PCLLF.MMCC.Core/Parsing/MmcConfigurationReader.cs) |
+| 启用状态 | 综合 `disabled`、`important`、`dependencyOnly`，保留无效来源；不能仅按文件名或单个禁用标志跳过重要组件 | [包读取器](../src/Core/PCLLF.MMCC.Core/Parsing/MmcPackageReader.cs) |
+| 本地补丁与依赖 | 本地优先；UID／旧 `fileId` 核对；精确 `equals`、建议 `suggests`、缺失批次与推荐索引、依赖插入／重选、循环与冲突诊断 | [解析器](../src/Core/PCLLF.MMCC.Core/Resolution/MmcComponentResolver.cs) |
+| 不认识的能力 | 活动关键字段／trait／下载规则错误；无效来源中的未实现能力保留并告警，启用时重新验证 | [能力表](../src/Core/PCLLF.MMCC.Core/Parsing/MmcPatchReader.cs) |
 
 cfg 不是完整的 QSettings 实现。未知 ConfigVersion、非支持分组、重复键、非法布尔、
 尚未解码的 list／QVariant 等输入会明确拒绝。描述字段被保留不等于执行了其行为。
@@ -35,8 +35,8 @@ cfg 不是完整的 QSettings 实现。未知 ConfigVersion、非支持分组、
 | `compatibleJavaName` | 推荐运行时名称，不代替兼容候选，不按 GTNH 名称或 MC 版本硬编码选择 |
 | traits | 当前注册 `FirstThreadOnMacOS`、`texturepacks`、`no-texturepacks`；未知活动 trait 拒绝。首线程参数仅在对应 OS 生效 |
 
-字段语义见[编译器](../PCLLF.MMCC.Core/Planning/MmcProfileCompiler.cs)和
-[制品规则](../PCLLF.MMCC.Core/Planning/MmcArtifactRules.cs)。包内实例 `libraries`、游戏子目录的
+字段语义见[编译器](../src/Core/PCLLF.MMCC.Core/Planning/MmcProfileCompiler.cs)和
+[制品规则](../src/Core/PCLLF.MMCC.Core/Planning/MmcArtifactRules.cs)。包内实例 `libraries`、游戏子目录的
 `libraries` 与共享缓存是不同角色；执行绑定经过宿主路径验证及 owned 物化，不能把三个目录合并。
 读取、编译通过也不能替代下载校验、发布事务、会话门和实际游戏验收。
 

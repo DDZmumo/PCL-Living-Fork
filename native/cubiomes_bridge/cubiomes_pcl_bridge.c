@@ -2,7 +2,11 @@
 #include "finders.h"
 #include "util.h"
 #include <string.h>
+#if defined(_WIN32)
 #define API __declspec(dllexport)
+#else
+#define API __attribute__((visibility("default")))
+#endif
 typedef struct { Generator generator; SurfaceNoise sn; unsigned char colors[256][3]; } State;
 
 API State *pcl_cb_create(const char *version, int dim, uint64_t seed) {

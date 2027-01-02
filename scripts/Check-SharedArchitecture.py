@@ -17,13 +17,13 @@ HEADLESS = "PCLLF.Headless"
 WINDOWS = "PCLLF.Platform.Windows"
 PROJECTS = {
     "MeloongCore": "MeloongCore/Shared/MeloongCore.csproj",
-    "PCLLF.MMCC.Core": "PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj",
-    "PCLCS": "modern/Core/PCLLF.Core.csproj",
-    "PCLLF.WorldPreview.Core": "PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj",
-    "SchematicKit.Core": "SchematicKit.Core/SchematicKit.Core.csproj",
-    "PCLLF.Agent.Core": "PCLLF.Agent.Core/PCLLF.Agent.Core.csproj",
-    WINDOWS: "PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj",
-    HEADLESS: "PCLLF.Headless/PCLLF.Headless.csproj",
+    "PCLLF.MMCC.Core": "src/Core/PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj",
+    "PCLCS": "src/Core/PCLLF.Core/PCLLF.Core.csproj",
+    "PCLLF.WorldPreview.Core": "src/Components/WorldPreview/Core/PCLLF.WorldPreview.Core.csproj",
+    "SchematicKit.Core": "src/Components/SchematicKit/Core/SchematicKit.Core.csproj",
+    "PCLLF.Agent.Core": "src/Core/PCLLF.Agent.Core/PCLLF.Agent.Core.csproj",
+    WINDOWS: "src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj",
+    HEADLESS: "src/Headless/PCLLF.Headless.csproj",
 }
 FRIENDS = {
     "PCLCS": {"PCLLF.Migration.Tests"},
@@ -127,7 +127,7 @@ def check_project(name, props, items):
 
 
 def source_hashes(name, items):
-    directory = ROOT / "PCLCS" if name == "PCLCS" else (ROOT / PROJECTS[name]).parent
+    directory = ROOT / "src" / "Core" / "PCLLF.Core" / "Source" if name == "PCLCS" else (ROOT / PROJECTS[name]).parent
     hashes = {}
     for item in items["Compile"]:
         source = Path(item["FullPath"]).resolve()
@@ -230,6 +230,7 @@ def check_api(name, row):
         if name == WINDOWS and value.replace('\\', "/") in row.get("Sources", {}):
             continue
         require(not re.search(r"pack://|;component/|System\.Windows\.|Avalonia\.|PresentationFramework|"
+                              r"src[/\\]Shared[/\\]Platform[/\\]Windows[/\\]|"
                               r"PCLLF\.(?:Modern|Classic|Presentation|Wpf|Platform\.Windows)|,\s*LivingPCL\b", value, re.I),
                 f"{name} contains a desktop binding literal")
 

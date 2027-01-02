@@ -17,7 +17,13 @@ internal static partial class Program {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Startup += async (_, _) => {
             int code = 1;
-            try { await CheckUpdates(app); await Check(app); code = 0; }
+            try {
+                if (Console.IsInputRedirected && Console.IsOutputRedirected &&
+                    Environment.GetEnvironmentVariable("PCLLF_PREVIEW_SHELL") is "classic" or "modern")
+                    await CheckPreview(app);
+                else { await CheckUpdates(app); await Check(app); }
+                code = 0;
+            }
             catch (Exception error) { Console.Error.WriteLine(error); }
             finally { app.Shutdown(code); }
         };

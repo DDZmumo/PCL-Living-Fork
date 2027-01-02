@@ -62,7 +62,7 @@ internal static class Program {
             }
             if (animationChild) {
                 string root = Path.GetFullPath(arguments[0]);
-                if (!File.Exists(Path.Combine(root, "PCLCS", "PCLCS.csproj")))
+                if (!File.Exists(Path.Combine(root, "src", "Core", "PCLLF.Core", "Source", "PCLCS.csproj")))
                     throw new DirectoryNotFoundException("The animation child requires an explicit LF repository root.");
                 Require(Thread.CurrentThread.GetApartmentState() == ApartmentState.STA && Environment.Version.Major == 10,
                     "The animation child must execute on the actual .NET 10 STA entry thread.");
@@ -94,7 +94,7 @@ internal static class Program {
         if (arguments.Length != 1)
             throw new ArgumentException("Usage: PCLLF.Modern.Wpf.Tests <explicit-repository-root>");
         string repositoryRoot = Path.GetFullPath(arguments[0]);
-        if (!File.Exists(Path.Combine(repositoryRoot, "PCLCS", "PCLCS.csproj")))
+        if (!File.Exists(Path.Combine(repositoryRoot, "src", "Core", "PCLLF.Core", "Source", "PCLCS.csproj")))
             throw new DirectoryNotFoundException("The explicit repository root does not contain LF's PCLCS source project.");
         Require(Thread.CurrentThread.GetApartmentState() == ApartmentState.STA, "WPF acceptance must run on the STA entry thread.");
         Require(Environment.Version.Major == 10, "Modern WPF acceptance must execute on the .NET 10 runtime.");
@@ -174,13 +174,13 @@ internal static class Program {
     private static void CheckEmbeddedResources(string repositoryRoot) {
         Assembly core = typeof(Java).Assembly;
         Dictionary<string, string> resources = new Dictionary<string, string>(StringComparer.Ordinal) {
-            { "PCLCS.Localization.en-US.json", Path.Combine(repositoryRoot, "PCLCS", "Localization", "en-US.json") },
-            { @"Launch\JavaWrapper.jar", Path.Combine(repositoryRoot, "PCLCS", "Launch", "JavaWrapper.jar") },
-            { @"Launch\LwjglUnsafeAgent.jar", Path.Combine(repositoryRoot, "PCLCS", "Launch", "LwjglUnsafeAgent.jar") },
-            { @"Launch\ModKeybindPatch.jar", Path.Combine(repositoryRoot, "PCLCS", "Launch", "ModKeybindPatch.jar") },
-            { @"Launch\authlib-injector.jar", Path.Combine(repositoryRoot, "PCLCS", "Launch", "authlib-injector.jar") },
-            { @"Resource\WikiEntries.txt", Path.Combine(repositoryRoot, "PCLCS", "Resource", "WikiEntries.txt") },
-            { @"Minecraft\OptiFineHashes.json", Path.Combine(repositoryRoot, "PCLCS", "Minecraft", "OptifineHashes.json") }
+            { "PCLCS.Localization.en-US.json", Path.Combine(repositoryRoot, "src", "Core", "PCLLF.Core", "Source", "Localization", "en-US.json") },
+            { @"Launch\JavaWrapper.jar", Path.Combine(repositoryRoot, "src", "Core", "PCLLF.Core", "Source", "Launch", "JavaWrapper.jar") },
+            { @"Launch\LwjglUnsafeAgent.jar", Path.Combine(repositoryRoot, "src", "Core", "PCLLF.Core", "Source", "Launch", "LwjglUnsafeAgent.jar") },
+            { @"Launch\ModKeybindPatch.jar", Path.Combine(repositoryRoot, "src", "Core", "PCLLF.Core", "Source", "Launch", "ModKeybindPatch.jar") },
+            { @"Launch\authlib-injector.jar", Path.Combine(repositoryRoot, "src", "Core", "PCLLF.Core", "Source", "Launch", "authlib-injector.jar") },
+            { @"Resource\WikiEntries.txt", Path.Combine(repositoryRoot, "src", "Core", "PCLLF.Core", "Source", "Resource", "WikiEntries.txt") },
+            { @"Minecraft\OptiFineHashes.json", Path.Combine(repositoryRoot, "src", "Core", "PCLLF.Core", "Source", "Minecraft", "OptifineHashes.json") }
         };
         Require(core.GetManifestResourceNames().OrderBy(name => name, StringComparer.Ordinal)
             .SequenceEqual(resources.Keys.OrderBy(name => name, StringComparer.Ordinal), StringComparer.Ordinal),

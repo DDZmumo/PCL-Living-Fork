@@ -1,0 +1,11 @@
+<Solution>
+  <Project Path="Linux/PCLLF.Avalonia.Linux.csproj" />
+  <Project Path="Shared/PCLLF.Avalonia.Shared.csproj" />
+  <Project Path="Modern/PCLLF.Avalonia.Modern.csproj" />
+  <Project Path="Windows/PCLLF.Avalonia.Windows.csproj" />
+  <Project Path="MacOS/PCLLF.Avalonia.MacOS.csproj" />
+  <Project Path="Backend/PCLLF.Desktop.Backend.csproj" />
+  <Project Path="Platform/PCLLF.Desktop.Platform.csproj" />
+  <Project Path="../../tests/Avalonia/Backend/PCLLF.Avalonia.Backend.Tests.csproj" />
+  <Project Path="../../tests/Avalonia/Windows/PCLLF.Avalonia.Windows.Tests.csproj" />
+</Solution>

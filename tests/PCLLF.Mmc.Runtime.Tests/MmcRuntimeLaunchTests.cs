@@ -171,8 +171,8 @@ public final class TestLoader extends ClassLoader {
         string tweakSource = Path.Combine(root, "Tweak.java"); File.WriteAllText(tweakSource, "package fixture; public final class Tweak {}", new UTF8Encoding(false));
         RunTool(javac, ["--release", "8", "-g:none", "-d", root, loaderSource, tweakSource]);
         byte[] loader = File.ReadAllBytes(Path.Combine(root, "fixture", "TestLoader.class")), tweak = File.ReadAllBytes(Path.Combine(root, "fixture", "Tweak.class"));
-        string repo = Directory.GetCurrentDirectory(); while (!File.Exists(Path.Combine(repo, "PCLCS", "Launch", "JavaWrapper.jar"))) repo = Path.GetDirectoryName(repo) ?? throw new Exception("Cannot locate known project Wrapper input.");
-        byte[] wrapper = File.ReadAllBytes(Path.Combine(repo, "PCLCS", "Launch", "JavaWrapper.jar"));
+        string repo = Directory.GetCurrentDirectory(); while (!File.Exists(Path.Combine(repo, "src", "Core", "PCLLF.Core", "Source", "Launch", "JavaWrapper.jar"))) repo = Path.GetDirectoryName(repo) ?? throw new Exception("Cannot locate known project Wrapper input.");
+        byte[] wrapper = File.ReadAllBytes(Path.Combine(repo, "src", "Core", "PCLLF.Core", "Source", "Launch", "JavaWrapper.jar"));
         return new(Jar(new() { ["fixture/Probe.class"] = first, ["fixture/TestLoader.class"] = loader, ["fixture/Tweak.class"] = tweak }),
             Jar(new() { ["fixture/Probe.class"] = second }), Jar(new() { ["fixture/Probe.class"] = main }),
             Jar(new() { ["fixture/Probe.class"] = first, ["META-INF/versions/17/fixture/Probe.class"] = mr }, "Manifest-Version: 1.0\r\nMulti-Release: true\r\n\r\n"),

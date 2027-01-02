@@ -4,9 +4,9 @@
 param([string]$DotNet, [switch]$ExistingRelease)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$main = 'desktop/Host/PCLLF.WpfHost.csproj'
+$main = 'src/WPF/Host/PCLLF.WpfHost.csproj'
 $output = if ($ExistingRelease) { 'bin/Release/net10.0-windows/' } else { 'bin/local-ci/Release/net10.0-windows/' }
-$distribution = Join-Path $root "desktop/Host/$output"
+$distribution = Join-Path $root "src/WPF/Host/$output"
 $reportDir = Join-Path $root 'artifacts/phase1/assemblies'
 $reportName = if ($ExistingRelease) { 'inventory-release.json' } else { 'inventory.json' }
 

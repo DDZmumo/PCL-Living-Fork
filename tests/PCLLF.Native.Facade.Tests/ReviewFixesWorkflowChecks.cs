@@ -19,9 +19,9 @@ internal sealed class ReviewFixesWorkflowChecks(Action<int, bool, string?> asser
         string? revision = Environment.GetEnvironmentVariable("GITHUB_SHA");
         if (!string.IsNullOrEmpty(revision)) Require(Command("git", root, "rev-parse", "HEAD").Trim() == revision, "Review workflow source checkout does not match this actual CI SHA.");
         string workflow = File.ReadAllText(Path.Combine(root, ".github", "workflows", "build.yml"));
-        string result = Command("git", root, "-c", "core.quotepath=false", "ls-files", "--", "PCLCS/**", "Plain Craft Launcher 2/**", "MeloongCore", ".gitmodules", "*.sln");
+        string result = Command("git", root, "-c", "core.quotepath=false", "ls-files", "--", "src/Core/PCLLF.Core/Source/**", "Plain Craft Launcher 2/**", "MeloongCore", ".gitmodules", "*.sln");
         string[] tracked = result.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries); C(263, tracked.Length > 0);
-        string[] buildInputs = tracked.Where(path => !Regex.IsMatch(path, @"\.md$", RegexOptions.IgnoreCase)).Concat(["PCLCS/Future/Nested/Input.cs", "Future.sln", "MeloongCore", ".gitmodules"]).ToArray();
+        string[] buildInputs = tracked.Where(path => !Regex.IsMatch(path, @"\.md$", RegexOptions.IgnoreCase)).Concat(["src/Core/PCLLF.Core/Source/Future/Nested/Input.cs", "Future.sln", "MeloongCore", ".gitmodules"]).ToArray();
         foreach (string eventName in new[] { "push", "pull_request" })
         {
             string[] patterns = CiPatterns(workflow, eventName);
@@ -40,11 +40,11 @@ internal sealed class ReviewFixesWorkflowChecks(Action<int, bool, string?> asser
         }
         static bool Flag(JsonElement data, string name) => data.GetProperty(name).GetBoolean();
         static string[] Names(JsonElement data, string name) => data.GetProperty(name).EnumerateArray().Select(value => value.GetString()!).ToArray();
-        JsonElement metadata = Selection("--path", "PCLCS/Minecraft/InstanceResourceDetailsRules.cs");
+        JsonElement metadata = Selection("--path", "src/Core/PCLLF.Core/Source/Minecraft/InstanceResourceDetailsRules.cs");
         string[] groups = Names(metadata, "groups"), consumers = Names(metadata, "windows_scripts");
         C(277, !Flag(metadata, "full") && Flag(metadata, "product_build") && Flag(metadata, "oracle") && groups.Length == 1 && groups[0] == "resource-metadata");
         C(278, consumers.Contains("Test-InstanceResources", StringComparer.Ordinal) && consumers.Contains("Test-MapDetails", StringComparer.Ordinal) && !consumers.Contains("Test-ModDependencies", StringComparer.Ordinal));
-        foreach (JsonElement selection in new[] { Selection("--path", "PCLCS/Future/Nested/Input.cs"), Selection("--full") })
+        foreach (JsonElement selection in new[] { Selection("--path", "src/Core/PCLLF.Core/Source/Future/Nested/Input.cs"), Selection("--full") })
         {
             groups = Names(selection, "groups"); consumers = Names(selection, "windows_scripts");
             C(280, Flag(selection, "full") && Flag(selection, "product_build") && Flag(selection, "oracle") && Flag(selection, "inventory") && groups.Length != 0);

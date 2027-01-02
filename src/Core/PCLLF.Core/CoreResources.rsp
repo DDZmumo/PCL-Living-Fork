@@ -1,0 +1,6 @@
+/resource:"Source/Launch/JavaWrapper.jar","Launch\JavaWrapper.jar"
+/resource:"Source/Launch/LwjglUnsafeAgent.jar","Launch\LwjglUnsafeAgent.jar"
+/resource:"Source/Launch/ModKeybindPatch.jar","Launch\ModKeybindPatch.jar"
+/resource:"Source/Launch/authlib-injector.jar","Launch\authlib-injector.jar"
+/resource:"Source/Resource/WikiEntries.txt","Resource\WikiEntries.txt"
+/resource:"Source/Minecraft/OptifineHashes.json","Minecraft\OptiFineHashes.json"

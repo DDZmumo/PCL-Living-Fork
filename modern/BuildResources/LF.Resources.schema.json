@@ -1,7 +1,7 @@
 {
   "version": 2,
   "basename": "PCL.Resources",
-  "nativeMainProject": "../modern/Main/PCL-Living-Fork.Modern.csproj",
+  "nativeMainProject": "../src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj",
   "provenance": {
     "migrationCommit": "a1d2ee1ed215647ab7e38f11c9e45859fbb4fcf7",
     "legacyResourceSha256": "d3c1f2f4842a0ad84546097250685a4dd8202b8b79e4bd8bb75f05078fe311c5",

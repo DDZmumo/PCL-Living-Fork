@@ -2,19 +2,21 @@
 
 [阶段 1](PHASE1-WPF-DECOUPLING.md) · [阶段 2](PHASE2-WPF-SHELL-ISOLATION.md) · [阶段 3](PHASE3-WINDOWS-AVALONIA.md) · [阶段 4](PHASE4-CROSS-PLATFORM-MODERN.md)
 
-> Codex 任务：从第三阶段验证过的 ModernOnly 入口交付 Linux 与 macOS 现代版。Windows 保持 Avalonia 双界面。三端共用 C# 业务和现代界面，平台差异由具体实现和能力查询处理。此阶段交付可安装、可启动游戏、可恢复、可诊断的版本，深度性能与视觉优化留给第五阶段。
+[当前实现与路径](docs/design-maps/AVALONIA_MIGRATION_MAP.md) · [Windows 记录](docs/PHASE3-PROGRESS.md) · [三端验证矩阵](src/Avalonia/docs/PHASE4-PROGRESS.md) · [32 组复核结果](src/Avalonia/docs/MAC-PARITY.md)
+
+> Codex 任务：从第三阶段验证过的 ModernOnly 入口交付 Linux 与 macOS 现代版。Windows 沿用现代 Avalonia 预览，经典版暂时保留 WPF。三端共用 C# 业务和现代界面，平台差异由具体实现和能力查询处理。此阶段交付可安装、可启动游戏、可恢复、可诊断的版本，深度性能与视觉优化留给第五阶段。
 
 ## 1. 执行起点
 
-- 阅读适用的 AGENTS.md、前序进度和架构文档。以第三阶段实际交付的工程名和 CLI 为准。记录主线提交、SDK、Avalonia 版本、依赖锁定、打包脚本、目标系统与 CPU。先运行 Windows ModernOnly 和 Both 基线以及共享业务测试。
-- 从独立分支按 P1–P8 实施。每次提交附所测平台与回退办法。在 `docs/PHASE4-PROGRESS.md` 中按“功能、共享实现、Linux、macOS、Windows 回归、故障回退、测试证据”维护矩阵。用通过、受限、失败、未测四种明确状态，不能以跨编译成功代替运行通过。
+- 阅读适用的 AGENTS.md、前序进度和架构文档。以第三阶段实际交付的工程名和 CLI 为准。记录主线提交、SDK、Avalonia 版本、依赖锁定、打包脚本、目标系统与 CPU。先运行 Windows Avalonia ModernOnly 基线、稳定 WPF 宿主回归及共享业务测试。
+- 从独立分支按 P1–P8 实施。每次提交附所测平台与回退办法。在 [跨平台进度](src/Avalonia/docs/PHASE4-PROGRESS.md) 中按“功能、共享实现、Linux、macOS、Windows 回归、故障回退、测试证据”维护矩阵。用通过、受限、失败、未测四种明确状态，不能以跨编译成功代替运行通过。
 - 不移植经典界面，不把 SwiftUI 或 JSON 子进程协议作为正式前端依赖，不复制新的游戏业务核心。默认先验证 linux-x64 和 osx-arm64，此为建议首批验证顺序。依据实际发行目标和原生依赖再决定 linux-arm64、osx-x64 等支持范围。不要宣布未上线架构已支持。
 
 ## 2. 能力边界与发布规则
 
 | 能力 | Windows | Linux | macOS |
 |---|---|---|---|
-| 界面 | Modern + Classic，保留切换 | 仅 Modern | 仅 Modern |
+| 界面 | Avalonia 仅 Modern，稳定 WPF 仍保留现代与经典切换 | 仅 Modern | 仅 Modern |
 | 核心 | 共享 .NET 业务 | 同一套 | 同一套 |
 | 账号凭据 | 延续原存储 | 评估 Secret Service 等可用后端 | 优先系统钥匙串 |
 | Java 发现 | 现有注册表与目录 | JAVA_HOME、PATH、发行版 JVM 目录及手动路径 | java_home、JDK 包内 Contents/Home、手动路径 |
@@ -22,7 +24,7 @@
 | 图形与媒体 | 保留 Windows 后端 | 先通用渲染与静态回退 | 先通用渲染与静态回退 |
 | 更新与安装 | 既有 Windows 路线 | 依据包类型决定可否自更新 | 按应用包签名、安装位置和分发渠道处理 |
 
-非 Windows 宿主直接注册 Modern。首次选择、设置项、快捷键、菜单、深链接和帮助均不展示不可用的经典切换入口。若同步配置携带经典偏好，只在本机回退为现代界面，不把其他设备保存的 Windows 偏好覆盖掉。检查发布依赖、资源、程序集实际加载，不能把 Classic 和 Windows 原生库打包后仅隐藏按钮。
+三个平台的 Avalonia 宿主都只注册 Modern。首次选择、设置项、快捷键、菜单、深链接和帮助均不展示不可用的经典切换入口。若同步配置携带经典偏好，只在本机回退为现代界面，不把其他设备保存的 Windows 偏好覆盖掉。检查发布依赖、资源、程序集实际加载，各平台的现代包都不引入经典前端，非 Windows 包还应排除 Windows 原生库。
 
 ## 3. 从 macos-swiftui-exp 复用什么
 
@@ -79,16 +81,19 @@
 
 ### P7 打包、升级与恢复
 
-以下是命令模板。先定位第三阶段真实的中立桌面入口，设置环境变量 MODERN_PROJECT，并按锁定 SDK、包源与平台要求调整。每个目标在独立作业、干净发布目录下运行。示例使用自包含发布作验证，不预设最终分发形式。
+在仓库根目录按目标选择下列一组。`package.py` 按 RID 选择 [Linux](src/Avalonia/Linux)、[MacOS](src/Avalonia/MacOS) 或 [Windows](src/Avalonia/Windows) 入口，检查共享程序集、运行时和预览清单。第二行的安装验证只在对应的隔离桌面执行。使用的 Python、.NET SDK、系统依赖和回退方法见[安装说明](src/Avalonia/docs/INSTALL.md)。
 
-```bash
-dotnet --info
-python scripts/Test-LocalCi.py --suite migration
-: "${MODERN_PROJECT:?Set the actual Modern desktop project path}"
-: "${RID:?Set linux-x64 or osx-arm64 for this job}"
-dotnet restore "$MODERN_PROJECT" -r "$RID"
-dotnet publish "$MODERN_PROJECT" -c Release -r "$RID" --self-contained true -o "artifacts/phase4/$RID"
+```sh
+# Linux x64，已有 X11 会话
+python3 src/Avalonia/package.py --rid linux-x64
+python3 tests/Avalonia/Scripts/check_package.py linux-x64
+
+# macOS arm64，图形登录会话
+python3 src/Avalonia/package.py --rid osx-arm64 --macos-app
+python3 tests/Avalonia/Scripts/check_package.py osx-arm64
 ```
+
+Windows 两种包的构建顺序见[预览 CI](.github/workflows/avalonia.yml)。发布物位于 `src/Avalonia/artifacts/`，随附摘要和依赖清单。这里不创建 Release。
 
 - Linux 先验证可解压目录，记录依赖与最低实际测试环境，再按仓库渠道选择 AppImage 或包管理格式。检查图标、桌面入口、执行权限、升级和卸载保留用户目录。
 - macOS 组装 .app，检查 Info.plist、资源、运行时、原生库和辅助进程。通过 Finder 和终端测试。公开发布前按实际渠道完成签名、公证与验证。缺少凭据时交付明确标注的本地测试构建，不绕过系统保护，不把未签名产物列为正式发行。
@@ -98,7 +103,7 @@ dotnet publish "$MODERN_PROJECT" -c Release -r "$RID" --self-contained true -o "
 
 | 环境 | 必测场景 | 证据 |
 |---|---|---|
-| Windows | ModernOnly、Both、经典热切换、账号与已有实例 | 第三阶段测试对照、依赖清单、升级记录 |
+| Windows | 现代预览独立运行、账号与已有实例、稳定 WPF 回归 | 第三阶段测试对照、依赖清单、升级记录 |
 | Linux | 至少一套真实图形桌面，分别记录可用的 X11、Wayland 会话及实际后端 | 发行版、桌面、显示服务、CPU/GPU、输入法、游戏日志 |
 | macOS | Apple Silicon 真机，Finder 启动、钥匙串、卷与原生库、退出恢复 | 系统版本、架构、应用包检查、登录与游戏结果 |
 | 三端共同 | 同一组脱敏样例跑扫描、安装、启动、取消、备份、诊断和预览 | 共享业务结果差异、配置与文件变更、失败和未测项 |

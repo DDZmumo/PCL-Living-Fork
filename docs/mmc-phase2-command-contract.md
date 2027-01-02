@@ -44,7 +44,7 @@ flowchart TB
 | --- | --- | --- | --- | --- |
 | 资料加载前 | `PreLoadCommand` | 在**本次启动的实例运行输入开始加载（`launch-sources-start`）之前**执行；执行完才进入来源加载、编译、prefetch、物化与绑定 | 必须晚于宿主准备（`MmcLaunch.cs:73-94`：路径解析、来源读取、偏好捕获、登录等待、Java 选择）与可选的变体采用（`MmcLaunch.cs:100-109`）；必须在 `PrepareLaunchAsync`（`MmcLaunch.cs:110`）与首个资料进度点 `MmcRuntimeLaunchBuilder`／backend 的 `launch-sources-start`（`MmcInstanceBackend.Launch.cs:32-33`）之前 | 设计 L337（阶段名）；待办 L9；**已定 D1** |
 | 启动前 | `PreLaunchCommand` | 在物化、绑定、最终快照之后，**创建进程与写 Launching 收据之前**执行 | `MmcLaunch.cs:166`（`BuildAsync`）与 `MmcLaunch.cs:182`（`MmcSessions.Launch`）之间；进程创建点是 `MmcRuntimeLaunchContracts.cs:95 CreateStartInfo()` | 设计 L337（「PreLaunch 可能改变制品，执行后不能继续沿用旧指纹」）；待办 L10 |
-| Java 包装 | `WrapperCommand` | 不改变阶段顺序，改变**最终命令行的组成**：包装程序构成入口，Java 为其子进程 | 最终 argv 装配点 `MmcRuntimeLaunchBuilder.cs:93-110`；进程创建 `MmcRuntimeLaunchContracts.cs:95-107`；可注入点 `PCLCS/Launch/LegacyLaunchHost.cs:73 StartProcess` | 设计 L337（与 ForgeWrapper／PCL JavaWrapper 是不同能力）；待办 L13-14 |
+| Java 包装 | `WrapperCommand` | 不改变阶段顺序，改变**最终命令行的组成**：包装程序构成入口，Java 为其子进程 | 最终 argv 装配点 `MmcRuntimeLaunchBuilder.cs:93-110`；进程创建 `MmcRuntimeLaunchContracts.cs:95-107`；可注入点 `src/Core/PCLLF.Core/Source/Launch/LegacyLaunchHost.cs:73 StartProcess` | 设计 L337（与 ForgeWrapper／PCL JavaWrapper 是不同能力）；待办 L13-14 |
 | 进程退出后 | `PostExitCommand` | 在**游戏 Java 进程被证明退出之后执行**：**写退出收据之后、会话收尾与释放运行租约之前**，并覆盖于既有退出监视重试循环内（不得在收据之前执行） | 退出确认 `MmcSessions.cs:106-119 CompleteOwnedExit`、`MmcLaunch.cs:283-300 MonitorExitAsync`；次序证据 `MmcLaunch.cs:288`（写收据）→ `289`（等待监视收尾）→ `290-292`（释放会话）；收尾点 `MmcSessionRuntimeDirectories.cs:83-85` | 设计 L337；待办 L14；设计 L465（运行租约持有到「必要退出收尾结束」）；**已定 D9** |
 
 | 顺序硬约束 | 内容 | 依据 |
@@ -62,7 +62,7 @@ flowchart TB
 
 | 项 | 契约 | 依据 |
 | --- | --- | --- |
-| 执行宿主（**已定 D3，落地校准**） | 包命令通过 `cmd.exe` 的 `/d /s /c "<command>"` 边框执行（在 `MmcRuntimeCommandExecution.Start` 设置 `Arguments = "/d /s /c \"" + text + "\""`）；原因：Windows 下 .NET `ProcessStartInfo.ArgumentList` 会按 VC++ CRT 规则把命令内嵌 `"` 转义为 `\"`，而 `cmd.exe` 不会反转义 `\"`，会导致带引号可执行路径报错退出。`/d` 禁用 AutoRun、`/s` 仅剥离最外层一对引号并原样保留内部引号；仍**禁止**无 `/d /s` 与外层定界的松散 `/c "{cmd}"` 拼接 | `PCLCS/Launch/MmcRuntimeCommandExecution.cs`；对照禁止形式 `LegacyLaunchProcess.cs`；`MmcSessions.cs` |
+| 执行宿主（**已定 D3，落地校准**） | 包命令通过 `cmd.exe` 的 `/d /s /c "<command>"` 边框执行（在 `MmcRuntimeCommandExecution.Start` 设置 `Arguments = "/d /s /c \"" + text + "\""`）；原因：Windows 下 .NET `ProcessStartInfo.ArgumentList` 会按 VC++ CRT 规则把命令内嵌 `"` 转义为 `\"`，而 `cmd.exe` 不会反转义 `\"`，会导致带引号可执行路径报错退出。`/d` 禁用 AutoRun、`/s` 仅剥离最外层一对引号并原样保留内部引号；仍**禁止**无 `/d /s` 与外层定界的松散 `/c "{cmd}"` 拼接 | `src/Core/PCLLF.Core/Source/Launch/MmcRuntimeCommandExecution.cs`；对照禁止形式 `LegacyLaunchProcess.cs`；`MmcSessions.cs` |
 | 为何不用旧形式 | 旧形式把命令拼进一个字符串并由 shell 再解析，引号/转义面不可控；旧路径同时是设计 L333 明令禁止包命令沿用的旁路 | 设计 L333；`LegacyLaunchProcess.cs:16-52` |
 | 工作目录 | `WorkingDirectory = paths.GameRoot`；与受管先例及第 2 节一致 | `MmcLaunch.cs:134-135`；`MmcSessions.cs:124-126` |
 | 启动即失败 | 进程无法创建（`Process.Start` 返回 null）→ 立即抛出，按第 7 节 F-05 处理 | `MmcLaunch.cs:137` |
@@ -106,8 +106,8 @@ flowchart TB
 ### 3.1 阶段与变量面的对应（lead 裁定 R-6 落地）
 
 `PreLoadCommand` 在本次启动加载任何实例输入之前执行，因此运行期计划与物化结果都还不存在。
-下表按「该阶段是否具备取值来源」划分变量面；分界依据 `PCLCS/Launch/MmcRuntimeCommandExecution.cs`
-的 `Variables`（根变量）与 `PCLCS/Launch/MmcRuntimeLaunchBuilder.cs` 的 `CommandVariables`（plan 变量）。
+下表按「该阶段是否具备取值来源」划分变量面；分界依据 `src/Core/PCLLF.Core/Source/Launch/MmcRuntimeCommandExecution.cs`
+的 `Variables`（根变量）与 `src/Core/PCLLF.Core/Source/Launch/MmcRuntimeLaunchBuilder.cs` 的 `CommandVariables`（plan 变量）。
 
 | 类别 | 变量 | 依据 |
 | --- | --- | --- |
@@ -299,7 +299,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | D1 | PreLoadCommand 边界：**launch-sources 之前**（`launch-sources-start` 进度点之前）；必须晚于宿主准备与可选变体采用 | `MmcLaunch.cs:73-94`（准备）、`100-109`（采用）、`110`（PrepareLaunchAsync）；`MmcInstanceBackend.Launch.cs:32-33`（首个资料进度点） | §1.2 |
 | D2 | PreLaunch 与准入门：**门外执行 + 执行后重新取门做完整最终核验**（避免持门执行外部命令） | 设计 L461（只约束最终核验→CreateProcess→登记连续）、L445（不得持准入门等待运行）；仓库先例 `MmcLaunch.cs:42` 独立命令步在 `Start` 步外、`MmcLaunch.cs:162` 门只在 `Start` 步内获取 | §3、§6 |
-| D3 | 执行宿主：**`cmd.exe` + `Arguments = "/d /s /c \"" + text + "\""`**（校准 .NET `ArgumentList` 会把命令内部 `"` CRT 转义为 `\"` 导致 `cmd.exe` 解析带引号路径失败的问题）；仍禁止无 `/d /s` 的松散 `/c "{cmd}"` 拼接 | `PCLCS/Launch/MmcRuntimeCommandExecution.cs`；对照禁止形式 `LegacyLaunchProcess.cs`；`MmcSessions.cs` | §1.3 |
+| D3 | 执行宿主：**`cmd.exe` + `Arguments = "/d /s /c \"" + text + "\""`**（校准 .NET `ArgumentList` 会把命令内部 `"` CRT 转义为 `\"` 导致 `cmd.exe` 解析带引号路径失败的问题）；仍禁止无 `/d /s` 的松散 `/c "{cmd}"` 拼接 | `src/Core/PCLLF.Core/Source/Launch/MmcRuntimeCommandExecution.cs`；对照禁止形式 `LegacyLaunchProcess.cs`；`MmcSessions.cs` | §1.3 |
 | D4 | 次序：**玩家命令在前，包阶段命令按四阶段插入**；不重排既有玩家命令 | `LegacyLaunchProcess.cs:33-34`（global → version）、`16-20`；`MmcLaunchPreferences.cs:87-88` | §1.2、§7 F-16 |
 | D5 | 退出码：**PreLoad／PreLaunch 非零 → 拒绝启动**（并入 F-06）；**PostExit 非零 → 仅记录诊断** | 两处先例均不检查退出码（`MmcLaunch.cs:137-140`、`LegacyLaunchProcess.cs:44-51`）；阶段区分依据设计 L337；退出码形态 `MmcLaunch.cs:247-248` | §1.3、§7 F-14 |
 | D7 | 退出证明：**新增一个证明来源值**（如 `WrapperManagedExit`）并登记两个进程身份；不得沿用句柄级值或保守观察值 | `MmcSessions.cs:177-185`（封闭枚举）、`106-119`、`MmcSessionContracts.cs:29-30`；待办 L14；设计 L469 | §4.3 |

@@ -75,7 +75,7 @@ internal static class Payload {
  if([Reflection.AssemblyName]::GetAssemblyName($bridge).Name -ne 'LivingPCL' -or [Diagnostics.FileVersionInfo]::GetVersionInfo($bridge).ProductName -ne 'LivingPCL'){throw 'Legacy identity was lost'}
  if($LegacyExecutablePath){
   $root=Split-Path $PSScriptRoot -Parent
-  foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','PCLCS/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){[Reflection.Assembly]::LoadFrom((Join-Path $root $path))|Out-Null}
+  foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','src/Core/PCLLF.Core/Source/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){[Reflection.Assembly]::LoadFrom((Join-Path $root $path))|Out-Null}
   $legacy=[Reflection.Assembly]::LoadFrom([IO.Path]::GetFullPath($LegacyExecutablePath))
   $validate=$legacy.GetType('PCL.ModLauncherUpdate',$true).GetMethod('ValidateExecutable',[Reflection.BindingFlags]'Public,NonPublic,Static')
   $validate.Invoke($null,@([string]$bridge,[string](Hash $bridge)))|Out-Null

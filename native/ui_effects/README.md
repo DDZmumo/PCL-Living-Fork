@@ -12,7 +12,7 @@
 ./native/ui_effects/Test-Local.ps1 -Build -Suite Core
 ```
 
-启动 `modern/Main/bin/ui-prototype/Release/net10.0-windows/LivingPCL.exe`。在任一界面的「设置 → 实验功能 → 界面效果渲染」中选择「优先 GPU」。自动模式沿用 WPF。「强制 CPU」关闭内嵌的自定义着色器，并启用对应的 CPU 处理或基础绘制。该选项独立于地图与投影。系统桌面合成、常规 WPF 绘制和视频解码仍可能调用显卡。
+启动 `src/WPF/Modern/Main/bin/ui-prototype/Release/net10.0-windows/LivingPCL.exe`。在任一界面的「设置 → 实验功能 → 界面效果渲染」中选择「优先 GPU」。自动模式沿用 WPF。「强制 CPU」关闭内嵌的自定义着色器，并启用对应的 CPU 处理或基础绘制。该选项独立于地图与投影。系统桌面合成、常规 WPF 绘制和视频解码仍可能调用显卡。
 
 如遇画面异常，以 `LivingPCL.exe --ui-effects=cpu` 启动一次，两套界面和启动日志均跳过这些着色器。参数不改写偏好。已知的单项配置错误只影响对应窗口的相关效果。设备或内存错误会暂停整个窗口的实验后端，再次失败则锁定至 CPU。关闭窗口会释放其会话。
 
@@ -29,7 +29,7 @@
 | [Tide](Tide.hlsl) | 加载竖栏、登录、游戏启动和任务面板共用的水波进度。以逻辑像素计算两条正弦波，按显示缩放抗锯齿，进度满时停表 | WPF 路径，性能模式按低帧率更新 |
 | [AmbientGlow](AmbientGlow.hlsl) | 复用更新卡片时钟，合成两层径向光 | WPF 径向画刷，停用装饰时静止 |
 
-[构建脚本](Build.ps1) 将以上十种着色器编译为 `ps_2_0`。只有 `EnableUiEffectsPrototype=true` 时，[项目配置](UiEffects.targets) 才会嵌入这些资源。构建脚本核对 [加载器](../../PCLLF.WPF.Core/Glass/Effects/GlassCompositeEffect.cs) 的 SHA256，加载器在使用前再次校验。若更换编译器或改动着色器导致校验不同，应重新核对字节码、像素和耗时。启动器不编译用户提供的着色器。
+[构建脚本](Build.ps1) 将以上十种着色器编译为 `ps_2_0`。只有 `EnableUiEffectsPrototype=true` 时，[项目配置](UiEffects.targets) 才会嵌入这些资源。构建脚本核对 [加载器](../../src/WPF/Shared/ModernCore/Glass/Effects/GlassCompositeEffect.cs) 的 SHA256，加载器在使用前再次校验。若更换编译器或改动着色器导致校验不同，应重新核对字节码、像素和耗时。启动器不编译用户提供的着色器。
 
 选择「优先 GPU」时，状态检查只读取禁用标记与已有加载结果。各效果首次使用时才加载、校验并缓存对应的着色器对象。两个界面的 WPF 程序集各自缓存。着色器数量不代表一次渲染的绘制次数。查看开销时要同时检查活动图层数、绘制面积、更新频率以及每帧采样次数。
 
@@ -91,13 +91,13 @@
 
 ```powershell
 $env:PCLLF_D3D = 'motion'
-& ./modern/Main/bin/ui-prototype/Release/net10.0-windows/LivingPCL.exe
+& ./src/WPF/Modern/Main/bin/ui-prototype/Release/net10.0-windows/LivingPCL.exe
 Remove-Item Env:PCLLF_D3D -ErrorAction SilentlyContinue
 ```
 
-- 两套界面共用[视频播放路径](../../PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.D3D.cs)。首帧仍由原路径提交。需要磨砂时，后台在同一适配器上创建 D3D11 与 D3D9Ex 共享表面。支持的 Media Foundation RGB32 纹理直接在显存中复制，其他来源退回内存上传。DXGI 实验需要在进程内打开本地视频，使用可信测试片源。设置 `PCLLF_D3D_DECODE=upload` 可跳过该步骤。
+- 两套界面共用[视频播放路径](../../src/WPF/Shared/ModernCore/Glass/VideoWallpaperPlayback.D3D.cs)。首帧仍由原路径提交。需要磨砂时，后台在同一适配器上创建 D3D11 与 D3D9Ex 共享表面。支持的 Media Foundation RGB32 纹理直接在显存中复制，其他来源退回内存上传。DXGI 实验需要在进程内打开本地视频，使用可信测试片源。设置 `PCLLF_D3D_DECODE=upload` 可跳过该步骤。
 - 视频成对提交始终等待 DXGI 完成事件。默认不创建或轮询 D3D11 时间戳查询，诊断记录显示 `gpuSamples=0 gpuMs=-1`。`Test-Local.ps1 -Suite Composition` 会为测试进程设置 `PCLLF_D3D_TIMINGS=1`，此时 `gpuMs` 累计有效样本的耗时。
-- [DirectComposition 退出页对照](../../PCLLF.WPF.Core/Glass/Effects/ComposedPageExit.cs)仅用于显式指定 `page`、`both` 或 `all` 的现代工作台。设备在后台创建，仍需在界面线程上截取旧页面。常规「优先 GPU」直接合成可交互的 WPF 页面，`retainedIn` 和 `retainedOut` 记录进入和退出次数，`captureMs` 应为零。用户输入、焦点和页面回收按实时控件的位置处理。
+- [DirectComposition 退出页对照](../../src/WPF/Shared/ModernCore/Glass/Effects/ComposedPageExit.cs)仅用于显式指定 `page`、`both` 或 `all` 的现代工作台。设备在后台创建，仍需在界面线程上截取旧页面。常规「优先 GPU」直接合成可交互的 WPF 页面，`retainedIn` 和 `retainedOut` 记录进入和退出次数，`captureMs` 应为零。用户输入、焦点和页面回收按实时控件的位置处理。
 - 侧栏和账户卡片在展开、收起时保留固定布局宽度，WPF 像素着色器按可见范围处理圆角与描边。绘制沿用原有主题色、透明度和可读性保护。收尾移除着色器。复杂画刷和非均匀描边保留原路径。
 - 两套界面复用 SceneBlur 处理实时弹窗背景。正文内容层做横向高斯模糊，外框做纵向高斯模糊，每个方向通过 9 次双线性采样合并 17 个权重。弹簧进度和 DPI 共同控制取样间距。视频和错误报告沿用各自的磨砂源。弹窗前景、焦点、键盘导航和点击继续由 WPF 处理。
 - 「优先 GPU」切换页面时，卡片按当前位置和缩放取景，使用与普通 WPF 路径相同的坐标变换。拖动窗口时，静态壁纸使用原图按锚点实时裁切。平铺只更新绘制范围，只有明确选择「拉伸」才改变图像比例。
