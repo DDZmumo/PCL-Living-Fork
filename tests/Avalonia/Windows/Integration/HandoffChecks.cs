@@ -57,6 +57,7 @@ internal static partial class Program
             PreparePreviewFiles(vm.Selected!);
             await CheckVoxelRendering(vm.Selected!);
             await CheckCustomHome(window, vm);
+            await CheckAppearance(window, vm);
             await CheckModernGuide(window, vm);
             await CheckAgentHelp(window, vm);
             await CheckInputParity(window, vm);

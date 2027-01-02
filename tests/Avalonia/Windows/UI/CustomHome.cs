@@ -43,7 +43,17 @@ internal static partial class Program
                 """);
             // Simulate a previously picked file without opening an OS file chooser in CI.
             vm.Data.Home = new(HomeSource.Blank, file);
-            vm.Go(Route.Appearance);
+            var pages = window.GetVisualDescendants().OfType<WorkspaceHost>().Single().Pages;
+            void OpenSettings(bool focus = false)
+            {
+                vm.Go(Route.Appearance);
+                window.UpdateLayout();
+                if (focus)
+                    Check(pages.Surface.Body.GetVisualDescendants().OfType<ComboBox>().First().Focus(),
+                        "keyboard navigation into appearance");
+                else pages.Surface.Viewer.ScrollToEnd();
+            }
+            OpenSettings();
             ComboBox? Picker() => window.GetVisualDescendants().OfType<ComboBox>()
                 .FirstOrDefault(box => AutomationProperties.GetName(box) == "主页内容");
             await Until(() => Picker() != null, "appearance home picker");
@@ -84,7 +94,7 @@ internal static partial class Program
             File.WriteAllText(file, "<TextBlock Text='recovered'/>");
             Click(FindButton(outlet, "重试")!);
             await Until(() => outlet.GetVisualDescendants().OfType<TextBlock>().Any(x => x.Text == "recovered"), "reload corrected home");
-            vm.Go(Route.Appearance);
+            OpenSettings(focus: true);
             await Until(() => Picker() != null, "restore appearance picker");
             Picker()!.SelectedIndex = 0;
             Click(FindButton(window, "应用主页")!);

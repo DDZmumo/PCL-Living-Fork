@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
@@ -55,8 +56,69 @@ internal sealed partial class SettingsPages : WorkspacePage
                 Setting("页面切换动画", "控制页面、列表与面板的过渡。", motion)),
             Protect(WallpaperSettings(), PackFeature.Background));
         Add(Protect(SidebarColorSettings(), PackFeature.Theme));
-        Add(Protect(Pages.Media.MusicSettings(), PackFeature.Custom), Protect(Pages.Home.CustomHomeSettings(), PackFeature.Home),
-            Protect(VisibilitySettings(), PackFeature.Custom));
+        AddAppearanceDetails();
+    }
+
+    // These three sections can contain several hundred visuals. Most visits to
+    // the theme/profile controls never scroll that far. Keep one page lifetime
+    // and realize them together, including for keyboard and UI Automation.
+    private double detailsEstimate = 1470;
+
+    private sealed class AppearanceDetails : StackPanel
+    {
+        internal Action? Realize { get; set; }
+        protected override AutomationPeer OnCreateAutomationPeer()
+        {
+            Realize?.Invoke();
+            return new ControlAutomationPeer(this);
+        }
+    }
+
+    private void AddAppearanceDetails()
+    {
+        var scroll = viewer;
+        var page = Token;
+        var details = new AppearanceDetails { Spacing = body.Spacing, MinHeight = detailsEstimate };
+        void Realize()
+        {
+            if (details.Realize == null) return;
+            details.Realize = null;
+            scroll.ScrollChanged -= Scrolled;
+            scroll.GotFocus -= Focus;
+            details.EffectiveViewportChanged -= Visible;
+            if (page.IsCancellationRequested || !ReferenceEquals(scroll, viewer)) return;
+            bool atEnd = scroll.Offset.Y > 0 && scroll.Offset.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1;
+            details.MinHeight = 0;
+            details.Children.AddRange([
+                Protect(Pages.Media.MusicSettings(), PackFeature.Custom),
+                Protect(Pages.Home.CustomHomeSettings(), PackFeature.Home),
+                Protect(VisibilitySettings(), PackFeature.Custom)
+            ]);
+            details.SizeChanged += (_, e) =>
+            {
+                if (!page.IsCancellationRequested && e.NewSize.Height > 0) detailsEstimate = e.NewSize.Height;
+            };
+            if (atEnd) Dispatcher.UIThread.Post(() =>
+            {
+                if (!page.IsCancellationRequested && ReferenceEquals(scroll, viewer)) scroll.ScrollToEnd();
+            }, DispatcherPriority.Loaded);
+        }
+        void Focus(object? sender, FocusChangedEventArgs e) => Realize();
+        void Visible(object? sender, EffectiveViewportChangedEventArgs e)
+        {
+            if (e.EffectiveViewport.Bottom >= 0 && e.EffectiveViewport.Height > 0) Realize();
+        }
+        void Scrolled(object? sender, ScrollChangedEventArgs e)
+        {
+            if (scroll.Offset.Y > 0) Realize();
+        }
+
+        details.Realize = Realize;
+        scroll.ScrollChanged += Scrolled;
+        scroll.GotFocus += Focus;
+        details.EffectiveViewportChanged += Visible;
+        Add(details);
+        if (changingVisibility != null) Realize();
     }
 
     private int? refocusProfile;

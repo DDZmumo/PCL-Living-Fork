@@ -98,15 +98,22 @@ internal sealed partial class SettingsPages : WorkspacePage
                     content.Margin = new Thickness(11, 0, 12, 0);
                     return content;
                 }
-                var active = Surface(Face(true), "GlassAccent", 9, false);
+                var face = new Grid { IsHitTestVisible = false, MinHeight = 32 };
                 bool animate = changingVisibility == option.Key && Pages.Launch.AnimateSettings;
-                active.Opacity = (animate ? !hidden : hidden) ? 1 : 0;
-                if (animate)
+                // Only the option that is cross-fading needs both glyph trees.
+                if (!hidden || animate) face.Children.Add(Face(false));
+                if (hidden || animate)
                 {
-                    var fade = new Motion(active, active.Opacity, .22, 1, p => active.Opacity = Motion.Unit(p));
-                    active.Loaded += (_, _) => fade.To(hidden ? 1 : 0, !Pages.Launch.AnimateSettings);
+                    var active = Surface(Face(true), "GlassAccent", 9, false);
+                    face.Children.Add(active);
+                    if (animate)
+                    {
+                        active.Opacity = hidden ? 0 : 1;
+                        var fade = new Motion(active, active.Opacity, .22, 1, p => active.Opacity = Motion.Unit(p));
+                        active.Loaded += (_, _) => fade.To(hidden ? 1 : 0, !Pages.Launch.AnimateSettings);
+                    }
                 }
-                button.Content = new Grid { IsHitTestVisible = false, MinHeight = 32, Children = { Face(false), active } };
+                button.Content = face;
                 button.Padding = default;
                 button.CornerRadius = new CornerRadius(9);
                 button.PropertyChanged += (_, e) =>
