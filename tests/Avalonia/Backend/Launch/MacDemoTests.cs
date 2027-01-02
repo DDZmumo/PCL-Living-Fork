@@ -25,8 +25,10 @@ public sealed class MacDemoTests(ITestOutputHelper output)
     {
         public readonly TaskCompletionSource Atlas = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string? Failure;
+        public bool Lwjgl;
         public void Report(string text)
         {
+            if (text.Contains("LWJGL version")) Lwjgl = true;
             if (text.Contains("Created: ") && text.Contains("minecraft:textures/atlas/")) Atlas.TrySetResult();
             if (text.Contains("UnsatisfiedLinkError")) Failure = "native library";
             if (text.Contains("GLFW error") || text.Contains("Failed to create window")) Failure = "GLFW window";
@@ -72,8 +74,27 @@ public sealed class MacDemoTests(ITestOutputHelper output)
             run = service.RunAsync(game, java, "Player", log, ct,
                 new LaunchOptions(CheckMods: true, Access: PCLCS.LaunchAccess.Demo));
             Task loaded = Task.WhenAll(ready.Task, log.Atlas.Task);
-            if (await Task.WhenAny(run, loaded).WaitAsync(TimeSpan.FromSeconds(100), ct) == run)
+            var outcome = await Task.WhenAny(run, loaded, Task.Delay(TimeSpan.FromSeconds(100), ct));
+            if (outcome == run)
                 throw new IOException($"Demo exited before atlas creation ({await run}, {log.Failure ?? "unknown stage"}).");
+            if (outcome != loaded)
+            {
+                output.WriteLine($"Demo timeout. Ready={ready.Task.IsCompleted}, atlas={log.Atlas.Task.IsCompleted}, " +
+                    $"LWJGL={log.Lwjgl}, failure={log.Failure ?? "unclassified"}");
+                var active = Assert.Single(session.Games);
+                string glfw = Assert.Single(natives.Where(file => file.Name.StartsWith("lwjgl-glfw-"))).FullName;
+                var probe = new ProcessStartInfo("python")
+                {
+                    ArgumentList = { Path.Combine(scripts, "MacOS", "probe_demo.py"), java, active.ProcessId.ToString(), glfw },
+                    UseShellExecute = false, RedirectStandardOutput = true
+                };
+                using var diagnostic = Process.Start(probe)!;
+                await diagnostic.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(35), ct);
+                output.WriteLine(await diagnostic.StandardOutput.ReadToEndAsync(ct));
+                if (diagnostic.ExitCode != 42) throw new TimeoutException("Unresolved macOS demo timeout");
+                output.WriteLine("LIMITED The runner cannot create the required OpenGL context. No game launch pass.");
+                return;
+            }
             var state = await ready.Task;
             output.WriteLine($"Ready and texture atlas in {clock.Elapsed.TotalSeconds:F2}s");
             Assert.Contains(session.Games, p => p.SessionId == state.SessionId && !p.ProcessesExited);
@@ -104,6 +125,7 @@ public sealed class MacDemoTests(ITestOutputHelper output)
                 foreach (var active in session.Games) session.StopGame(active.SessionId);
                 stop.Cancel();
                 await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(10)));
+                Assert.True(run.IsCompleted && !session.HasRunningGames, "Demo did not stop after cancellation");
             }
             if (run == null || run.IsCompleted && session.Games.Count == 0) root.Delete(true);
         }

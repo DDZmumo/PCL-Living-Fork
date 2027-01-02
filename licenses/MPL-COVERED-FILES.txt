@@ -1485,3 +1485,4 @@ src/Avalonia/Backend/Resources/CurseForgeUpdateLookup.cs
 tests/Avalonia/Backend/Content/CurseForgeUpdateTests.cs
 tests/Avalonia/Backend/Launch/MacDemoTests.cs
 tests/Avalonia/Backend/Preferences/MacAudioTests.cs
+tests/Avalonia/Scripts/MacOS/probe_demo.py
