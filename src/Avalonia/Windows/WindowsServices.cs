@@ -16,6 +16,7 @@ internal static class WindowsServices
         Rooms = Rooms(platform),
         LaunchScripts = new WindowsLaunchScript(),
         Audio = new WindowsAudioOutput(),
+        Credentials = platform?.Credentials is { } dpapi ? new WindowsCredentials(DesktopPaths.Config, dpapi) : null,
         Capabilities = new("Windows  ·  " + DesktopTarget.Current.Cpu, "只修改本次启动的游戏窗口。支持 {date}、{time}。")
         {
             HasStartupGuide = true, CanEditManagedLaunch = true,

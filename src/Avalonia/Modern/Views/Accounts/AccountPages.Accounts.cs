@@ -5,10 +5,13 @@ namespace PCLLF.Modern;
 
 internal sealed partial class AccountPages : WorkspacePage
 {
-    private async Task SignIn()
+    private async Task SignIn(bool remember = false, SavedMicrosoftAccount? restore = null)
     {
         RequireIdle();
-        if (vm.Page != Route.Login || vm.PickerMethod is not (LoginMethod.Follow or LoginMethod.Microsoft)) return;
+        if (vm.CancelDeviceLogin != null || vm.Page != Route.Login || vm.PickerMethod is not (LoginMethod.Follow or LoginMethod.Microsoft)) return;
+        var credential = remember || restore != null
+            ? new MicrosoftCredential(vm.Services.Credentials ?? throw new IOException("系统凭据服务不可用。"), restore)
+            : null;
         var owner = vm.CaptureSelection();
         var accepting = true;
         MicrosoftSession? account = null;
@@ -40,18 +43,49 @@ internal sealed partial class AccountPages : WorkspacePage
         {
             job = vm.JobQueue.Enqueue(new("Microsoft 登录", async (_, ct) =>
             {
-                account = await MicrosoftSession.SignIn(progress, ct);
+                account = await MicrosoftSession.SignIn(progress, ct, credential);
                 ct.ThrowIfCancellationRequested();
             }, Retryable: false));
             vm.Redraw();
             await job.Completion;
             if (!accepting || !owner() || vm.Page != Route.Login || vm.Lifetime.IsCancellationRequested ||
                 job.State != DesktopJobState.Succeeded || account == null) return;
+            var before = signedAccounts.ToArray();
+            var hints = Data.HintBuy;
+            var saved = Data.SavedMicrosoft.ToList();
+            var bookmark = credential?.Account;
+            if (bookmark != null)
+            {
+                Data.SavedMicrosoft.RemoveAll(entry => entry.Matches(account));
+                Data.SavedMicrosoft.Add(bookmark);
+            }
             signedAccounts.RemoveAll(entry => entry.Id == account.Id);
             signedAccounts.Add(account);
             focusedAccount = null;
             Data.HintBuy = true;
-            vm.SelectIdentity(null, account, null);
+            bool selected = false;
+            try { selected = vm.SelectIdentity(null, account, null); }
+            finally
+            {
+                if (!selected)
+                {
+                    signedAccounts.Clear();
+                    signedAccounts.AddRange(before);
+                    Data.SavedMicrosoft = saved;
+                    Data.HintBuy = hints;
+                }
+            }
+            if (selected && credential != null && !vm.Lifetime.IsCancellationRequested)
+            {
+                try { await credential.SaveAsync(vm.Lifetime.Token); }
+                catch (OperationCanceledException) when (vm.Lifetime.IsCancellationRequested) { }
+                catch (IOException error)
+                {
+                    Data.SavedMicrosoft = saved;
+                    vm.TrySave();
+                    vm.Notify(error.Message + " 本次登录仍然有效，本次授权未保存。");
+                }
+            }
         }
         finally
         {
@@ -61,5 +95,29 @@ internal sealed partial class AccountPages : WorkspacePage
             vm.Prompt = null;
             if (vm.Page == Route.Login && !vm.Lifetime.IsCancellationRequested) vm.Redraw();
         }
+    }
+
+    private async Task ForgetSavedAsync(SavedMicrosoftAccount saved)
+    {
+        if (vm.CancelDeviceLogin != null) throw new IOException("请等待账号登录完成。");
+        var store = vm.Services.Credentials ?? throw new IOException("系统凭据服务不可用。");
+        await saved.RemoveAsync(store, vm.Lifetime.Token);
+        Data.SavedMicrosoft.Remove(saved);
+        vm.TrySave();
+    }
+
+    private async Task ForgetMicrosoftAsync(MicrosoftSession account)
+    {
+        if (vm.CancelDeviceLogin != null) throw new IOException("请等待账号登录完成。");
+        if (Data.SavedMicrosoft.FirstOrDefault(item => item.Matches(account)) is { } saved)
+        {
+            try { await ForgetSavedAsync(saved); }
+            catch (IOException error)
+            {
+                vm.Notify(error.Message + " 已退出本次会话，系统中的授权仍需手动移除。");
+            }
+        }
+        signedAccounts.Remove(account);
+        vm.ForgetSession(account);
     }
 }

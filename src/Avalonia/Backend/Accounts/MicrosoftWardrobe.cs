@@ -6,8 +6,8 @@ using PCLCS.Applications;
 
 namespace PCLLF.Desktop.Backend;
 
-// Mirrors SkinLibraryService.Microsoft for the session-only host. The shared
-// adapter requires a persistent refresh grant, which this host never requests.
+// Mirrors SkinLibraryService.Microsoft using the live game session only.
+// The wardrobe never receives an OAuth refresh grant.
 public sealed partial class MicrosoftSession
 {
     private const string ProfileRoot = "https://api.minecraftservices.com/minecraft/profile";

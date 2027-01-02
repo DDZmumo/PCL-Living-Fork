@@ -9,6 +9,7 @@ internal static class LinuxServices
     internal static DesktopHostServices Create(bool nativeWayland) => new()
     {
         Rooms = new LinuxRoomPlatform(),
+        Credentials = new LinuxCredentials(DesktopPaths.Config),
         Capabilities = LinuxSession.Detect(nativeWayland),
         GameWindow = new X11GameWindow(),
         JavaPackages = new DebianJavaPackages(),

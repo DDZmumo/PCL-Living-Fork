@@ -5,6 +5,7 @@ namespace PCLLF.Desktop.Platform;
 /// <summary>Host capabilities belong to one runtime. Headless consumers opt into individual services.</summary>
 public record DesktopServices
 {
+    public DesktopCredentials? Credentials { get; init; }
     public DesktopCapabilities Capabilities { get; init; } = DesktopCapabilities.Default;
     public IGameWindowService? GameWindow { get; init; }
     public IJavaPackageSource? JavaPackages { get; init; }

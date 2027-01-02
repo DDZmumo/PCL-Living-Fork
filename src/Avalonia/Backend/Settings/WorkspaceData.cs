@@ -61,6 +61,7 @@ public sealed partial class WorkspaceData
     public List<string> Collections { get; set; } = ["默认收藏夹"];
     public List<Profile> Profiles { get; set; } = [];
     public Dictionary<string, string> AccountPictures { get; set; } = [];
+    public List<SavedMicrosoftAccount> SavedMicrosoft { get; set; } = [];
     public List<string> LoginSites { get; set; } = [];
     // Same scope as the preview profile. Never persist the Microsoft access token.
     public bool HintBuy { get; set; }
@@ -152,6 +153,8 @@ public sealed partial class WorkspaceData
         data.JavaSuggestions ??= [];
         data.AccountPictures ??= [];
         data.LoginSites ??= [];
+        data.SavedMicrosoft = (data.SavedMicrosoft ?? []).Where(a => a?.Valid() == true)
+            .DistinctBy(a => a.Key()).ToList();
         return data;
     }
 

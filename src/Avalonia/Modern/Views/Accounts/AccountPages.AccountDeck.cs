@@ -357,7 +357,10 @@ internal sealed partial class AccountPages : WorkspacePage
             }), true);
             var diagnose = ShapePill(AsyncBtn("登录网络诊断", LoginDiagnostics), false);
             Avalonia.Automation.AutomationProperties.SetAutomationId(diagnose, "Account.NetworkDiagnostics");
-            form.Children.AddRange([login, diagnose]);
+            form.Children.Add(login);
+            if (vm.Services.Credentials != null || Data.SavedMicrosoft.Count > 0)
+                form.Children.Add(ShapePill(Nav("记住或恢复登录", Route.Login), false));
+            form.Children.Add(diagnose);
         }
         card.Body.Children.Add(form);
         card.FrontOnly.AddRange([form, hint]);
@@ -587,12 +590,12 @@ internal sealed partial class AccountPages : WorkspacePage
         confirm.Click += (_, _) => {
             if (!confirm.IsEnabled) return;
             Arm(false);
-            _ = Guard(() => { RemoveAccount(entry); return Task.CompletedTask; });
+            _ = Guard(() => RemoveAccount(entry));
         };
         return actions;
     }
 
-    private void RemoveAccount(Identity entry)
+    private async Task RemoveAccount(Identity entry)
     {
         RequireIdle();
         if (entry.Current(vm)) return;
@@ -605,8 +608,7 @@ internal sealed partial class AccountPages : WorkspacePage
         }
         else if (entry.Session != null)
         {
-            signedAccounts.Remove(entry.Session);
-            vm.ForgetSession(entry.Session);
+            await ForgetMicrosoftAsync(entry.Session);
         }
         Data.AccountPictures.Remove(entry.Key);
         focusedAccount = null;

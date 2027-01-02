@@ -43,17 +43,18 @@ public sealed partial class MicrosoftSession
         address.UserInfo.Length == 0 && (address.IdnHost is "microsoft.com" or "aka.ms" or "login.live.com" or "login.microsoftonline.com" ||
             address.IdnHost.EndsWith(".microsoft.com", StringComparison.OrdinalIgnoreCase));
 
-    public static async Task<MicrosoftSession> SignIn(IProgress<DevicePrompt?> prompt, CancellationToken token)
+    public static async Task<MicrosoftSession> SignIn(IProgress<DevicePrompt?> prompt, CancellationToken token,
+        MicrosoftCredential? credential = null)
     {
         string id = Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID")?.Trim() ?? "";
         if (id.Length == 0) throw new InvalidOperationException("缺少 PCL_MS_CLIENT_ID，请使用已获 Minecraft 游戏服务授权的应用 ID。");
         using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
             { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 1024 * 1024 };
-        return await SignIn(client, id, prompt, token);
+        return await SignIn(client, id, prompt, token, credential);
     }
 
     internal static async Task<MicrosoftSession> SignIn(HttpClient client, string id, IProgress<DevicePrompt?> prompt,
-        CancellationToken token)
+        CancellationToken token, MicrosoftCredential? credential = null)
     {
         const string auth = "https://login.microsoftonline.com/consumers/oauth2/v2.0/";
         const string mc = "https://api.minecraftservices.com/";
@@ -78,38 +79,62 @@ public sealed partial class MicrosoftSession
             catch (JsonException) { throw new IOException($"{stage}失败 · {host} 返回了无效的响应。"); }
         }
 
-        var device = await Send(auth + "devicecode", new FormUrlEncodedContent(new Dictionary<string,string> {
-            ["client_id"] = id, ["scope"] = "XboxLive.signin"
-        }));
-        var verification = device.GetProperty("verification_uri").GetString();
-        var code = device.GetProperty("user_code").GetString();
-        int expiry = device.GetProperty("expires_in").GetInt32();
-        var seconds = device.TryGetProperty("interval", out var interval) ? interval.GetInt32() : 5;
-        if (!TrustedVerificationUri(verification) || string.IsNullOrWhiteSpace(code) || expiry is <= 0 or > 86400 ||
-            seconds is <= 0 or > 86400 || !device.TryGetProperty("device_code", out var grant) ||
-            grant.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(grant.GetString()))
-            throw new IOException("Microsoft 登录代码或验证地址无效。");
-        token.ThrowIfCancellationRequested();
-        prompt.Report(new(code, verification!));
-        string access;
-        try
+        string scope = credential == null ? "XboxLive.signin" : "XboxLive.signin offline_access";
+        async Task<JsonElement> DeviceGrant()
         {
-            var end = DateTimeOffset.UtcNow.AddSeconds(expiry);
-            while (true)
+            var device = await Send(auth + "devicecode", new FormUrlEncodedContent(new Dictionary<string,string> {
+                ["client_id"] = id, ["scope"] = scope
+            }));
+            var verification = device.GetProperty("verification_uri").GetString();
+            var code = device.GetProperty("user_code").GetString();
+            int expiry = device.GetProperty("expires_in").GetInt32();
+            var seconds = device.TryGetProperty("interval", out var interval) ? interval.GetInt32() : 5;
+            if (!TrustedVerificationUri(verification) || string.IsNullOrWhiteSpace(code) || expiry is <= 0 or > 86400 ||
+                seconds is <= 0 or > 86400 || !device.TryGetProperty("device_code", out var grant) ||
+                grant.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(grant.GetString()))
+                throw new IOException("Microsoft 登录代码或验证地址无效。");
+            token.ThrowIfCancellationRequested();
+            prompt.Report(new(code, verification!));
+            try
             {
-                await Task.Delay(TimeSpan.FromSeconds(Math.Min(seconds, Math.Max(0, (end - DateTimeOffset.UtcNow).TotalSeconds))), token);
-                if (DateTimeOffset.UtcNow >= end) throw new TimeoutException("登录码已过期，请重新登录。");
-                var result = await Send(auth + "token", new FormUrlEncodedContent(new Dictionary<string,string> {
-                    ["client_id"] = id, ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code",
-                    ["device_code"] = grant.GetString()!
-                }), polling:true);
-                if (result.TryGetProperty("access_token", out var oauth)) { access = oauth.GetString()!; break; }
-                var error = result.GetProperty("error").GetString();
-                if (error == "slow_down") seconds += 5;
-                else if (error != "authorization_pending") throw new IOException("未完成微软账号授权，请重试。");
+                var end = DateTimeOffset.UtcNow.AddSeconds(expiry);
+                while (true)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(Math.Min(seconds, Math.Max(0, (end - DateTimeOffset.UtcNow).TotalSeconds))), token);
+                    if (DateTimeOffset.UtcNow >= end) throw new TimeoutException("登录码已过期，请重新登录。");
+                    var result = await Send(auth + "token", new FormUrlEncodedContent(new Dictionary<string,string> {
+                        ["client_id"] = id, ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code",
+                        ["device_code"] = grant.GetString()!
+                    }), polling:true);
+                    if (result.TryGetProperty("access_token", out _)) return result;
+                    var error = result.GetProperty("error").GetString();
+                    if (error == "slow_down") seconds += 5;
+                    else if (error != "authorization_pending") throw new IOException("未完成微软账号授权，请重试。");
+                }
+            }
+            finally { prompt.Report(null); }
+        }
+
+        string? refresh = credential == null ? null : await credential.ReadAsync(id, token);
+        JsonElement grant;
+        if (refresh == null) grant = await DeviceGrant();
+        else
+        {
+            grant = await Send(auth + "token", new FormUrlEncodedContent(new Dictionary<string, string> {
+                ["client_id"] = id, ["scope"] = scope, ["grant_type"] = "refresh_token", ["refresh_token"] = refresh
+            }), polling: true);
+            if (grant.TryGetProperty("error", out var error))
+            {
+                if (error.GetString() == "invalid_grant") await credential!.RevokedAsync(token);
+                throw new IOException("无法刷新 Microsoft 授权，请稍后重试。");
             }
         }
-        finally { prompt.Report(null); }
+        if (!grant.TryGetProperty("access_token", out var oauth) || oauth.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(oauth.GetString())) throw new IOException("未获得 Microsoft 授权。");
+        var access = oauth.GetString();
+        if (credential != null && grant.TryGetProperty("refresh_token", out var rotation) &&
+            rotation.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(rotation.GetString()))
+            refresh = rotation.GetString();
 
         token.ThrowIfCancellationRequested();
         JsonContent Body(object value) => JsonContent.Create(value, options: new JsonSerializerOptions());
@@ -167,6 +192,7 @@ public sealed partial class MicrosoftSession
             }
         }
         token.ThrowIfCancellationRequested();
+        credential?.Accept(session, refresh);
         return session;
     }
 }

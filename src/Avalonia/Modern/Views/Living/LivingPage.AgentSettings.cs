@@ -287,12 +287,54 @@ internal sealed partial class LivingPage : WorkspacePage
         });
         discovered.SelectionChanged += (_, _) => { if (discovered.SelectedItem is string id) name.Text = id; };
         var forget = Btn("清除密钥", () => { forgetKey = true; credential.Clear(); credential.PlaceholderText = "保存后清除"; Dirty(); });
+        var keyActions = new WrapPanel { ItemSpacing = 5, LineSpacing = 5 };
+        keyActions.Children.Add(forget);
+        if (vm.Services.Credentials is { } store)
+        {
+            // Include the full path and protocol, not just the hostname. A profile
+            // switch must never load or forward a different provider's key.
+            (string Url, string Slot) Target()
+            {
+                var url = Url();
+                if (url.Length == 0) throw new IOException("请先填写完整的接口地址。");
+                return (url, (provider.SelectedIndex == 1 ? "anthropic:" : "openai:") + url);
+            }
+            keyActions.Children.Add(AsyncBtn("存入系统", async () =>
+            {
+                var target = Target();
+                var secret = Key(target.Url);
+                if (secret == "") throw new IOException("请先填写 API Key。");
+                if (!await vm.Confirm("存入系统凭据", $"在 {store.Name} 保存或替换以下接口的密钥？\n{target.Url}") ||
+                    ct.IsCancellationRequested || Target() != target || Key(target.Url) != secret) return;
+                await store.SaveAsync(CredentialKind.Agent, target.Slot, secret, ct);
+                if (!ct.IsCancellationRequested) vm.Notify("已保存到系统凭据。");
+            }));
+            keyActions.Children.Add(AsyncBtn("从系统读取", async () =>
+            {
+                var target = Target();
+                var previous = credential.Text;
+                var secret = await store.ReadAsync(CredentialKind.Agent, target.Slot, ct);
+                if (ct.IsCancellationRequested || Target() != target || previous != credential.Text) return;
+                if (secret == null) throw new IOException("此接口没有保存的密钥。");
+                credential.Text = secret;
+                forgetKey = false;
+                Dirty();
+            }));
+            keyActions.Children.Add(AsyncBtn("移除已存密钥", async () =>
+            {
+                var target = Target();
+                if (!await vm.Confirm("移除已存密钥", $"从 {store.Name} 移除以下接口的密钥？本次会话不变。\n{target.Url}") ||
+                    ct.IsCancellationRequested || Target() != target) return;
+                await store.RemoveAsync(CredentialKind.Agent, target.Slot, ct);
+                if (!ct.IsCancellationRequested) vm.Notify("已移除系统中的密钥。");
+            }));
+        }
         var serviceGroup = Stack(connections, official, Hint("发送时会附带当前对话的上下文。切换服务或密钥后，旧对话仅供本次启动期间查看。"));
         serviceGroup.Margin = new(0, 12);
         var modelPage = Stack(SectionBox("选择服务", serviceGroup), SectionBox("连接",
             Setting("接口协议", "OpenAI 兼容的 Chat Completions，或 Anthropic Messages API。", provider),
             Setting("接口地址", "留空使用服务商默认地址。本机服务可填写回环地址。", address),
-            Setting("API Key", "密钥仅在当前进程内使用，退出后清除。", Stack(credential, forget)),
+            Setting("API Key", "默认仅本次会话有效。系统凭据按接口地址和协议隔离，需要手动读取。", Stack(credential, keyActions)),
             Setting("模型", "填写模型 ID，也可以向当前接口查询。", Stack(name, discovered, fetch))));
         pages.Add(modelPage);
         pages.Add(Stack(SectionBox("回答",

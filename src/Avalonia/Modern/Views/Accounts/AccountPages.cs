@@ -304,11 +304,10 @@ internal sealed partial class AccountPages : WorkspacePage
             actions.Children.Add(RoundAction(AccountGrid, "皮肤与披风", () => Visit("https://www.minecraft.net/msaprofile/mygames/editskin")));
             center.Children.Add(RoundAction(AccountEdit, "修改信息", () => Visit("https://www.minecraft.net/msaprofile/mygames/editprofile")));
             var exit = RoundAction(AccountExit, "退出登录", () => _ = Guard(async () => {
-                if (vm.Account is not { } current || !await vm.Confirm("退出登录", $"结束 {current.Name} 的 Microsoft 会话？")) return;
+                if (vm.Account is not { } current || !await vm.Confirm("退出登录", $"结束 {current.Name} 的 Microsoft 会话并移除本机保存的授权？")) return;
                 RequireIdle();
-                signedAccounts.Remove(current);
+                await ForgetMicrosoftAsync(current);
                 focusedAccount = null;
-                vm.ForgetSession(current);
                 if (!vm.AccountMethodLocked) accountKind = AccountKind.Offline;
                 vm.Redraw();
             }));
@@ -342,14 +341,36 @@ internal sealed partial class AccountPages : WorkspacePage
         }
         else
         {
-            var signIn = AsyncBtn("使用 Microsoft 登录", SignIn, true);
+            bool remember = false;
+            var signIn = AsyncBtn("使用 Microsoft 登录", () => SignIn(remember), true);
             signIn.IsEnabled = MicrosoftSession.Configured && !vm.Working;
-            form.Children.AddRange([Caption("正版登录", MicrosoftSession.Configured ? "将使用浏览器登录。会话仅保留至启动器退出。" :
-                "此构建未配置 Microsoft 应用。请设置 PCL_MS_CLIENT_ID 后重新打开启动器。"), signIn]);
+            form.Children.Add(Caption("正版登录", MicrosoftSession.Configured ? "使用浏览器授权，默认仅本次启动有效。" :
+                "此构建未配置 Microsoft 应用。请设置 PCL_MS_CLIENT_ID 后重新打开启动器。"));
+            if (vm.Services.Credentials is { } vault && MicrosoftSession.Configured)
+            {
+                var optIn = Check("在此设备记住账号 · " + vault.Name, false, selected => remember = selected);
+                AutomationProperties.SetAutomationId(optIn, "Account.Remember");
+                form.Children.Add(optIn);
+            }
+            form.Children.Add(signIn);
+            foreach (var saved in Data.SavedMicrosoft.ToArray())
+            {
+                var use = AsyncBtn("恢复登录 · " + saved.Name, () => SignIn(restore: saved));
+                use.IsEnabled = MicrosoftSession.Configured && vm.Services.Credentials != null && !vm.Working;
+                var forget = AsyncBtn("移除授权", async () =>
+                {
+                    RequireIdle();
+                    var page = Token;
+                    if (!await vm.Confirm("移除授权", $"从此设备移除 {saved.Name} 的登录授权？") || page.IsCancellationRequested) return;
+                    await ForgetSavedAsync(saved);
+                    if (!page.IsCancellationRequested) vm.Redraw();
+                });
+                form.Children.Add(AccountCommands(use, forget));
+            }
         }
         if (vm.CancelDeviceLogin == null)
             form.Children.Add(AccountCommands(Nav("返回切换账号", Route.Accounts), AsyncBtn("登录网络诊断", LoginDiagnostics)));
-        var card = Card(form);
+        var card = Card(new ScrollViewer { Content = form });
         card.VerticalAlignment = VerticalAlignment.Center;
         return card;
     }

@@ -8,6 +8,7 @@ using Avalonia.VisualTree;
 using PCLCS;
 using PCLCS.Startup;
 using PCLLF.Modern;
+using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Tests;
 
@@ -23,6 +24,15 @@ internal static partial class Program
             script.Contains("DisableDelayedExpansion") && !script.Contains("%*") &&
             !script.Contains("accessToken") && !script.Contains("java.exe"), "batch contains only apphost and ticket");
         var config = PCLLF.Desktop.Platform.DesktopPaths.Config;
+        var vault = vm.Services.Credentials ?? throw new InvalidOperationException("missing DPAPI");
+        const string sample = "fixture-private-value";
+        await vault.SaveAsync(CredentialKind.Microsoft, "fixture", sample, default);
+        var file = Directory.EnumerateFiles(Path.Combine(config, "credentials"), "*.bin").Single();
+        Check(!System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(file)).Contains(sample) &&
+            await vault.ReadAsync(CredentialKind.Microsoft, "fixture", default) == sample &&
+            await vault.ReadAsync(CredentialKind.Agent, "fixture", default) == null, "DPAPI roundtrip, no plaintext, purpose isolation");
+        await vault.RemoveAsync(CredentialKind.Microsoft, "fixture", default);
+        Check(!File.Exists(file), "removed protected fixture");
         var start = LauncherRestartCommand.Create(Environment.ProcessPath, typeof(Program).Assembly.Location);
         Check(!start.UseShellExecute && start.ArgumentList[^1] == "--wait" &&
             start.ArgumentList.Count is 1 or 2, "restart does not replay arbitrary command arguments");
