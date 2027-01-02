@@ -22,6 +22,7 @@ public sealed class LegacyMinecraftInstanceLocks(ConcurrentDictionary<string, Le
     private readonly object gate = new();
     private readonly Dictionary<string, InstanceReservation> reservations = new(lockedPaths.Comparer);
     private InstanceReservation? cleanup;
+    private readonly InstanceProcessLocks processes = new();
 
     // Key generation and all user callbacks stay outside the admission monitor.
     private static string Key(string path) {
@@ -55,10 +56,10 @@ public sealed class LegacyMinecraftInstanceLocks(ConcurrentDictionary<string, Le
             throw new ArgumentException("Only global operations have no instance paths.", nameof(paths));
         lock (gate) {
             if (global) {
-                if (IsAnyLocked) return null;
+                if (IsAnyLocked || !processes.TryEnter(keys)) return null;
                 return cleanup = new(this, operation, keys);
             }
-            if (keys.Any(key => Conflict(key, null))) return null;
+            if (keys.Any(key => Conflict(key, null)) || !processes.TryEnter(keys)) return null;
             var lease = new InstanceReservation(this, operation, keys);
             foreach (string key in keys) reservations.Add(key, lease);
             return lease;
@@ -67,9 +68,15 @@ public sealed class LegacyMinecraftInstanceLocks(ConcurrentDictionary<string, Le
 
     internal void Release(InstanceReservation lease) {
         lock (gate) {
-            if (ReferenceEquals(lease, cleanup)) cleanup = null;
-            foreach (string key in lease.Keys)
-                if (reservations.GetValueOrDefault(key) == lease) reservations.Remove(key);
+            if (ReferenceEquals(lease, cleanup)) {
+                cleanup = null;
+                processes.ReleaseActivityIfIdle();
+            }
+            foreach (string key in lease.Keys) {
+                if (reservations.GetValueOrDefault(key) != lease) continue;
+                reservations.Remove(key);
+                if (!lockedPaths.ContainsKey(key)) processes.Release(key);
+            }
         }
     }
 
@@ -79,6 +86,11 @@ public sealed class LegacyMinecraftInstanceLocks(ConcurrentDictionary<string, Le
         (launch is null || launch.Owner == this && launch.Operation == InstanceOperation.Launch) &&
         Bind(worker, blocksNavigation, Keys(paths), launch, out _);
 
+    private void RemoveWorker(string key, LegacyMinecraftInstanceLease held) {
+        if (((ICollection<KeyValuePair<string, LegacyMinecraftInstanceLease>>)lockedPaths).Remove(new(key, held))
+            && !reservations.ContainsKey(key)) processes.Release(key);
+    }
+
     private bool Bind(IWorker worker, bool blocksNavigation, string[] keys, InstanceReservation? parent, out Action unbind) {
         ArgumentNullException.ThrowIfNull(worker);
         if (keys.Length == 0) throw new ArgumentException("Missing destination.", nameof(keys));
@@ -87,11 +99,11 @@ public sealed class LegacyMinecraftInstanceLocks(ConcurrentDictionary<string, Le
             worker.Stopped -= ReleaseGroup;
             lock (gate)
                 foreach (string key in keys)
-                    ((ICollection<KeyValuePair<string, LegacyMinecraftInstanceLease>>)lockedPaths).Remove(new(key, held));
+                    RemoveWorker(key, held);
         }
         unbind = ReleaseGroup;
         lock (gate) {
-            if (keys.Any(key => Conflict(key, parent))) return false;
+            if (keys.Any(key => Conflict(key, parent)) || parent == null && !processes.TryEnter(keys)) return false;
             foreach (string key in keys) lockedPaths[key] = held;
         }
         try { worker.Stopped += ReleaseGroup; }
@@ -134,14 +146,16 @@ public sealed class LegacyMinecraftInstanceLocks(ConcurrentDictionary<string, Le
     public bool IsLocked(string? instancePath, InstanceReservation? except = null) {
         if (instancePath is null) return false;
         string key = Key(instancePath);
-        lock (gate) return cleanup != null || lockedPaths.ContainsKey(key) ||
-            (reservations.TryGetValue(key, out var value) && value != except);
+        lock (gate) {
+            if (cleanup != null || lockedPaths.ContainsKey(key)) return true;
+            return reservations.TryGetValue(key, out var value) ? value != except : InstanceProcessLocks.IsBusy(key);
+        }
     }
     public void Release(IWorker worker, string instancePath) {
         string key = Key(instancePath);
         lock (gate) {
             if (lockedPaths.TryGetValue(key, out var held) && ReferenceEquals(held.Worker, worker))
-                ((ICollection<KeyValuePair<string, LegacyMinecraftInstanceLease>>)lockedPaths).Remove(new(key, held));
+                RemoveWorker(key, held);
         }
     }
     public bool BlocksNavigation(string? instancePath) {

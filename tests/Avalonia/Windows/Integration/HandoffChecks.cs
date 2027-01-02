@@ -53,6 +53,7 @@ internal static partial class Program
         vm.PageUpdated += Observe;
         try
         {
+            await CheckInstanceAdmission(vm.Selected!);
             await CheckMonitorTransfer(window, vm);
             PreparePreviewFiles(vm.Selected!);
             await CheckVoxelRendering(vm.Selected!);

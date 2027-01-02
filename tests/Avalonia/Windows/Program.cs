@@ -21,9 +21,10 @@ internal static partial class Program
     private static int result = 1;
 
     [STAThread]
-    public static int Main()
+    public static int Main(string[] args)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Requires an interactive Windows desktop.");
+        if (args is ["--hold-fixture-instance", var folder, var data]) return HoldInstance(folder, data);
         var jdk = Environment.GetEnvironmentVariable("JAVA_HOME") ?? throw new IOException("Set JAVA_HOME to JDK 21.");
         var temp = Directory.CreateTempSubdirectory("lf-ava-");
         try

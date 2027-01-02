@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
+using MeloongCore;
+using PCLCS;
 using PCLCS.Applications;
 using PCLLF.Desktop.Backend;
 using Xunit;
 
 namespace PCLLF.Modern.Tests;
 
+// Cleanup and backup relocation exclude other launcher sessions of the same user.
+[CollectionDefinition("Instance admission", DisableParallelization = true)]
+public sealed class InstanceAdmissionCollection;
+
+[Collection("Instance admission")]
 public sealed class SessionTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("ava-session-").FullName;
@@ -17,6 +24,75 @@ public sealed class SessionTests : IDisposable
         Directory.CreateDirectory(game.Folder);
     }
     public void Dispose() => Directory.Delete(root, true);
+
+    [Fact]
+    public async Task TwoHostsProtectSharedDataAndReleaseIncompleteGroups()
+    {
+        var peer = new LauncherSession();
+        var other = Directory.CreateDirectory(Path.Combine(root, "second")).FullName;
+        var shared = Directory.CreateDirectory(Path.Combine(root, "存档 shared")).FullName;
+        var alias = Path.Combine(shared, ".");
+        if (!OperatingSystem.IsWindows())
+        {
+            alias = Path.Combine(root, "alias");
+            Directory.CreateSymbolicLink(alias, shared);
+        }
+        using var launch = session.Instances.TryReserve(InstanceOperation.Launch, game.Folder, shared);
+        Assert.NotNull(launch);
+        Assert.False(session.Instances.IsLocked(shared, launch));
+        Assert.True(peer.Instances.IsLocked(alias));
+        Assert.Null(peer.Instances.TryReserve(InstanceOperation.Update, other, alias));
+        Assert.Null(peer.Instances.TryReserve(InstanceOperation.Delete, game.Folder));
+        Assert.False(peer.TryBeginCleanup());
+        using var independent = session.Instances.TryReserve(InstanceOperation.Install, other);
+        Assert.NotNull(independent);
+        var child = new RedoableWorker(() => { });
+        Assert.True(session.Instances.TryAcquireGroup(child, true, [shared], launch));
+        await Task.Run(launch.Dispose);
+        Assert.Null(peer.Instances.TryReserve(InstanceOperation.Restore, alias));
+        using var next = peer.Instances.TryReserve(InstanceOperation.Delete, game.Folder);
+        Assert.NotNull(next);
+        launch.Dispose();
+        Assert.True(session.Instances.IsLocked(game.Folder));
+        session.Instances.Release(child, shared);
+        Assert.False(peer.Instances.IsLocked(shared));
+        next.Dispose();
+        independent.Dispose();
+        using var move = peer.Instances.TryReserve(InstanceOperation.MoveBackups);
+        Assert.NotNull(move);
+        Assert.True(session.Instances.IsLocked(other));
+        Assert.Null(session.Instances.TryReserve(InstanceOperation.Snapshot, other));
+        Assert.False(session.TryBeginCleanup());
+        move.Dispose();
+        using var recovered = session.Instances.TryReserve(InstanceOperation.Clone, other, alias);
+        Assert.NotNull(recovered);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(shared));
+    }
+
+    [Fact]
+    public async Task IndependentHostWaitsForRollbackEvenAfterCancellation()
+    {
+        var peer = new LauncherSession();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var finish = new ManualResetEventSlim();
+        var worker = new RedoableWorker(() =>
+        {
+            started.TrySetResult();
+            finish.Wait(TimeSpan.FromSeconds(12));
+        });
+        Assert.True(session.Instances.TryStart(worker, true, [game.Folder], () => done.TrySetResult()));
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            worker.Cancel();
+            Assert.False(peer.Instances.TryAcquire(new RedoableWorker(() => { }), game.Folder));
+        }
+        finally { finish.Set(); }
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var recovered = peer.Instances.TryReserve(InstanceOperation.Install, game.Folder);
+        Assert.NotNull(recovered);
+    }
 
     [Theory]
     [InlineData("{")]
