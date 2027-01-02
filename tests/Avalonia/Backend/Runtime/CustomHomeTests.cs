@@ -85,6 +85,72 @@ public sealed class CustomHomeTests
         Assert.NotEmpty(page.Notices);
     }
 
+    [Fact]
+    public void RepositoryExampleRetainsAllCardsAndDropsUnsafeCommandsAndPrivateUris()
+    {
+        using var stream = typeof(CustomHomeTests).Assembly.GetManifestResourceStream("PCLLF.Tests.Custom.xaml")!;
+        using var reader = new StreamReader(stream);
+        var page = CustomHomeDocument.Parse(reader.ReadToEnd());
+        Assert.Equal(14, page.Items.Count);
+        Assert.All(page.Items, item => Assert.Equal("MyCard", item.Kind));
+        static IEnumerable<HomeItem> Flatten(HomeItem item) =>
+            item.Children.SelectMany(Flatten).Prepend(item);
+        var all = page.Items.SelectMany(Flatten).ToArray();
+        Assert.DoesNotContain(all, item => item.Get("EventType") is "启动游戏" or "打开文件" or "下载文件");
+        Assert.Contains(all, item => item.Get("EventType") == "打开帮助");
+        Assert.All(all.Where(item => item.Get("Source").Length > 0),
+            item => Assert.StartsWith("pack://application:,,,/images/Blocks/", item.Get("Source")));
+        Assert.NotEmpty(page.Notices);
+    }
+
+    [Fact]
+    public void OldSpellingAndLauncherMarkupNamesMapToNeutralControls()
+    {
+        var page = CustomHomeDocument.Parse("""
+            <local:MyCard IsSwaped="True" CanSwap="True">
+              <local:LauncherMarkupNotice Text="历史提示"/>
+              <local:MyCheckBox Checked="True" Text="开启"/>
+              <local:MySlider MinValue="1" MaxValue="5" Value="2"/>
+              <local:MyComboBox><local:MyComboBoxItem IsSelected="True">预设</local:MyComboBoxItem></local:MyComboBox>
+              <local:MyTextBox x:Name="field" Text="示例" EventType="打开文件" EventData="file:///tmp/ignored"/>
+              <TextBlock><Run Text="一"/><LineBreak/><Bold>二</Bold></TextBlock>
+              <Image Source="pack://application:,,,/images/Blocks/grASS.png"/>
+              <local:LauncherMarkupImage Source="pack://application:,,,/images/Blocks/DoesNotExist.png"/>
+            </local:MyCard>
+            """);
+        var card = Assert.Single(page.Items);
+        Assert.True(card.Flag("IsSwapped"));
+        Assert.Equal("MyHint", card.Children[0].Kind);
+        Assert.True(card.Children[1].Flag("IsChecked"));
+        Assert.Equal("5", card.Children[2].Get("Maximum"));
+        Assert.True(Assert.Single(card.Children[3].Children).Flag("IsSelected"));
+        Assert.Empty(card.Children[4].Get("EventType"));
+        Assert.Equal("一\n二", card.Children[5].Get("Text"));
+        Assert.EndsWith("/Grass.png", card.Children[6].Get("Source"));
+        Assert.Empty(card.Children[7].Get("Source"));
+        Assert.Contains(page.Notices, message => message.Contains("第 9 行"));
+    }
+
+    [Theory]
+    [InlineData("<local:MyCard>\n<local:MyTextBox Text='{Binding User}'/></local:MyCard>")]
+    [InlineData("<TextBlock>\n<Run Text='{x:Static Session.Password}'/></TextBlock>")]
+    [InlineData("<StackPanel>\n<local:MyCheckBox Checked='True' IsChecked='False'/></StackPanel>")]
+    [InlineData("<StackPanel>\n<local:MyRadioBox Click='Invoke'/></StackPanel>")]
+    [InlineData("<StackPanel>\n<ExtensionObject/></StackPanel>")]
+    public void AliasConversionKeepsErrorLocationAndFileUnchanged(string xml)
+    {
+        var dir = Directory.CreateTempSubdirectory("ava-home-");
+        try
+        {
+            string file = Path.Combine(dir.FullName, "主页.xaml");
+            File.WriteAllText(file, xml);
+            var error = Assert.Throws<InvalidDataException>(() => CustomHomeDocument.Load(new(HomeSource.Local, file)));
+            Assert.Contains("第 2 行", error.Message);
+            Assert.Equal(xml, File.ReadAllText(file));
+        }
+        finally { dir.Delete(true); }
+    }
+
     [Theory]
     [InlineData("启动游戏", "1.21")]
     [InlineData("打开文件", "notepad")]

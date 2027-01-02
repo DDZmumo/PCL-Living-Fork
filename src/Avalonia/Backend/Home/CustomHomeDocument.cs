@@ -9,6 +9,7 @@ namespace PCLLF.Desktop.Backend;
 
 public sealed record HomeItem(string Kind, IReadOnlyDictionary<string, string> Properties, IReadOnlyList<HomeItem> Children)
 {
+    public int SourceLine { get; init; }
     public string Get(string key, string fallback = "") => Properties.GetValueOrDefault(key, fallback);
     public bool Flag(string key, bool fallback = false) => bool.TryParse(Get(key), out var v) ? v : fallback;
     public double Number(string key, double fallback, double max = 4096) =>
@@ -18,23 +19,26 @@ public sealed record HomeItem(string Kind, IReadOnlyDictionary<string, string> P
 
 // Offline subset of LauncherMarkupPolicy. XML is translated to inert data, never CLR types,
 // property setters, resource lookups, variable storage or executable event descriptions.
-public sealed record CustomHomeDocument(IReadOnlyList<HomeItem> Items, IReadOnlyList<string> Notices)
+public sealed partial record CustomHomeDocument(IReadOnlyList<HomeItem> Items, IReadOnlyList<string> Notices)
 {
     private const string Wpf = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
     private const string Local = "clr-namespace:PCL;assembly=Plain Craft Launcher 2";
     private const string Xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
     private const string Header = $"<StackPanel xmlns='{Wpf}' xmlns:wpf='{Wpf}' xmlns:local='{Local}' xmlns:x='{Xaml}'>";
     private static readonly HashSet<string> Containers = ["StackPanel", "Grid", "WrapPanel", "Border",
-        "Grid.ColumnDefinitions", "Grid.RowDefinitions", "MyCard"];
+        "Grid.ColumnDefinitions", "Grid.RowDefinitions", "MyCard", "ComboBox", "UniformGrid", "DockPanel", "ScrollViewer", "Expander"];
     private static readonly HashSet<string> Visuals = ["StackPanel", "WrapPanel", "Grid", "Grid.ColumnDefinitions",
-        "Grid.RowDefinitions", "ColumnDefinition", "RowDefinition", "Border", "TextBlock", "Label", "Button", "Separator", "Path"];
+        "Grid.RowDefinitions", "ColumnDefinition", "RowDefinition", "Border", "DockPanel", "UniformGrid", "ScrollViewer", "Expander",
+        "TextBox", "CheckBox", "RadioButton", "ComboBox", "ComboBoxItem", "Slider", "ScrollBar", "ProgressBar", "TextBlock", "Label", "Button", "Separator", "Path"];
     private static readonly HashSet<string> Widgets = ["MyCard", "MyHint", "MyButton", "MyTextButton",
-        "MyIconButton", "MyIconTextButton", "MyExtraTextButton", "MyListItem", "MyImage"];
+        "MyIconButton", "MyIconTextButton", "MyExtraTextButton", "MyListItem", "MyImage", "MyLoading"];
     private static readonly HashSet<string> Members = ["Title", "Info", "Text", "Content", "ToolTip", "CanSwap",
         "IsSwapped", "Theme", "Type", "IsWarn", "ColorType", "Orientation", "TextAlignment", "TextWrapping",
         "FontSize", "FontWeight", "Foreground", "Background", "BorderBrush", "BorderThickness", "CornerRadius",
         "HorizontalAlignment", "VerticalAlignment", "Width", "Height", "MinHeight", "MinWidth", "MaxWidth",
         "MaxHeight", "Margin", "Padding", "Opacity", "IsEnabled", "IsHitTestVisible", "Visibility",
+        "AcceptsReturn", "IsReadOnly", "IsChecked", "IsSelected", "SelectedIndex", "IsExpanded", "Header", "DockPanel.Dock",
+        "Minimum", "Maximum", "Value", "TickFrequency", "Rows", "Columns", "Stretch",
         "Grid.Column", "Grid.Row", "Grid.ColumnSpan", "Grid.RowSpan", "EventType", "EventData", "Logo", "LogoScale"];
     private static readonly string[] Hints =
     [
@@ -108,15 +112,19 @@ public sealed record CustomHomeDocument(IReadOnlyList<HomeItem> Items, IReadOnly
         HomeItem Read(XElement element)
         {
             token.ThrowIfCancellationRequested();
-            string kind = element.Name.LocalName;
+            int line = ((IXmlLineInfo)element).LineNumber;
             InvalidDataException Reject(string name) =>
-                new($"主页第 {((IXmlLineInfo)element).LineNumber} 行不支持 {name[..Math.Min(name.Length, 80)]}。");
-            if (!(element.Name.NamespaceName switch
+                new($"主页第 {line} 行不支持 {name[..Math.Min(name.Length, 80)]}。");
+            void Notice(string message)
             {
-                Local => Widgets.Contains(kind),
-                Wpf => Visuals.Contains(kind),
-                _ => false
-            })) throw Reject(kind);
+                if (notices.Count < 12) notices.Add($"第 {line} 行，{message}");
+                else notices.Add("另有未显示的兼容提示。");
+            }
+            string Expand(string input) => input.Replace("{date}", now.ToString("yyyy-MM-dd"))
+                .Replace("{time}", now.ToString("HH:mm")).Replace("{hint}", hint)
+                .Replace("{pcl_build_type}", "ModernOnly").Replace("{pcl_version}",
+                    typeof(CustomHomeDocument).Assembly.GetName().Version?.ToString() ?? "");
+            string kind = KindOf(element.Name) ?? throw Reject(element.Name.LocalName);
             var fields = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var attr in element.Attributes())
             {
@@ -125,7 +133,8 @@ public sealed record CustomHomeDocument(IReadOnlyList<HomeItem> Items, IReadOnly
                     if (attr.Value is not (Wpf or Local or Xaml)) throw Reject("命名空间 " + attr.Value);
                     continue;
                 }
-                string key = attr.Name.LocalName;
+                string key = AttributeOf(kind, attr.Name.LocalName);
+                if (attr.Name.Namespace == Xaml && key == "Name" && kind == "TextBox") continue;
                 if (attr.Name.Namespace != XNamespace.None || !(Members.Contains(key) || key == "Source" && kind == "MyImage"
                     || kind == "Path" && key is "Data" or "Stretch" or "Fill"))
                     throw Reject(key);
@@ -134,26 +143,23 @@ public sealed record CustomHomeDocument(IReadOnlyList<HomeItem> Items, IReadOnly
                 if (value.StartsWith("{}", StringComparison.Ordinal)) value = value[2..];
                 else
                 {
-                    if (value.StartsWith("{variable:", StringComparison.Ordinal) &&
-                        Regex.IsMatch(value, @"\A\{variable:[\w-]{1,64}:[^{}]{0,128}\}\z"))
+                    if (Variable.IsMatch(value))
                     {
-                        notices.Add("变量仅显示默认值。");
-                        value = value.Split(':', 3)[2][..^1];
+                        Notice("变量仅显示默认值。");
+                        value = Variable.Replace(value, m => m.Groups["fallback"].Value);
                     }
-                    if (key is "Text" or "Title" or "Info" or "Content" or "ToolTip")
-                        value = value.Replace("{date}", now.ToString("yyyy-MM-dd")).Replace("{time}", now.ToString("HH:mm"))
-                            .Replace("{hint}", hint);
+                    if (key is "Text" or "Title" or "Info" or "Content" or "Header" or "ToolTip") value = Expand(value);
                     if (value.TrimStart().StartsWith('{') && !((key is "Foreground" or "Background" or "BorderBrush" or "Fill") &&
                         Regex.IsMatch(value, @"\A\{(?:Dynamic|Static)Resource ColorBrush[1-8]\}\z"))) throw Reject("标记扩展 " + key);
                 }
-                fields.Add(key, value);
+                if (!fields.TryAdd(key, value)) throw Reject("重复属性 " + key);
             }
             var children = new List<HomeItem>();
-            foreach (var child in element.Elements())
+            foreach (var child in kind == "TextBlock" ? Enumerable.Empty<XElement>() : element.Elements())
             {
                 if (child.Name == XName.Get("CustomEventService.Events", Local))
                 {
-                    notices.Add("已停用组合事件。");
+                    Notice("已停用组合事件。");
                     continue;
                 }
                 if (!Containers.Contains(kind)) throw Reject(child.Name.LocalName);
@@ -165,11 +171,14 @@ public sealed record CustomHomeDocument(IReadOnlyList<HomeItem> Items, IReadOnly
                         (_, "Grid.ColumnDefinitions" or "Grid.RowDefinitions") => true,
                         _ => false
                     }) throw Reject(child.Name.LocalName);
-                children.Add(Read(child));
+                var item = Read(child);
+                if ((kind == "ComboBox") != (item.Kind == "ComboBoxItem")) throw Reject(child.Name.LocalName);
+                children.Add(item);
             }
-            string text = string.Concat(element.Nodes().OfType<XText>().Select(t => t.Value)).Trim();
-            if (text.Length > 0 && (text.Length > 16384 || kind is not ("TextBlock" or "Label" or "Button") ||
-                !fields.TryAdd("Text", text))) throw Reject("内嵌文本");
+            string text = kind == "TextBlock" ? InlineText(element) :
+                string.Concat(element.Nodes().OfType<XText>().Select(t => t.Value)).Trim();
+            if (text.Length > 0 && (text.Length > 16384 || kind is not ("TextBlock" or "Label" or "Button" or "CheckBox" or "RadioButton" or "ComboBoxItem" or "TextBox") ||
+                !fields.TryAdd("Text", Expand(text)))) throw Reject("内嵌文本");
             string action = fields.GetValueOrDefault("EventType", "");
             string data = fields.GetValueOrDefault("EventData", "");
             bool enabled = action switch
@@ -180,28 +189,35 @@ public sealed record CustomHomeDocument(IReadOnlyList<HomeItem> Items, IReadOnly
                 "复制文本" or "弹出窗口" => data.Length is > 0 and <= 384,
                 _ => false
             };
+            if (action.Length > 0 && kind is not ("Button" or "MyButton" or "MyExtraTextButton" or "MyTextButton"
+                or "MyIconButton" or "MyIconTextButton" or "MyListItem" or "TextBox" or "CheckBox" or "RadioButton"))
+                enabled = false;
             if (!enabled)
             {
-                notices.Add("已停用不支持的操作或无效地址。");
+                Notice("已停用不支持的操作或无效地址。");
                 fields.Remove("EventType");
                 fields.Remove("EventData");
             }
             if (kind == "Path" && !IsVector(fields.GetValueOrDefault("Data", ""))) throw Reject("无效的矢量图");
             foreach (var key in new[] { "Source", "Logo" })
             {
-                if (!fields.TryGetValue(key, out var source)) continue;
+                if (!fields.TryGetValue(key, out var source))
+                {
+                    if (kind == "MyImage" && key == "Source") Notice("图片缺少来源，已显示占位提示。");
+                    continue;
+                }
                 if (key == "Logo" && IsVector(source)) continue;
                 const string prefix = "pack://application:,,,/images/Blocks/";
                 if (source.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
-                    Regex.IsMatch(source[prefix.Length..], @"\A[A-Za-z0-9]{1,48}\.png\z"))
+                    Blocks.TryGetValue(source[prefix.Length..], out var block))
+                    fields[key] = prefix + block;
+                else
                 {
-                    if (source.EndsWith("/Cobblestone.png", StringComparison.Ordinal)) fields[key] = prefix + "CobbleStone.png";
-                    continue;
+                    fields.Remove(key);
+                    Notice("图片不存在或不在内置方块资源中，已略过。");
                 }
-                fields.Remove(key);
-                notices.Add("仅显示内置方块图片，其他图片和图标已略过。");
             }
-            return new(kind, fields, children);
+            return new(kind, fields, children) { SourceLine = line };
         }
     }
 

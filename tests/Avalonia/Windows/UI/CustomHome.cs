@@ -27,6 +27,14 @@ internal static partial class Program
                 <local:MyCard Title="我的世界">
                   <TextBlock Text="Hello, Minecraft!" FontSize="18"/>
                   <local:MyImage Source="pack://application:,,,/images/Blocks/Grass.png"/>
+                  <DockPanel>
+                    <local:MyCheckBox Text="旧版选项" Checked="True" DockPanel.Dock="Left"/>
+                    <local:MyComboBox><local:MyComboBoxItem IsSelected="True">一</local:MyComboBoxItem></local:MyComboBox>
+                  </DockPanel>
+                  <UniformGrid Columns="2">
+                    <local:MyTextBox Text="只在页面内"/>
+                    <local:MySlider MinValue="5" Value="7" MaxValue="15"/>
+                  </UniformGrid>
                   <local:MyButton Text="刷新本地内容" EventType="刷新主页"/>
                   <local:MyButton Text="禁止执行" EventType="打开文件" EventData="ignored"/>
                 </local:MyCard>
@@ -51,6 +59,11 @@ internal static partial class Program
             await Until(() => FindButton(outlet, "刷新本地内容") is { IsEffectivelyEnabled: true }, "open local home");
             Check(FindButton(outlet, "禁止执行") is { IsEnabled: false }, "unsupported action unavailable");
             Check(outlet.GetVisualDescendants().OfType<Image>().Any(image => image.Source != null), "embedded block icon");
+            var controls = outlet.GetVisualDescendants().ToList();
+            Check(controls.OfType<CheckBox>().Any(b => b.IsChecked == true && b.Content as string == "旧版选项") &&
+                controls.OfType<ComboBox>().Any(b => b.SelectedItem as string == "一") &&
+                controls.OfType<Slider>().Any(s => s.Minimum == 5 && s.Value == 7 && s.Maximum == 15) &&
+                controls.OfType<TextBox>().Any(t => t.Text == "只在页面内" && !t.IsReadOnly), "legacy home controls");
             window.UpdateLayout();
             Snapshot(window, "windows-home-content");
             File.WriteAllText(file, "<Button Click='Unsupported'/>");

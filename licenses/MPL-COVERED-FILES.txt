@@ -1404,3 +1404,4 @@ src/Avalonia/Modern/Views/Downloads/DownloadPages.ManagedImport.cs
 src/Avalonia/Modern/Views/Instances/InstancePages.Managed.Repair.cs
 src/Avalonia/Modern/Views/Instances/InstancePages.Managed.Update.cs
 src/Core/PCLLF.Core/Source/Resources/MmcPlatformOriginCatalog.Desktop.cs
+src/Avalonia/Backend/Home/CustomHomeDocument.Compatibility.cs

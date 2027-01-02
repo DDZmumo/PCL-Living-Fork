@@ -3,6 +3,8 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -15,6 +17,15 @@ namespace PCLLF.Modern;
 internal sealed partial class HomePages : WorkspacePage
 {
     private Control HomeElement(HomeItem item, bool preview)
+    {
+        try { return RenderHomeItem(item, preview); }
+        catch (Exception e) when (e is FormatException or ArgumentException or OverflowException)
+        {
+            throw new InvalidDataException($"主页第 {item.SourceLine} 行的 {item.Kind} 属性无效。", e);
+        }
+    }
+
+    private Control RenderHomeItem(HomeItem item, bool preview)
     {
         string title = item.Get("Title");
         string text = item.Get("Text", item.Get("Content", title));
@@ -46,6 +57,30 @@ internal sealed partial class HomePages : WorkspacePage
                 var wrap = new WrapPanel();
                 wrap.Children.AddRange(Children());
                 view = wrap;
+                break;
+            case "UniformGrid":
+                var cells = new UniformGrid { Columns = (int)item.Number("Columns", 0, 100), Rows = (int)item.Number("Rows", 0, 100) };
+                cells.Children.AddRange(Children());
+                view = cells;
+                break;
+            case "DockPanel":
+                var dock = new DockPanel();
+                foreach (var child in item.Children)
+                {
+                    var part = HomeElement(child, preview);
+                    DockPanel.SetDock(part, child.Get("DockPanel.Dock") switch
+                    {
+                        "Right" => Dock.Right, "Top" => Dock.Top, "Bottom" => Dock.Bottom, _ => Dock.Left
+                    });
+                    dock.Children.Add(part);
+                }
+                view = dock;
+                break;
+            case "ScrollViewer":
+                view = Scroll(Lines(0, Children()));
+                break;
+            case "Expander":
+                view = Disclosure(item.Get("Header", title), CardBody, item.Flag("IsExpanded"));
                 break;
             case "Border":
                 var border = new Border { Child = Lines(0, Children()), Padding = HomeInset(item.Get("Padding")),
@@ -82,6 +117,50 @@ internal sealed partial class HomePages : WorkspacePage
                 HomeBrush(label, TextBlock.ForegroundProperty, item.Get("Foreground"));
                 HomeBrush(label, TextBlock.BackgroundProperty, item.Get("Background"));
                 view = label;
+                break;
+            case "MyLoading":
+                var progress = new ProgressBar { IsIndeterminate = true };
+                view = text.Length == 0 ? progress : Lines(4, Text(text), progress);
+                break;
+            case "ProgressBar" or "Slider" or "ScrollBar":
+                var orientation = item.Get("Orientation") == "Vertical" ? Orientation.Vertical : Orientation.Horizontal;
+                RangeBase range = item.Kind switch
+                {
+                    "Slider" => new Slider { Orientation = orientation, TickFrequency = Math.Max(.01, item.Number("TickFrequency", 1)) },
+                    "ScrollBar" => new ScrollBar { Orientation = orientation },
+                    _ => new ProgressBar { Orientation = orientation }
+                };
+                range.Minimum = item.Number("Minimum", 0);
+                range.Maximum = Math.Max(range.Minimum, item.Number("Maximum", 100));
+                range.Value = Math.Clamp(item.Number("Value", range.Minimum), range.Minimum, range.Maximum);
+                view = range;
+                break;
+            case "TextBox":
+                var input = new TextBox { Text = text, MaxLength = 16384, IsReadOnly = preview || item.Flag("IsReadOnly"),
+                    AcceptsReturn = item.Flag("AcceptsReturn") };
+                if (!preview && !input.AcceptsReturn && item.Get("EventType").Length != 0)
+                    input.KeyDown += (_, e) =>
+                    {
+                        if (e.Key != Key.Enter || e.Handled) return;
+                        e.Handled = true;
+                        _ = Guard(() => RunHomeAction(item));
+                    };
+                view = input;
+                break;
+            case "CheckBox" or "RadioButton":
+                ToggleButton toggle = item.Kind == "RadioButton" ? new RadioButton() : new CheckBox();
+                toggle.Content = text;
+                toggle.IsChecked = item.Flag("IsChecked");
+                if (!preview && item.Get("EventType").Length != 0)
+                    toggle.Click += (_, _) => _ = Guard(() => RunHomeAction(item));
+                view = toggle;
+                break;
+            case "ComboBox":
+                var options = item.Children.Select(child => child.Get("Text", child.Get("Content", child.Get("Title")))).ToArray();
+                int selected = Array.FindIndex(item.Children.ToArray(), child => child.Flag("IsSelected"));
+                if (int.TryParse(item.Get("SelectedIndex"), out int index) && index >= -1 && index < options.Length)
+                    selected = index;
+                view = new ComboBox { ItemsSource = options, SelectedIndex = selected };
                 break;
             case "Button" or "MyButton" or "MyExtraTextButton" or "MyTextButton" or "MyListItem"
                 or "MyIconButton" or "MyIconTextButton":
@@ -156,14 +235,14 @@ internal sealed partial class HomePages : WorkspacePage
 
     private Grid HomeGrid(HomeItem item, bool preview)
     {
-        static GridLength Length(string value)
+        static GridLength Length(string value, int line)
         {
             if (value == "Auto") return GridLength.Auto;
             bool star = value.EndsWith('*');
             if (star) value = value[..^1];
             if (value == "") return new GridLength(1, GridUnitType.Star);
             if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ||
-                !double.IsFinite(n) || n < 0 || n > 4096) throw new InvalidDataException("无效的主页网格尺寸。");
+                !double.IsFinite(n) || n < 0 || n > 4096) throw new InvalidDataException($"主页第 {line} 行网格尺寸无效。");
             return new GridLength(n, star ? GridUnitType.Star : GridUnitType.Pixel);
         }
         var grid = new Grid();
@@ -171,11 +250,11 @@ internal sealed partial class HomePages : WorkspacePage
         {
             if (child.Kind == "Grid.ColumnDefinitions")
                 foreach (var column in child.Children)
-                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = Length(column.Get("Width")),
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = Length(column.Get("Width"), column.SourceLine),
                         MinWidth = column.Number("MinWidth", 0) });
             else if (child.Kind == "Grid.RowDefinitions")
                 foreach (var row in child.Children)
-                    grid.RowDefinitions.Add(new RowDefinition { Height = Length(row.Get("Height")),
+                    grid.RowDefinitions.Add(new RowDefinition { Height = Length(row.Get("Height"), row.SourceLine),
                         MinHeight = row.Number("MinHeight", 0) });
             else
             {
