@@ -13,6 +13,13 @@ internal static class Program
     static int Main(string[] args)
     {
         if (!OperatingSystem.IsWindows()) return 1;
+        if (!PCLLF.Desktop.Backend.DesktopInstallation.TryHold(out var installed))
+        {
+            if (args.Length == 0)
+                MessageBoxW(0, PCLLF.Desktop.Backend.DesktopInstallation.Busy, "PCL Living Fork", 0x10);
+            return 1;
+        }
+        using var installation = installed;
         if (args is not [MediaVideoWorker.Command] && !PCLLF.Desktop.Backend.DesktopBundle.TryInitializeHost(out string? reason))
         {
             if (args is not [PCLLF.Desktop.Backend.LaunchScriptExport.Command, ..])

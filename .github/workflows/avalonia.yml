@@ -56,8 +56,11 @@ jobs:
           $env:PCLLF_PREVIEW_HOME = Join-Path $env:RUNNER_TEMP 'avalonia-preview'
           $env:PCLLF_MMC_TEST_JAVA = Join-Path $env:JAVA_HOME 'bin/java.exe'
           python scripts/Test-LocalCi.py --suite avalonia --config Release
-      - name: Verify the Windows package and runtime graph
-        run: python src/Avalonia/package.py --rid win-x64 --windows-self-contained
+      - name: Open the Windows framework and standalone packages, upgrade and roll back
+        run: |
+          python src/Avalonia/package.py --rid win-x64
+          python src/Avalonia/package.py --rid win-x64 --windows-self-contained
+          python tests/Avalonia/Scripts/check_package.py win-x64
 
   unix:
     name: ModernOnly native package on ${{ matrix.rid }}
@@ -115,10 +118,10 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends xvfb xauth x11-utils libfontconfig1 libice6 libsm6 libgl1
           python src/Avalonia/package.py --rid "$RID"
-          xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' python tests/Avalonia/Scripts/check_unix_package.py "$RID"
+          xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' python tests/Avalonia/Scripts/check_package.py "$RID"
       - name: Build and open the local arm64 app on macOS
         if: runner.os == 'macOS'
         run: |
           sw_vers
           python src/Avalonia/package.py --rid "$RID" --macos-app
-          python tests/Avalonia/Scripts/check_unix_package.py "$RID"
+          python tests/Avalonia/Scripts/check_package.py "$RID"

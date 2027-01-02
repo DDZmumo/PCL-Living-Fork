@@ -100,7 +100,10 @@ public sealed partial class BundleTests
         Assert.False(pack.Prepared);
         Directory.CreateDirectory(Path.Combine(folder, "PCL"));
         pack.WriteReceipt(folder);
+        string stateFile = Path.Combine(root, "player", "bundle-state.json");
+        Assert.False(File.Exists(stateFile));
         pack = await Open();
+        Assert.False(File.Exists(stateFile)); // A secondary invocation only reads the receipt.
         Assert.True(pack.Prepared);
         await pack.PrepareAsync(1, new Observer(_ => Assert.Fail("unexpected reinstall")), default);
         Assert.Equal("{}", File.ReadAllText(Path.Combine(folder, pack.Name + ".json")));
@@ -160,6 +163,29 @@ public sealed partial class BundleTests
         await Run();
         Assert.Throws<IOException>(() => JobAccess.CheckMods(one));
         await Assert.ThrowsAsync<IOException>(Run);
+    }
+
+    [Fact]
+    public void ReopeningInheritedLaunchPreferencesDoesNotCreateAProtectedEdit()
+    {
+        var policy = new ModpackPolicy { [PackFeature.Java] = PackAccess.ReadOnly,
+            [PackFeature.Arguments] = PackAccess.ReadOnly };
+        using var guard = new Rules(policy);
+        string path = Path.Combine(root, "work.json");
+        var game = new Instance(root, "old", "1.20.1", null) { DisableJavaWrapper = true };
+        var initial = WorkspaceData.Load(path);
+        initial.Games[game.Folder] = new();
+        // Simulate an older profile with no explicit per-instance flags.
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(initial));
+        var loaded = WorkspaceData.Load(path);
+        var settings = loaded.For(game);
+        loaded.Save();
+        Assert.Null(settings.DisableKeybindPatch);
+        Assert.Null(settings.DisableLwjglAgent);
+        Assert.Null(settings.DisableJavaWrapper);
+        settings.DisableJavaWrapper = true;
+        Assert.Throws<IOException>(loaded.Save);
+        Assert.Null(settings.DisableJavaWrapper);
     }
 
     [Fact]

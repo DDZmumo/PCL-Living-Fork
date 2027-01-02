@@ -97,14 +97,18 @@ def exclusive(root):
         raise ValueError("拒绝通过链接读写安装记录。")
     if not (root / STATE).exists() and any(item != lock for item in root.iterdir()):
         raise ValueError("此目录不属于预览安装器，请选择空目录。")
-    with lock.open("a+b") as lease:
-        if os.name == "nt":
-            import msvcrt
-            lease.seek(0)
-            msvcrt.locking(lease.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with contextlib.ExitStack() as resources:
+        try:
+            lease = resources.enter_context(lock.open("a+b"))
+            if os.name == "nt":
+                import msvcrt
+                lease.seek(0)
+                msvcrt.locking(lease.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, PermissionError) as error:
+            raise PermissionError("程序目录正被使用或无法写入。请退出所有预览进程，并检查目录权限。") from error
         yield
 
 

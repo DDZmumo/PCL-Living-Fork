@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Start the installed, self-contained preview in a disposable profile on a native CI runner."""
+"""Start the installed preview in a disposable profile on a native CI runner."""
 import argparse
 import ctypes as c
 import os
@@ -100,9 +100,21 @@ def close_mac(pid):
         raise RuntimeError("macOS declined a normal application quit")
 
 
-def check_start(exe, profile, mac):
+def check_start(exe, profile, rid, root, *, bundled=True):
+    mac = rid == "osx-arm64"
+    windows = rid == "win-x64"
+    if windows:
+        from Windows import package_window as win
+        observe = win.window
+    else:
+        observe = mac_window if mac else x11_window
     env = {**os.environ, "PCLLF_PREVIEW_HOME": str(profile), "LIBGL_ALWAYS_SOFTWARE": "1"}
-    env.pop("DOTNET_ROOT", None)
+    if bundled:
+        # The apphost should resolve its own hostfxr even without an advertised SDK.
+        for key in list(env):
+            if key.startswith("DOTNET_ROOT"):
+                env.pop(key)
+        env["DOTNET_MULTILEVEL_LOOKUP"] = "0"
     env.pop("WAYLAND_DISPLAY", None)
     args = [exe] if mac else [exe, "--software"]
     with subprocess.Popen(args, cwd=exe.parent, env=env) as app:
@@ -112,19 +124,32 @@ def check_start(exe, profile, mac):
             while time.monotonic() < deadline:
                 if app.poll() is not None:
                     raise RuntimeError(f"preview exited before a window appeared ({app.returncode})")
-                current = (mac_window if mac else x11_window)(app.pid)
+                current = observe(app.pid)
                 if current and current == previous:
                     break
                 previous = current
                 time.sleep(.25)
             else:
                 raise TimeoutError("no stable desktop window")
+            if windows:
+                win.check_runtime(app.pid, exe, bundled)
+                win.iconic(current, True)
+            if root is not None:
+                try:
+                    with install.exclusive(root):
+                        raise RuntimeError("installer obtained write access while the app was running")
+                except PermissionError:
+                    print("PASS installation in use, writes excluded")
             for route in ("help", "home"):
                 other = subprocess.run([exe, "pcllf-preview://open/" + route], env=env, cwd=exe.parent,
                                        capture_output=True, timeout=10)
                 if other.returncode != 2 or other.stderr or app.poll() is not None:
                     raise RuntimeError(f"activation failed ({other.returncode}, {other.stderr[:256]!r})")
-            if mac:
+                if windows:
+                    win.iconic(current, False)
+            if windows:
+                win.close(current)
+            elif mac:
                 close_mac(app.pid)
             else:
                 close_x11(current)
@@ -139,16 +164,25 @@ def check_start(exe, profile, mac):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("rid", choices=["linux-x64", "osx-arm64"])
+    parser.add_argument("rid", choices=list(install.ENTRIES))
     args = parser.parse_args()
     if install.target() != args.rid:
         raise ValueError("must run on the actual target OS and architecture")
     mac = args.rid == "osx-arm64"
     print(platform.platform(), platform.machine(), args.rid, flush=True)
     artifacts = SOURCE / "artifacts"
-    name = "PCLLF-osx-arm64-preview-app.tar.gz" if mac else "PCLLF-linux-x64.tar.gz"
-    sums = artifacts / ("SHA256SUMS-" + args.rid + ("-app" if mac else ""))
-    digest = dict(reversed(line.split()) for line in sums.read_text("ascii").splitlines())[name]
+    def archive(name, suffix=""):
+        sums = artifacts / ("SHA256SUMS-" + args.rid + suffix)
+        digest = dict(reversed(line.split()) for line in sums.read_text("ascii").splitlines())[name]
+        return artifacts / name, digest
+
+    windows = args.rid == "win-x64"
+    if mac:
+        package = archive("PCLLF-osx-arm64-preview-app.tar.gz", "-app")
+    elif windows:
+        package = archive("PCLLF-win-x64-preview-standalone.zip", "-standalone")
+    else:
+        package = archive("PCLLF-linux-x64.tar.gz")
     with tempfile.TemporaryDirectory(prefix="LF-") as scratch:
         directory = Path(scratch).resolve()
         root = directory / "预览 应用"
@@ -156,22 +190,40 @@ def main():
         profile.mkdir()
         sentinel = profile / "keep"
         sentinel.write_bytes(b"preserved")
-        with patch.dict(os.environ, XDG_DATA_HOME=str(directory / "data")), install.exclusive(root):
-            app = install.Installation(root, args.rid)
-            app.install(artifacts / name, digest)
-            app.verify()
-            exe = app.current / install.ENTRIES[args.rid]
-            if not os.access(exe, os.X_OK):
-                raise RuntimeError("missing execute bit")
-            if mac:
-                subprocess.run(["/usr/bin/plutil", "-lint", app.current / "Contents/Info.plist"], check=True)
-            else:
-                app.integrate()
-            check_start(exe, profile, mac)
-            app.verify()
-            app.uninstall()
-            if exe.exists() or sentinel.read_bytes() != b"preserved":
-                raise RuntimeError("uninstall did not preserve the profile")
+        with patch.dict(os.environ, XDG_DATA_HOME=str(directory / "data")):
+            if windows:
+                framework = archive("PCLLF-win-x64-preview.zip")
+                with install.exclusive(root):
+                    app = install.Installation(root, args.rid)
+                    app.install(*framework)
+                    app.verify()
+                check_start(app.current / install.ENTRIES[args.rid], profile, args.rid, root, bundled=False)
+            with install.exclusive(root):
+                app = install.Installation(root, args.rid)
+                app.install(*package)
+                app.verify()
+                exe = app.current / install.ENTRIES[args.rid]
+                if not os.access(exe, os.X_OK):
+                    raise RuntimeError("missing execute bit")
+                if mac:
+                    subprocess.run(["/usr/bin/plutil", "-lint", app.current / "Contents/Info.plist"], check=True)
+                elif not windows:
+                    app.integrate()
+            check_start(exe, profile, args.rid, root)
+            if windows:
+                with install.exclusive(root):
+                    app = install.Installation(root, args.rid)
+                    if app.state["previous"] != framework[1]:
+                        raise RuntimeError("previous package not preserved")
+                    app.activate(app.state["previous"])
+                    app.verify()
+                check_start(exe, profile, args.rid, root, bundled=False)
+            with install.exclusive(root):
+                app = install.Installation(root, args.rid)
+                app.verify()
+                app.uninstall()
+                if exe.exists() or sentinel.read_bytes() != b"preserved":
+                    raise RuntimeError("uninstall did not preserve the profile")
     print("PASS native install, integrity check and uninstall with profile retained")
 
 

@@ -131,9 +131,15 @@ public sealed partial class WorkspaceData
         {
             // Seed pre-existing WPF settings once. The desktop keeps subsequent
             // edits in its own profile, never rewriting the source Setup.ini.
-            result.DisableJavaWrapper ??= game.DisableJavaWrapper;
-            result.DisableKeybindPatch ??= game.DisableKeybindPatch;
-            result.DisableLwjglAgent ??= game.DisableLwjglAgent;
+            // A previously bound null is an inherited preference, not an edit.
+            bool bound = protectedGames.ContainsKey(result);
+            if (!bound || !PCLCS.PackGuard.Locked(PCLCS.PackFeature.Java))
+                result.DisableJavaWrapper ??= game.DisableJavaWrapper;
+            if (!bound || !PCLCS.PackGuard.Locked(PCLCS.PackFeature.Arguments))
+            {
+                result.DisableKeybindPatch ??= game.DisableKeybindPatch;
+                result.DisableLwjglAgent ??= game.DisableLwjglAgent;
+            }
         }
         BindGame(result);
         return result;

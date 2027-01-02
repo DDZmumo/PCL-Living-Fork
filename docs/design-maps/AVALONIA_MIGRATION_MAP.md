@@ -24,7 +24,7 @@
 | A6、P4 | 唯一入口、恢复窗口、协议与文件转发、托盘、菜单、通知 | [DesktopSession](../../src/Avalonia/Backend/Runtime/DesktopSession.cs) · [窗口行为](../../src/Avalonia/Modern/Shell/MainWindow.Session.cs) · [平台契约](../../src/Avalonia/Platform/Contracts) | `DesktopSessionTests`、`DesktopNotificationTests` |
 | A7、P2 | WPF 与 SwiftUI 旧设置、目录与回退 | [存储布局](../../src/Avalonia/Platform/System/DesktopLayout.cs) · [WPF 导入](../../src/Avalonia/Backend/Settings/WorkspaceData.Wpf.cs) · [Mac 导入](../../src/Avalonia/docs/MAC-MIGRATION.md) | `MacSettingsImportTests`、[WPF 设置](../../tests/Avalonia/Windows/UI/WpfSettings.cs) |
 | A7、P5、P7 | 识别升级渠道、独立包、校验、安装与回退 | [更新](../../src/Avalonia/Backend/Downloads/PreviewUpdates.cs) · [打包](../../src/Avalonia/package.py) · [安装器](../../src/Avalonia/install.py) | `PreviewUpdatesTests`、[安装异常](../../tests/Avalonia/Scripts/test_install.py) |
-| P8 | 三端验证与已知差异 | [CI](../../.github/workflows/avalonia.yml) · [原生包启动](../../tests/Avalonia/Scripts/check_unix_package.py) · [历史桌面样例](../../tests/Avalonia/Scripts/Linux) | 在目标架构独立安装、打开、唤起、正常退出和卸载 |
+| P8 | 三端验证与已知差异 | [CI](../../.github/workflows/avalonia.yml) · [原生包启动](../../tests/Avalonia/Scripts/check_package.py) · [历史桌面样例](../../tests/Avalonia/Scripts/Linux) | 在目标架构独立安装、打开、唤起、正常退出和卸载 |
 
 ## 按改动选验证范围
 

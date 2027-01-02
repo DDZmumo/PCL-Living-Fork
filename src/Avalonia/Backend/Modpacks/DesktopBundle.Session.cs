@@ -57,7 +57,9 @@ public sealed partial class DesktopBundle
         state = profile.Load(() => new State(Identity, false, false), value => value.Identity == Identity);
         // A crash after Directory.Move but before recording completion must
         // not start a second installation or adopt an unrelated instance.
-        if (!state.Prepared && HasReceipt()) RecordPrepared();
+        // A second invocation may still be handing off to the owner. Recovery
+        // here is read-only, the next owner write persists the receipt.
+        if (!state.Prepared && HasReceipt()) state = state with { Prepared = true };
     }
 
     public void Unlock(bool permanently)

@@ -17,6 +17,8 @@ internal static class Program
             Console.Error.WriteLine("请在 Linux x64 环境中运行。");
             return 1;
         }
+        if (!DesktopInstallation.TryHold(out var installed)) return 1;
+        using var installation = installed;
         if (!DesktopBundle.TryInitializeHost(out var reason))
         {
             Console.Error.WriteLine(reason);

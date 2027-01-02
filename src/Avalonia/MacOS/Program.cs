@@ -12,6 +12,8 @@ internal static class Program
     static int Main(string[] args)
     {
         if (!OperatingSystem.IsMacOS()) return 1;
+        if (!DesktopInstallation.TryHold(out var installed)) return 1;
+        using var installation = installed;
         if (args is [LaunchScriptExport.Command, ..])
             return LaunchScriptExport.RunWorker(args, MacServices.Create());
         using var session = DesktopSession.Open(DesktopPaths.Config, args);

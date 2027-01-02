@@ -2,6 +2,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="PCLLF.Linux.Tests" />
     <InternalsVisibleTo Include="PCLLF.Desktop.Windows" />
+    <InternalsVisibleTo Include="PCLLF.Desktop.MacOS" />
     <InternalsVisibleTo Include="PCLLF.Linux" />
     <Compile Include="../../Shared/Desktop/Features/Multiplayer/TerracottaComponent.cs;../../Shared/Desktop/Features/Multiplayer/TerracottaUpdates.cs" Link="Multiplayer/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Downloads/LiteLoader.json" LogicalName="PCLLF.LiteLoader.json" />

@@ -9,6 +9,32 @@ public sealed class DesktopSessionTests : IDisposable
     private readonly DirectoryInfo temp = Directory.CreateTempSubdirectory("LF 工作区 ");
     public void Dispose() => temp.Delete(true);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PortableHostsNeedNoInstallerAndInterruptedInstallsMustRecoverBeforeStartup(bool mac)
+    {
+        string root = temp.FullName;
+        string program = Directory.CreateDirectory(Path.Combine(root,
+            mac ? "PCL Living Fork Preview.app/Contents/MacOS" : "current")).FullName;
+        Assert.Null(DesktopInstallation.Hold(program, mac));
+        Assert.Empty(Directory.GetFileSystemEntries(program));
+        File.WriteAllText(Path.Combine(program, "preview.json"), "{}");
+        File.WriteAllText(Path.Combine(root, ".pcllf-preview.json"), "{}");
+        Assert.ThrowsAny<IOException>(() => DesktopInstallation.Hold(program, mac));
+        File.WriteAllText(Path.Combine(root, ".pcllf-install.lock"), "");
+        string pending = Path.Combine(root, ".pcllf-pending.json");
+        File.WriteAllText(pending, "{}");
+        Assert.ThrowsAny<IOException>(() => DesktopInstallation.Hold(program, mac));
+        File.Delete(pending);
+        using var first = DesktopInstallation.Hold(program, mac);
+        using var second = DesktopInstallation.Hold(program, mac);
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        var parked = Path.Combine(root, "versions", new string('b', 64));
+        Assert.Throws<IOException>(() => DesktopInstallation.Hold(mac ? Path.Combine(parked, "Contents/MacOS") : parked, mac));
+    }
+
     [Fact]
     public void DesktopAndScriptCannotOwnTheSameProfile()
     {

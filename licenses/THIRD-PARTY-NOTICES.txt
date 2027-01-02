@@ -2182,7 +2182,7 @@ tests/Avalonia/Backend/Runtime/DesktopNotificationTests.cs
 src/Avalonia/Platform/Media/FfmpegWallpaper.cs
 tests/Avalonia/Backend/Preferences/FfmpegWallpaperTests.cs
 src/Avalonia/Backend/Launch/UnixLaunchScript.cs
-tests/Avalonia/Scripts/check_unix_package.py
+tests/Avalonia/Scripts/check_package.py
 src/Avalonia/Backend/Worlds/WorldPreviewSession.Generation.cs
 src/Avalonia/Backend/Modpacks/DesktopBundle.cs
 src/Avalonia/Backend/Modpacks/ExportBundle.cs
@@ -2204,6 +2204,8 @@ src/Avalonia/Modern/Views/Accounts/AccountPages.ExternalCredentials.cs
 tests/Avalonia/Backend/Preferences/CredentialTests.External.cs
 src/Avalonia/Backend/Logs/OptiFabricRemapping.cs
 tests/Avalonia/Scripts/check_optifabric_log.py
+src/Avalonia/Backend/Runtime/DesktopInstallation.cs
+tests/Avalonia/Scripts/Windows/package_window.py
 
 
 ========================================================================
