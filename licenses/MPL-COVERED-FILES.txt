@@ -1419,3 +1419,4 @@ tests/Avalonia/Backend/Runtime/DesktopNotificationTests.cs
 src/Avalonia/Platform/Media/FfmpegWallpaper.cs
 tests/Avalonia/Backend/Preferences/FfmpegWallpaperTests.cs
 src/Avalonia/Backend/Launch/UnixLaunchScript.cs
+tests/Avalonia/Scripts/check_unix_package.py

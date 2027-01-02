@@ -58,3 +58,67 @@ jobs:
           python scripts/Test-LocalCi.py --suite avalonia --config Release
       - name: Verify the Windows package and runtime graph
         run: python src/Avalonia/package.py --rid win-x64 --windows-self-contained
+
+  unix:
+    name: ModernOnly native package on ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+          - os: macos-15
+            rid: osx-arm64
+    env:
+      RID: ${{ matrix.rid }}
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Check native architecture, preview storage and managed JVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -ms
+          dotnet --version
+          python -c "import sys; sys.path.insert(0, 'src/Avalonia'); import install, os; assert install.target() == os.environ['RID']"
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
+          export PCLLF_PREVIEW_HOME="$TMPDIR/preview-$RID"
+          export PCLLF_MMC_TEST_JAVA="$(python -c 'import pathlib,os; print((pathlib.Path(os.environ["JAVA_HOME"])/"bin/java").resolve(strict=True))')"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          echo "PCLLF_PREVIEW_HOME=$PCLLF_PREVIEW_HOME" >> "$GITHUB_ENV"
+          "$PCLLF_MMC_TEST_JAVA" -version
+          filter='FullyQualifiedName~DesktopSessionTests|FullyQualifiedName~MacSettingsImportTests|FullyQualifiedName~PreviewUpdatesTests'
+          filter+='|FullyQualifiedName~ManagedInstanceChangeTests|FullyQualifiedName~AutomaticJavaTests|FullyQualifiedName~AutomaticBackupsTests'
+          filter+='|FullyQualifiedName~WorldPreviewTests.PackagedSeedBridge|FullyQualifiedName~LaunchScriptExportTests|FullyQualifiedName~GameLogBufferTests'
+          filter+='|FullyQualifiedName~SessionTests.LateScan|FullyQualifiedName~SessionTests.CoreCancellation|FullyQualifiedName~SessionTests.CompletingAnInstall'
+          dotnet test tests/Avalonia/Backend -c Release --filter "$filter"
+          python tests/Avalonia/Scripts/test_install.py
+      - name: Build and open the installed Linux x64 package in X11
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth x11-utils libfontconfig1 libice6 libsm6 libgl1
+          python src/Avalonia/package.py --rid "$RID"
+          xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' python tests/Avalonia/Scripts/check_unix_package.py "$RID"
+      - name: Build and open the local arm64 app on macOS
+        if: runner.os == 'macOS'
+        run: |
+          sw_vers
+          python src/Avalonia/package.py --rid "$RID" --macos-app
+          python tests/Avalonia/Scripts/check_unix_package.py "$RID"
