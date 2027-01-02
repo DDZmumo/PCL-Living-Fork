@@ -19,6 +19,7 @@ public sealed record SavedMicrosoftAccount(string Name, string Id, string Client
     internal bool Valid() => Name != null && Regex.IsMatch(Name, @"\A[A-Za-z0-9_]{1,16}\z") &&
         Guid.TryParseExact(Id, "N", out _) && Client is { Length: 64 } && Client.All(char.IsAsciiHexDigit);
     internal string Key() => Client + "." + Id.ToLowerInvariant();
+    public bool Uses(string application) => application.Length > 0 && Client == ClientKey(application);
     public bool Matches(MicrosoftSession session) =>
         string.Equals(session.Id, Id, StringComparison.OrdinalIgnoreCase) && Client == ClientKey(session.ClientId);
 
@@ -30,6 +31,7 @@ public sealed record SavedMicrosoftAccount(string Name, string Id, string Client
 // diagnostic objects never hold the OAuth refresh grant.
 public sealed class MicrosoftCredential(DesktopCredentials store, SavedMicrosoftAccount? saved = null)
 {
+    public bool Revoked { get; private set; }
     private string? pending;
     [JsonIgnore, Newtonsoft.Json.JsonIgnore] public SavedMicrosoftAccount? Account { get; private set; }
 
@@ -44,7 +46,11 @@ public sealed class MicrosoftCredential(DesktopCredentials store, SavedMicrosoft
 
     internal async Task RevokedAsync(CancellationToken token)
     {
-        if (saved != null) await saved.RemoveAsync(store, token);
+        if (saved != null)
+        {
+            await saved.RemoveAsync(store, token);
+            Revoked = true;
+        }
         throw new IOException("Microsoft 授权已失效或被撤销，请使用浏览器重新登录。");
     }
 

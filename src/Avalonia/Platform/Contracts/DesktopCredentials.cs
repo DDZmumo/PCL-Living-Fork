@@ -6,7 +6,7 @@ namespace PCLLF.Desktop.Platform;
 
 // Callers opt in to a specific service. No enumeration, arbitrary OS item names,
 // generic password files or fallback to a different launcher's credentials.
-public enum CredentialKind { Microsoft, Agent }
+public enum CredentialKind { Microsoft, Agent, External }
 
 public abstract class DesktopCredentials(string profile)
 {

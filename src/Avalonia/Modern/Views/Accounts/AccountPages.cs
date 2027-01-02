@@ -342,11 +342,14 @@ internal sealed partial class AccountPages : WorkspacePage
         else
         {
             bool remember = false;
+            var client = ApplicationId;
+            bool configured = client.Length > 0;
             var signIn = AsyncBtn("使用 Microsoft 登录", () => SignIn(remember), true);
-            signIn.IsEnabled = MicrosoftSession.Configured && !vm.Working;
-            form.Children.Add(Caption("正版登录", MicrosoftSession.Configured ? "使用浏览器授权，默认仅本次启动有效。" :
-                "此构建未配置 Microsoft 应用。请设置 PCL_MS_CLIENT_ID 后重新打开启动器。"));
-            if (vm.Services.Credentials is { } vault && MicrosoftSession.Configured)
+            signIn.IsEnabled = configured && !vm.Working;
+            form.Children.Add(Caption("正版登录", configured ? "使用浏览器授权，默认仅本次启动有效。" :
+                "请先配置 Microsoft 应用。"));
+            form.Children.Add(ApplicationSettings());
+            if (vm.Services.Credentials is { } vault && configured)
             {
                 var optIn = Check("在此设备记住账号 · " + vault.Name, false, selected => remember = selected);
                 AutomationProperties.SetAutomationId(optIn, "Account.Remember");
@@ -356,7 +359,8 @@ internal sealed partial class AccountPages : WorkspacePage
             foreach (var saved in Data.SavedMicrosoft.ToArray())
             {
                 var use = AsyncBtn("恢复登录 · " + saved.Name, () => SignIn(restore: saved));
-                use.IsEnabled = MicrosoftSession.Configured && vm.Services.Credentials != null && !vm.Working;
+                use.IsEnabled = saved.Uses(client) && vm.Services.Credentials != null && !vm.Working;
+                if (!saved.Uses(client)) ToolTip.SetTip(use, "请先切换到保存此账号时的授权应用。");
                 var forget = AsyncBtn("移除授权", async () =>
                 {
                     RequireIdle();

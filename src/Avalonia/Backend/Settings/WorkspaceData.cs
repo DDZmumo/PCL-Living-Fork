@@ -155,6 +155,8 @@ public sealed partial class WorkspaceData
         data.JavaSuggestions ??= [];
         data.AccountPictures ??= [];
         data.LoginSites ??= [];
+        data.RememberedSites = (data.RememberedSites ?? []).Where(server => server != null &&
+            data.LoginSites.Contains(server, StringComparer.Ordinal)).Distinct(StringComparer.Ordinal).ToList();
         data.SavedMicrosoft = (data.SavedMicrosoft ?? []).Where(a => a?.Valid() == true)
             .DistinctBy(a => a.Key()).ToList();
         data.BindPackSettings();

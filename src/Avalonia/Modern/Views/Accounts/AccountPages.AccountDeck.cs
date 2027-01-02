@@ -353,13 +353,13 @@ internal sealed partial class AccountPages : WorkspacePage
             var login = ShapePill(AsyncBtn("登录 Microsoft", async () => {
                 RequireIdle();
                 Go(Route.Login);
-                if (MicrosoftSession.Configured) await SignIn();
+                if (ApplicationId.Length > 0) await SignIn();
             }), true);
             var diagnose = ShapePill(AsyncBtn("登录网络诊断", LoginDiagnostics), false);
             Avalonia.Automation.AutomationProperties.SetAutomationId(diagnose, "Account.NetworkDiagnostics");
             form.Children.Add(login);
-            if (vm.Services.Credentials != null || Data.SavedMicrosoft.Count > 0)
-                form.Children.Add(ShapePill(Nav("记住或恢复登录", Route.Login), false));
+            form.Children.Add(ShapePill(Nav(vm.Services.Credentials != null || Data.SavedMicrosoft.Count > 0 ?
+                "记住或恢复登录" : "配置 Microsoft 应用", Route.Login), false));
             form.Children.Add(diagnose);
         }
         card.Body.Children.Add(form);

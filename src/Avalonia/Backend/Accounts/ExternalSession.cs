@@ -42,7 +42,7 @@ public sealed class ExternalSession
         ExternalAccount.Validate(Server, Token, ClientId, token);
 }
 
-public sealed class ExternalAccount
+public sealed partial class ExternalAccount
 {
     private static readonly HttpClient Transport = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 256 * 1024 };
@@ -93,7 +93,7 @@ public sealed class ExternalAccount
             if ((int)response.StatusCode is >= 300 and < 400)
                 throw new IOException("验证服务器要求跳转，请核实并填写最终的 HTTPS API 地址。");
             if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized)
-                throw new IOException(action == "authenticate" ? "账号或密码错误。" : "外置会话已失效，请重新登录。");
+                throw action == "authenticate" ? new IOException("账号或密码错误。") : new RejectedSession();
             if (!response.IsSuccessStatusCode || action == "validate" && response.StatusCode != HttpStatusCode.NoContent)
                 throw new IOException($"验证服务器拒绝请求（HTTP {(int)response.StatusCode}）。");
             return await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
@@ -117,11 +117,22 @@ public sealed class ExternalAccount
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out var field) &&
         field.ValueKind == JsonValueKind.String ? field.GetString()! : "";
 
+    private static bool ValidToken(string access) => access.Length is > 0 and <= 8192 &&
+        access[0] != '-' && !access.Any(c => c < '!' || c > '~');
+
+    private static async Task<string> Metadata(string server, CancellationToken token, HttpClient? http)
+    {
+        var metadata = await Request(server, "", null, token, http).ConfigureAwait(false);
+        if (metadata.Length > 16 * 1024 || !Parse(metadata).TryGetProperty("meta", out var info) ||
+            info.ValueKind != JsonValueKind.Object)
+            throw new IOException("请填写 Yggdrasil 验证服务器的完整 API 地址。");
+        return Convert.ToBase64String(metadata);
+    }
+
     private static string CheckGrant(JsonElement grant, string client)
     {
         var access = Field(grant, "accessToken");
-        if (access.Length is 0 or > 8192 || access[0] == '-' || access.Any(c => c < '!' || c > '~') ||
-            Field(grant, "clientToken") != client)
+        if (!ValidToken(access) || Field(grant, "clientToken") != client)
             throw new IOException("验证服务器未返回完整的登录会话。");
         return access;
     }
@@ -144,10 +155,7 @@ public sealed class ExternalAccount
         server = Endpoint(server);
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password))
             throw new IOException("请填写外置账号和密码。");
-        var metadata = await Request(server, "", null, token, http).ConfigureAwait(false);
-        if (metadata.Length > 16 * 1024 || !Parse(metadata).TryGetProperty("meta", out var info) ||
-            info.ValueKind != JsonValueKind.Object)
-            throw new IOException("请填写 Yggdrasil 验证服务器的完整 API 地址。");
+        var metadata = await Metadata(server, token, http).ConfigureAwait(false);
         string client = Guid.NewGuid().ToString("N");
         var grant = Parse(await Request(server, "authenticate", new {
             agent = new { name = "Minecraft", version = 1 }, username, password, clientToken = client, requestUser = true
@@ -165,7 +173,7 @@ public sealed class ExternalAccount
             selected = active.Id;
         }
         token.ThrowIfCancellationRequested();
-        return new(server, Convert.ToBase64String(metadata), client, access, selected, roles);
+        return new(server, metadata, client, access, selected, roles);
     }
 
     internal static Task Validate(string server, string access, string client, CancellationToken token, HttpClient? http = null) =>

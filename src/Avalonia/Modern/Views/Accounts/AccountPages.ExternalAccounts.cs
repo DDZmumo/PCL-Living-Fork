@@ -32,15 +32,29 @@ internal sealed partial class AccountPages : WorkspacePage
         string? server = site ?? displayedSite;
         if (server == null) return;
         var token = Token;
-        RequireIdle();
-        if (!await vm.Confirm(remove ? "移除验证服务器" : "退出外置登录", $"结束此站点的本地会话？\n{server}") ||
+        RequireSiteIdle();
+        var current = siteSessions.GetValueOrDefault(server);
+        string action = current != null ? "移除本机授权，并请求此验证服务器注销当前会话？" : "移除此站点在本机保存的授权？";
+        if (!await vm.Confirm(remove ? "移除验证服务器" : "退出外置登录", action + "\n" + server) ||
             token.IsCancellationRequested) return;
-        RequireIdle();
-        vm.ForgetSession(null, server);
-        siteSessions.Remove(server);
-        if (remove) Data.LoginSites.RemoveAll(s => PCLCS.AuthlibEndpoint.Same(s, server));
-        vm.Save();
-        ShowSites();
+        RequireSiteIdle();
+        editingSiteCredential = true;
+        try
+        {
+            await ClearSiteGrant(server);
+            rememberSites.Remove(server);
+            vm.ForgetSession(null, server);
+            siteSessions.Remove(server);
+            if (remove) Data.LoginSites.RemoveAll(s => PCLCS.AuthlibEndpoint.Same(s, server));
+            vm.Save();
+            if (!token.IsCancellationRequested) ShowSites();
+            if (current != null)
+            {
+                try { await current.InvalidateAsync(vm.Lifetime.Token); }
+                catch (IOException) { vm.Notify("已移除本机授权。未能确认服务器注销，请在验证站点检查会话。"); }
+            }
+        }
+        finally { editingSiteCredential = false; }
     }
 
     private Control ServerForm()
@@ -79,11 +93,14 @@ internal sealed partial class AccountPages : WorkspacePage
         password.DetachedFromVisualTree += (_, _) => password.Text = "";
         var status = Hint("仅登录可信的皮肤站。请勿输入 Microsoft 密码。");
         var form = Stack(Text("Yggdrasil 外置登录", 15, true), address, user, password, status);
+        bool remember = false;
+        if (vm.Services.Credentials is { } store)
+            form.Children.Add(Check("记住选中的角色 · " + store.Name, false, value => remember = value));
         var busy = new ProgressBar { Height = 3, IsVisible = false, IsIndeterminate = true };
         DesktopJobItem? current = null;
         async Task Authenticate()
         {
-            RequireIdle();
+            RequireSiteIdle();
             var server = ExternalAccount.Endpoint(address.Text ?? "");
             if (!MayUseServer(server)) throw new IOException("此实例已固定其他验证服务器。");
             var username = user.Text?.Trim() ?? "";
@@ -92,8 +109,9 @@ internal sealed partial class AccountPages : WorkspacePage
             password.Text = "";
             if (!await vm.Confirm("确认外置登录接收方",
                 "账号和密码将发送给以下验证服务器。仅在信任该站点时继续。\n" + server +
-                "\n启动器仅保存服务器地址。会话在退出后失效。") || page.IsCancellationRequested) return;
-            RequireIdle();
+                (remember ? "\n选择角色后将授权保存在系统凭据中，替换此站点上次记住的角色。不会保存密码。" :
+                    "\n仅保存服务器地址，本次授权不会写入系统凭据。")) || page.IsCancellationRequested) return;
+            RequireSiteIdle();
             var owner = vm.CaptureSelection();
             ExternalAccount? result = null;
             busy.IsVisible = true;
@@ -110,7 +128,10 @@ internal sealed partial class AccountPages : WorkspacePage
                 if (page.IsCancellationRequested || current.State != DesktopJobState.Succeeded || result == null ||
                     !owner() || !MayUseServer(server)) return;
                 siteSessions[server] = result;
-                if (!Data.LoginSites.Any(s => PCLCS.AuthlibEndpoint.Same(s, server))) Data.LoginSites.Add(server);
+                if (remember) rememberSites.Add(server);
+                else rememberSites.Remove(server);
+                Data.LoginSites.RemoveAll(s => PCLCS.AuthlibEndpoint.Same(s, server));
+                Data.LoginSites.Add(server);
                 displayedSite = server;
                 siteForm = focusedAccount = null;
                 vm.Save();
@@ -173,6 +194,13 @@ internal sealed partial class AccountPages : WorkspacePage
                 vm.Redraw();
             }, true);
             var options = AccountCommands(go);
+            if (Data.RememberedSites.Contains(server))
+            {
+                var restore = AsyncBtn("恢复登录", () => RestoreSite(server));
+                restore.IsEnabled = vm.Services.Credentials != null;
+                options.Children.Add(restore);
+                if (!known) options.Children.Add(AsyncBtn("移除授权", () => ForgetSite(false, server)));
+            }
             options.Children.Add(RoundAction("M9,5 H4 V20 H19 V15 M13,4 H20 V11 M20,4 L10,14",
                 "在浏览器中打开验证服务器", () => Visit(server), 32, 14));
             if (known) options.Children.Add(RoundAction(AccountEdit, "重新登录", () => ShowSites(server), 32, 14));
@@ -222,6 +250,7 @@ internal sealed partial class AccountPages : WorkspacePage
 
     private async Task SelectRole(Identity entry)
     {
+        RequireSiteIdle();
         if (SiteAccount is not { } account || entry.Role == null || account.Server != entry.Server ||
             !MayUseServer(account.Server)) throw new IOException("验证服务器已改变，请重新选择。");
         var page = Token;
@@ -235,6 +264,6 @@ internal sealed partial class AccountPages : WorkspacePage
         await item.Completion;
         if (page.IsCancellationRequested || item.State != DesktopJobState.Succeeded || bound == null || !owner()) return;
         focusedAccount = entry.Key;
-        vm.SelectIdentity(null, null, bound);
+        if (vm.SelectIdentity(null, null, bound)) await SaveSelectedRole(account, bound);
     }
 }

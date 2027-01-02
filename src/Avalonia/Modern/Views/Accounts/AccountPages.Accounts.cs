@@ -9,6 +9,10 @@ internal sealed partial class AccountPages : WorkspacePage
     {
         RequireIdle();
         if (vm.CancelDeviceLogin != null || vm.Page != Route.Login || vm.PickerMethod is not (LoginMethod.Follow or LoginMethod.Microsoft)) return;
+        var client = ApplicationId;
+        var setting = Data.MicrosoftClientId;
+        if (client.Length == 0 || restore != null && !restore.Uses(client))
+            throw new IOException("请先配置与账号对应的授权应用。");
         var credential = remember || restore != null
             ? new MicrosoftCredential(vm.Services.Credentials ?? throw new IOException("系统凭据服务不可用。"), restore)
             : null;
@@ -43,13 +47,23 @@ internal sealed partial class AccountPages : WorkspacePage
         {
             job = vm.JobQueue.Enqueue(new("Microsoft 登录", async (_, ct) =>
             {
-                account = await MicrosoftSession.SignIn(progress, ct, credential);
+                account = await MicrosoftSession.SignIn(progress, ct, credential, setting);
                 ct.ThrowIfCancellationRequested();
             }, Retryable: false));
             vm.Redraw();
             await job.Completion;
+            if (credential is { Revoked: true } && restore != null && !vm.Lifetime.IsCancellationRequested)
+            {
+                Data.SavedMicrosoft.Remove(restore);
+                foreach (var accountToRemove in signedAccounts.Where(restore.Matches).ToArray())
+                {
+                    signedAccounts.Remove(accountToRemove);
+                    vm.ForgetSession(accountToRemove);
+                }
+                vm.TrySave();
+            }
             if (!accepting || !owner() || vm.Page != Route.Login || vm.Lifetime.IsCancellationRequested ||
-                job.State != DesktopJobState.Succeeded || account == null) return;
+                job.State != DesktopJobState.Succeeded || account == null || ApplicationId != client) return;
             var before = signedAccounts.ToArray();
             var hints = Data.HintBuy;
             var saved = Data.SavedMicrosoft.ToList();
@@ -111,11 +125,8 @@ internal sealed partial class AccountPages : WorkspacePage
         if (vm.CancelDeviceLogin != null) throw new IOException("请等待账号登录完成。");
         if (Data.SavedMicrosoft.FirstOrDefault(item => item.Matches(account)) is { } saved)
         {
-            try { await ForgetSavedAsync(saved); }
-            catch (IOException error)
-            {
-                vm.Notify(error.Message + " 已退出本次会话，系统中的授权仍需手动移除。");
-            }
+            // Never report success while a recoverable grant remains in a locked vault.
+            await ForgetSavedAsync(saved);
         }
         signedAccounts.Remove(account);
         vm.ForgetSession(account);

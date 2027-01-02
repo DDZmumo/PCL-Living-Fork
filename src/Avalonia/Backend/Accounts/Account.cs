@@ -36,7 +36,7 @@ public sealed partial class MicrosoftSession
         Expires = DateTimeOffset.UtcNow.AddSeconds(seconds - 60);
     }
 
-    public static bool Configured => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"));
+    public static bool Configured => MicrosoftApplication.Resolve(null).Length > 0;
 
     internal static bool TrustedVerificationUri(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var address) && address.Scheme == "https" && address.IsDefaultPort &&
@@ -44,10 +44,10 @@ public sealed partial class MicrosoftSession
             address.IdnHost.EndsWith(".microsoft.com", StringComparison.OrdinalIgnoreCase));
 
     public static async Task<MicrosoftSession> SignIn(IProgress<DevicePrompt?> prompt, CancellationToken token,
-        MicrosoftCredential? credential = null)
+        MicrosoftCredential? credential = null, string? applicationId = null)
     {
-        string id = Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID")?.Trim() ?? "";
-        if (id.Length == 0) throw new InvalidOperationException("缺少 PCL_MS_CLIENT_ID，请使用已获 Minecraft 游戏服务授权的应用 ID。");
+        string id = MicrosoftApplication.Resolve(applicationId);
+        if (id.Length == 0) throw new InvalidOperationException("请先配置已获 Minecraft 游戏服务授权的 Microsoft 应用 ID。");
         using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
             { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 1024 * 1024 };
         return await SignIn(client, id, prompt, token, credential);

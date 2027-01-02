@@ -8,7 +8,7 @@ using Xunit;
 
 namespace PCLLF.Modern.Tests;
 
-public sealed class CredentialTests
+public sealed partial class CredentialTests
 {
     private const string Id = "bad77fecc3314ff999cff1741ef75326", Client = "fixture-client";
     private static readonly SavedMicrosoftAccount Saved = new("Sample", Id, SavedMicrosoftAccount.ClientKey(Client));

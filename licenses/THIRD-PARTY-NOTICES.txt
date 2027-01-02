@@ -2197,6 +2197,11 @@ src/Avalonia/Modern/Views/Settings/SettingsPages.Bundle.cs
 tests/Avalonia/Backend/Content/BundlePolicyTests.cs
 src/Avalonia/Backend/Modpacks/CurseForgePackFiles.cs
 tests/Avalonia/Backend/Content/DesktopPackUpdateTests.CurseForge.cs
+src/Avalonia/Backend/Accounts/ExternalCredential.cs
+src/Avalonia/Backend/Accounts/MicrosoftApplication.cs
+src/Avalonia/Modern/Views/Accounts/AccountPages.Application.cs
+src/Avalonia/Modern/Views/Accounts/AccountPages.ExternalCredentials.cs
+tests/Avalonia/Backend/Preferences/CredentialTests.External.cs
 
 
 ========================================================================
