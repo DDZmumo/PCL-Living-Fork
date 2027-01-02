@@ -42,9 +42,9 @@
 | **A1-02** [依赖与许可](licensing-audit.md) | `3ea3b993`。干净 CI 还原、构建、打包，按实际发布文件生成 `.dependencies.json`。57 个组件、离线许可及三档内嵌字体可核查 | 6 项既有证据待补，最低 Windows 客户端版未实测，清单不能替代锁定全部传递依赖 |
 | **A2-03** [缩放和文字](../tests/Avalonia/Windows/UI) | `ac357e99`、`f164cfe8`。虚拟桌面 100%，448 组模拟布局含负坐标和切屏。过去 125% / 150% 实机见[历史记录](PHASE3-PROGRESS.md) | 实体 100% / 200% 显示器、拔屏、多语言、读屏与字体回退 |
 | **A3-05** [托管启动与命令](../src/Avalonia/Backend/Launch) | `f8ed5a35`。JDK 21 托管实例夹具、一次性命令审阅、拒绝、取消、输出脱敏、进程退出与锁。未授予旧版命令自动执行权限 | 正版游戏与真实第三方包装器退出时的收尾故障 |
-| **A3-07** [账号与皮肤](../src/Avalonia/Modern/Views/Accounts) | `dd70449d`。离线角色、固定方式、账号卡片及会话取消有检查。引导实窗进入账号页 | 正版授权、XSTS 恢复、在线皮肤披风、外置站点多角色及迟到头像 |
+| **A3-07** [账号与皮肤](../src/Avalonia/Modern/Views/Accounts) | `dd70449d`、`2fa08ecb`。[Windows 实窗](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53275572726)验证实例登录方式、取消和保存冲突、离线角色切换、UUID、皮肤及披风、返回实例页 | 正版授权、XSTS 恢复、在线皮肤披风、外置站点多角色及迟到头像 |
 | **A3-09** [Java 管理](../src/Avalonia/Backend/Java) | `b570d6f6`、`7b15336a`。Windows 官方 Temurin MSI 保存、摘要、签名、错误发布者拒绝。`msiexec /a` 隔离解包探测到 8.0.514 x64。Linux 受管 21.0.13.1+2 安装、重扫、拒绝删除已编辑目录和卸载 | Windows 系统安装、UAC 拒绝和安装后重新发现。旧版正版游戏主菜单与正常退出另验 |
-| **A3-10** [下载与事务](../src/Avalonia/Backend/Downloads) | `6a8ddf81`、`6b3ed136`、`22ba75b2`。换源、另存、双平台收藏、前置审查、暂停和重试。修复更新后游戏仍引用旧文件名及过早显示 100% 的问题。两端 7 组资源包操作的[逐文件哈希](evidence/avalonia/22ba75b2-resources.json)一致 | 真实平台批量更新、低空间断点及从补齐前置、收藏、备份还原到再次启动的整轮双端实窗对照 |
+| **A3-10** [下载与事务](../src/Avalonia/Backend/Downloads) | `6a8ddf81`、`6b3ed136`、`22ba75b2`。换源、另存、双平台收藏、前置审查、暂停和重试。修复更新后游戏仍引用旧文件名及过早显示 100% 的问题。两端 7 组资源包操作的[逐文件哈希](evidence/avalonia/22ba75b2-resources.json)一致。`a571e115` 支持按次选源，已测 Modrinth 实际批量更新 | CurseForge 真实接口、低空间断点及从补齐前置、收藏、备份还原到再次启动的整轮双端实窗对照 |
 | **A3-11** [陶瓦联机](../src/Avalonia/Backend/Multiplayer) | `1f9d4625`。校验正式 0.4.2 归档。Linux 隔离网络中两次本地握手、退出、释放并卸载。端口和进程生命周期另有模拟测试 | 两台获准设备进入同一世界、直连、回退和重连均未验证 |
 | **A5-02** [媒体生命周期](../tests/Avalonia/Windows/Integration/MediaLifetime.cs) | `df828e85`。阻塞解码器夹具 8 次创建、3 次恢复、0 重叠。Windows 真实 Media Foundation 对静音片段解码 9 帧，验证方向、循环及退出 | 物理音频设备与热拔插、长时间游戏遮挡、频谱和句柄趋势 |
 | **A5-03** [三维渲染](../tests/Avalonia/Windows/Worlds/VoxelRendering.cs) | `00df45dc`、`7b15336a`。私有测试构建用 WARP 执行 D3D11。每类 6 帧，各比较 155897 像素。超出 24/255 容差的像素，Anvil、Sponge 分别 0，种子 4。超宽场景回退、释放与两端拾取通过 | 不同物理 GPU、驱动重置、真实大存档与材质包 |
@@ -64,6 +64,18 @@
 | 第二份校验错误、模拟磁盘满、传输中锁定 A、独占打开 A | 各 2 | 原件全部保留，新增的锁继续生效 |
 
 七组均检查配置原文、文件名、摘要、锁及资源目录无暂存残留。新旧文件 SHA-256 分别以 `35f72ffee754`、`d54d5cb50e3c` 开头。可在 Windows 构建 Release 的 `tests/PCLLF.Native.Facade.Tests` 与 `tests/Avalonia/Backend` 后运行 [compare_resources.py](../tests/Avalonia/Scripts/Windows/compare_resources.py)。CI 只在最后一个提交标题带 `[resource-sample]` 时做这项对照。
+
+### 公开平台批量更新
+
+2027-01-02 在 Debian 13 x64 的独立目录通过 `LocalModUpdates.Check`、`Apply` 访问 Modrinth 及其 CDN。使用 1.20.1、Fabric Loader 0.16.10 实例描述。Mod Menu 先在本地更名，Lithium 禁用，Fabric API 锁定。以下为完整校验通过后的 SHA-512 前 16 位。下载共两份，备份目录接收两个原件后才报告完成。再查一次无候选，未启动这些模组。回收站使用隔离目录代替桌面服务。
+
+| 项目 | 文件版本 | 原件 | 落盘结果 |
+|---|---|---|---|
+| Mod Menu | `eTCL1uh8` → `lEkperf6` | `bcf9f30825d51e55` | `9a7837e04bb34376`，7.2.2 |
+| Lithium | `vuuAe7ZA` → `iEcXOkz4` | `dc9bc65146f41cf9` | `31938b7e84960989`，0.11.4，保留 `.disabled` |
+| Fabric API | `rvI2dfzR` | `de9da2344043b3e9` | 哈希、文件名及锁定不变 |
+
+[CurseForge 专项](../tests/Avalonia/Backend/Content/CurseForgeUpdateTests.cs)使用模拟接口，覆盖同指纹但摘要不同、多项目歧义、版本与加载器、作者禁用分发、下载地址错误、检查中上锁、回收站失败和保留资源包或光影本地文件名。未使用真实密钥。
 
 ## 复现和证据
 

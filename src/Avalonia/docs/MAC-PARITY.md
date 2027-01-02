@@ -24,7 +24,7 @@
 | 16. 旧游戏与加载器 | [加载器](../Backend/Downloads/LoaderCatalog.cs)与[修复](../Backend/Downloads/LoaderRepair.cs)按版本和平台准备 | `LoaderProfileTests`。历史组合与旧游戏授权仍有限制，见 [OptiFabric](OPTIFABRIC.md) |
 | 17. 组件独立下载 | [组件文件](../Backend/Downloads/Downloads.ComponentFiles.cs)单独另存，避免启动安装器 | `ComponentFileTests`。实测另存 Forge 1.20.1-47.2.0，独立下载不代表游戏启动成功 |
 | 18. 镜像、下载源与限速 | [目录和文件源](../Backend/Downloads/DownloadSources.cs)分开设置，[传输](../Backend/Tasks/DesktopTransfer.cs)支持暂停和取消 | `DownloadSourceTests`、`DownloadBandwidthTests`、`DesktopJobQueueTests`。只暂停可控传输 |
-| 19. 资源跨平台搜索 | [项目搜索](../Modern/Views/Downloads/DownloadPages.Search.cs)和[平台筛选](../Backend/Downloads/Catalog.Providers.cs) | `CatalogProviderTests`。Modrinth 默认可用，CurseForge 需要有效 API 密钥 |
+| 19. 资源跨平台搜索 | [项目搜索](../Modern/Views/Downloads/DownloadPages.Search.cs)、[平台筛选](../Backend/Downloads/Catalog.Providers.cs)和[本地更新](../Backend/Resources/CurseForgeUpdateLookup.cs) | `CatalogProviderTests`、`CurseForgeUpdateTests`。Modrinth 默认可用，CurseForge 需要有效 API 密钥 |
 | 20. 项目详情与关系 | [版本与依赖](../Modern/Views/Downloads/DownloadPages.ProjectDetail.cs)、[已安装关系](../Backend/Mods/ModRelations.cs) | `CatalogTests`、`ModRelationsTests`。平台 ID 分开处理，不能凭同名合并项目 |
 | 21. 安装前审阅 | [安装计划](../Backend/Downloads/CatalogInstallPlan.cs)和[安装页](../Modern/Views/Downloads/DownloadPages.ProjectInstall.cs) | `CatalogProviderTests`、`ResourceLockIsolationTests`。在提交前再次检查目录及目标 |
 | 22. 收藏批量安装与分享 | [收藏夹与批量操作](../Modern/Views/Downloads/DownloadPages.Favorites.cs)、[本地收藏](../Backend/Resources/FavoriteLibrary.cs) | `ResourceLibraryTests`、`CatalogProviderTests`。分享前检查个人备注 |
