@@ -70,9 +70,14 @@ public sealed class MacDemoTests(ITestOutputHelper output)
             };
             var log = new Signals();
             var clock = Stopwatch.StartNew();
-            var service = new GameLaunchService(session, new JavaDiscovery());
-            run = service.RunAsync(game, java, "Player", log, ct,
-                new LaunchOptions(CheckMods: true, Access: PCLCS.LaunchAccess.Demo));
+            var discovery = new JavaDiscovery();
+            var service = new GameLaunchService(session, discovery);
+            var options = new LaunchOptions(CheckMods: true, Access: PCLCS.LaunchAccess.Demo);
+            var plan = await LaunchPlan.CreateAsync(game, await discovery.ProbeAsync(java, ct), "Player",
+                root.CreateSubdirectory("probe").FullName, ct, options);
+            Assert.True(plan.ArgumentList.Contains("-XstartOnFirstThread"), "Missing first thread flag in launch plan");
+            Assert.True(plan.ArgumentList.Contains("--demo"), "Missing trial mode flag in launch plan");
+            run = service.RunAsync(game, java, "Player", log, ct, options);
             Task loaded = Task.WhenAll(ready.Task, log.Atlas.Task);
             var outcome = await Task.WhenAny(run, loaded, Task.Delay(TimeSpan.FromSeconds(100), ct));
             if (outcome == run)

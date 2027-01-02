@@ -55,18 +55,24 @@ def diagnose(java, pid, archive):
         response = subprocess.run([tool, str(pid), command], timeout=10, capture_output=True, check=True)
         return response.stdout.decode("utf-8", "replace")
     args = query("VM.command_line")
-    if "-XstartOnFirstThread" not in args or "--demo" not in args:
-        raise RuntimeError("missing macOS first thread or demo argument")
+    # -XstartOnFirstThread is an option of the macOS Java launcher. It may
+    # already have been consumed by the time HotSpot exposes VM.command_line.
+    command = subprocess.run(["/bin/ps", "-ww", "-p", str(pid), "-o", "command="],
+                             capture_output=True, timeout=5, check=True).stdout.decode("utf-8", "replace")
+    first = "-XstartOnFirstThread" in command.split()
+    demo = "--demo" in args.split() or "--demo" in command.split()
+    print("Process first thread", first, "trial", demo, flush=True)
     trace = query("Thread.print")
     markers = ["TinyFileDialogs", "org.lwjgl.glfw.GLFW", "com.mojang.blaze3d", "org.lwjgl.opengl",
                "org.lwjgl.system", "net.minecraft.client.main", "java.awt", "sun.lwawt.macosx",
-               "GLFWErrorCallback", "java.net.Socket", "java.lang.ProcessImpl.waitFor"]
-    print("First thread and demo enabled. Thread markers", [x for x in markers if x in trace], flush=True)
+               "GLFWErrorCallback", "java.net.Socket", "java.lang.ProcessImpl.waitFor",
+               "GLFW.glfwCreateWindow", "GLFW.glfwInit", "TinyFileDialogs.ntinyfd_messageBox"]
+    print("Thread markers", [x for x in markers if x in trace], flush=True)
     error = probe(archive)
     print("Independent GLFW OpenGL 3.2 creation result", error, flush=True)
     # GLFW_API_UNAVAILABLE / GLFW_VERSION_UNAVAILABLE / GLFW_FORMAT_UNAVAILABLE.
     # Only classify an unsupported worker if both Java and the independent probe agree.
-    if error in (65542, 65543, 65545) and ("org.lwjgl.glfw.GLFW" in trace or "TinyFileDialogs" in trace):
+    if first and demo and error in (65542, 65543, 65545) and ("org.lwjgl.glfw.GLFW" in trace or "TinyFileDialogs" in trace):
         return 42
     return 0
 
