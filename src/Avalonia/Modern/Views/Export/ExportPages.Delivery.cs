@@ -91,7 +91,7 @@ internal sealed partial class ExportPages
             format.IsEnabled = !bundle;
             if (bundle) format.SelectedIndex = 1;
             note.Text = !bundle ? "使用自己的启动器导入 ZIP 或 MRPACK。" :
-                source == null ? "需要在 Windows 或 Linux x64 独立预览版解压目录内导出。当前可保存配置，无法生成随包 ZIP。" :
+                source == null ? "需要 Windows 或 Linux x64 独立版，或 Apple Silicon 本地构建且未签名、无下载隔离标记的测试应用。当前仍可保存配置和导出内容包。" :
                 $"{source}。整体解压 ZIP 后运行对应程序，首次确认后再下载游戏和加载器。";
             restricted.IsVisible = mode.SelectedIndex == 2;
         }

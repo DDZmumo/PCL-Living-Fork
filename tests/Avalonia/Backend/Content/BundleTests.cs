@@ -50,13 +50,24 @@ public sealed partial class BundleTests : IDisposable
             "System.Private.CoreLib.dll", rid == "win-x64" ? "coreclr.dll" : "libcoreclr.so",
             "LICENCE", "LICENSE-MPL-2.0.txt", "NOTICE.md", "THIRD-PARTY-NOTICES.md", "install.py",
             "licenses/THIRD-PARTY-NOTICES.txt", "licenses/HarmonyOS-Sans.txt", "licenses/manifest.json" };
+        bool mac = rid == "osx-arm64";
+        string app = mac ? Path.Combine(Distribution, "Preview.app") : Distribution;
+        string runtime = mac ? Path.Combine(app, "Contents", "MacOS") : app;
+        if (mac)
+        {
+            names = names.Select(name => name.StartsWith("licenses/", StringComparison.Ordinal) ||
+                name is "NOTICE.md" or "LICENCE" or "LICENSE-MPL-2.0.txt" or "THIRD-PARTY-NOTICES.md" or "install.py"
+                    ? "Contents/Resources/" + name : "Contents/MacOS/" + name.Replace(".so", ".dylib"))
+                .Concat(["Contents/Info.plist", "Contents/Resources/PCLLF.icns", "Contents/MacOS/libAvaloniaNative.dylib",
+                    "Contents/MacOS/libhostfxr.dylib"]).ToArray();
+        }
         var files = names.ToDictionary(name => name, name =>
-            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Put(Distribution, name)))));
-        Put(Distribution, "preview.json", JsonConvert.SerializeObject(new
-            { product = "org.pcllf.ModernPreview", channel = "preview", rid, mode = "standalone", files }));
-        Put(Distribution, "settings.json", "private");
-        Put(Distribution, "logs/local.log", "private");
-        return new(Distribution, rid);
+            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Put(app, name)))));
+        Put(runtime, "preview.json", JsonConvert.SerializeObject(new
+            { product = "org.pcllf.ModernPreview", channel = "preview", rid, mode = mac ? "app" : "standalone", files }));
+        Put(runtime, "settings.json", "private");
+        Put(runtime, "logs/local.log", "private");
+        return new(runtime, rid);
     }
 
     private async Task CheckOnlyPublicFiles(ZipArchive content)
@@ -106,7 +117,15 @@ public sealed partial class BundleTests : IDisposable
             string target = Path.Combine(destination, mode.ToString());
             ZipFile.ExtractToDirectory(path, target);
             string app = Path.Combine(target, "PCLLF");
-            var bundle = Assert.IsType<DesktopBundle>(DesktopBundle.Read(app, rid));
+            string runtime = PackRuntime(app, rid);
+            var bundle = Assert.IsType<DesktopBundle>(DesktopBundle.Read(runtime, rid));
+            if (rid == "osx-arm64")
+            {
+                var original = Environment.GetEnvironmentVariable("PCLLF_TEST_PAYLOAD")!;
+                Assert.Equal(File.ReadAllBytes(Path.Combine(original, "preview.json")),
+                    File.ReadAllBytes(Path.Combine(runtime, "preview.json")));
+                Assert.False(Directory.Exists(Path.Combine(runtime, DesktopBundle.Folder)));
+            }
             Assert.Equal(mode == ExportDelivery.Restricted, bundle.Restricted);
             using var buffer = new MemoryStream();
             await bundle.CopyVerifiedAsync(buffer, Silent, default);
@@ -117,7 +136,28 @@ public sealed partial class BundleTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(destination, "*.partial"));
     }
 
+    private static string PackRuntime(string root, string rid) => rid == "osx-arm64"
+        ? Path.Combine(root, StandalonePayload.PackApp, "Contents", "MacOS") : root;
+
+    [Fact]
+    public async Task MacPackCompanionCannotCaptureAnOrdinaryAppOrStripSigningFiles()
+    {
+        const string rid = "osx-arm64";
+        var payload = Fixture(rid);
+        Put(Distribution, DesktopBundle.Folder + "/bundle.json", "foreign");
+        string normal = Path.Combine(Distribution, "Preview.app", "Contents", "MacOS");
+        Assert.Null(DesktopBundle.Read(normal, rid));
+        Put(Distribution, "Preview.app/Contents/_CodeSignature/CodeResources", "fixture");
+        using var stream = new MemoryStream();
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Create);
+        await Assert.ThrowsAsync<InvalidDataException>(() => payload.VerifyAsync(zip, Silent, default));
+        Directory.Move(Path.Combine(Distribution, "Preview.app"), Path.Combine(Distribution, StandalonePayload.PackApp));
+        Directory.Delete(Path.Combine(Distribution, DesktopBundle.Folder), true);
+        Assert.Throws<IOException>(() => DesktopBundle.Read(PackRuntime(Distribution, rid), rid));
+    }
+
     [Theory]
+    [InlineData("osx-arm64", ExportDelivery.Restricted)]
     [InlineData("win-x64", ExportDelivery.Launcher)]
     [InlineData("win-x64", ExportDelivery.Restricted)]
     [InlineData("linux-x64", ExportDelivery.Restricted)]
@@ -136,8 +176,17 @@ public sealed partial class BundleTests : IDisposable
         string target = Path.Combine(root, "新目录");
         ZipFile.ExtractToDirectory(Output, target);
         string app = Path.Combine(target, "PCLLF");
-        var bundle = Assert.IsType<DesktopBundle>(DesktopBundle.Read(app, rid));
-        Assert.True(File.Exists(Path.Combine(app, bundle.Entry)));
+        string runtime = PackRuntime(app, rid);
+        var bundle = Assert.IsType<DesktopBundle>(DesktopBundle.Read(runtime, rid));
+        Assert.True(File.Exists(Path.Combine(runtime, bundle.Entry)));
+        if (rid == "osx-arm64")
+        {
+            Assert.Equal(File.ReadAllBytes(Path.Combine(Distribution, "Preview.app", "Contents", "MacOS", "preview.json")),
+                File.ReadAllBytes(Path.Combine(runtime, "preview.json")));
+            Assert.False(File.Exists(Path.Combine(runtime, "settings.json")));
+            Assert.False(Directory.Exists(Path.Combine(runtime, "logs")));
+            Assert.True(File.Exists(Path.Combine(app, StandalonePayload.PackApp, "Contents", "Resources", "licenses", "manifest.json")));
+        }
         Assert.Equal(delivery == ExportDelivery.Restricted, bundle.Restricted);
         if (bundle.Restricted) Assert.Equal(PackAccess.ReadOnly, bundle.ReadRules()![PackFeature.Java]);
         Assert.False(File.Exists(Path.Combine(app, "settings.json")));
@@ -153,7 +202,7 @@ public sealed partial class BundleTests : IDisposable
         Put(app, DesktopBundle.Folder + "/" + DesktopBundle.Archive, "tamper");
         await Assert.ThrowsAsync<InvalidDataException>(() => bundle.CopyVerifiedAsync(Stream.Null, Silent, default));
         Put(app, DesktopBundle.Folder + "/" + ModpackPolicy.FileName, "{}");
-        Assert.Throws<InvalidDataException>(() => DesktopBundle.Read(app, rid));
+        Assert.Throws<InvalidDataException>(() => DesktopBundle.Read(runtime, rid));
     }
 
     [Theory]

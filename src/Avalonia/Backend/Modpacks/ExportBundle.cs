@@ -15,7 +15,12 @@ public sealed partial class ExportCatalog
 {
     public static string? DistributionSummary()
     {
-        try { return new StandalonePayload(AppContext.BaseDirectory, StandalonePayload.CurrentRid).Description; }
+        try
+        {
+            var payload = new StandalonePayload(AppContext.BaseDirectory, StandalonePayload.CurrentRid);
+            payload.CheckExportable();
+            return payload.Description;
+        }
         catch (Exception ex) when (ex is IOException or InvalidDataException or FormatException or JsonException or
             UnauthorizedAccessException or ArgumentException or InvalidCastException) { return null; }
     }

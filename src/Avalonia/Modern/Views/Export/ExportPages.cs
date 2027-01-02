@@ -369,7 +369,7 @@ internal sealed partial class ExportPages : WorkspacePage
                 if (bundle)
                 {
                     var distribution = ExportCatalog.DistributionSummary() ??
-                        throw new IOException("请在与目标系统匹配的 x64 独立预览分发包中导出随包 ZIP。");
+                        throw new IOException("请使用与目标系统匹配的独立预览版。Mac 随包功能仅支持本地构建的未签名测试应用。");
                     if (!await vm.Confirm("附带启动器", distribution + "。请检查资源分发许可和选中的个人内容。完整解压后启动，数据保存在独立配置中。" +
                         (options.Policy == null ? "" : "\n\n" + PackPolicyText.Summary(ModpackPolicy.Parse(options.Policy))))) return;
                 }

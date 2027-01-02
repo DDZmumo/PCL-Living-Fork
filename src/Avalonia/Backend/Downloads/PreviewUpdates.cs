@@ -19,7 +19,9 @@ public sealed class PreviewUpdates
 
     private PreviewUpdates(string? package, string hint) => (Package, Hint) = (package, hint);
 
-    public static PreviewUpdates Current() => ForInstall(AppContext.BaseDirectory, RuntimeInformation.RuntimeIdentifier,
+    public static PreviewUpdates Current() => DesktopBundle.Current != null
+        ? new(null, "此程序随整合包提供，请向整合包作者获取对应的新版。")
+        : ForInstall(AppContext.BaseDirectory, RuntimeInformation.RuntimeIdentifier,
         Environment.GetEnvironmentVariable("SNAP") != null || Environment.GetEnvironmentVariable("FLATPAK_ID") != null ||
         Environment.GetEnvironmentVariable("APPIMAGE") != null || File.Exists("/.flatpak-info"));
 

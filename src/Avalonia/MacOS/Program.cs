@@ -16,6 +16,12 @@ internal static class Program
         if (!DesktopInstallation.TryHold(out var installed)) return 1;
         using var installation = installed;
         if (args is [DesktopSkin.Command]) return DesktopSkin.Serve();
+        if (!DesktopBundle.TryInitializeHost(out var reason))
+        {
+            Console.Error.WriteLine(reason);
+            if (args.Length == 0) MacNotifications.PackError(reason!);
+            return 1;
+        }
         if (args is [LaunchScriptExport.Command, ..])
             return LaunchScriptExport.RunWorker(args, MacServices.Create());
         using var session = DesktopSession.Open(DesktopPaths.Config, args);

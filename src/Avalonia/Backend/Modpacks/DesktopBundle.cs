@@ -30,8 +30,9 @@ public sealed partial class DesktopBundle
 
     internal static DesktopBundle? Read(string directory, string? rid)
     {
-        string folder = Child(directory, Folder);
-        if (!Directory.Exists(folder) && !File.Exists(folder)) return null;
+        string? folder = rid == "osx-arm64" ? StandalonePayload.MacCompanion(directory) : Child(directory, Folder);
+        if (folder == null) return null;
+        if (rid != "osx-arm64" && !Directory.Exists(folder) && !File.Exists(folder)) return null;
         CloneService.NoLinks(folder);
         return new(folder, new StandalonePayload(directory, rid));
     }

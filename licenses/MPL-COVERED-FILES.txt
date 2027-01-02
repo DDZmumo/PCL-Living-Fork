@@ -1489,3 +1489,4 @@ tests/Avalonia/Scripts/MacOS/probe_demo.py
 src/Avalonia/Backend/Launch/DesktopSkin.cs
 src/Core/PCLLF.Core/Source/Application/GameProcessIdentity.cs
 tests/Avalonia/Backend/Launch/DesktopSkinTests.cs
+src/Avalonia/Backend/Modpacks/StandalonePayload.Mac.cs
