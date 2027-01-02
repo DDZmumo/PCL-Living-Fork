@@ -395,7 +395,9 @@ internal sealed partial class AccountPages : WorkspacePage
         use.IsEnabled = !current;
         if (current) use.Opacity = .7;
         var kind = IdentityText(entry.Kind, 12.5, 4);
-        card.Body.Children.AddRange([PixelHead(entry.Local, entry.Session), name, kind, use]);
+        var portrait = entry.Role != null && SelectedSite is { } site &&
+            entry.Server == site.Server && entry.Id == site.Id ? site : null;
+        card.Body.Children.AddRange([PixelHead(entry.Local, entry.Session, portrait), name, kind, use]);
         var top = new Grid { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(15, 16) };
         if (!entry.Current(vm) && vm.PickingAccount == null && entry.Role == null && (entry.Session != null || Data.Profiles.Count > 1))
             top.Children.Add(DeleteAccountButton(entry));

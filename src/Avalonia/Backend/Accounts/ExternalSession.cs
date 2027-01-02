@@ -12,7 +12,7 @@ public sealed record ExternalRole(string Id, string Name);
 // Never serialize the credential-bearing objects or copy them to WorkspaceData.
 // The authenticated account is deliberately not launchable until the server
 // has confirmed the exact character selected by the player.
-public sealed class ExternalSession
+public sealed partial class ExternalSession
 {
     public string Server { get; }
     public string Name { get; }

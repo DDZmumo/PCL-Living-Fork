@@ -151,10 +151,10 @@ internal sealed partial class AccountPages : WorkspacePage
         return block;
     }
 
-    internal static Control PixelHead(Profile? local, MicrosoftSession? account)
+    internal static Control PixelHead(Profile? local, MicrosoftSession? account, ExternalSession? external = null)
     {
         var head = new Grid { Width = AccountCarousel.AvatarSize, Height = AccountCarousel.AvatarSize, HorizontalAlignment = HorizontalAlignment.Center };
-        using var stream = account?.OpenSkin();
+        using var stream = account?.OpenSkin() ?? external?.OpenSkin();
         void Layer(CroppedBitmap face, int size)
         {
             var image = new Image { Source = face, Width = size, Height = size, Stretch = Stretch.Fill };
@@ -167,8 +167,9 @@ internal sealed partial class AccountPages : WorkspacePage
             {
                 var skin = stream != null ? new Bitmap(stream) : new Bitmap(local!.Skin!);
                 head.DetachedFromVisualTree += (_, _) => skin.Dispose();
-                Layer(new CroppedBitmap(skin, new PixelRect(8, 8, 8, 8)), 76);
-                Layer(new CroppedBitmap(skin, new PixelRect(40, 8, 8, 8)), 84);
+                int unit = skin.PixelSize.Width / 8;
+                Layer(new CroppedBitmap(skin, new PixelRect(unit, unit, unit, unit)), 76);
+                Layer(new CroppedBitmap(skin, new PixelRect(5 * unit, unit, unit, unit)), 84);
             }
             catch (Exception e) { System.Diagnostics.Debug.WriteLine(e.Message); }
         }
@@ -282,7 +283,7 @@ internal sealed partial class AccountPages : WorkspacePage
         });
         // The server list and sign-in form have no role of their own. Opening
         // the wardrobe here would silently target an offline or unrelated role.
-        library.IsVisible = accountKind != AccountKind.Site || SiteAccount?.Owns(vm.External) == true;
+        library.IsVisible = accountKind != AccountKind.Site || SelectedSite != null;
         var center = Row(library);
         center.HorizontalAlignment = HorizontalAlignment.Center;
         center.Spacing = 10;

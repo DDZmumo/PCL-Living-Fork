@@ -14,6 +14,14 @@ internal sealed partial class AccountPages : WorkspacePage
     private readonly Dictionary<string, ExternalAccount> siteSessions = new(StringComparer.Ordinal);
     private string? displayedSite, siteForm;
     private ExternalAccount? SiteAccount => displayedSite == null ? null : siteSessions.GetValueOrDefault(displayedSite);
+    private ExternalSession? SelectedSite
+    {
+        get
+        {
+            var identity = vm.PickingDefault ? vm.DefaultExternal : vm.External;
+            return SiteAccount?.Owns(identity) == true ? identity : null;
+        }
+    }
     private static string ExternalKey(string server, string id) =>
         "external:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(server))) + ":" + id;
     private bool MayUseServer(string server) => vm.PickingAccount != null || vm.FixedMethod == LoginMethod.Follow ||
@@ -62,14 +70,27 @@ internal sealed partial class AccountPages : WorkspacePage
         var page = Token;
         if (SiteAccount is { } account)
         {
-            var identity = vm.PickingDefault ? vm.DefaultExternal : vm.External;
-            var active = account.Owns(identity) ? identity : null;
+            var active = SelectedSite;
             var heading = IdentityText(active?.Name ?? "等待选择角色", 19, 14, true);
             if (active != null) ToolTip.SetTip(heading, active.Name);
             var site = IdentityText(new Uri(account.Server).IdnHost, 12.5, 4);
             ToolTip.SetTip(site, account.Server);
-            var panel = Stack(PixelHead(null, null), heading, site,
-                IdentityText(active == null ? "在右侧选择要使用的角色" : "外置登录", 12, 12),
+            Control appearance = IdentityText("在右侧选择要使用的角色", 12, 12);
+            if (active != null)
+            {
+                appearance = ShapePill(AsyncBtn("刷新头像", async () =>
+                {
+                    var owner = vm.CaptureSelection();
+                    if (page.IsCancellationRequested || SelectedSite != active ||
+                        !await active.RefreshAppearanceAsync(page)) return;
+                    if (page.IsCancellationRequested || !owner() || SelectedSite != active) return;
+                    if (vm.External == active) vm.LoadAvatar(null);
+                    vm.Redraw();
+                }), false);
+                ToolTip.SetTip(appearance, "仅从此验证站点读取当前角色的外观，不发送登录凭据。");
+                Avalonia.Automation.AutomationProperties.SetAutomationId(appearance, "Account.RefreshPortrait");
+            }
+            var panel = Stack(PixelHead(null, null, active), heading, site, appearance,
                 ShapePill(Btn("切换验证服务器", () => ShowSites()), false));
             panel.Spacing = 4;
             return panel;

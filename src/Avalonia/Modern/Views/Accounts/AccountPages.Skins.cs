@@ -69,10 +69,10 @@ internal sealed partial class AccountPages : WorkspacePage
         private Profile Player => host.Data.Profiles.FirstOrDefault(p => p.Name == host.skinName) ?? host.Data.Profiles[0];
         private bool Animated => host.Data.Motion;
         private MicrosoftSession? Official => host.accountKind == AccountKind.Microsoft ? host.vm.Account : null;
-        private ExternalSession? Site => host.accountKind == AccountKind.Site ? host.vm.External : null;
+        private ExternalSession? Site => host.accountKind == AccountKind.Site ? host.SelectedSite : null;
         private string Owner => Official is { } ms ? "msa:" + ms.Id :
             Site is { } external ? ExternalKey(external.Server, external.Id) : "offline:" + Player.Name;
-        private bool Offline => Official == null && Site == null;
+        private bool Offline => host.accountKind != AccountKind.Site && Official == null;
         private Border? noCapeBorder;
         private TextBlock? noCapeLabel;
         private Action? cancelRename;
@@ -218,19 +218,37 @@ internal sealed partial class AccountPages : WorkspacePage
 
         private async Task ImportCurrent()
         {
-            using var official = host.accountKind == AccountKind.Microsoft ? host.vm.Account?.OpenSkin() : null;
+            var owner = host.vm.CaptureSelection();
+            var microsoft = Official;
+            var site = Site;
             var current = Player;
+            var source = Owner;
+            bool StillSelected() => !token.IsCancellationRequested && owner() && source == Owner &&
+                microsoft == Official && site == Site;
+            using var official = microsoft?.OpenSkin();
+            string player = microsoft?.Name ?? site?.Name ?? current.Name;
             byte[] png;
             var model = SkinModel.Classic;
             if (official != null)
             {
-                model = host.vm.Account!.Slim ? SkinModel.Slim : SkinModel.Classic;
+                model = microsoft!.Slim ? SkinModel.Slim : SkinModel.Classic;
                 using var bytes = new MemoryStream();
                 await official.CopyToAsync(bytes, token);
                 png = bytes.ToArray();
             }
             else if (host.accountKind == AccountKind.Site)
-                throw new IOException("外置登录角色请从皮肤站下载 PNG 后导入。");
+            {
+                if (site == null) throw new IOException("请先选择外置登录角色。");
+                var texture = site.CurrentSkin();
+                if (texture == null)
+                {
+                    if (!StillSelected() || !await site.RefreshAppearanceAsync(token) || !StillSelected()) return;
+                    if (host.vm.External == site) host.vm.LoadAvatar(null);
+                    texture = site.CurrentSkin() ?? throw new IOException("该角色没有可导入的皮肤。");
+                }
+                png = texture.Png;
+                model = texture.Model;
+            }
             else if (host.accountKind == AccountKind.Microsoft)
                 throw new IOException("当前正版账号没有可用的皮肤。");
             else if (wardrobe.Assigned(current, SkinTextureKind.Skin) is { } id)
@@ -246,9 +264,9 @@ internal sealed partial class AccountPages : WorkspacePage
                 await fallback.CopyToAsync(bytes, token);
                 png = bytes.ToArray();
             }
-            string player = official != null ? host.vm.Account!.Name : current.Name;
+            if (!StillSelected()) return;
             var added = await Task.Run(() => Store.ImportTexture(player, png, SkinTextureKind.Skin, model), token);
-            if (token.IsCancellationRequested) return;
+            if (!StillSelected()) return;
             kind = SkinTextureKind.Skin;
             selected[kind] = added.Id;
             await Reload();
@@ -506,6 +524,7 @@ internal sealed partial class AccountPages : WorkspacePage
                 if (stream is MemoryStream bytes)
                     character = new SkinLibraryTexture(bytes.ToArray(), current.Slim ? SkinModel.Slim : SkinModel.Classic);
             }
+            if (!IsSkin && character == null) character = Site?.CurrentSkin(standardSizeOnly: true);
             preview.Show(character, textures.Cape, !IsSkin);
             if (entry != null && (IsSkin ? textures.Skin == null : textures.Cape == null))
             {

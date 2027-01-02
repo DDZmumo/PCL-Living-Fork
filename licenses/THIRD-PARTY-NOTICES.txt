@@ -2316,6 +2316,8 @@ src/Avalonia/Backend/Launch/DesktopSkin.cs
 src/Core/PCLLF.Core/Source/Application/GameProcessIdentity.cs
 tests/Avalonia/Backend/Launch/DesktopSkinTests.cs
 src/Avalonia/Backend/Modpacks/StandalonePayload.Mac.cs
+src/Avalonia/Backend/Accounts/ExternalSession.Appearance.cs
+tests/Avalonia/Backend/Preferences/ExternalAppearanceTests.cs
 
 
 ========================================================================

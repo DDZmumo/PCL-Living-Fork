@@ -190,13 +190,14 @@ public partial class Workbench
         skin = null;
         if (path == null)
         {
-            using var stream = Account?.OpenSkin();
+            using var stream = Account?.OpenSkin() ?? External?.OpenSkin();
             if (stream != null)
             {
                 try
                 {
                     skin = new Bitmap(stream);
-                    Avatar = new CroppedBitmap(skin, new PixelRect(8, 8, 8, 8));
+                    int unit = skin.PixelSize.Width / 8;
+                    Avatar = new CroppedBitmap(skin, new PixelRect(unit, unit, unit, unit));
                     HasAvatar = true;
                 }
                 catch (Exception e) { Notify("头像读取失败 · " + e.Message); }
