@@ -1451,3 +1451,6 @@ tests/Avalonia/Windows/Integration/InstanceAdmission.cs
 src/Avalonia/Backend/Settings/WpfSettingsImport.cs
 tests/Avalonia/Backend/Preferences/WpfImportRecoveryTests.cs
 tests/Avalonia/Windows/Integration/MediaLifetime.cs
+tests/Avalonia/Fixtures/WindowSampling.cs
+tests/Avalonia/Scripts/Windows/measure_windows.py
+tests/PCLLF.Native.Facade.Tests/WindowSamplingChecks.cs

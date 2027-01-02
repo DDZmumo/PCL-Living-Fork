@@ -83,6 +83,7 @@
     <Using Remove="System.Windows.Forms;System.Drawing" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Avalonia/Fixtures/WindowSampling.cs" Link="WindowSampling.cs" />
     <Compile Include="*.cs" />
     <Compile Include="../Shared/PackRootInstallChecksCounter.cs" Link="PackRootInstallChecksCounter.cs" />
     <None Include="assets/silence.ogg" CopyToOutputDirectory="PreserveNewest" />

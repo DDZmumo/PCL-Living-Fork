@@ -48,7 +48,6 @@ internal static class Program
             MainWindow.CreateDesktopGlass = WindowsGlass.Attach;
             MainWindow.RestoreNativeWindow = WindowsGlass.RestoreOwner;
 
-            MainWindow.TrimLauncherWorkingSet = WindowsGlass.TrimLauncher;
             MainWindow.JavaInstaller = new PCLCS.WindowsJavaInstallerPlatform();
             MainWindow.CreateVoxelRenderer = WindowsVoxelRenderer.Create;
             if (platform != null)

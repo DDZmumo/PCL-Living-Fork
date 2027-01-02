@@ -33,6 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 2
           submodules: true
           persist-credentials: false
       - uses: actions/setup-dotnet@v5
@@ -91,6 +92,35 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
           path: ${{ runner.temp }}/avalonia-handoff/windows-*.png
+      - name: Select the opt-in paired window sample
+        id: sample
+        if: "!cancelled()"
+        shell: pwsh
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $subject = git show -s --format=%s $env:PR_HEAD
+          if ($subject -match '\[window-sample\]') { "run=true" >> $env:GITHUB_OUTPUT }
+      - name: Sample one isolated WPF group and the self-contained Avalonia test window
+        if: "!cancelled() && steps.sample.outputs.run == 'true'"
+        timeout-minutes: 18
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sample = Join-Path $env:RUNNER_TEMP 'sample-preview'
+          dotnet build tests/PCLLF.Native.Facade.Tests -c Release -v:q -p:RunAnalyzers=false -m:1
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build the isolated WPF workbench.' }
+          dotnet publish tests/Avalonia/Windows -c Release -v:q -r win-x64 --self-contained true -p:PCLLFPortablePreview=true -o $sample
+          if ($LASTEXITCODE -ne 0) { throw 'Could not publish the self-contained test workbench.' }
+          python tests/Avalonia/Scripts/Windows/measure_windows.py --avalonia (Join-Path $sample 'PCLLF.Desktop.Tests.exe') --output (Join-Path $env:RUNNER_TEMP 'window-samples.json')
+      - name: Retain raw paired samples
+        if: always() && steps.sample.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-workbench-samples
+          retention-days: 7
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/window-samples.json
 
   unix:
     name: ModernOnly native package on ${{ matrix.rid }}

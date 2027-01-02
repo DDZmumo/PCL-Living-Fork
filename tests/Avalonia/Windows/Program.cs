@@ -11,6 +11,7 @@ using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PCLLF.Modern;
+using PCLLF.Desktop.TestFixtures;
 using WindowsHost = PCLLF.Host.Windows.Program;
 
 namespace PCLLF.Desktop.Tests;
@@ -34,8 +35,14 @@ internal static partial class Program
             Prepare(profile, jdk);
             using var profileLease = PCLLF.Host.Windows.WindowsSession.Enter([]);
             Check(profileLease is { Secondary: false }, "exclusive isolated launcher profile");
+            if (WindowSampling.Enabled)
+            {
+                new Platform.Preferences(Path.Combine(profile, "game"), "", false).Save();
+                new Backend.WorkspaceData { VisualMode = 1, Motion = true, LauncherWidth = 1005, LauncherHeight = 634 }.Save();
+            }
+            var sampling = WindowSampling.Enabled ? new WindowSampling() : null;
             Elapsed.Start();
-            WindowsHost.Build(profileLease).AfterSetup(_ => Dispatcher.UIThread.Post(() => Run(profile, jdk), DispatcherPriority.Background))
+            WindowsHost.Build(profileLease).AfterSetup(_ => Dispatcher.UIThread.Post(() => Run(profile, jdk, sampling), DispatcherPriority.Background))
                 .StartWithClassicDesktopLifetime([]);
             return result;
         }
@@ -94,7 +101,7 @@ internal static partial class Program
         }
     }
 
-    private static async void Run(string profile, string jdk)
+    private static async void Run(string profile, string jdk, WindowSampling? sampling)
     {
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime lifetime)
             throw new InvalidOperationException("Desktop lifetime missing");
@@ -112,6 +119,26 @@ internal static partial class Program
                 "scan instance and release startup feedback");
             Console.WriteLine($"Win32 main window and selection {Elapsed.ElapsedMilliseconds} ms, scaling {window.RenderScaling:P0}");
             Check(vm.Selected is { Id: "1.21.1", Problem: null } && vm.Root == Path.Combine(profile, "game"), "empty profile selection");
+            if (sampling != null)
+            {
+                Route[] pages = [Route.System, Route.Appearance, Route.DownloadSettings, Route.Experiments];
+                Task Frame()
+                {
+                    var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    window.RequestAnimationFrame(_ => completed.TrySetResult());
+                    window.InvalidateVisual();
+                    return completed.Task;
+                }
+                await sampling.Run("Avalonia", window.RenderScaling, window.Bounds.Width, window.Bounds.Height,
+                    Frame, i => { vm.Go(pages[i]); window.UpdateLayout(); Check(vm.Page == pages[i], "navigation"); },
+                    away =>
+                    {
+                        window.WindowState = away ? WindowState.Minimized : WindowState.Normal;
+                        if (!away) window.Activate();
+                    }, () => window.IsVisible && window.IsHitTestVisible && window.WindowState == WindowState.Normal);
+                result = 0;
+                return;
+            }
             await Task.Delay(800);
             CheckEmbeddedFonts(window);
             Snapshot(window, "windows-home");

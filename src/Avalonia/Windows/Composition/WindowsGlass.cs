@@ -15,12 +15,6 @@ internal sealed partial class WindowsGlass : IDisposable
 {
     private readonly MainWindow window;
     private readonly nint owner;
-    [System.Runtime.InteropServices.DllImport("psapi.dll", ExactSpelling = true)]
-    private static extern int EmptyWorkingSet(nint process);
-
-    // Same one-shot action as the WPF host, limited to the launcher itself.
-    internal static void TrimLauncher() => _ = EmptyWorkingSet(-1);
-
     [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true)]
     private static extern int ShowWindow(nint hwnd, int command);
 

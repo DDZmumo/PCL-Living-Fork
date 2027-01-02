@@ -154,6 +154,6 @@ Windows 实测包含 125% 与 150% 两个显示器间的窗口和浮层移动，
 | MMC / Prism | 在旧版 Forge 隔离副本上按已发布的 Windows x64、Java 26 环境核验 1,550 个文件并启动到 FML。身份变化、目录替换、未确认命令均有保护 | 该样例同样受试玩限制。未验证正版进入游戏、运行环境变更和组件编辑 |
 | 启动交互 | 检查自动选择、依赖确认、原生库准备、取消、异常退出、窗口恢复、分流日志脱敏、后台资源释放。参见 [LaunchDecisions](../tests/Avalonia/Windows/Launch/LaunchDecisions.cs)、[LaunchParityTests](../tests/Avalonia/Backend/Launch/LaunchParityTests.cs) 和 [GameLogBufferTests](../tests/Avalonia/Backend/Runtime/GameLogBufferTests.cs) | 真实 Microsoft 和外置账号登录、加入服务器、长期游戏与直播日志 |
 
-Windows 实测使用独立的预览配置、测试角色和游戏目录，试玩结果不能证明正版登录成功。后台回收使用共享的活动策略，Windows 只回收启动器自身工作集。工作集下降不能等同于私有提交量下降。切回时需要重新加载部分资源。
+Windows 实测使用独立的预览配置、测试角色和游戏目录，试玩结果不能证明正版登录成功。后台回收按活动策略释放已离开的页面、媒体和预览缓存。新版不再主动清空 Windows 工作集。工作集下降不能等同于私有提交量下降。切回时需要重新加载部分资源。
 
 A2、A3 仍有未核对的页面与边界条件，完整跨平台验收见第四阶段。经典界面暂时保留 WPF，原有稳定入口继续可用。

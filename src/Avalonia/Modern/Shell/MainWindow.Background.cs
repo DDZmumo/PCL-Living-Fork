@@ -13,7 +13,6 @@ namespace PCLLF.Modern;
 
 public sealed partial class MainWindow
 {
-    internal static Action? TrimLauncherWorkingSet { get; set; }
     internal int GameReclaims { get; private set; }
 
     private void ObserveIdlePages(Workbench vm)
@@ -131,7 +130,6 @@ public sealed partial class MainWindow
                 if (!await StillIdle(ct)) return;
                 last = Environment.TickCount64;
                 GameReclaims++;
-                TrimLauncherWorkingSet?.Invoke();
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             catch (Exception error)
