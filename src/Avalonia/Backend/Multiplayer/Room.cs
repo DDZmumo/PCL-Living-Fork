@@ -11,7 +11,7 @@ public sealed class DesktopTerracotta(IRoomPlatform? provider)
 {
     public const string ProjectUrl = PCL.TerracottaComponent.ProjectUrl;
     public bool Supported => provider != null;
-    public bool Windows => provider is IRoomUpdates;
+    public bool SupportsUpdates => provider is IRoomUpdates;
     public bool Cached => provider?.Cached == true;
     public string Version => provider?.Version ?? "";
     public string SelectedVersion => (provider as IRoomUpdates)?.SelectedVersion ?? Version;
@@ -50,7 +50,7 @@ public sealed class DesktopTerracotta(IRoomPlatform? provider)
     {
         if (!Supported) throw new PlatformNotSupportedException();
         if (update != null) return Updates.UpdateJob(session, update);
-        if (!enable && Windows) return Updates.EnsureJob(session);
+        if (!enable && SupportsUpdates) return Updates.EnsureJob(session);
         if (!enable) return InstallJob(session, SelectedVersion, Cached ? TerracottaOperation.Repair : TerracottaOperation.Install,
             (progress, ct) => InstallAsync(ct, progress));
 

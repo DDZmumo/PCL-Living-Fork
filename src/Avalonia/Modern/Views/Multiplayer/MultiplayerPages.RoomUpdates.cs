@@ -15,7 +15,7 @@ internal sealed partial class MultiplayerPages : WorkspacePage
     private RoomUpdate? roomUpdate;
     private DateTime? roomChecked;
 
-    private void WindowsRoomComponentPage()
+    private void RoomComponentUpdates()
     {
         var page = Token;
         var session = vm.Multiplayer;

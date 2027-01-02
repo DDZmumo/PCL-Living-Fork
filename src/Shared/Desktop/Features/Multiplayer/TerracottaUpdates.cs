@@ -27,7 +27,11 @@ internal static class TerracottaUpdates
     internal static async Task<TerracottaUpstream> CheckAsync(CancellationToken token) =>
         await CheckWithAsync(client, token).ConfigureAwait(false);
 
-    internal static async Task<TerracottaUpstream> CheckWithAsync(HttpClient http, CancellationToken token)
+    internal static Task<TerracottaUpstream> CheckWithAsync(HttpClient http, CancellationToken token) =>
+        CheckForAsync(http, "windows", TerracottaComponent.PlatformArchitecture, token);
+
+    internal static async Task<TerracottaUpstream> CheckForAsync(HttpClient http, string systemName, string architecture,
+        CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, LatestApi);
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
@@ -45,12 +49,19 @@ internal static class TerracottaUpdates
             buffer.Write(chunk, 0, read);
         }
         using JsonDocument document = JsonDocument.Parse(buffer.ToArray());
-        return Parse(document.RootElement, TerracottaComponent.PlatformArchitecture);
+        return ParseFor(document.RootElement, systemName, architecture);
     }
 
     /// <summary>Validates one GitHub release object. Throws when it is not a usable release at all.</summary>
-    internal static TerracottaUpstream Parse(JsonElement release, string architecture)
+    internal static TerracottaUpstream Parse(JsonElement release, string architecture) =>
+        ParseFor(release, "windows", architecture);
+
+    internal static TerracottaUpstream ParseFor(JsonElement release, string systemName, string architecture)
     {
+        if (release.ValueKind != JsonValueKind.Object ||
+            release.TryGetProperty("draft", out var draft) && draft.ValueKind != JsonValueKind.False ||
+            release.TryGetProperty("prerelease", out var preview) && preview.ValueKind != JsonValueKind.False)
+            throw new InvalidDataException("仅支持陶瓦联机的正式发布版本。");
         string tag = Text(release, "tag_name") ?? "";
         string version = tag.StartsWith('v') ? tag[1..] : tag;
         if (!TerracottaComponent.IsValidVersion(version)) throw new InvalidDataException("陶瓦联机最新发布的版本号无法识别。");
@@ -59,12 +70,12 @@ internal static class TerracottaUpdates
             ? url : TerracottaComponent.ProjectUrl + "/releases";
         string notes = Text(release, "body") ?? "";
 
-        string expected = $"terracotta-{version}-windows-{architecture}-pkg.tar.gz";
+        string expected = $"terracotta-{version}-{systemName}-{architecture}-pkg.tar.gz";
         string? unavailable = null;
         TerracottaRelease? package = null;
         JsonElement? asset = release.TryGetProperty("assets", out JsonElement assets) && assets.ValueKind == JsonValueKind.Array
             ? assets.EnumerateArray().Cast<JsonElement?>().FirstOrDefault(item => Text(item!.Value, "name") == expected) : null;
-        if (asset is not { } found) unavailable = "这个版本没有提供适用于本机的 Windows 安装包。";
+        if (asset is not { } found) unavailable = "这个版本没有提供适用于本机的安装包。";
         else
         {
             string source = TerracottaComponent.ReleasePrefix + $"{tag}/{expected}";
@@ -76,7 +87,7 @@ internal static class TerracottaUpdates
             else if (size is <= 0 or > TerracottaComponent.MaximumArchiveSize) unavailable = "安装包大小异常，已拒绝。";
             else if (!TerracottaComponent.IsSha256(hash)) unavailable = "上游没有为安装包提供 SHA-256 校验值，无法安全安装。";
             else if (tag != "v" + version) unavailable = "发布标签与版本号不一致，已拒绝。";
-            else package = new TerracottaRelease(version, architecture, size, hash, null, null, [source]);
+            else package = new TerracottaRelease(version, architecture, size, hash, null, null, [source]) { SystemName = systemName };
         }
         return new TerracottaUpstream(version, published, notes, page, package, unavailable);
     }

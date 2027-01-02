@@ -27,12 +27,13 @@ public sealed record TerracottaRoom(
 
 // The component provider verifies the executable and supplies the matching release version.
 // This object owns the loopback transport and the helper until the session stops or detaches.
-public sealed class TerracottaConnection : IAsyncDisposable
+public sealed partial class TerracottaConnection : IAsyncDisposable
 {
     private readonly HttpClient client;
     private readonly Process? bootstrap;
     private readonly IReleasableChildProcessGroup? group;
     private int released;
+    private DirectoryBinding? privateRoot;
 
     public TerracottaConnection(HttpClient client)
     {
@@ -52,22 +53,16 @@ public sealed class TerracottaConnection : IAsyncDisposable
         CancellationToken token, ILauncherPlatform? platform = null) =>
         StartAsync(directory, new ProcessStartInfo(executable) {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(executable)!
-        }, expectedVersion, token, platform);
+        }, expectedVersion, token, platform, ownUnix: OperatingSystem.IsMacOS() || OperatingSystem.IsLinux());
 
     internal static async Task<TerracottaConnection> StartAsync(string directory, ProcessStartInfo start,
-        string expectedVersion, CancellationToken token, ILauncherPlatform? platform = null)
+        string expectedVersion, CancellationToken token, ILauncherPlatform? platform = null, bool ownUnix = false)
     {
         token.ThrowIfCancellationRequested();
+        bool mac = ownUnix && OperatingSystem.IsMacOS();
         string runtime = Path.Combine(Path.GetFullPath(directory), "data");
-        Directory.CreateDirectory(runtime);
-        string handshake = Path.Combine(runtime, Guid.NewGuid().ToString("N") + ".json");
-        // Keep the helper separate from standalone Terracotta or another launcher's active room.
-        start.Environment["TEMP"] = runtime;
-        start.Environment["TMP"] = runtime;
-        if (OperatingSystem.IsLinux()) start.Environment["TMPDIR"] = runtime;
-        start.ArgumentList.Add("--hmcl");
-        start.ArgumentList.Add(handshake);
-
+        DirectoryBinding? root = null;
+        string? handshake = null;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(14));
         Process? bootstrap = null;
@@ -75,6 +70,29 @@ public sealed class TerracottaConnection : IAsyncDisposable
         HttpClient? http = null;
         try
         {
+            if (ownUnix)
+            {
+                root = NewRuntime(runtime);
+                runtime = root.PhysicalPath;
+                PrepareUnix(start, runtime);
+            }
+            else Directory.CreateDirectory(runtime);
+            start.Environment["TEMP"] = runtime;
+            start.Environment["TMP"] = runtime;
+            if (OperatingSystem.IsLinux()) start.Environment["TMPDIR"] = runtime;
+            if (mac)
+            {
+                // --hmcl on macOS tries to start a system LaunchAgent. Own a private
+                // foreground daemon instead and read its two-byte port announcement.
+                handshake = Path.Combine(runtime, "terracotta", "terracotta.lock");
+                start.ArgumentList.Add("--daemon");
+            }
+            else
+            {
+                handshake = Path.Combine(runtime, Guid.NewGuid().ToString("N") + ".json");
+                start.ArgumentList.Add("--hmcl");
+                start.ArgumentList.Add(handshake);
+            }
             // --hmcl can spawn a daemon and exit. Keep that child in our own job even after the
             // bootstrap exits. Jobs which cannot be detached would interrupt an active game on exit.
             if (platform is not null)
@@ -89,25 +107,18 @@ public sealed class TerracottaConnection : IAsyncDisposable
             }
             token.ThrowIfCancellationRequested();
             bootstrap = Process.Start(start) ?? throw new IOException("无法启动陶瓦联机组件。");
+            if (ownUnix)
+            {
+                bootstrap.StandardInput.Close();
+                _ = Drain(bootstrap.StandardOutput.BaseStream);
+                _ = Drain(bootstrap.StandardError.BaseStream);
+            }
             if (group is not null && !group.TryAttach(bootstrap))
             {
                 group.Dispose();
                 group = null;
             }
-            while (!File.Exists(handshake))
-            {
-                if (bootstrap.HasExited && bootstrap.ExitCode != 0)
-                    throw new IOException($"陶瓦联机组件启动失败（退出码 {bootstrap.ExitCode}）。");
-                await Task.Delay(75, timeout.Token).ConfigureAwait(false);
-            }
-            var handshakeFile = new FileInfo(handshake);
-            if (handshakeFile.Length > 8192 || handshakeFile.LinkTarget is not null)
-                throw new InvalidDataException("陶瓦联机的本机接口文件无效。");
-            using var portInfo = JsonDocument.Parse(await File.ReadAllTextAsync(handshake, timeout.Token).ConfigureAwait(false));
-            if (portInfo.RootElement.ValueKind != JsonValueKind.Object ||
-                !portInfo.RootElement.TryGetProperty("port", out JsonElement value) || value.ValueKind != JsonValueKind.Number ||
-                !value.TryGetInt32(out int port) || port is < 1 or > 65535)
-                throw new InvalidDataException("陶瓦联机没有报告有效的本机接口端口。");
+            int port = await WaitForPortAsync(handshake, bootstrap, root, mac, timeout.Token).ConfigureAwait(false);
             http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false })
             {
                 BaseAddress = new Uri($"http://127.0.0.1:{port}/"),
@@ -121,7 +132,12 @@ public sealed class TerracottaConnection : IAsyncDisposable
                 version.ValueKind != JsonValueKind.String || version.GetString()?.TrimStart('v') != expectedVersion)
                 throw new InvalidDataException("本机陶瓦联机组件版本与接入接口不匹配。");
             token.ThrowIfCancellationRequested();
-            var connection = new TerracottaConnection(http, bootstrap, group);
+            if (ownUnix && (bootstrap.HasExited || !meta.RootElement.TryGetProperty("target_os", out var target) ||
+                target.ValueKind != JsonValueKind.String || (mac ? target.GetString() is not ("macos" or "darwin") :
+                target.GetString() != "linux")))
+                throw new InvalidDataException("本机陶瓦联机组件已退出或目标平台不匹配。");
+            var connection = new TerracottaConnection(http, bootstrap, group) { privateRoot = root };
+            root = null;
             http = null;
             bootstrap = null;
             group = null;
@@ -136,7 +152,8 @@ public sealed class TerracottaConnection : IAsyncDisposable
             http?.Dispose();
             group?.Dispose();
             if (bootstrap is not null) await TerminateAsync(bootstrap).ConfigureAwait(false);
-            try { File.Delete(handshake); }
+            if (root != null) DeleteRuntime(root);
+            try { if (!ownUnix && handshake != null) File.Delete(handshake); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
@@ -144,6 +161,7 @@ public sealed class TerracottaConnection : IAsyncDisposable
 
     internal async Task<TerracottaRoom> ReadAsync(CancellationToken token)
     {
+        CheckOwner();
         var room = await client.GetFromJsonAsync<TerracottaRoom>("state", token).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(room?.State))
             throw new InvalidDataException("陶瓦联机返回了空状态。");
@@ -169,6 +187,7 @@ public sealed class TerracottaConnection : IAsyncDisposable
 
     private async Task CommandAsync(string route, CancellationToken token)
     {
+        CheckOwner();
         using HttpResponseMessage response = await client.GetAsync(route, token).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.BadRequest)
             throw new InvalidDataException("陶瓦无法接受该房间码，请核对邀请码和当前大厅状态。");
@@ -205,7 +224,11 @@ public sealed class TerracottaConnection : IAsyncDisposable
             client.Dispose();
             group?.Dispose();
             if (keepRoom) bootstrap?.Dispose();
-            else if (bootstrap is not null) await TerminateAsync(bootstrap).ConfigureAwait(false);
+            else if (bootstrap is not null)
+            {
+                await TerminateAsync(bootstrap).ConfigureAwait(false);
+                if (privateRoot != null) DeleteRuntime(privateRoot);
+            }
         }
     }
 

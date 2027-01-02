@@ -18,7 +18,7 @@ internal static partial class Program
     // No helper, account, diagnostic probe or game is launched. Even loopback HTTP is handled in memory.
     private static async Task CheckWindowsMultiplayer(Window window, Workbench vm)
     {
-        if (!vm.Rooms.Windows) return;
+        if (!vm.Rooms.SupportsUpdates) return;
         var host = window.GetVisualDescendants().OfType<WorkspaceHost>().Single();
         var session = vm.Multiplayer;
         var saved = vm.Page;

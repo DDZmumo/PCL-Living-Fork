@@ -1242,7 +1242,6 @@ src/Avalonia/Backend/Multiplayer/IRoomPlatform.cs
 src/Avalonia/Backend/Multiplayer/RoomArchive.cs
 src/Avalonia/Backend/Multiplayer/RoomPackage.cs
 src/Avalonia/Backend/Multiplayer/RoomUpdate.cs
-src/Avalonia/Linux/Multiplayer/LinuxRoomPlatform.cs
 src/Avalonia/Windows/Multiplayer/WindowsRoomPlatform.cs
 src/Avalonia/Backend/Launch/ILaunchScriptPlatform.cs
 src/Avalonia/Windows/Integration/WindowsLaunchScript.cs
@@ -1455,3 +1454,7 @@ tests/Avalonia/Fixtures/WindowSampling.cs
 tests/Avalonia/Scripts/Windows/measure_windows.py
 tests/PCLLF.Native.Facade.Tests/WindowSamplingChecks.cs
 tests/Avalonia/Backend/Runtime/MacKeychainTests.cs
+src/Avalonia/Backend/Multiplayer/UnixRoomPlatform.Install.cs
+src/Avalonia/Backend/Multiplayer/UnixRoomPlatform.cs
+src/Core/PCLLF.Core/Source/Application/TerracottaConnection.Unix.cs
+tests/Avalonia/Backend/Multiplayer/UnixRoomTests.cs

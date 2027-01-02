@@ -74,7 +74,7 @@ internal sealed class WindowsRoomComponent(string directory, HttpClient http)
             token.ThrowIfCancellationRequested();
             try
             {
-                await DownloadAsync(files, release.Sources[i], progress, token).ConfigureAwait(false);
+                await RoomDownload.SaveAsync(http, release, files.Archive, release.Sources[i], progress, token).ConfigureAwait(false);
                 break;
             }
             catch (Exception e) when (!token.IsCancellationRequested && i + 1 < release.Sources.Count &&
@@ -91,9 +91,12 @@ internal sealed class WindowsRoomComponent(string directory, HttpClient http)
         progress?.Report(Transfer.Phase(LauncherText.Format("正在安装陶瓦联机 {0}…", release.Version)));
         return await TerracottaComponent.InstallAsync(files, token).ConfigureAwait(false);
     };
+}
 
-    private async Task DownloadAsync(TerracottaComponent.PackageFiles files, string source, IProgress<Transfer>? progress,
-        CancellationToken token)
+internal static class RoomDownload
+{
+    internal static async Task SaveAsync(HttpClient http, TerracottaRelease release, string archive, string source,
+        IProgress<Transfer>? progress, CancellationToken token)
     {
         using var transfer = DesktopTransfer.BeginDownload();
         using var limit = DownloadBandwidth.Shared.BeginTransfer(token, TimeSpan.FromMinutes(4));
@@ -101,11 +104,11 @@ internal sealed class WindowsRoomComponent(string directory, HttpClient http)
         request.Headers.UserAgent.ParseAdd("PCL-Living-Fork/1.0");
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        int expected = checked((int)files.Release.Size);
+        int expected = checked((int)release.Size);
         if (response.Content.Headers.ContentLength is { } length && length != expected)
             throw new InvalidDataException("陶瓦联机安装包大小不符。");
         await using var input = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
-        await using var output = new FileStream(files.Archive, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
+        await using var output = new FileStream(archive, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[65536];
         var stage = LauncherText.Get("下载组件");
@@ -118,9 +121,9 @@ internal sealed class WindowsRoomComponent(string directory, HttpClient http)
             await output.WriteAsync(buffer.AsMemory(0, count), limit.Token).ConfigureAwait(false);
             hash.AppendData(buffer, 0, count);
             DesktopTransfer.Written(count);
-            progress?.Report(new(received, expected, files.Release.ArchiveName) { Stage = stage });
+            progress?.Report(new(received, expected, release.ArchiveName) { Stage = stage });
         }
-        if (received != expected || Convert.ToHexString(hash.GetHashAndReset()) != files.Release.ArchiveHash)
+        if (received != expected || Convert.ToHexString(hash.GetHashAndReset()) != release.ArchiveHash)
             throw new InvalidDataException("陶瓦联机安装包的 SHA-256 校验失败。");
     }
 }

@@ -64,7 +64,7 @@ internal sealed partial class MultiplayerPages : WorkspacePage
 
     private void RoomComponentPage()
     {
-        if (vm.Rooms.Windows) { WindowsRoomComponentPage(); return; }
+        if (vm.Rooms.SupportsUpdates) { RoomComponentUpdates(); return; }
         var ct = Token;
         var status = Hint("");
         var healthDot = new Border { Width = 8, Height = 8, CornerRadius = new(4), Background = Brushes.SlateGray };
@@ -171,7 +171,7 @@ internal sealed partial class MultiplayerPages : WorkspacePage
         var enable = AsyncBtn(offerDownload ? "下载并启用" : "启用陶瓦联机", async () =>
         {
             if (vm.Working || !session.ReadSnapshot().IsIdle) return;
-            if (vm.Rooms.Windows)
+            if (vm.Rooms.SupportsUpdates)
             {
                 await InstallRoomComponent(enable: true);
                 return;

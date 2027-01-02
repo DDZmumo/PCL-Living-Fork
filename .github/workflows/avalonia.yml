@@ -167,7 +167,7 @@ jobs:
           echo "PCLLF_PREVIEW_HOME=$PCLLF_PREVIEW_HOME" >> "$GITHUB_ENV"
           "$PCLLF_MMC_TEST_JAVA" -version
           if [[ "$RID" == osx-arm64 ]]; then export PCLLF_TEST_KEYCHAIN=1; fi
-          filter='FullyQualifiedName~DesktopSessionTests|FullyQualifiedName~MacSettingsImportTests|FullyQualifiedName~MacKeychainTests|FullyQualifiedName~PreviewUpdatesTests'
+          filter='FullyQualifiedName~DesktopSessionTests|FullyQualifiedName~MacSettingsImportTests|FullyQualifiedName~MacKeychainTests|FullyQualifiedName~UnixRoomTests|FullyQualifiedName~PreviewUpdatesTests'
           filter+='|FullyQualifiedName~ManagedInstanceChangeTests|FullyQualifiedName~AutomaticJavaTests|FullyQualifiedName~AutomaticBackupsTests'
           filter+='|FullyQualifiedName~WorldPreviewTests.PackagedSeedBridge|FullyQualifiedName~LaunchScriptExportTests|FullyQualifiedName~GameLogBufferTests'
           filter+='|FullyQualifiedName~SessionTests.TwoHosts|FullyQualifiedName~SessionTests.IndependentHost'

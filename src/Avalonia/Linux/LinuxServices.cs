@@ -8,7 +8,7 @@ internal static class LinuxServices
 {
     internal static DesktopHostServices Create(bool nativeWayland) => new()
     {
-        Rooms = new LinuxRoomPlatform(),
+        Rooms = UnixRoomPlatform.Create(DesktopTarget.Current),
         Video = new FfmpegWallpaper("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"),
         Audio = LinuxAudio.Create(),
         LaunchScripts = new UnixLaunchScript(DesktopFamily.Linux),

@@ -23,8 +23,10 @@ namespace PCL;
 internal sealed record TerracottaRelease(string Version, string Architecture, long Size, string ArchiveHash,
     string? ExecutableHash, string? RuntimeHash, IReadOnlyList<string> Sources)
 {
-    internal string ExecutableName => $"terracotta-{Version}-windows-{Architecture}.exe";
-    internal string ArchiveName => $"terracotta-{Version}-windows-{Architecture}-pkg.tar.gz";
+    internal string SystemName { get; init; } = "windows";
+    private string Stem => $"terracotta-{Version}-{SystemName}-{Architecture}";
+    internal string ExecutableName => SystemName == "windows" ? Stem + ".exe" : Stem;
+    internal string ArchiveName => Stem + "-pkg.tar.gz";
     internal bool IsBundled => Version == TerracottaComponent.Version;
 }
 

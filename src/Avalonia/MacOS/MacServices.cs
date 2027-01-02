@@ -8,6 +8,7 @@ internal static class MacServices
 {
     internal static DesktopHostServices Create() => new()
     {
+        Rooms = UnixRoomPlatform.Create(DesktopTarget.Current),
         LegacyMacProfile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "PCL Living Fork Mac", "workbench-v1.json"),
         LaunchScripts = new UnixLaunchScript(DesktopFamily.MacOS),
