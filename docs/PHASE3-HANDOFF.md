@@ -10,10 +10,10 @@
 | --- | --- | --- |
 | **A3-01** [随包导出与权限](../src/Avalonia/docs/BUNDLES.md) | `c1a6d316`、`0e31d3c4`。仅内容、附带启动器、整合包模式。Windows 自包含包导出三种成品，校验清单、玩家权限、隐私样例、取消和失败清理，解压启动两个带程序的 ZIP | 发布前逐个核对第三方内容的分发权。任意模组的二进制隐私无法靠文本过滤保证 |
 | **A3-02** [随包启动](../src/Avalonia/Backend/Modpacks/DesktopBundle.Session.cs) | `47588abf`、`94022bbe`。模式标题、按包隔离、首次确认、写入检查、临时或永久解除与安装回执恢复。Windows 两个包能并存并各自唤回，首次取消后未提交安装 | 完整联网安装后进游戏、异常断电后的整轮实窗恢复。回执故障用夹具覆盖 |
-| **A3-03** [MMC 来源、升级与修复](../src/Avalonia/Backend/Modpacks/DesktopPackUpdate.Managed.cs) | `2c301d45`。原 ZIP 与 Modrinth 项目绑定、差异、确认、回滚、缺失投影与损坏恢复。受控 Prism 包实际启动 Java，核对源包、工作目录、参数、锁和退出 | 外部整合包的在线多版本升级及真实账号进游戏 |
+| **A3-03** [MMC 来源、升级与修复](../src/Avalonia/Backend/Modpacks/DesktopPackUpdate.Managed.cs) | `2c301d45`、`de0cddf3`。原 ZIP 可按 Modrinth 摘要查找，也可按 Modrinth 或 CurseForge 的项目和版本编号在本机比对。核验后才允许绑定、显示差异、确认与回滚。另测缺失投影和损坏恢复。受控 Prism 包实际启动 Java，核对源包、工作目录、参数、锁和退出 | 外部整合包的在线多版本升级及真实账号进游戏 |
 | **A3-04** [普通包更新](../src/Avalonia/Backend/Modpacks/CurseForgePackFiles.cs) | `5fdd996f`、`af4b5c35`。Modrinth 和 CurseForge 的项目、文件、摘要与初装来源记录。用相同副本验明错误项目、过期、离线、缺文件、无来源、保留本地修改及新实例分流 | 真实 CurseForge 授权接口和第三方下载权限。未绑定 ZIP 不能获得原地更新权限 |
 | **A3-06** [授权配置及会话](microsoft-account-storage.md) | `da1db49b`、`dd70449d`。公共客户端 ID、可选持久化、刷新令牌轮换、切换、失效、取消及注销。Windows DPAPI、临时 Linux 密钥环和 macOS 测试钥匙串均有读写记录 | 有游戏授权的 Microsoft 账号、真实外置服务、多角色和远端撤销。模拟令牌不会算作登录成功 |
-| **A3-12** [LivingAgent 与 MCP](../src/Avalonia/Modern/Views/Living/LivingPage.Mcp.cs) | `6271d3a3`、`8b5bdbf8`。Linux 实窗用本机真实模型和独立 MCP 进程完成两次授权、预览、切换目录取消、再次对话和断开。Windows 覆盖权限窗、预览与拒绝 | Windows 同模型与远程 HTTP MCP 组合、第三方服务授权 |
+| **A3-12** [LivingAgent 与 MCP](../src/Avalonia/Modern/Views/Living/LivingPage.Mcp.cs) | `6271d3a3`、`8b5bdbf8`。Linux 实窗用本机真实模型和独立 MCP 进程完成两次授权、预览、切换目录取消、再次对话和断开。[Windows 实窗](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53278565379)覆盖权限窗、预览、拒绝与切换目录取消 | Windows 同模型与远程 HTTP MCP 组合、第三方服务授权 |
 | **A7-01** [升级回退](../src/Avalonia/docs/INSTALL.md) | `506c42a7`、`5f311b3d`、`cf58cc18`。Windows 依赖系统运行时 → 自包含 → 回退，每次均重开。Linux 两份独立包验证锁、写满失败、切换中断恢复和用户目录保留 | 真实生产版本之间的升级、发行签名与公开渠道。当前是用户手动选择并校验预览包 |
 
 ## 原清单中的 5 项补对齐
