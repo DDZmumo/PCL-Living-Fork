@@ -1,9 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-  </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../Desktop.Windows/PCLLF.Desktop.Windows.csproj" />
-    <None Update="Main.java" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-</Project>

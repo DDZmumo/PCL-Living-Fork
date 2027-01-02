@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>PCLLF.Modern</RootNamespace>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PCLLF.Desktop.Tests" />
+    <InternalsVisibleTo Include="PCLLF.Desktop.Windows" />
+    <AvaloniaResource Include="Assets/Fonts/*.ttf" />
+    <AvaloniaResource Include="../../Shared/Desktop/Features/Agent/Images/Living*.png" Link="Assets/Agent/%(Filename)%(Extension)" />
+    <AvaloniaResource Include="../../Shared/Desktop/Main/Images/Skins/Steve.png;../../Shared/Desktop/Main/Images/Blocks/*.png;../../Shared/Desktop/Main/Images/ReleaseTypes/*.png;../../Shared/Desktop/Main/Images/Icons/NoIcon.png" Link="Assets/%(Filename)%(Extension)" />
+    <AvaloniaResource Include="../../Shared/Desktop/Main/Images/Branding/DefaultBackground*.png;../../WPF/Modern/Main/Images/Branding/PCLLF.png" Link="Assets/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../WPF/Modern/Main/Images/Branding/PCLLF.Logo.xaml" LogicalName="PCLLF.Logo" />
+    <Compile Include="../../Shared/Desktop/Main/Glass/StartupDecoration.cs" Link="Shared/StartupDecoration.cs" />
+    <Compile Include="../../Shared/Desktop/Main/Application/LaunchLogModel.cs" Link="Shared/LaunchLogModel.cs" />
+    <Compile Include="../../Shared/Desktop/Main/Glass/AccountCarousel.cs" Link="Shared/AccountCarousel.cs" />
+    <Compile Include="../../Shared/Desktop/Main/Glass/ModernGuide.cs" Link="Shared/ModernGuide.cs" />
+    <Compile Include="../../Shared/Desktop/Main/Glass/SidebarRowLayout.cs" Link="Shared/SidebarRowLayout.cs" />
+    <Compile Include="../../Shared/Desktop/Main/Glass/ShellStyleLayout.cs" Link="Shared/ShellStyleLayout.cs" />
+    <Compile Include="../../Shared/Desktop/Features/Controls/GlassSidebarIcons.cs" Link="Shared/GlassSidebarIcons.cs" />
+    <AvaloniaResource Include="../../Shared/Desktop/Main/Images/Heads/*.png;../../Shared/Desktop/Main/Images/Heads/*.jpg" Link="Assets/Heads/%(Filename)%(Extension)" />
+    <AvaloniaResource Include="../../Shared/Desktop/Main/Images/Links/*.png;../../Shared/Desktop/Main/Images/Links/*.ico" Link="Assets/Links/%(Filename)%(Extension)" />
+    <Compile Include="../../Shared/Desktop/Features/Multiplayer/TerracottaDiagnostics.cs" Link="Shared/TerracottaDiagnostics.cs" />
+    <PackageReference Include="Stun.Net.Protocol" Version="11.0.0" />
+    <PackageReference Include="Markdig" Version="1.6.0" />
+    <None Include="../../../modern/ThirdParty/Markdig/LICENSE.txt" Link="Licenses/Markdig.txt" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../../Core/PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
+    <ProjectReference Include="../Backend/PCLLF.Desktop.Backend.csproj" />
+    <ProjectReference Include="../Platform/PCLLF.Desktop.Platform.csproj" />
+    <ProjectReference Include="../Shared/PCLLF.Avalonia.Shared.csproj" />
+    <Using Include="PCLLF.UI.Shared" />
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+  </ItemGroup>
+</Project>

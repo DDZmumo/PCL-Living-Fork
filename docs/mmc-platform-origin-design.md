@@ -50,8 +50,8 @@ fingerprint 或仅 MD5 的结果不能独自建立本功能的可靠来源。
 
 - [Modrinth 文件摘要查询](https://docs.modrinth.com/api/operations/versionfromhash/)
 - [CurseForge 文件接口](https://docs.curseforge.com/rest-api/#get-mod-file)
-- `PCLCS/Resources/ResourceCatalogPipeline.cs` 与 `ResourceVersionRules.cs`
-- `modern/Main/Modules/Minecraft/ModpackUpdateFlow.cs`
-- `PCLCS/Minecraft/MmcInstances/MmcInstancePackageUpdateBackend.cs`
+- `src/Core/PCLLF.Core/Source/Resources/ResourceCatalogPipeline.cs` 与 `ResourceVersionRules.cs`
+- `src/WPF/Modern/Main/Modules/Minecraft/ModpackUpdateFlow.cs`
+- `src/Core/PCLLF.Core/Source/Minecraft/MmcInstances/MmcInstancePackageUpdateBackend.cs`
 
 实施时核对 LF 当前服务版本和真实响应，保留有界契约样本；机制参考独立实现，不把上述说明当作已经完成的 API 适配。

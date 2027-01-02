@@ -1,0 +1,81 @@
+{
+  "environment": "Debian 13 x64, .NET 10",
+  "project": "BYfVnHa7",
+  "minecraft": "1.20.1",
+  "fabric": "0.15.11",
+  "update": {
+    "installed": "sMozHnhu",
+    "updated": "j0M8sHri",
+    "verifiedModFiles": 18,
+    "verifiedNonPlayerOverrides": 12,
+    "playerOptionsRetained": true,
+    "saveMarkerRetained": true,
+    "differentLoaderPreviewOnly": "MSICaFbr"
+  },
+  "interruptedUpdate": {
+    "installed": "j0M8sHri",
+    "requested": "sMozHnhu",
+    "exitAtPercent": 60,
+    "exitCode": 76,
+    "excluded": "PCL/PackUpdateBackups/",
+    "filesBefore": 37,
+    "filesAfter": 37,
+    "beforeSha256ByPath": {
+      "PCL/ModpackOrigin.json": "213bbf1b49c30cd9eaf27f60c602c8e54911905b505fc7e9cffd8ee96bc84fa7",
+      "PCL/ResourceUpdateLocks.json.lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "PCL/Setup.ini": "67674839cde452ab96e3efade4c8bc5686c832aaa309bf7d9d85e50a8873563f",
+      "config/NoChatReports/NCR-Client.json": "32dc5f1d73b05e70f3fc5a18f58c5d81a095484a0f93a1da6d1883966ff4e296",
+      "config/badoptimizations.txt": "6a26c41385d6d79a0430ab91270c3e64d03576233f4a66f3b9761ffb37247fb5",
+      "config/c2me.toml": "7bf27989eed5facfdab7e10f7c6ed25485a8455d97b491f1cc85f4d1b3fb82bb",
+      "config/entityculling.json": "6bb3b6b65f728d5c3d06dd986b85d21370e3b78a30629b7a1ab7a0a46e033768",
+      "config/fabric_loader_dependencies.json": "d32b5b05a7efa581c2017456610a745abcff55635ad13a40ceb37abb79f3eacb",
+      "config/ferritecore.mixin.properties": "1fbbea658d8af2a751857e70cf2d5930a24490cc4c24f8db9b49630a818b895c",
+      "config/immediatelyfast.json": "50cd6402671e1c58931d218aea914b6faf227d1f3f084931138ead2e02074b8f",
+      "config/modernfix-mixins.properties": "0dbcb21702a88175e55db600a452ec85e7652f5851c6c3faec7194c0804f4446",
+      "config/moreculling.toml": "f7d5fc07567a7f19b0b587d1f9ebe824b3345739bdf5b1379b8fb4292a99fec4",
+      "config/sodium-options.json": "37f6ba93d9ac6d691fe98d43c13da9e04168f14bcdbb66531542e8477f9f6968",
+      "config/threadtweak.json": "63d0b4e6a38e61f8deffabb28968ce360eee398d29f3ef63d68aaaad02a691be",
+      "config/vmp.properties": "15eec0092ca5c54f97fc46953311e20e63a5eb6bca4672bfec9dae63f61cc456",
+      "mods/BadOptimizations-2.1.4-1.20.1.jar": "39dfd07392a3c158615e552dfe222b6e4c62c236e76fbd6e61f586e802d5cf17",
+      "mods/ImmediatelyFast-Fabric-1.2.18+1.20.4.jar": "a8b06ca3c0e52f74d2165a1c7e9b130fc5ae2a544b5b264417bbdb3488530b33",
+      "mods/NoChatReports-FABRIC-1.20.1-v2.2.2.jar": "8ff70525b0fbc5fa7592424872aa8092db1f7646d53817590bd9f9b88c75babc",
+      "mods/c2me-fabric-mc1.20.1-0.2.0+alpha.11.5.jar": "16a91977a48bfd1fc93e361204fdc95a5a8b3a261a136630bfde229f54b589ab",
+      "mods/cloth-config-11.1.118-fabric.jar": "1a5b6bfc5abb0516b2aa883f99ddff11af2faa5cebdf33beb52cd4e3cd37bb75",
+      "mods/enhancedblockentities-0.9+1.20.jar": "1c4ce2c00d8cc6d2269de3cadaba551607c62692a8e5ad1d7c618462ed7ed05b",
+      "mods/entityculling-fabric-1.6.6-mc1.20.1.jar": "2dc40be98cb7157450f941673411f6d7a4ca69bf7dc1a47ba3b06a4e62a3e6f7",
+      "mods/fabric-api-0.92.2+1.20.1.jar": "4500f844c45573d039d68d3963c9885aa9de7712670216e0ad3e5df16c6770fc",
+      "mods/ferritecore-6.0.1-fabric.jar": "c7ba1118a05b2da900d1c369fbe1017a3e3ec3cafe5e51398b851279b9becf24",
+      "mods/indium-1.0.34+mc1.20.1.jar": "33bdc7f01bdca61fd1d526e9e6ae1acdf107412ed0f6483da528d7eadc919059",
+      "mods/lithium-fabric-mc1.20.1-0.11.2.jar": "a0c595355d680e0c87bf8eaebafedff6900d4e771a8d6894ee6d2d4374de8df9",
+      "mods/modernfix-fabric-5.18.6+mc1.20.1.jar": "c0afd97a4ceb5eec7d3c5ddf2c54f85f74e12f3b4eaf35fa2a7bb5b6a45eeaa0",
+      "mods/moreculling-1.20.4-0.24.0.jar": "def2462c60576d0bb8dbec51a101fe2909d4c5d343150d5e5105a56bbc6bbfd5",
+      "mods/noisium-fabric-2.0.3+mc1.20-1.20.1.jar": "090ddbd005105f5f1dd13e3039d51802128cf91a944f75b5b341a3f99a6c5715",
+      "mods/nvidium-0.2.6-beta.jar": "a33b0046144a7d5e96d213759e6fe526d9f9e9c0e1a4ec27083a7ef3cce95933",
+      "mods/sodium-fabric-0.5.11+mc1.20.1.jar": "5413baaa260a2eadcee4221b8e7105a8e2a9b5b2c84b73f704f2740319aab7df",
+      "mods/threadtweak-fabric-1.20.2-0.1.1.jar": "13954c14a9491b07eab6d2b278faed5629d42ac52cc959711959f32270e6edff",
+      "mods/vmp-fabric-mc1.20.1-0.2.0+beta.7.102-all.jar": "4b2a19188c20fc58870768e2b47bd0bf7ebd82edc406d3eaf5d6f0ec08ffbd59",
+      "options.txt": "19a3a03bf6b7e28c7d2b256e42a5e22654014a316f95fd35c020df03a98e3a54",
+      "saves/隔离存档/marker.txt": "6ca7ea2feefc88ecb5ed6356ed963f47dc9137f82526fdd25d618ea626d0803f",
+      "优化包 测试.jar": "56b71336d2b4fdffd197f56595b0da93e32a946f78f382a299b8f4b92758bb0f",
+      "优化包 测试.json": "3916ece8aeaafe1d1ec762adcc3310cc62984eb870ab20f6cdd1790c19349002"
+    },
+    "missingOrReplacedAtStop": {
+      "mods/indium-1.0.34+mc1.20.1.jar": "33bdc7f01bdca61fd1d526e9e6ae1acdf107412ed0f6483da528d7eadc919059"
+    },
+    "newOrChangedAtStop": {
+      "mods/indium-1.0.31+mc1.20.4.jar": "a6acf309f91886db6c66c1a8fce7937745053926fa114fe12cb3fdf174dfb57d",
+      "mods/modernfix-fabric-5.18.1+mc1.20.1.jar.pcl-update-<id>": "a0cc990898593a6731f9ae5ee536951005a196c5f4e7ff71f105e849e2b20a0e"
+    },
+    "recovery": {
+      "blockedLookup": true,
+      "blockedLaunch": true,
+      "restored": "j0M8sHri",
+      "partialCopyBytes": 131072,
+      "partialCopySha256": "a0cc990898593a6731f9ae5ee536951005a196c5f4e7ff71f105e849e2b20a0e",
+      "sha256sumListBefore": "970a71f18ca19faa066251777cd2e97394dab95bb95f501f08ba581183aae646",
+      "sha256sumListAfter": "970a71f18ca19faa066251777cd2e97394dab95bb95f501f08ba581183aae646",
+      "removed": {},
+      "newOrChanged": {}
+    }
+  }
+}

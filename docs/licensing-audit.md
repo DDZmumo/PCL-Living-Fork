@@ -8,7 +8,7 @@
 
 继承的 PCL 主程序、混合来源文件、原控件和迁移适配不整体改为 MPL。MeloongCore WPF、CE、Microsoft/CoreCLR 等实际外源实现保留原协议。图片、头像、商标、Minecraft 资源、字体和第三方图形不因代码的 MPL 标记而取得新授权。
 
-当前 MPL 清单含 196 个原创源码／维护脚本文件，包含 LF 新增的工具箱切换流程、资源直接删除／旧回收站清理模块、依赖索引增量复用、资源身份和模组下载模块。`PCLCS/Toolbox/LegacyDailyLuck.cs` 的算法及结果文案来自对维护者提供的 PCL 2.99 程序的静态分析，保留原 PCL 许可并排除在该清单之外；具体二进制身份及未移植的主题解锁行为见 [来源记录](../modern/Main/SOURCE_PROVENANCE.md)。
+MPL 清单以版本库实际文件和许可检查脚本的输出为准，包含 LF 新增的工具箱切换流程、资源直接删除／旧回收站清理模块、依赖索引增量复用、资源身份和模组下载模块。`src/Core/PCLLF.Core/Source/Toolbox/LegacyDailyLuck.cs` 的算法及结果文案来自对维护者提供的 PCL 2.99 程序的静态分析，保留原 PCL 许可并排除在该清单之外；具体二进制身份及未移植的主题解锁行为见 [来源记录](../src/WPF/Modern/Main/SOURCE_PROVENANCE.md)。
 
 
 PCL Symbio Edition 仅在用户触发工具箱操作后从其官方 Release 另行下载，不随 LF 的 EXE／ZIP 分发；外部程序不因下载入口或启动流程而变为 LF 原创代码。用于分析的 PCL 2.99 程序及提取依赖同样只保留在忽略目录，不进入发行包。
@@ -42,6 +42,12 @@ PCL Symbio Edition 仅在用户触发工具箱操作后从其官方 Release 另�
 | Tabler 两个补充图标 | 固定提交与 `Tabler-Icons-LICENSE.txt` | 保留 MIT；不将原有 iconmonstr／Iconfont 图形归入 Tabler。 |
 | PolySharp 1.15.0 | NuGet source generator | 保留 MIT，注明构建期及生成兼容代码；不把没有分发的生成器 DLL 冒列为运行时组件。 |
 
+## Avalonia 预览包
+
+2027-01-02 核对了预览入口实际发布的运行时依赖。Avalonia、MicroCom、NWayland 和 Tmds.DBus 的许可与声明来自对应 NuGet 包元数据指定的 Git 提交。ANGLE 与 CommunityToolkit.Mvvm 使用包内文本。SkiaSharp 3.119.4 和 HarfBuzzSharp 8.3.1.3 的 Linux、Win32、macOS 原生包附带相同的第三方声明，离线文本只保留一份。HarmonyOS Sans SC 内嵌 Regular、Medium、Bold 三种未修改字重，来源、许可和实际适用范围见 [字体条款](../licenses/HarmonyOS-Sans.txt)。
+
+[预览包复现说明](../src/Avalonia/docs/INSTALL.md#构建与依赖核对)列出还原、发布、校验命令。发布脚本按实际 RID 和运行时版本另附 .NET 运行时许可。下方双界面历史样本的版本号不代表所有预览包。本次补充没有改变既有待核实项的结论。
+
 ## Windows x64 自包含包的运行时来源
 
 2026 年 12 月 30 日使用 .NET SDK 10.0.404 从提交 `0f6befae` 交叉发布了本地双界面自包含样本。执行 `scripts/Build-ModernRelease.ps1 -Configuration Release -ShellFlavor Both -NativePayload -OfficialRelease`，未提供发行凭据。下表记录该样本的依赖来源。样本生成于本次补录许可之前，后续构建须重新核对实际版本及包内文件。
@@ -53,7 +59,7 @@ PCL Symbio Edition 仅在用户触发工具箱操作后从其官方 Release 另�
 | [System.Configuration.ConfigurationManager 10.0.0](https://www.nuget.org/packages/System.Configuration.ConfigurationManager/10.0.0) | `System.Runtime.Caching` 的传递依赖。在此样本中只登记依赖关系，同名 DLL 由 Windows 桌面运行时提供 | `c22283729cd844cd90b1bf4413996e258a63788b505c94fc2ef76bbaa7aa66d8` |
 | [System.Diagnostics.EventLog 10.0.0](https://www.nuget.org/packages/System.Diagnostics.EventLog/10.0.0) | 自包含单文件中的 `System.Diagnostics.EventLog.Messages.dll` 来自该包的 `runtimes/win/lib/net10.0/` | `a4dded95df76e85a749f964d8e3cc826f89442bca794e001d2f85cd5aa2ca3a1` |
 
-四份 NuGet 包均通过 `dotnet nuget verify --all` 离线签名校验。每份包的 `.nuspec` 都将许可证标为 MIT。两个运行时包对应 dotnet/dotnet 提交 `8e0f8ed2312954727f8919d7d1c2f78b483b4ee7`，两个 10.0.0 库包对应提交 `b0f34d51fccc69fd334253924abd8d6853fad7aa`。使用 [ModernBundleIdentity.ReadBundledAssembly](../desktop/Shared/Main/Modules/ModernBundleIdentity.cs) 读取该样本中列出的 DLL，其 SHA-256 与表中对应的 NuGet 包条目逐一相符。
+四份 NuGet 包均通过 `dotnet nuget verify --all` 离线签名校验。每份包的 `.nuspec` 都将许可证标为 MIT。两个运行时包对应 dotnet/dotnet 提交 `8e0f8ed2312954727f8919d7d1c2f78b483b4ee7`，两个 10.0.0 库包对应提交 `b0f34d51fccc69fd334253924abd8d6853fad7aa`。使用 [ModernBundleIdentity.ReadBundledAssembly](../src/Shared/Desktop/Main/Modules/ModernBundleIdentity.cs) 读取该样本中列出的 DLL，其 SHA-256 与表中对应的 NuGet 包条目逐一相符。
 
 保留 .NET 运行时的 [LICENSE.TXT](../licenses/texts/dotnet-win-x64-10.0.15/Microsoft.NETCore.App.Runtime.win-x64/LICENSE.TXT) 和 [THIRD-PARTY-NOTICES.TXT](../licenses/texts/dotnet-win-x64-10.0.15/Microsoft.NETCore.App.Runtime.win-x64/THIRD-PARTY-NOTICES.TXT)，以及 Windows 桌面运行时的 [LICENSE](../licenses/texts/dotnet-win-x64-10.0.15/Microsoft.WindowsDesktop.App.Runtime.win-x64/LICENSE)。这三份文件与包内原件逐字节一致。两个 10.0.0 库包都附有与 .NET 运行时逐字节相同的第三方声明，清单共用该原件，MIT 正文使用[已有的 .NET 许可](../licenses/texts/Dotnet-runtime-MIT.txt)。
 

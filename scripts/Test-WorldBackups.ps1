@@ -22,8 +22,8 @@ try{
   # Compile the actual VB facade and LocalGameData adapter; all engine business
   # code runs from the current PCLCS DLL. Only launcher/UI services are inert stubs.
   # Never build the launcher, load UI assemblies or read build credentials here.
-  $core=Join-Path $root 'PCLCS/bin/PCLCS.dll'
-  if(-not [IO.File]::Exists($core)){throw 'Build PCLCS/PCLCS.csproj before running the isolated backup engine.'}
+  $core=Join-Path $root 'src/Core/PCLLF.Core/Source/bin/PCLCS.dll'
+  if(-not [IO.File]::Exists($core)){throw 'Build src/Core/PCLLF.Core/Source/PCLCS.csproj before running the isolated backup engine.'}
   $coreAssembly=[Reflection.Assembly]::LoadFrom($core)
   $backupEngineType=$coreAssembly.GetType('PCLCS.WorldBackupEngine`1',$false)
   if($null -eq $backupEngineType){throw 'Build the current PCLCS library containing WorldBackupEngine before -EngineOnly.'}
@@ -129,7 +129,7 @@ End Module
  }else{
   if(-not $ExecutablePath){throw 'Specify -ExecutablePath or -EngineOnly.'}
   Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
-  foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','PCLCS/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/ThrottleDebounce.dll')){[Reflection.Assembly]::LoadFrom((Join-Path $root $path))|Out-Null}
+  foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','src/Core/PCLLF.Core/Source/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/ThrottleDebounce.dll')){[Reflection.Assembly]::LoadFrom((Join-Path $root $path))|Out-Null}
   $asm=[Reflection.Assembly]::LoadFrom([IO.Path]::GetFullPath($ExecutablePath))
   $settings=$asm.GetType('PCL.Settings').GetField('Entries').GetValue($null)
   foreach($entry in $settings.Values){$entry.ValueCache['']=$entry.DefaultValue}

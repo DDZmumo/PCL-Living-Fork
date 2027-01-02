@@ -107,7 +107,7 @@ Java 8 包的三份远端 JSON 采用先前已保存的 `mmc-goal/metadata` 内�
    [ExtractNatives](https://github.com/PrismLauncher/PrismLauncher/blob/899d2f3957215a09fe398a8a8cbb8a8a9c619968/launcher/minecraft/launch/ExtractNatives.cpp)
    的全文件写出/`.jnilib` 更名路径只作源码核查；这组 Windows DLL 不触及
    后者。通用情况下不能据此称 native 顺序无关；LF 的
-   [物化器](../PCLCS/Minecraft/MmcArtifacts/MmcNativeArchive.cs)对同目标异字节
+   [物化器](../src/Core/PCLLF.Core/Source/Minecraft/MmcArtifacts/MmcNativeArchive.cs)对同目标异字节
    明确拒绝，这也是与可覆盖提取器不同的保护策略。本次未改 Core。
 3. **null mainJar 的语法接受范围。** 固定 parser 要求对象，LF 的既定设计
    允许 null 不清除早前 JAR。保留为差异，两个实包均未触及。

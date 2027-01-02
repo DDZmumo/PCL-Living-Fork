@@ -26,7 +26,7 @@ if(@($Cases|Select-Object -Unique).Count -ne $Cases.Count -or $Cases.Count -eq 0
 if(-not $EvidenceRoot){$EvidenceRoot=Join-Path $WorkspaceRoot 'artifacts/native-upgrade'}
 $EvidenceRoot=[IO.Path]::GetFullPath($EvidenceRoot)
 if(-not $EvidenceRoot.StartsWith($WorkspaceRoot+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'EvidenceRoot must remain in the dedicated workspace.'}
-if(-not $NativeProjectPath){$NativeProjectPath=Join-Path $repoRoot 'desktop/Host/PCLLF.WpfHost.csproj'}
+if(-not $NativeProjectPath){$NativeProjectPath=Join-Path $repoRoot 'src/WPF/Host/PCLLF.WpfHost.csproj'}
 if(-not $SmokeSupportRoot){$SmokeSupportRoot=Join-Path $PSScriptRoot 'native-smoke'}
 . (Join-Path $PSScriptRoot 'native-upgrade/ReviewedUpgradeNotices.ps1')
 & (Join-Path $PSScriptRoot 'native-upgrade/Test-ReviewedUpgradeNotices.ps1') -UpgradeScriptPath $PSCommandPath
@@ -189,7 +189,7 @@ try {
  if($LASTEXITCODE -ne 0){throw 'Descriptor strict build failed.'}
  & $DotNetPath build (Join-Path $PSScriptRoot 'native-upgrade/LegacyBridgeValidation.csproj') -c Release --output (Join-Path $tools 'LegacyValidation') ('-p:BaseIntermediateOutputPath='+$legacyObj+'\') ('-p:MSBuildProjectExtensionsPath='+$legacyObj+'\') -warnaserror -v:q
  if($LASTEXITCODE -ne 0){throw 'Actual old validator host strict build failed.'}
- & $DotNetPath build (Join-Path $SmokeSupportRoot 'NativeSmokeFixture.csproj') -c Release --output (Join-Path $tools 'NativeInspector') ('-p:BaseIntermediateOutputPath='+$nativeObj+'\') ('-p:MSBuildProjectExtensionsPath='+$nativeObj+'\') ('-p:LFNativeUpdaterSource='+[IO.Path]::Combine($repoRoot,'desktop/Shared/Main/Modules/ModernBundleIdentity.cs')) -warnaserror -v:q
+ & $DotNetPath build (Join-Path $SmokeSupportRoot 'NativeSmokeFixture.csproj') -c Release --output (Join-Path $tools 'NativeInspector') ('-p:BaseIntermediateOutputPath='+$nativeObj+'\') ('-p:MSBuildProjectExtensionsPath='+$nativeObj+'\') ('-p:LFNativeUpdaterSource='+[IO.Path]::Combine($repoRoot,'src/Shared/Desktop/Main/Modules/ModernBundleIdentity.cs')) -warnaserror -v:q
  if($LASTEXITCODE -ne 0){throw 'Actual native entry inspector strict build failed.'}
  & $DotNetPath (Join-Path $tools 'NativeInspector/NativeSmokeFixture.dll') --self-test-notice-metadata
  if($LASTEXITCODE -ne 0){throw 'Metadata-only startup notice route regression failed.'}

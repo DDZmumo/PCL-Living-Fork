@@ -1,0 +1,111 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:PCLLF.Modern" x:Class="PCLLF.Modern.GameLogWindow" x:DataType="local:Workbench"
+        Title="{local:Tr 游戏日志}" Icon="avares://PCLLF.Avalonia.Modern/Assets/PCLLF.png"
+        Width="980" Height="620" MinWidth="720" MinHeight="400" ShowActivated="False"
+        WindowDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent"
+        FontFamily="{DynamicResource LauncherUIFont}" Foreground="{DynamicResource Ink}" FontSize="14" TextOptions.TextRenderingMode="Antialias"
+        TextOptions.TextHintingMode="Light" AutomationProperties.AutomationId="GameLog.Window">
+  <Window.Styles>
+    <Style Selector="ListBox#Output ListBoxItem">
+      <Setter Property="Padding" Value="8,0"/>
+      <Setter Property="Margin" Value="0"/>
+      <Setter Property="MinHeight" Value="19"/>
+      <Setter Property="Cursor" Value="Ibeam"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="Tint" CornerRadius="3" Background="Transparent">
+            <ContentPresenter Name="ItemContent" Padding="{TemplateBinding Padding}" Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="Stretch"/>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    </Style>
+    <Style Selector="Button.logAction">
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="Padding" Value="11,0"/>
+      <Setter Property="CornerRadius" Value="9"/>
+    </Style>
+    <Style Selector="Button.logChip">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Padding" Value="9,0"/>
+      <Setter Property="CornerRadius" Value="15"/>
+    </Style>
+    <Style Selector="Button.logChip.chosen">
+      <Setter Property="Background" Value="{DynamicResource GlassSelected}"/>
+    </Style>
+  </Window.Styles>
+  <Grid x:Name="LogFrame" RowDefinitions="108,*" RowSpacing="12" Background="Transparent">
+    <local:GlassPanel Backdrop="Rail" IsHitTestVisible="False"/>
+    <Grid RowDefinitions="44,46" Margin="18,4,12,10">
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto" Background="Transparent" PointerPressed="DragHeader">
+        <local:BrandMark Width="28" Height="28" IsHitTestVisible="False"/>
+        <TextBlock Grid.Column="1" Text="{local:Tr 游戏日志}" FontSize="19" FontWeight="SemiBold"
+                   Margin="10,0,0,0" VerticalAlignment="Center"/>
+        <Grid Grid.Column="2" ColumnDefinitions="*,Auto" Margin="10,0" HorizontalAlignment="Left">
+          <TextBlock x:Name="GameName" TextTrimming="CharacterEllipsis" MaxLines="1" FontSize="15"
+                     Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+          <Border Grid.Column="1" Background="{DynamicResource Field}" BorderBrush="{DynamicResource LineBrush}"
+                  BorderThickness="1" CornerRadius="13" Padding="10,3" Margin="14,0,0,0" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Ellipse x:Name="StateDot" Width="7" Height="7"/>
+              <TextBlock x:Name="GameState" FontSize="12" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Border>
+        </Grid>
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+          <Button Classes="icon" Width="36" Height="36" x:Name="MinimizeButton" ToolTip.Tip="{local:Tr 最小化}" AutomationProperties.Name="{local:Tr 最小化}">
+            <Path Classes="line" Data="M5,12 H19"/>
+          </Button>
+          <Button Classes="icon" Width="36" Height="36" x:Name="MaximizeButton" ToolTip.Tip="{local:Tr 最大化}" AutomationProperties.Name="{local:Tr 最大化}">
+            <Path Classes="line" Width="14" Height="14" Data="M5,5 H19 V19 H5 Z"/>
+          </Button>
+          <Button Classes="icon close" Width="36" Height="36" x:Name="CloseButton" ToolTip.Tip="{local:Tr 关闭}" AutomationProperties.Name="{local:Tr 关闭}">
+            <Path Classes="line" Data="M6,6 L18,18 M18,6 L6,18"/>
+          </Button>
+        </StackPanel>
+      </Grid>
+      <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="14" Margin="0,3,3,0">
+        <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+          <StackPanel x:Name="Meters" Orientation="Horizontal" Spacing="9"/>
+        </Viewbox>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button x:Name="ExportButton" Classes="logAction" AutomationProperties.AutomationId="GameLog.Export"/>
+          <Button x:Name="CopyButton" Classes="logAction" AutomationProperties.AutomationId="GameLog.Copy"/>
+          <Button x:Name="LauncherButton" Classes="logAction" AutomationProperties.AutomationId="GameLog.Launcher"/>
+          <Button x:Name="StopButton" Classes="logAction" AutomationProperties.AutomationId="GameLog.Stop"/>
+        </StackPanel>
+      </Grid>
+    </Grid>
+    <Border Grid.Row="1" CornerRadius="12" ClipToBounds="True" Background="{DynamicResource Sheet}">
+      <Grid x:Name="Stage">
+        <local:Wallpaper CustomPath="{Binding BackgroundPath}"/>
+        <local:Wallpaper CustomPath="{Binding BackgroundPath}" Night="True">
+          <local:Wallpaper.Styles>
+            <Style Selector="local|Wallpaper"><Setter Property="Opacity" Value="0"/></Style>
+            <Style Selector="local|Wallpaper.shown"><Setter Property="Opacity" Value="1"/></Style>
+          </local:Wallpaper.Styles>
+        </local:Wallpaper>
+        <local:GlassPanel Margin="14" Padding="2">
+          <Grid RowDefinitions="Auto,1,*">
+            <Grid ColumnDefinitions="*,Auto" Margin="10,7" ColumnSpacing="6">
+              <WrapPanel x:Name="Filters" VerticalAlignment="Center"/>
+              <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock Text="{local:Tr 自动换行}" FontSize="13" VerticalAlignment="Center"/>
+                <ToggleButton x:Name="Wrap" Classes="switch" Margin="7,0,12,0" AutomationProperties.Name="{local:Tr 自动换行}" AutomationProperties.AutomationId="GameLog.Wrap"/>
+                <TextBlock Text="{local:Tr 自动滚动}" FontSize="13" VerticalAlignment="Center"/>
+                <ToggleButton x:Name="Follow" Classes="switch" Margin="7,0,0,0" AutomationProperties.Name="{local:Tr 自动滚动}" AutomationProperties.AutomationId="GameLog.Follow"/>
+              </WrapPanel>
+            </Grid>
+            <Border Grid.Row="1" Margin="10,0" Background="{DynamicResource GlassSeparator}"/>
+            <ListBox Grid.Row="2" x:Name="Output" AutomationProperties.AutomationId="GameLog.Output"
+                     Background="Transparent" BorderThickness="0" SelectionMode="Multiple"
+                     ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+          </Grid>
+        </local:GlassPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

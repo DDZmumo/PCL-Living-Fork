@@ -134,15 +134,15 @@ try {
         applicationManifestSha256 = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash
         sharedAssemblySha256 = (Get-FileHash -LiteralPath $sharedAssembly -Algorithm SHA256).Hash
         newtonsoftAssemblySha256 = (Get-FileHash -LiteralPath $newtonsoft -Algorithm SHA256).Hash
-        modernProductionSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'PCLCS/Minecraft/InstanceResourcePaths.cs') -Algorithm SHA256).Hash
-        modernPathTextSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'PCLCS/Minecraft/InstanceResourcePathText.cs') -Algorithm SHA256).Hash
-        modernPathCompatibilitySourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'PCLCS/Minecraft/InstanceResourcePathCompatibility.cs') -Algorithm SHA256).Hash
-        modernPackageRulesSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'PCLCS/Minecraft/InstanceResourcePackageRules.cs') -Algorithm SHA256).Hash
-        modernDetailsRulesSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'PCLCS/Minecraft/InstanceResourceDetailsRules.cs') -Algorithm SHA256).Hash
-        modernPackMetadataCompatibilitySourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'PCLCS/Minecraft/InstanceResourcePackMetadataCompatibility.cs') -Algorithm SHA256).Hash
-        modernPackNumberParserSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'PCLCS/Minecraft/LegacyPackMetadataNumberParser.cs') -Algorithm SHA256).Hash
-        modernPackNumberFormattingSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'PCLCS/Minecraft/LegacyPackMetadataNumberFormatting.cs') -Algorithm SHA256).Hash
-        modernLegacyPathCharactersSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'PCLCS/Minecraft/LegacyPathCharacters.cs') -Algorithm SHA256).Hash
+        modernProductionSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'src/Core/PCLLF.Core/Source/Minecraft/InstanceResourcePaths.cs') -Algorithm SHA256).Hash
+        modernPathTextSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'src/Core/PCLLF.Core/Source/Minecraft/InstanceResourcePathText.cs') -Algorithm SHA256).Hash
+        modernPathCompatibilitySourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'src/Core/PCLLF.Core/Source/Minecraft/InstanceResourcePathCompatibility.cs') -Algorithm SHA256).Hash
+        modernPackageRulesSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'src/Core/PCLLF.Core/Source/Minecraft/InstanceResourcePackageRules.cs') -Algorithm SHA256).Hash
+        modernDetailsRulesSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'src/Core/PCLLF.Core/Source/Minecraft/InstanceResourceDetailsRules.cs') -Algorithm SHA256).Hash
+        modernPackMetadataCompatibilitySourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'src/Core/PCLLF.Core/Source/Minecraft/InstanceResourcePackMetadataCompatibility.cs') -Algorithm SHA256).Hash
+        modernPackNumberParserSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'src/Core/PCLLF.Core/Source/Minecraft/LegacyPackMetadataNumberParser.cs') -Algorithm SHA256).Hash
+        modernPackNumberFormattingSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'src/Core/PCLLF.Core/Source/Minecraft/LegacyPackMetadataNumberFormatting.cs') -Algorithm SHA256).Hash
+        modernLegacyPathCharactersSourceSha256 = (Get-FileHash -LiteralPath (Join-Path $repo 'src/Core/PCLLF.Core/Source/Minecraft/LegacyPathCharacters.cs') -Algorithm SHA256).Hash
     }
     [IO.File]::WriteAllText((Join-Path $baselineDirectory 'provenance.json'), ($provenance | ConvertTo-Json -Depth 5), $utf8)
 

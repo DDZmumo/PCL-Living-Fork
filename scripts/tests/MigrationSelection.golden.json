@@ -568,17 +568,17 @@
   },
   "legacyCases": [
     {
-      "path": "PCLCS/Minecraft/WorldBackupEngine.cs",
+      "path": "src/Core/PCLLF.Core/Source/Minecraft/WorldBackupEngine.cs",
       "scope": "world-backups",
       "native": true
     },
     {
-      "path": "PCLLF.WPF.Core/Resources/ResourcePageController.cs",
+      "path": "src/WPF/Shared/ModernCore/Resources/ResourcePageController.cs",
       "scope": "resource-page",
       "native": true
     },
     {
-      "path": "PCLCS/Minecraft/InstanceCloneEngine.cs",
+      "path": "src/Core/PCLLF.Core/Source/Minecraft/InstanceCloneEngine.cs",
       "scope": "instance-clone",
       "native": true
     },
@@ -668,12 +668,12 @@
       "native": true
     },
     {
-      "path": "modern/Core/PCLLF.Core.csproj",
+      "path": "src/Core/PCLLF.Core/PCLLF.Core.csproj",
       "scope": "complete",
       "native": true
     },
     {
-      "path": "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj",
+      "path": "src/WPF/Shared/ModernCore/PCLLF.WPF.Core.csproj",
       "scope": "complete",
       "native": true
     },
@@ -683,7 +683,7 @@
       "native": true
     },
     {
-      "path": "PCLCS/FutureShared.cs",
+      "path": "src/Core/PCLLF.Core/Source/FutureShared.cs",
       "scope": "complete",
       "native": true
     },
@@ -709,12 +709,12 @@
     }
   ],
   "nativeOnlyPaths": [
-    "modern/Main/FormMain.xaml.cs",
-    "modern/Main/PCL-Living-Fork.Modern.csproj",
-    "modern/Main/FormMain.xaml",
+    "src/WPF/Modern/Main/FormMain.xaml.cs",
+    "src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj",
+    "src/WPF/Modern/Main/FormMain.xaml",
     "modern/BuildEvents/filter-task/Lf.Build.Tasks.csproj",
     "modern/BuildResources/Program.cs",
-    "modern/Presentation/NativeWpf/Utils/WindowsUtils.cs",
+    "src/WPF/Modern/Presentation/NativeWpf/Utils/WindowsUtils.cs",
     "modern/ThirdParty/NAudio.dll",
     "tests/PCLLF.Native.Facade.Tests/Program.cs",
     "scripts/Test-NativeLauncherSmoke.ps1",
@@ -732,73 +732,73 @@
   ],
   "packUpdateCases": [
     {
-      "label": "PCLCS/Minecraft/PackUpdateContracts.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateContracts.cs",
       "paths": [
-        "PCLCS/Minecraft/PackUpdateContracts.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateContracts.cs"
       ],
       "scope": "pack-update-shared",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/PackUpdateEngine.Package.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Package.cs",
       "paths": [
-        "PCLCS/Minecraft/PackUpdateEngine.Package.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Package.cs"
       ],
       "scope": "pack-update-shared",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/PackUpdateEngine.Baseline.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Baseline.cs",
       "paths": [
-        "PCLCS/Minecraft/PackUpdateEngine.Baseline.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Baseline.cs"
       ],
       "scope": "pack-update",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/PackUpdateEngine.Plan.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Plan.cs",
       "paths": [
-        "PCLCS/Minecraft/PackUpdateEngine.Plan.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Plan.cs"
       ],
       "scope": "pack-update",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/PackUpdateEngine.Transactions.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Transactions.cs",
       "paths": [
-        "PCLCS/Minecraft/PackUpdateEngine.Transactions.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Transactions.cs"
       ],
       "scope": "pack-update-shared",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/PackUpdateFlowContracts.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateFlowContracts.cs",
       "paths": [
-        "PCLCS/Minecraft/PackUpdateFlowContracts.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateFlowContracts.cs"
       ],
       "scope": "pack-update",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/PackUpdateFlowEngine.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateFlowEngine.cs",
       "paths": [
-        "PCLCS/Minecraft/PackUpdateFlowEngine.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateFlowEngine.cs"
       ],
       "scope": "pack-update",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/PackUpdateFlowEngine.Execute.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateFlowEngine.Execute.cs",
       "paths": [
-        "PCLCS/Minecraft/PackUpdateFlowEngine.Execute.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateFlowEngine.Execute.cs"
       ],
       "scope": "pack-update",
       "native": true
     },
     {
-      "label": "PCLLF.WPF.Core/Modpacks/ModpackUpdatePreviewController.cs",
+      "label": "src/WPF/Shared/ModernCore/Modpacks/ModpackUpdatePreviewController.cs",
       "paths": [
-        "PCLLF.WPF.Core/Modpacks/ModpackUpdatePreviewController.cs"
+        "src/WPF/Shared/ModernCore/Modpacks/ModpackUpdatePreviewController.cs"
       ],
       "scope": "pack-update",
       "native": true
@@ -820,97 +820,97 @@
       "native": false
     },
     {
-      "label": "PCLCS/Minecraft/PackUpdateModInspection.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateModInspection.cs",
       "paths": [
-        "PCLCS/Minecraft/PackUpdateModInspection.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateModInspection.cs"
       ],
       "scope": "pack-update-metadata",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/ModDependencyInspection.Archives.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Archives.cs",
       "paths": [
-        "PCLCS/Minecraft/ModDependencyInspection.Archives.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Archives.cs"
       ],
       "scope": "pack-update-metadata",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/ModDependencyInspection.Contracts.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Contracts.cs",
       "paths": [
-        "PCLCS/Minecraft/ModDependencyInspection.Contracts.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Contracts.cs"
       ],
       "scope": "pack-update-metadata",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/ModDependencyInspection.FabricMetadata.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.FabricMetadata.cs",
       "paths": [
-        "PCLCS/Minecraft/ModDependencyInspection.FabricMetadata.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.FabricMetadata.cs"
       ],
       "scope": "pack-update-metadata",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/ModDependencyInspection.FmlMetadata.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.FmlMetadata.cs",
       "paths": [
-        "PCLCS/Minecraft/ModDependencyInspection.FmlMetadata.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.FmlMetadata.cs"
       ],
       "scope": "pack-update-metadata",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/ModDependencyInspection.Hps.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Hps.cs",
       "paths": [
-        "PCLCS/Minecraft/ModDependencyInspection.Hps.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Hps.cs"
       ],
       "scope": "pack-update-metadata",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/ModDependencyInspection.LegacyClassReader.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.LegacyClassReader.cs",
       "paths": [
-        "PCLCS/Minecraft/ModDependencyInspection.LegacyClassReader.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.LegacyClassReader.cs"
       ],
       "scope": "pack-update-metadata",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/ModDependencyInspection.LegacyMetadata.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.LegacyMetadata.cs",
       "paths": [
-        "PCLCS/Minecraft/ModDependencyInspection.LegacyMetadata.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.LegacyMetadata.cs"
       ],
       "scope": "pack-update-metadata",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/ModDependencyInspection.Loaders.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Loaders.cs",
       "paths": [
-        "PCLCS/Minecraft/ModDependencyInspection.Loaders.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Loaders.cs"
       ],
       "scope": "pack-update-metadata",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/ModDependencyInspection.QuiltMetadata.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.QuiltMetadata.cs",
       "paths": [
-        "PCLCS/Minecraft/ModDependencyInspection.QuiltMetadata.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.QuiltMetadata.cs"
       ],
       "scope": "pack-update-metadata",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/ModDependencyInspection.Resolution.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Resolution.cs",
       "paths": [
-        "PCLCS/Minecraft/ModDependencyInspection.Resolution.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyInspection.Resolution.cs"
       ],
       "scope": "pack-update-metadata",
       "native": true
     },
     {
-      "label": "PCLCS/Minecraft/ModDependencyVersions.cs",
+      "label": "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyVersions.cs",
       "paths": [
-        "PCLCS/Minecraft/ModDependencyVersions.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/ModDependencyVersions.cs"
       ],
       "scope": "pack-update-metadata",
       "native": true
@@ -918,8 +918,8 @@
     {
       "label": "combined engine and metadata changes select a union, without duplicate groups",
       "paths": [
-        "PCLCS/Minecraft/PackUpdateEngine.Plan.cs",
-        "PCLCS/Minecraft/PackUpdateModInspection.cs",
+        "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.Plan.cs",
+        "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateModInspection.cs",
         "tests/PCLLF.Migration.Tests/PackUpdateThreeWayTests.cs"
       ],
       "scope": "pack-update-metadata",
@@ -928,7 +928,7 @@
     {
       "label": "unclassified future pack policy keeps the complete fallback",
       "paths": [
-        "PCLCS/Minecraft/PackUpdateEngine.FutureShared.cs"
+        "src/Core/PCLLF.Core/Source/Minecraft/PackUpdateEngine.FutureShared.cs"
       ],
       "scope": "complete",
       "native": true

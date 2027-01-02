@@ -1,0 +1,47 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:PCLLF.Modern">
+  <!-- Same workbench popup values as GlassCommandChrome.ToolTipStyle. Keep
+       string content independent from any ellipsis or muted style on the owner. -->
+  <Styles.Resources>
+    <ControlTheme x:Key="GlassToolTipTheme" TargetType="ToolTip">
+      <Setter Property="IsHitTestVisible" Value="False"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Background" Value="{DynamicResource TipFill}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource TipEdge}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TipInk}"/>
+      <Setter Property="BorderThickness" Value="0.8"/>
+      <Setter Property="Padding" Value="11,7,11,8"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="MaxWidth" Value="360"/>
+      <Setter Property="FontFamily" Value="{DynamicResource LauncherUIFont}"/>
+      <Setter Property="FontWeight" Value="Normal"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <local:GlassTipSurface Name="TipSurface" IsHitTestVisible="False">
+            <Border CornerRadius="{TemplateBinding CornerRadius}" BorderThickness="{TemplateBinding BorderThickness}"
+                    Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}" TextWrapping="Wrap"
+                                Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}"
+                                FontWeight="{TemplateBinding FontWeight}" TextTrimming="None">
+                <ContentPresenter.DataTemplates>
+                  <DataTemplate DataType="x:String">
+                    <TextBlock Text="{Binding}" FontSize="12" LineHeight="16" FontWeight="Normal"
+                               TextWrapping="Wrap" TextTrimming="None" MaxLines="0"
+                               Foreground="{DynamicResource TipInk}"/>
+                  </DataTemplate>
+                </ContentPresenter.DataTemplates>
+              </ContentPresenter>
+            </Border>
+          </local:GlassTipSurface>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Styles.Resources>
+  <Style Selector="ToolTip"><Setter Property="Theme" Value="{StaticResource GlassToolTipTheme}"/></Style>
+  <Style Selector=":is(Window)"><Setter Property="ToolTip.ShowOnDisabled" Value="True"/></Style>
+</Styles>

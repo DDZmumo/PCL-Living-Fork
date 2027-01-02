@@ -6,6 +6,7 @@ internal static partial class FacadeTestRegistry
     {
         cases.Add("shell-preview", ShellRoundtripChecks.CheckPreview);
         cases.Add("glass-resource-switch", ModFavoriteChecks.ResourceSwitch);
+        cases.Add("resource-disk", ResourceDiskChecks.Run);
         cases.Add("world-worker", WorldGenerationChecks.Run);
         cases.Add("world-gpu", WorldGpuChecks.Run);
         cases.Add("ordinary-launch-assets", OrdinaryLaunchAssetChecks.Run);

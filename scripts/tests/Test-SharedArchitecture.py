@@ -41,7 +41,7 @@ def main():
     reject("WindowsBase", CHECK["check_project"], "PCLCS", props, dict(items, Reference=[facade, explicit]))
     reject("must target", CHECK["check_project"], "PCLCS", dict(props, TargetFramework="net10.0-windows"), items)
     reject("UseWPF", CHECK["check_project"], "PCLCS", dict(props, UseWPF="true"), items)
-    ui = {"FullPath": str(CHECK["ROOT"] / "modern/Main/PCL-Living-Fork.Modern.csproj"), "Aliases": "hidden"}
+    ui = {"FullPath": str(CHECK["ROOT"] / "src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj"), "Aliases": "hidden"}
     reject("disallowed project", CHECK["check_project"], "PCLCS", props, dict(items, ProjectReference=[ui]))
     reject("friend access", CHECK["check_project"], "PCLCS", props, dict(items, InternalsVisibleTo=[{"Identity": "Main"}]))
     for key in ("runtime", "runtimeTargets", "compile", "dependencies", "frameworkReferences"):
@@ -54,14 +54,19 @@ def main():
         reject("UI scheduler" if token == "::get_Schedule" else "UI type",
                CHECK["check_api"], "PCLCS", dict(empty, PublicApi=signatures))
     reject("synchronization context", CHECK["check_api"], "PCLCS", dict(empty, Members=row["Members"]))
-    reject("desktop binding", CHECK["check_api"], "PCLCS", dict(empty, ShellLiterals=row["ShellLiterals"]))
-    source = "/_/PCLLF.Platform.Windows/WindowsShell.cs"
+    source = "/_/src/Shared/Platform/Windows/WindowsShell.cs"
+    for marker in ("pack://application:,,,/PCLLF.Classic;component/Views/Page.xaml", source):
+        if marker not in row["ShellLiterals"]:
+            raise AssertionError(f"Inspector missed {marker}")
+        reject("desktop binding", CHECK["check_api"], "PCLCS", dict(empty, ShellLiterals=[marker]))
+    for marker in (source.replace("/", '\\'), "PCLLF.Platform.Windows"):
+        reject("desktop binding", CHECK["check_api"], "PCLCS", dict(empty, ShellLiterals=[marker]))
     windows = dict(empty, Sources={source: "checksum"}, ShellLiterals=[source, source.replace("/", '\\')])
     CHECK["check_api"](CHECK["WINDOWS"], windows)
     reject("desktop binding", CHECK["check_api"], "PCLCS", windows)
     reject("desktop binding", CHECK["check_api"], CHECK["WINDOWS"], dict(windows, ShellLiterals=[source + ".dll"]))
     reject("desktop binding", CHECK["check_api"], CHECK["WINDOWS"], dict(windows, ShellLiterals=["PCLLF.Modern"]))
-    reject("stale", CHECK["check_sources"], "PCLCS", {"/_/PCLCS/Service.cs": "wrong"}, {"PCLCS/Service.cs": "correct"})
+    reject("stale", CHECK["check_sources"], "PCLCS", {"/_/src/Core/PCLLF.Core/Source/Service.cs": "wrong"}, {"src/Core/PCLLF.Core/Source/Service.cs": "correct"})
     print("PASS shared architecture controls for targets, reverse edges, compiled API, scheduler, pack URI and PDB drift")
 
 

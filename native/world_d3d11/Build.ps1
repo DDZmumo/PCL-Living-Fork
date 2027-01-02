@@ -1,7 +1,13 @@
 # SPDX-License-Identifier: MPL-2.0
 # Requires the MSVC C++ build tools and Windows SDK (the shader compiler is not needed at runtime).
+param([switch] $TestWarp)
 $ErrorActionPreference='Stop'
+$defines=@()
 $stage=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../artifacts/world-preview/d3d'))
+if ($TestWarp) {
+    $stage=Join-Path $stage 'test-warp'
+    $defines=@('/DPCLLF_TEST_WARP')
+}
 [IO.Directory]::CreateDirectory($stage) | Out-Null
 $locator=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $vs=& $locator -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -18,8 +24,12 @@ try {
         & $fxc /nologo /O3 /Ges /T "${target}_5_0" /E $target /Vn "code_$target" /Fh "$target.h" "$PSScriptRoot/voxel.hlsl"
         if($LASTEXITCODE){throw "$target compilation failed"}
     }
-    & $compiler /nologo /std:c++17 /LD /O2 /MT /EHsc /W4 /utf-8 /DUNICODE /D_UNICODE @inc "$PSScriptRoot/bridge.cpp" /link /Brepro /OPT:REF /OPT:ICF /OUT:world_d3d11.dll @lib user32.lib d3d11.lib d3d9.lib dxgi.lib dxguid.lib
+    & $compiler /nologo /std:c++17 /LD /O2 /MT /EHsc /W4 /utf-8 /DUNICODE /D_UNICODE @defines @inc "$PSScriptRoot/bridge.cpp" /link /Brepro /OPT:REF /OPT:ICF /OUT:world_d3d11.dll @lib user32.lib d3d11.lib d3d9.lib dxgi.lib dxguid.lib
     if($LASTEXITCODE){throw 'D3D bridge compilation failed'}
+    if ($TestWarp) {
+        Get-FileHash "$stage/world_d3d11.dll" -Algorithm SHA256 | Format-List Hash
+        return
+    }
     Copy-Item -LiteralPath "$stage/world_d3d11.dll" -Destination "$PSScriptRoot/world_d3d11.dll.bin" -Force
     Get-FileHash "$PSScriptRoot/world_d3d11.dll.bin" -Algorithm SHA256 | Format-List Hash
 } finally { Pop-Location }

@@ -10,6 +10,7 @@ internal static class Program {
         // A crashing runner or child probe (they inherit the mode) must fail the run, not hang it behind a modal
         // "应用程序错误" box that nobody is there to dismiss (unattended and sandboxed runs).
         if (OperatingSystem.IsWindows()) SetErrorMode(SetErrorMode(QuietErrorMode) | QuietErrorMode);
+        if (args is ["--sample-windows-msi"]) return WindowsMsiSample.Run().GetAwaiter().GetResult();
         if (args is ["--terracotta-child", var mode, "--hmcl", var handshake])
             return MultiplayerSessionTests.Child(mode, handshake).GetAwaiter().GetResult();
         if (args is ["--launch-boundary-child", var code, var value] && int.TryParse(code, out int exitCode))

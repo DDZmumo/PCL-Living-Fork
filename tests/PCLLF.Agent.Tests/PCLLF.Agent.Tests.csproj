@@ -9,6 +9,6 @@
     <NoWarn>$(NoWarn);MAAI001;MEAI001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
+    <ProjectReference Include="../../src/Core/PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
   </ItemGroup>
 </Project>

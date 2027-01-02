@@ -57,6 +57,14 @@ internal static partial class Program {
         for (var i = 0; i <= 20; ++i) {
             await replies.Expect("active");
             Require(host.HasPreview && app.MainWindow.IsVisible && !session.IsSwitching, "Window not ready");
+            if (i == 0) {
+                app.MainWindow.WindowState = WindowState.Minimized;
+                File.WriteAllText(Path.Combine(root, "minimized.txt"), "");
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+                while (app.MainWindow.WindowState == WindowState.Minimized) await Task.Delay(30, limit.Token);
+                Require(first.IsVisible && app.MainWindow == first, "Secondary activation replaced the WPF window");
+                File.WriteAllText(Path.Combine(root, "activated.txt"), "");
+            }
             await Task.Delay(220);
             var expected = i % 2 == 0 ? ShellKind.Classic : ShellKind.Modern;
             Require(host.Current == expected && app.Windows.Count == 1, "Wrong window after resume");

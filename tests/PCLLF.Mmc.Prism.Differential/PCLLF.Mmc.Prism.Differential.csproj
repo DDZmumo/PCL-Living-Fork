@@ -4,5 +4,5 @@
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
   </PropertyGroup>
   <!-- Isolated evidence adapter: no upstream reference code or host dependency. -->
-  <ItemGroup><ProjectReference Include="../../PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../../src/Core/PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj" /></ItemGroup>
 </Project>

@@ -13,16 +13,16 @@
     <Nullable>enable</Nullable>
     <LangVersion>13.0</LangVersion>
     <StartupObject>PCLLF.Native.Facade.Tests.Program</StartupObject>
-    <LauncherMainProject Condition="'$(LauncherMainProject)'==''">../../modern/Main/PCL-Living-Fork.Modern.csproj</LauncherMainProject>
+    <LauncherMainProject Condition="'$(LauncherMainProject)'==''">../../src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj</LauncherMainProject>
     <LauncherMainOutputDirectory Condition="'$(LauncherMainAssembly)'!=''">$([System.IO.Path]::GetDirectoryName('$(LauncherMainAssembly)'))</LauncherMainOutputDirectory>
   </PropertyGroup>
   <ItemGroup Condition="'$(LauncherMainAssembly)'==''">
     <ProjectReference Include="$(LauncherMainProject)" />
-    <ProjectReference Include="../../desktop/Host/PCLLF.WpfHost.csproj" Aliases="desktopHost" PrivateAssets="compile" />
+    <ProjectReference Include="../../src/WPF/Host/PCLLF.WpfHost.csproj" Aliases="desktopHost" PrivateAssets="compile" />
     <!-- The launcher keeps the classic assemblies compile-private; checks reach them through the same aliases. -->
-    <ProjectReference Include="../../classic/modern/Main/PCLLF.Classic.csproj" Aliases="classic" />
-    <ProjectReference Include="../../classic/modern/Presentation/PCLLF.Classic.Presentation.csproj" Aliases="classicPresentation" />
-    <ProjectReference Include="../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj" Aliases="classicWpf" />
+    <ProjectReference Include="../../src/WPF/Classic/Main/PCLLF.Classic.csproj" Aliases="classic" />
+    <ProjectReference Include="../../src/WPF/Classic/Presentation/PCLLF.Classic.Presentation.csproj" Aliases="classicPresentation" />
+    <ProjectReference Include="../../src/WPF/Shared/ClassicCore/PCLLF.Classic.WPF.Core.csproj" Aliases="classicWpf" />
   </ItemGroup>
   <ItemGroup Condition="'$(LauncherMainAssembly)'!=''">
     <Reference Include="PCLLF.Platform.Windows" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Platform.Windows.dll" />
@@ -83,13 +83,15 @@
     <Using Remove="System.Windows.Forms;System.Drawing" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Avalonia/Fixtures/ResourceDiskSample.cs" Link="ResourceDiskSample.cs" />
+    <Compile Include="../Avalonia/Fixtures/WindowSampling.cs" Link="WindowSampling.cs" />
     <Compile Include="*.cs" />
     <Compile Include="../Shared/PackRootInstallChecksCounter.cs" Link="PackRootInstallChecksCounter.cs" />
     <None Include="assets/silence.ogg" CopyToOutputDirectory="PreserveNewest" />
     <None Include="assets/end-seek.mp3" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../modern/Main/FormMain.xaml" Link="assets/FormMain.xaml" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../desktop/Shared/Main/Images/Branding/DefaultBackground.png" Link="assets/DefaultBackground.png" CopyToOutputDirectory="PreserveNewest" />
-<None Include="../../desktop/Shared/Main/Images/Branding/DefaultBackgroundNight.png" Link="assets/DefaultBackgroundNight.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/WPF/Modern/Main/FormMain.xaml" Link="assets/FormMain.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/Shared/Desktop/Main/Images/Branding/DefaultBackground.png" Link="assets/DefaultBackground.png" CopyToOutputDirectory="PreserveNewest" />
+<None Include="../../src/Shared/Desktop/Main/Images/Branding/DefaultBackgroundNight.png" Link="assets/DefaultBackgroundNight.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="StageActualLauncherOutput" AfterTargets="Build">
     <ItemGroup>

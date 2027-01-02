@@ -8,6 +8,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj" />
+    <ProjectReference Include="../../src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj" />
   </ItemGroup>
 </Project>

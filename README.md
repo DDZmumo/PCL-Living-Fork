@@ -14,7 +14,7 @@
 
 <div align="center">
 
-<a href="https://github.com/DDZmumo/PCL-Living-Fork/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pcllf-preview-dark.svg"><img src="modern/Main/Images/Branding/PCLLF.svg" alt="PCL Living Fork 正式版图标" width="90" height="90"></picture></a>
+<a href="https://github.com/DDZmumo/PCL-Living-Fork/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pcllf-preview-dark.svg"><img src="src/WPF/Modern/Main/Images/Branding/PCLLF.svg" alt="PCL Living Fork 正式版图标" width="90" height="90"></picture></a>
 
 # PCL Living Fork
 
@@ -128,6 +128,8 @@
 
 ## 运行环境与获取方式
 
+以下是 Windows WPF 稳定版的要求。另有使用同一套现代界面的 [Avalonia 预览版](src/Avalonia/README.md)，目标为 Windows x64、Linux x64 和 macOS arm64。预览配置独立存放。试用前请查看[各端验证范围](src/Avalonia/docs/PHASE4-PROGRESS.md)和[安装与回退步骤](src/Avalonia/docs/INSTALL.md)。macOS 应用包仅供本地测试。
+
 | 项目 | 说明 |
 | --- | --- |
 | **运行要求** | `1.4.0` 及后续版本基于 **C# / .NET 10 (Windows x64)**。运行或自动升级前请先安装 [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0)。 |
@@ -170,6 +172,8 @@
 | **演进重心** | 官方主线与快照特性 | **数据/手感兼容 + 装包排雷、2D/3D 世界与投影预览、可选内置 Agent、还原点备份、独立日志与双界面闭环** | 基础设施抽离、核心/UI 严格解耦与社区化扩展 |
 
 ## 自行编译
+
+开发跨平台现代预览版可参考 [Avalonia 迁移与开发规范](CONTRIBUTING.md)和[三、四阶段功能映射](docs/design-maps/AVALONIA_MIGRATION_MAP.md)。下方命令用于构建 Windows WPF 版本。
 
 需要 **.NET 10 SDK** 与 Windows Desktop / WPF 工具链（若需构建旧版兼容交接 EXE，还需 Visual Studio / Build Tools 的 MSBuild 与 .NET Framework 4.8 编译工具）。在 Windows PowerShell 中运行：
 
