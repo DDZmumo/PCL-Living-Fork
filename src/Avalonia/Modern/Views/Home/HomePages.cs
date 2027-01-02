@@ -62,10 +62,10 @@ internal sealed partial class HomePages : WorkspacePage
     internal Control CustomHomeSettings()
     {
         var token = Token;
-        HomeSource[] sources = [HomeSource.Blank, HomeSource.Tips, HomeSource.Local];
+        HomeSource[] sources = [HomeSource.Blank, HomeSource.Tips, HomeSource.Local, HomeSource.Online];
         var draft = sources.Contains(Data.Home.Source) ? Data.Home : new HomeSettings();
         string[] choices = [LauncherText.Get("空白"), LauncherText.Get("预设") + " · " + LauncherText.Get("你知道吗？"),
-            LauncherText.Get("本地文件")];
+            LauncherText.Get("本地文件"), LauncherText.Get("联网主页")];
         var picker = Combo(choices, choices[Array.IndexOf(sources, draft.Source)]);
         AutomationProperties.SetName(picker, "主页内容");
         var file = Hint("");
@@ -73,10 +73,20 @@ internal sealed partial class HomePages : WorkspacePage
         var status = Hint("");
         int revision = 0;
         CustomHomeDocument? loaded = null;
+        OnlineHome? pending = null;
+        CancellationTokenSource? fetching = null;
+        var address = Edit("https://example.org/Custom.xaml", draft.Address ?? "");
+        address.MaxLength = 1024;
+        AutomationProperties.SetName(address, "联网主页地址");
         var apply = Btn("应用主页", () =>
         {
             // Publish exactly what was previewed. A later F5 or restart reads the selected file again.
             var content = loaded == null ? null : HomeView(loaded, false);
+            if (draft.Source == HomeSource.Online)
+            {
+                if (pending != null && draft == pending.Settings) pending.Publish();
+                else if (draft != Data.Home) throw new InvalidDataException("请先联网预览。");
+            }
             var previous = Data.Home;
             Data.Home = draft;
             try { Data.Save(); }
@@ -93,6 +103,47 @@ internal sealed partial class HomePages : WorkspacePage
             await Preview();
         });
         var reload = AsyncBtn("刷新预览", Preview);
+        var fetch = AsyncBtn("联网预览", async () =>
+        {
+            int turn = ++revision;
+            fetching?.Cancel();
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
+            fetching = request;
+            pending = null;
+            apply.IsEnabled = false;
+            preview.Child = null;
+            loaded = null;
+            status.Text = "正在获取联网主页…";
+            try
+            {
+                var next = await OnlineHome.PreviewAsync((address.Text ?? "").Trim(), request.Token);
+                if (turn != revision || request.IsCancellationRequested) return;
+                preview.Child = HomeView(next.Document, true);
+                loaded = next.Document;
+                pending = next;
+                draft = next.Settings;
+                apply.IsEnabled = true;
+                status.Text = "预览中已停用按钮操作，应用后保存当前快照。";
+            }
+            catch (Exception error)
+            {
+                if (turn == revision && !request.IsCancellationRequested)
+                    status.Text = "联网预览失败，已保留原主页。" + error.Message;
+            }
+            finally { if (fetching == request) fetching = null; }
+        });
+        var online = Lines(6, address, Hint("只访问手动确认的 HTTPS 直达地址。启动和 F5 读取已应用的快照。更换内容请再次联网预览。"));
+        address.TextChanged += (_, _) =>
+        {
+            if (draft.Source != HomeSource.Online || address.Text == draft.Address) return;
+            revision++;
+            fetching?.Cancel();
+            pending = null;
+            apply.IsEnabled = false;
+            preview.Child = null;
+            loaded = null;
+            status.Text = "请确认地址后联网预览。";
+        };
         var copyExample = AsyncBtn("复制示例", () => Copy("""
             <local:MyCard Title="我的主页" Margin="0,0,0,15" CanSwap="True">
               <StackPanel Margin="25,40,23,15">
@@ -103,15 +154,20 @@ internal sealed partial class HomePages : WorkspacePage
             </local:MyCard>
             """));
         ToolTip.SetTip(copyExample, "将示例复制到剪贴板，保存为 Custom.xaml 后即可选择此文件。");
-        var actions = new WrapPanel { Children = { choose, copyExample, reload, apply } };
+        var actions = new WrapPanel { Children = { choose, copyExample, reload, fetch, apply } };
         foreach (var button in actions.Children) button.Margin = new Thickness(0, 0, 8, 6);
 
         void ChangeSource()
         {
             if (picker.SelectedIndex < 0) return;
-            draft = draft with { Source = sources[picker.SelectedIndex] };
+            fetching?.Cancel();
+            pending = null;
+            var source = sources[picker.SelectedIndex];
+            draft = source == HomeSource.Online ? Data.Home.Source == source ? Data.Home : new(source) :
+                new(source, draft.File ?? Data.Home.File);
             local.IsVisible = choose.IsVisible = copyExample.IsVisible = draft.Source == HomeSource.Local;
-            reload.IsVisible = draft.Source != HomeSource.Blank;
+            online.IsVisible = fetch.IsVisible = source == HomeSource.Online;
+            reload.IsVisible = source is HomeSource.Tips or HomeSource.Local;
             _ = Preview();
         }
 
@@ -126,6 +182,11 @@ internal sealed partial class HomePages : WorkspacePage
             if (selection.Source == HomeSource.Local && selection.File == null)
             {
                 status.Text = "选择文件后将显示预览。";
+                return;
+            }
+            if (selection.Source == HomeSource.Online && (selection.ContentHash == null || address.Text != selection.Address))
+            {
+                status.Text = "请确认地址后联网预览。";
                 return;
             }
             status.Text = "正在加载预览…";
@@ -147,7 +208,7 @@ internal sealed partial class HomePages : WorkspacePage
         }
         picker.SelectionChanged += (_, _) => ChangeSource();
         ChangeSource();
-        var details = Lines(8, local, actions, status, preview);
+        var details = Lines(8, local, online, actions, status, preview);
         details.Margin = new Thickness(0, 10);
         return SectionBox("主页", Setting("主页内容", "启动页右侧显示的内容。", picker), details,
             Setting("显示最近游玩的存档", "在主页列出最近进入的存档，需要支持 Quick Play 的 1.20 及以上版本。",

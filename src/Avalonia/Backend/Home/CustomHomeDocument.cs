@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using PCLCS.Applications;
+using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Backend;
 
@@ -17,7 +18,7 @@ public sealed record HomeItem(string Kind, IReadOnlyDictionary<string, string> P
             ? Math.Clamp(value, 0, max) : fallback;
 }
 
-// Offline subset of LauncherMarkupPolicy. XML is translated to inert data, never CLR types,
+// Restricted subset of LauncherMarkupPolicy. XML is translated to inert data, never CLR types,
 // property setters, resource lookups, variable storage or executable event descriptions.
 public sealed partial record CustomHomeDocument(IReadOnlyList<HomeItem> Items, IReadOnlyList<string> Notices)
 {
@@ -64,6 +65,7 @@ public sealed partial record CustomHomeDocument(IReadOnlyList<HomeItem> Items, I
         token.ThrowIfCancellationRequested();
         if (selected.Source == HomeSource.Blank) return null;
         if (selected.Source == HomeSource.Tips) return Parse(Tips, token);
+        if (selected.Source == HomeSource.Online) return OnlineHome.Read(selected, DesktopPaths.Data, token);
         if (selected.Source != HomeSource.Local) throw new InvalidDataException("不支持此主页来源，请重新选择。");
         string? path = selected.File;
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) ||

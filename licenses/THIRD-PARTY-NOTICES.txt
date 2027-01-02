@@ -2172,6 +2172,8 @@ src/Avalonia/Backend/Settings/MacSettingsImport.Fields.cs
 src/Avalonia/Backend/Settings/MacSettingsImport.cs
 src/Avalonia/Modern/ViewModels/Workbench.MacSettings.cs
 tests/Avalonia/Backend/Preferences/MacSettingsImportTests.cs
+src/Avalonia/Backend/Home/OnlineHome.cs
+tests/Avalonia/Backend/Runtime/OnlineHomeTests.cs
 
 
 ========================================================================
