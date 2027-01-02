@@ -27,12 +27,12 @@ public sealed partial class BundleTests
         public void Dispose() { PackGuard.ReadPolicy = old; PackGuard.ModeEnabled = enabled; }
     }
 
-    private async Task<DesktopBundle> Open()
+    private async Task<DesktopBundle> Open(ModpackPolicy? rules = null)
     {
         string dir = Path.Combine(root, "isolated");
         if (!File.Exists(Output))
         {
-            var options = new ExportOptions("测试世界", "1", Delivery: ExportDelivery.Restricted);
+            var options = new ExportOptions("测试世界", "1", Delivery: ExportDelivery.Restricted, Policy: rules?.Serialize());
             await Catalog().WriteBundleAsync(Output, options, ["mods/approved.jar"], Silent, default, Fixture());
             ZipFile.ExtractToDirectory(Output, dir);
         }
@@ -114,6 +114,62 @@ public sealed partial class BundleTests
     {
         public IReadOnlyList<Instance> Scan(string root, CancellationToken token) =>
             [new(root, "one", "1.20.1", null), new(root, "two", "1.20.1", null)];
+    }
+
+    private sealed class PinnedCatalog(string name) : IInstanceService
+    {
+        public bool Missing { get; set; }
+        public IReadOnlyList<Instance> Scan(string root, CancellationToken token)
+        {
+            var sibling = new Instance(root, "other", "1.20.1", null) { SelectedByCore = true };
+            return Missing ? [sibling] : [sibling, new(root, name, "1.20.1", null)];
+        }
+    }
+
+    [Fact]
+    public async Task RestartPinsPreparedGameAfterTemporaryUnlockAndNeverAdoptsAnotherInstance()
+    {
+        var pack = await Open(new ModpackPolicy { [PackFeature.Switch] = PackAccess.Disabled });
+        using var guard = new Rules(() => pack.ActiveRules);
+        var folder = Path.Combine(pack.GameDirectory, "versions", pack.Name);
+        Put(folder, pack.Name + ".json", "{}");
+        Directory.CreateDirectory(Path.Combine(folder, "PCL"));
+        pack.WriteReceipt(folder);
+        await pack.PrepareAsync(1, Silent, default);
+        Assert.True(pack.Prepared);
+        var otherRoot = Path.Combine(root, "other-game");
+        var catalog = new PinnedCatalog(pack.Name);
+        DesktopRuntime Restart() => new(new(otherRoot, "", true), new(), catalog: catalog, services: new() { Bundle = pack });
+        pack.Unlock(false);
+        Assert.Equal(otherRoot, Restart().Root);
+        pack = await Open();
+        var runtime = Restart();
+        Assert.Equal(pack.GameDirectory, runtime.Root);
+        Assert.True(await runtime.RefreshAsync(default, "other"));
+        Assert.Equal(pack.Name, runtime.Selected?.Id);
+        Assert.False(runtime.Select(runtime.Versions[0]));
+        catalog.Missing = true;
+        Assert.True(await runtime.RefreshAsync(default));
+        Assert.Null(runtime.Selected);
+        Assert.True(pack.Prepared);
+        catalog.Missing = false;
+        Assert.True(await runtime.RefreshAsync(default));
+        Assert.Equal(pack.Name, runtime.Selected?.Id);
+        File.Delete(Path.Combine(folder, "PCL", "BundleReceipt.txt"));
+        Assert.False(runtime.Select(runtime.Selected!));
+        var error = await Assert.ThrowsAsync<IOException>(() => runtime.LaunchAsync("fixture", "Steve", null, null, null,
+            (854, 480), new Progress<string>(), new Progress<LaunchProgress>(), default));
+        Assert.Contains("随包实例", error.Message);
+        Assert.False(runtime.HasActiveWork);
+        Assert.True(pack.Prepared); // Refresh can still run and clear the stale selection.
+        Assert.True(await runtime.RefreshAsync(default));
+        Assert.Null(runtime.Selected);
+        Assert.False(pack.Prepared);
+        pack = await Open();
+        Assert.False(pack.Prepared);
+        Assert.False(Restart().ChangeRoot(otherRoot));
+        await Assert.ThrowsAsync<IOException>(() => pack.PrepareAsync(1, Silent, default));
+        Assert.Equal("{}", File.ReadAllText(Path.Combine(folder, pack.Name + ".json")));
     }
 
     [Fact]

@@ -23,6 +23,8 @@ public sealed partial class DesktopBundle
     public bool Prepared => state.Prepared;
     public bool Preparing => Volatile.Read(ref preparing) == 1;
     internal ModpackPolicy? ActiveRules => Enabled ? rules : null;
+    internal bool PinsInstance => ActiveRules?.Locked(PackFeature.Switch) == true;
+    public string GameDirectory => game;
 
     internal static bool TryInitializeHost(out string? reason)
     {
@@ -59,7 +61,9 @@ public sealed partial class DesktopBundle
         // not start a second installation or adopt an unrelated instance.
         // A second invocation may still be handing off to the owner. Recovery
         // here is read-only, the next owner write persists the receipt.
-        if (!state.Prepared && HasReceipt()) state = state with { Prepared = true };
+        // A temporary unlock can leave a different folder selected or remove
+        // the pinned instance. Last session's flag cannot identify its replacement.
+        if (!state.Prepared || PinsInstance) state = state with { Prepared = HasReceipt() };
     }
 
     public void Unlock(bool permanently)
@@ -87,6 +91,24 @@ public sealed partial class DesktopBundle
         var receipt = Child(target, Receipt);
         return File.Exists(Child(target, Name + ".json")) && File.Exists(receipt) &&
             ExportCatalog.ReadBounded(receipt, 128).AsSpan().SequenceEqual(System.Text.Encoding.ASCII.GetBytes(Identity));
+    }
+
+    internal bool Matches(Instance candidate)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!string.Equals(game, candidate.Root, comparison)) return false;
+        return string.Equals(Name, candidate.Id, comparison) || OperatingSystem.IsMacOS() &&
+            string.Equals(Name.Normalize(), candidate.Id.Normalize(), StringComparison.Ordinal);
+    }
+
+    // Selection and launch are read-only. Only a catalog refresh can clear
+    // Prepared together with the stale selection in the view model.
+    internal bool Accepts(Instance candidate) => !PinsInstance || Prepared && Matches(candidate) && HasReceipt();
+
+    internal bool RecheckPinnedReceipt()
+    {
+        if (PinsInstance && Prepared && !HasReceipt()) state = state with { Prepared = false };
+        return Prepared;
     }
 
     // An installation capability is bound to this exact folder and request,

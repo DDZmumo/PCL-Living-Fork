@@ -53,7 +53,8 @@ public sealed class DesktopRuntime
         Services = services ?? new();
         Rooms = new(Services.Rooms);
         LaunchScripts = Services.LaunchScripts == null ? null : new(Services.LaunchScripts, Services);
-        Settings = settings;
+        Settings = Services.Bundle is { } bundle && (bundle.PinsInstance || !bundle.Prepared)
+            ? settings with { GameRoot = bundle.GameDirectory } : settings;
         Data = data;
         session = shared ?? new LauncherSession();
         data.BindPackSettings();
@@ -93,7 +94,7 @@ public sealed class DesktopRuntime
         if (!Path.IsPathFullyQualified(path)) throw new IOException("请填写游戏目录的绝对路径。");
         var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         if (Root == folder) return true;
-        if (PackGuard.Locked(PackFeature.Switch) || Services.Bundle?.Preparing == true) return false;
+        if (PackGuard.Locked(PackFeature.Switch) || Services.Bundle is { Preparing: true } or { Prepared: false, Enabled: true }) return false;
         if (!selection.SelectFolder(folder)) return false;
         selectionRevision++;
         Versions = [];
@@ -103,6 +104,7 @@ public sealed class DesktopRuntime
     public bool Select(Instance game)
     {
         if (!PackGuard.CanSelectInstance(Selected?.Folder, game.Folder) || Services.Bundle?.Preparing == true) return false;
+        if (Services.Bundle?.Accepts(game) == false) return false;
         if (!Versions.Any(row => ReferenceEquals(row, game)) || !selection.Select(game)) return false;
         selectionRevision++;
         Data.Selections[Root] = game.Id;
@@ -139,13 +141,13 @@ public sealed class DesktopRuntime
         token.ThrowIfCancellationRequested();
         if (session.Launching != null || session.IsCleaning || Services.Bundle?.Preparing == true) return false;
         var retainSelection = stillSelecting?.Invoke() == false || previous != null && PackGuard.Locked(PackFeature.Switch);
-        if (Services.Bundle is { Prepared: true } bundle && PackGuard.Locked(PackFeature.Switch))
-        {
-            last = bundle.Name;
-            preferred = bundle.Name;
-        }
-        var next = retainSelection && previous == null ? null :
-            InstanceService.InitialSelection(rows, retainSelection ? last : preferred ?? last);
+        // A locked pack must never fall back to the first playable sibling.
+        Instance? next;
+        if (Services.Bundle is { PinsInstance: true } bundle)
+            next = bundle.RecheckPinnedReceipt() ? rows.FirstOrDefault(bundle.Matches) : null;
+        else
+            next = retainSelection && previous == null ? null :
+                InstanceService.InitialSelection(rows, retainSelection ? last : preferred ?? last);
         // Editors use reference identity to reject obsolete actions. A refresh that only
         // discovers a new installation must not retire an unchanged editor's target.
         if (previous != null && next != null && !ReferenceEquals(previous, next) &&
@@ -218,6 +220,8 @@ public sealed class DesktopRuntime
         if (account == null && access != PCLCS.LaunchAccess.Demo && OfflineLoginPolicy.RequiresDemoDecision(Data.HintBuy))
             throw new InvalidOperationException("请先在启动器中完成正版验证或选择试玩。");
         var game = Selected ?? throw new IOException("请先选择实例。");
+        if (Services.Bundle?.Accepts(game) == false)
+            throw new IOException("随包实例已变化，请刷新并重新准备整合包。");
         if (game.Problem != null) throw new IOException(game.Problem);
         if (!selection.CanLaunchFromCurrentFolder(game.Folder) || !Versions.Any(row => ReferenceEquals(row, game)))
             throw new IOException("游戏目录或实例已更改，请重新选择。");

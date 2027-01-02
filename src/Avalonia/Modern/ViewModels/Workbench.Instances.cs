@@ -37,7 +37,12 @@ public partial class Workbench
 
     public async Task ChangeFolderAsync(string path)
     {
-        if (!runtime.ChangeRoot(path)) { Notify("请先等待当前实例操作结束。"); return; }
+        if (!runtime.ChangeRoot(path))
+        {
+            Notify(PCLCS.PackGuard.Locked(PCLCS.PackFeature.Switch) ? PCLCS.PackGuard.Reason(PCLCS.PackFeature.Switch) :
+                NeedsBundle ? "请先准备随包实例，或在设置中解除限制。" : "请先等待当前实例操作结束。");
+            return;
+        }
         CatalogChanged();
         await RefreshAsync();
     }

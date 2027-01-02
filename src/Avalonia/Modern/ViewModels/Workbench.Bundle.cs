@@ -20,6 +20,11 @@ public partial class Workbench
                 (bundle.Enabled ? "已启用整合包模式。可在 设置 → 通用 查看和解除限制。\n\n" : "") +
                 "取消后可从首页重新准备。不会自动导入原启动器配置。";
             if (!await Confirm("准备随包实例", message) || Lifetime.IsCancellationRequested || Running || Working || Scanning) return;
+            if (Root != bundle.GameDirectory)
+            {
+                if (!runtime.ChangeRoot(bundle.GameDirectory)) { Notify("无法切回随包游戏目录，请等待当前操作结束。"); return; }
+                CatalogChanged();
+            }
             var workers = Data.Parallelism;
             Go(Route.Tasks);
             await Job("准备随包实例 " + bundle.Name, (progress, ct) => bundle.PrepareAsync(workers, progress, ct),

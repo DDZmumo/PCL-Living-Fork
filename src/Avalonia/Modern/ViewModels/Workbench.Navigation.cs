@@ -78,7 +78,12 @@ public partial class Workbench
     }
     public void PickGame(Instance game, bool settings)
     {
-        if (!runtime.Select(game)) { Notify("实例正忙或已失效，请稍后重新选择。"); return; }
+        if (!runtime.Select(game))
+        {
+            Notify(PCLCS.PackGuard.Locked(PCLCS.PackFeature.Switch) && Selected?.Folder != game.Folder ?
+                PCLCS.PackGuard.Reason(PCLCS.PackFeature.Switch) : "实例正忙或已失效，请刷新后重新选择。");
+            return;
+        }
         CatalogChanged();
         Save();
         if (settings) Go(Route.Overview);
