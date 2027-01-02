@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using PCLCS;
+using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using Path = System.IO.Path;
 using static PCLLF.Modern.WorkspaceControls;
@@ -134,6 +135,8 @@ internal sealed partial class LogPages : WorkspacePage
                 gameCard.Children.Add(LogTimeline(game, tone));
             }
             if (game.Files.Count > 0) gameCard.Children.Add(LogFiles(game.Files));
+            if (game.Outcome is GameRunOutcome.Crashed or GameRunOutcome.Abnormal)
+                gameCard.Children.Add(CrashReview(service, game, token));
             AddLogCard(gameCard, true, recorded && game.Files.Count > 0, recorded);
 
             var icon = Glyph("M7,3 H14 L19,8 V21 H7 Z M14,3 V8 H19 M10,12 H16 M10,15.5 H16 M10,19 H13.5");
@@ -189,6 +192,50 @@ internal sealed partial class LogPages : WorkspacePage
             label.FontWeight = FontWeight.SemiBold;
         }
         return chip;
+    }
+
+    private Control CrashReview(ILogExportBackend journal, GameRunInfo selected, CancellationToken token)
+    {
+        var result = Lines(6);
+        var analyze = AsyncBtn("本地分析异常退出", async () =>
+        {
+            result.Children.Clear();
+            result.Children.Add(LogBusy("正在分析本次运行的日志…"));
+            var review = await Task.Run(() => GameCrashReview.TryReadAsync(journal, selected, token), token);
+            if (token.IsCancellationRequested) return;
+            result.Children.Clear();
+            if (review == null)
+            {
+                result.Children.Add(Note("运行记录已更改，请重新打开日志页。"));
+                return;
+            }
+            result.Children.Add(Note(review.Read == 0 ? "未找到可读取的本次运行日志。" :
+                review.Hints.Count == 0 ? "没有识别出明确原因，请结合退出码和日志排查。" :
+                LauncherText.Format("已分析 {0} 份日志。以下是可能的原因，操作前请先备份。", review.Read)));
+            foreach (var hint in review.Hints)
+                result.Children.Add(Note(hint switch
+                {
+                    CrashHint.Memory => "内存可能不足。检查 Java 架构和实例的内存上限，尝试关闭占用较大的程序。",
+                    CrashHint.Options => "JVM 无法识别参数。检查全局和实例的额外 JVM 参数。",
+                    CrashHint.Java => "Java 与游戏、加载器或模组可能不兼容。核对所选 Java 的版本与类型。",
+                    CrashHint.Graphics => "图形环境或渲染出错。检查 OpenGL 支持，尝试暂时停用光影和高清材质。",
+                    CrashHint.Mods => "模组加载或注入失败。核对近期更改的模组，并在副本中逐项排查。",
+                    CrashHint.Duplicate => "可能重复安装了模组。检查同一模组是否启用了多个版本。",
+                    CrashHint.Dependencies => "可能缺少前置或组件间有冲突。核对模组依赖、游戏版本和加载器。",
+                    CrashHint.Loader => "加载器报错。先查看加载器给出的提示，确认安装完整且版本匹配。",
+                    CrashHint.Config => "模组配置可能损坏。先备份配置，再核对最近修改的文件。",
+                    CrashHint.Content => "游戏文件未通过校验。检查可用空间、文件权限和缺失的依赖。",
+                    CrashHint.World => "问题可能与存档内容有关。请先备份存档，只在副本中排查方块、实体和模组。",
+                    CrashHint.Debug => "日志显示触发了手动调试崩溃。检查是否误按了调试快捷键。",
+                    _ => "没有识别出明确原因，请结合退出码和日志排查。"
+                }));
+            if (review.Skipped > 0)
+                result.Children.Add(Hint(LauncherText.Format("已跳过 {0} 份日志。每类只分析一份，单份上限 16 MiB。", review.Skipped)));
+        });
+        Avalonia.Automation.AutomationProperties.SetAutomationId(analyze, "Logs.Analyze");
+        var panel = Lines(8, analyze, result);
+        panel.Margin = new Thickness(0, 12, 0, 0);
+        return panel;
     }
 
     internal Control LogBusy(string text)

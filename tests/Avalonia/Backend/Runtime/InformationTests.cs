@@ -79,6 +79,44 @@ public sealed class InformationTests : IDisposable
     }
 
     [Fact]
+    public async Task CrashReviewOnlyExplainsTheSelectedRunAndDoesNotReturnLogContent()
+    {
+        var journal = new DesktopLogs(Path.Combine(root.FullName, "profile"));
+        var game = Directory.CreateDirectory(Path.Combine(root.FullName, "game")).FullName;
+        var logs = Directory.CreateDirectory(Path.Combine(game, "logs"));
+        var session = new LauncherSession();
+        session.GameChanged += change => journal.Backend.RecordGameChange(change, game, "fixture", "java");
+        var launch = session.TryBeginLaunch(new(game, game))!;
+        launch.Created(Environment.ProcessId);
+        await File.WriteAllTextAsync(Path.Combine(logs.FullName, "latest.log"),
+            "Unrecognized option: -Dprivate=journal-secret\njava.lang.OutOfMemoryError: journal-secret\n");
+        await File.WriteAllTextAsync(Path.Combine(logs.FullName, "debug.log"), new string('x', 65537));
+        await File.WriteAllTextAsync(Path.Combine(logs.FullName, "unrelated.log"), "Couldn't set pixel format");
+        launch.Exited(1);
+        launch.EndLaunch();
+        var selected = journal.Export.ReadLastGameRun();
+        var result = await GameCrashReview.TryReadAsync(journal.Export, selected, default);
+        Assert.NotNull(result);
+        Assert.Equal(1, result.Read);
+        Assert.Equal(1, result.Skipped);
+        Assert.Contains(CrashHint.Options, result.Hints);
+        Assert.Contains(CrashHint.Memory, result.Hints);
+        Assert.DoesNotContain(CrashHint.Graphics, result.Hints);
+        Assert.DoesNotContain("journal-secret", System.Text.Json.JsonSerializer.Serialize(result));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            GameCrashReview.TryReadAsync(journal.Export, selected, new CancellationToken(true)));
+        var edited = selected with { Files = selected.Files.Select(f => f with { FullPath = "unknown" }).ToArray() };
+        Assert.Null(await GameCrashReview.TryReadAsync(journal.Export, edited, default));
+        var next = session.TryBeginLaunch(new(game, game))!;
+        next.Created(Environment.ProcessId);
+        Assert.Null(await GameCrashReview.TryReadAsync(journal.Export, selected, default));
+        next.Ready();
+        next.Exited(0);
+        next.EndLaunch();
+        Assert.Null(await GameCrashReview.TryReadAsync(journal.Export, journal.Export.ReadLastGameRun(), default));
+    }
+
+    [Fact]
     public async Task JournalFollowsTheLastGameAndExportsOnlyItsFiles()
     {
         var storage = new DesktopLogs(Path.Combine(root.FullName, "profile"));

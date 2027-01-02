@@ -188,7 +188,7 @@ public partial class Workbench
                 await PrepareJavaAsync(game, javaMode, stop, CheckSelection);
                 code = await Launch();
             }
-            Report(code == 0 ? "游戏已退出。" : $"游戏异常退出（{code}），请查看日志。", code != 0);
+            Report(code == 0 ? "游戏已退出。" : PCLCS.LauncherText.Format("游戏异常退出（{0}），可在「更多 → 日志」分析原因。", code), code != 0);
             failed = code != 0;
         }
         catch (OpenModManagementException e)
