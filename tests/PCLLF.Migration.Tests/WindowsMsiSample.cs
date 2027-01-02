@@ -23,7 +23,7 @@ internal static class WindowsMsiSample
         }));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("PCL-Living-Fork/1.0");
         var store = new JavaWindowsInstaller(http);
-        var root = Directory.CreateTempSubdirectory("java MSI 预览 ");
+        var root = Directory.CreateTempSubdirectory("java-msi-");
         try
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
@@ -32,8 +32,8 @@ internal static class WindowsMsiSample
                 token, WindowsInstallerTrust.Verify, _ => throw new IOException("Save-only unexpectedly elevated."));
             if (saved.Installed || saved.RestartRequired || !File.Exists(saved.Path))
                 throw new IOException("Expected a standalone verified download.");
-            using var held = new FileStream(saved.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            await ManagedJavaArchive.VerifyAsync(held, package, archive, null, token);
+            using (var held = new FileStream(saved.Path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                await ManagedJavaArchive.VerifyAsync(held, package, archive, null, token);
             WindowsInstallerTrust.Verify(saved.Path, "temurin");
             try
             {
@@ -43,15 +43,33 @@ internal static class WindowsMsiSample
             catch (InvalidDataException) { }
             Console.WriteLine("PASS official Temurin MSI save-only, digest, Authenticode and wrong publisher rejection");
 
-            string image = root.CreateSubdirectory("离线 image").FullName;
+            // msiexec runs the administrative sequence in the system service.
+            // It must be able to reopen the database and use its own code page.
+            string image = root.CreateSubdirectory("image").FullName;
+            string log = Path.Combine(root.FullName, "installer.log");
             var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"))
             {
                 UseShellExecute = false, WorkingDirectory = root.FullName,
-                ArgumentList = { "/a", saved.Path, "/qn", "/norestart", "TARGETDIR=" + image }
+                ArgumentList = { "/a", saved.Path, "/qn", "/norestart", "/L*V!", log, "TARGETDIR=" + image }
             };
             using var installer = Process.Start(start) ?? throw new IOException("Windows Installer did not start.");
             try { await installer.WaitForExitAsync(token); }
-            finally { if (!installer.HasExited) installer.Kill(entireProcessTree: true); }
+            finally
+            {
+                if (!installer.HasExited)
+                {
+                    installer.Kill(entireProcessTree: true);
+                    installer.WaitForExit(5000);
+                }
+                if (File.Exists(log))
+                {
+                    // Log only standard action identifiers, never the command line or MSI properties.
+                    var actions = File.ReadLines(log).Select(line =>
+                        System.Text.RegularExpressions.Regex.Match(line, @"^Action start [\d:]+: ([A-Za-z0-9_]+)\."))
+                        .Where(m => m.Success).Select(m => m.Groups[1].Value).TakeLast(5);
+                    Console.WriteLine("Windows Installer actions " + string.Join(", ", actions));
+                }
+            }
             if (installer.ExitCode != 0) throw new IOException($"Windows Installer /a exit {installer.ExitCode}.");
             var candidate = Directory.EnumerateFiles(image, "java.exe", SearchOption.AllDirectories).Single();
             var java = (await JavaCatalog.ReadAsync([candidate], token)).Single();
