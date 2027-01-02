@@ -65,7 +65,12 @@ struct Device {
         ComPtr<IDXGIAdapter1> adapter;
         if(!offscreen) CHECK(sharedAdapter(adapter));
         const D3D_FEATURE_LEVEL levels[]={D3D_FEATURE_LEVEL_11_0};
-        CHECK(D3D11CreateDevice(adapter.Get(),offscreen ? D3D_DRIVER_TYPE_HARDWARE : D3D_DRIVER_TYPE_UNKNOWN,
+#ifdef PCLLF_TEST_WARP
+        constexpr auto offscreenDriver = D3D_DRIVER_TYPE_WARP;
+#else
+        constexpr auto offscreenDriver = D3D_DRIVER_TYPE_HARDWARE;
+#endif
+        CHECK(D3D11CreateDevice(adapter.Get(),offscreen ? offscreenDriver : D3D_DRIVER_TYPE_UNKNOWN,
             nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             levels,1,D3D11_SDK_VERSION,&d,nullptr,&ctx));
         CHECK(d->CreateVertexShader(code_vs,sizeof(code_vs),nullptr,&vertex));

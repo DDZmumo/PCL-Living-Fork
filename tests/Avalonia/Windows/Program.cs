@@ -33,6 +33,7 @@ internal static partial class Program
             var profile = Directory.CreateDirectory(Path.Combine(temp.FullName, "工作区 한")).FullName;
             Environment.SetEnvironmentVariable("PCLLF_PREVIEW_HOME", profile);
             Prepare(profile, jdk);
+            if (args is ["--sample-warp", var expected]) return SampleWarp(profile, expected);
             using var profileLease = PCLLF.Host.Windows.WindowsSession.Enter([]);
             Check(profileLease is { Secondary: false }, "exclusive isolated launcher profile");
             if (WindowSampling.Enabled)

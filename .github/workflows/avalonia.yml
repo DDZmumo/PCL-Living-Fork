@@ -102,6 +102,12 @@ jobs:
           $subject = git show -s --format=%s $env:PR_HEAD
           if ($subject -match '\[window-sample\]') { "run=true" >> $env:GITHUB_OUTPUT }
           if ($subject -match '\[java-sample\]') { "java=true" >> $env:GITHUB_OUTPUT }
+          if ($subject -match '\[voxel-sample\]') { "voxel=true" >> $env:GITHUB_OUTPUT }
+      - name: Compare the private D3D11 WARP fixture with CPU tracing
+        if: "!cancelled() && steps.sample.outputs.voxel == 'true'"
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tests/Avalonia/Scripts/Windows/Check-VoxelWarp.ps1
       - name: Verify one pinned MSI and probe a temporary administrative image
         if: "!cancelled() && steps.sample.outputs.java == 'true'"
         timeout-minutes: 7

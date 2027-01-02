@@ -1,0 +1,9 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<Project>
+  <!-- Test harness only. The product project and its pinned native payload stay untouched. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'PCLLF.Avalonia.Windows'">
+    <EmbeddedResource Remove="../../../native/world_d3d11/world_d3d11.dll.bin" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../../../artifacts/world-preview/d3d/test-warp/world_d3d11.dll"
+                      LogicalName="world_d3d11.dll" />
+  </ItemGroup>
+</Project>

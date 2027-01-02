@@ -9,6 +9,19 @@ namespace PCLLF.Desktop.Tests;
 
 internal static partial class Program
 {
+    private static int SampleWarp(string profile, string expected)
+    {
+        using var stream = typeof(WindowsVoxelRenderer).Assembly.GetManifestResourceStream("world_d3d11.dll");
+        Check(stream != null && Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)) == expected,
+            "fixture must load the private WARP build");
+        var game = new Instance(Path.Combine(profile, "game"), "1.21.1", "1.21.1", null) { Isolated = true };
+        PreparePreviewFiles(game);
+        MainWindow.CreateVoxelRenderer = WindowsVoxelRenderer.Create;
+        Console.WriteLine("Driver D3D11 WARP (software rasterizer, no physical GPU)");
+        Check(CheckVoxelRendering(game).GetAwaiter().GetResult(), "D3D11 WARP unavailable");
+        return 0;
+    }
+
     // The same fixtures and cameras go through independent CPU and desktop
     // sessions. A matching fallback frame must never count as hardware proof.
     private static Task<bool> CheckVoxelRendering(Instance game) => Task.Run(async () =>
@@ -16,7 +29,8 @@ internal static partial class Program
         var create = MainWindow.CreateVoxelRenderer ?? throw new InvalidOperationException("Missing Windows voxel factory");
         bool forced = Environment.GetEnvironmentVariable("PCLLF_MAP_FORCE_CPU") == "1" ||
             Environment.GetCommandLineArgs().Contains("--software", StringComparer.OrdinalIgnoreCase);
-        bool required = Environment.GetEnvironmentVariable("PCLLF_REQUIRE_VOXEL_GPU") == "1";
+        bool required = Environment.GetEnvironmentVariable("PCLLF_REQUIRE_VOXEL_GPU") == "1" ||
+            Environment.GetCommandLineArgs().Contains("--sample-warp");
         bool? hardware = null;
 
         async Task Compare(string kind, Func<WorldPreviewSession> open)

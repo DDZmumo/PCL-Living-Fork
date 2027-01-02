@@ -2288,6 +2288,8 @@ src/Avalonia/Backend/Java/UnixJavaStore.Archive.cs
 src/Avalonia/Backend/Java/UnixJavaStore.cs
 tests/Avalonia/Backend/Launch/UnixJavaStoreTests.cs
 tests/PCLLF.Migration.Tests/WindowsMsiSample.cs
+tests/Avalonia/Scripts/Windows/VoxelWarp.targets
+tests/Avalonia/Scripts/Windows/Check-VoxelWarp.ps1
 
 
 ========================================================================
