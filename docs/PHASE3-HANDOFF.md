@@ -8,8 +8,8 @@
 
 | 编号及入口 | 已交付与验证 | 仍需验证 |
 | --- | --- | --- |
-| **A3-01** [随包导出与权限](../src/Avalonia/docs/BUNDLES.md) | `c1a6d316`、`0e31d3c4`。仅内容、附带启动器、整合包模式。Windows 自包含包导出三种成品，校验清单、玩家权限、隐私样例、取消和失败清理，解压启动两个带程序的 ZIP | 发布前逐个核对第三方内容的分发权。任意模组的二进制隐私无法靠文本过滤保证 |
-| **A3-02** [随包启动](../src/Avalonia/Backend/Modpacks/DesktopBundle.Session.cs) | `47588abf`、`94022bbe`。模式标题、按包隔离、首次确认、写入检查、临时或永久解除与安装回执恢复。Windows 两个包能并存并各自唤回，首次取消后未提交安装 | 完整联网安装后进游戏、异常断电后的整轮实窗恢复。回执故障用夹具覆盖 |
+| **A3-01** [随包导出与权限](../src/Avalonia/docs/BUNDLES.md) | `c1a6d316`、`0e31d3c4`。仅内容、附带启动器、整合包模式。Windows 自包含包、Linux 和 Apple Silicon 本地应用[实测三种导出](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53282145039)。校验清单、玩家权限、隐私样例、取消和失败清理，解压启动两个带程序的 ZIP | 发布前逐个核对第三方内容的分发权。任意模组的二进制隐私无法靠文本过滤保证 |
+| **A3-02** [随包启动](../src/Avalonia/Backend/Modpacks/DesktopBundle.Session.cs) | `47588abf`、`94022bbe`。模式标题、按包隔离、首次确认、写入检查、临时或永久解除与安装回执恢复。`6a1a5b5f` 三端两个包能并存并各自唤回，普通配置不变。Windows 首次取消后未提交安装 | 完整联网安装后进游戏、异常断电后的整轮实窗恢复。回执故障用夹具覆盖 |
 | **A3-03** [MMC 来源、升级与修复](../src/Avalonia/Backend/Modpacks/DesktopPackUpdate.Managed.cs) | `2c301d45`、`de0cddf3`。原 ZIP 可按 Modrinth 摘要查找，也可按 Modrinth 或 CurseForge 的项目和版本编号在本机比对。核验后才允许绑定、显示差异、确认与回滚。另测缺失投影和损坏恢复。受控 Prism 包实际启动 Java，核对源包、工作目录、参数、锁和退出 | 外部整合包的在线多版本升级及真实账号进游戏 |
 | **A3-04** [普通包更新](../src/Avalonia/Backend/Modpacks/CurseForgePackFiles.cs) | `5fdd996f`、`af4b5c35`。Modrinth 和 CurseForge 的项目、文件、摘要与初装来源记录。用相同副本验明错误项目、过期、离线、缺文件、无来源、保留本地修改及新实例分流 | 真实 CurseForge 授权接口和第三方下载权限。未绑定 ZIP 不能获得原地更新权限 |
 | **A3-06** [授权配置及会话](microsoft-account-storage.md) | `da1db49b`、`dd70449d`。公共客户端 ID、可选持久化、刷新令牌轮换、切换、失效、取消及注销。Windows DPAPI、临时 Linux 密钥环和 macOS 测试钥匙串均有读写记录 | 有游戏授权的 Microsoft 账号、真实外置服务、多角色和远端撤销。模拟令牌不会算作登录成功 |
@@ -42,7 +42,7 @@
 | **A1-02** [依赖与许可](licensing-audit.md) | `3ea3b993`。干净 CI 还原、构建、打包，按实际发布文件生成 `.dependencies.json`。57 个组件、离线许可及三档内嵌字体可核查 | 6 项既有证据待补，最低 Windows 客户端版未实测，清单不能替代锁定全部传递依赖 |
 | **A2-03** [缩放和文字](../tests/Avalonia/Windows/UI) | `ac357e99`、`f164cfe8`。虚拟桌面 100%，448 组模拟布局含负坐标和切屏。过去 125% / 150% 实机见[历史记录](PHASE3-PROGRESS.md) | 实体 100% / 200% 显示器、拔屏、多语言、读屏与字体回退 |
 | **A3-05** [托管启动与命令](../src/Avalonia/Backend/Launch) | `f8ed5a35`。JDK 21 托管实例夹具、一次性命令审阅、拒绝、取消、输出脱敏、进程退出与锁。未授予旧版命令自动执行权限 | 正版游戏与真实第三方包装器退出时的收尾故障 |
-| **A3-07** [账号与皮肤](../src/Avalonia/Modern/Views/Accounts) | `dd70449d`、`2fa08ecb`。[Windows 实窗](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53275572726)验证实例登录方式、取消和保存冲突、离线角色切换、UUID、皮肤及披风、返回实例页。`54026f2f`、`b619c2a1` 接入本机服务，[三端安装包](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53280615808)实测回环纹理、Prism 试玩参数和退出 | 正版授权、XSTS 恢复、在线皮肤披风、外置站点多角色及迟到头像 |
+| **A3-07** [账号与皮肤](../src/Avalonia/Modern/Views/Accounts) | `dd70449d`、`2fa08ecb`。[Windows 实窗](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53275572726)验证实例登录方式、取消和保存冲突、离线角色切换、UUID、皮肤及披风、返回实例页。`54026f2f`、`b619c2a1` 接入本机服务，[三端安装包](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53280615808)实测回环纹理、Prism 试玩参数和退出。`6b963c60` 外置角色按需刷新头像并导入皮肤，模拟响应覆盖取消与迟到 | 正版授权、XSTS 恢复、在线皮肤披风、外置站点多角色实测 |
 | **A3-09** [Java 管理](../src/Avalonia/Backend/Java) | `b570d6f6`、`7b15336a`。Windows 官方 Temurin MSI 保存、摘要、签名、错误发布者拒绝。`msiexec /a` 隔离解包探测到 8.0.514 x64。Linux 受管 21.0.13.1+2 安装、重扫、拒绝删除已编辑目录和卸载 | Windows 系统安装、UAC 拒绝和安装后重新发现。旧版正版游戏主菜单与正常退出另验 |
 | **A3-10** [下载与事务](../src/Avalonia/Backend/Downloads) | `6a8ddf81`、`6b3ed136`、`22ba75b2`。换源、另存、双平台收藏、前置审查、暂停和重试。修复更新后游戏仍引用旧文件名及过早显示 100% 的问题。两端 7 组资源包操作的[逐文件哈希](evidence/avalonia/22ba75b2-resources.json)一致。`a571e115` 支持按次选源，已测 Modrinth 实际批量更新 | CurseForge 真实接口、低空间断点及从补齐前置、收藏、备份还原到再次启动的整轮双端实窗对照 |
 | **A3-11** [陶瓦联机](../src/Avalonia/Backend/Multiplayer) | `1f9d4625`。校验正式 0.4.2 归档。Linux 隔离网络中两次本地握手、退出、释放并卸载。端口和进程生命周期另有模拟测试 | 两台获准设备进入同一世界、直连、回退和重连均未验证 |
@@ -57,6 +57,10 @@
 `5f4b627d` 的三个已装宿主分别通过 [进程与纹理检查](../tests/Avalonia/Backend/Launch/DesktopSkinTests.cs)和 [Prism 进程检查](../tests/Avalonia/Backend/Content/ManagedInstanceChangeTests.cs)。前者核对单个 UUID、细手臂标记、签名字段、两份 PNG 及游戏退出后停止监听。后者用 JDK 21 本地类检查进程实际接收 `--demo` 和宿主组件，原 ZIP 保持不变。微软和外置账号不走这条服务。
 
 Linux x64 另用 1.20.1 原版试玩和测试皮肤启动，隔离环境只开放回环，看到纹理图集及 854 × 480 窗口。进程创建后直接请求本地服务，确认自定义 UUID 可取回细手臂皮肤和披风，其他 UUID 无内容。关窗后退出码为 0，端口和原生库目录已清理。没有检查第三人称画面，也未登录在线账号。Linux 的 `Process.StartTime` 在不同进程中可相差几毫秒，现按内核启动时刻关联工作进程。运行记录与实例维护也使用同一判断。旧记录缺少内核时刻且 PID 仍存在时继续保护目录。
+
+## A3-07 外置账号头像
+
+在已选角色的验证站点按「刷新头像」，或首次从皮肤库导入该角色的皮肤。[读取逻辑](../src/Avalonia/Backend/Accounts/ExternalSession.Appearance.cs)独立请求公开资料，核对角色及纹理来源。[局部检查](../tests/Avalonia/Backend/Preferences/ExternalAppearanceTests.cs)用延迟响应核对后发请求优先，取消、角色不一致、跨站、重定向、损坏或超限图片均不替换旧头像。高清图可作头像，导入皮肤库仍需 64×32 或 64×64 PNG。只在当前会话缓存头像。真实外置站点与账号尚待授权后验证。
 
 ## A3-10 同副本磁盘对照
 

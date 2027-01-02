@@ -27,7 +27,7 @@
 - [游戏日志](../src/Avalonia/Modern/Views/Logs/GameLogWindow.axaml)使用非从属窗口，自动打开、手动查看、启动错误和异常退出复用该窗口。与 WPF 共用[输出解析与筛选规则](../src/Shared/Desktop/Main/Application/LaunchLogModel.cs)、Windows 资源采样器与运行栈导出。见[实窗测试](../tests/Avalonia/Windows/UI/GameLogWindowChecks.cs)。
 - 账号、设置、菜单和提示统一使用随包字体，游戏输出保持等宽。常规、中等、粗体来自未修改的 HarmonyOS Sans SC，见[字体校验](../tests/Avalonia/Windows/UI/LauncherFontChecks.cs)。账号卡片共享[排列算法](../src/Shared/Desktop/Main/Glass/AccountCarousel.cs)，启动引导共享[步骤定义](../src/Shared/Desktop/Main/Glass/ModernGuide.cs)。
 - 在 Windows x64 上执行 [ModernOnly CI](../.github/workflows/avalonia.yml) 中的命令。测试 Java 17 的路径放在 `PCLLF_TEST_JAVA`，托管实例的可信 Java 21 路径放在 `PCLLF_MMC_TEST_JAVA`，均指向 java.exe。实窗套件另需 JAVA_HOME 指向 JDK 21。默认不访问在线目录，设置 `PCLLF_CATALOG_TEST=1` 后才测试在线目录。
-- 后续复核随包启动器导出的分发条件、真实登录、跨网联机与硬件矩阵。不在该分支实现另一个 WPF 切换宿主，独立对照包在 [#270](https://github.com/DDZmumo/PCL-Living-Fork/pull/270) 跟进。跨分支对接须按现有宿主目录核对，避免覆盖 WindowsSession 和本机诊断接线。
+- Windows、Linux 和 Apple Silicon 本地包[均已导出三种格式并解压启动](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53282145039)。还有第三方分发权、真实登录、跨网联机与硬件矩阵需要复核。不在该分支实现另一个 WPF 切换宿主，独立对照包在 [#270](https://github.com/DDZmumo/PCL-Living-Fork/pull/270) 跟进。跨分支对接须按现有宿主目录核对，避免覆盖 WindowsSession 和本机诊断接线。
 
 ## 既往工作记录
 

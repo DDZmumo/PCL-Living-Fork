@@ -55,6 +55,15 @@ python3 scripts/Check-Licenses.py
 
 每个独立输出目录均需 `-p:PCLLFPortablePreview=true`，确保只携带对应的种子预测库。复核已有发布目录可使用 `--published <包含各RID目录的根目录>`。输出在 `src/Avalonia/artifacts`。每个包内的 `preview.json` 记录平台、通道、包型和逐文件 SHA-256，`*.deps.json` 提供托管依赖清单。已装包的配置根目录和应用内的诊断入口见随包 README。
 
+### 在目标系统复测已打的包
+
+先准备当前系统的预览包及同目录的校验和与依赖清单。Windows 需要普通版和自包含版两种，macOS 使用 `--macos-app` 产物。在图形会话下从仓库根目录运行 `python3 tests/Avalonia/Scripts/check_package.py linux-x64`，按当前系统替换为 `win-x64` 或 `osx-arm64`。脚本在临时目录安装、唤起和卸载。Linux 需 X11 和 `xwininfo`。
+
+以下两项仅在需要复测对应流程时追加，均会使用 `dotnet test --no-build`，先执行一次 `dotnet build tests/Avalonia/Backend -c Release`。
+
+- `--bundles` 检查[三种导出](BUNDLES.md)，同时打开两个随包程序并验证配置隔离，不安装实际游戏。
+- `--skin` 需要 `JAVA_HOME` 指向完整 JDK 21，检查离线外观工作进程、回环纹理与 Prism 的试玩启动参数。
+
 ### 系统边界
 
 | 目标 | 可复现的环境 | 仍需单列 |
