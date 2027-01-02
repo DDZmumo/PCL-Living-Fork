@@ -26,6 +26,10 @@ public sealed partial class MainWindow : Window
     {
         Services = services;
         InitializeComponent();
+        if (App.CommandModifier != KeyModifiers.Control)
+            foreach (var binding in KeyBindings)
+                if (binding.Gesture is { KeyModifiers: KeyModifiers.Control } gesture)
+                    binding.Gesture = new KeyGesture(gesture.Key, App.CommandModifier);
         Title = "PCL Living Fork · " + DesktopTarget.Current.Label;
         AddHandler(PointerPressedEvent, Resize, RoutingStrategies.Tunnel);
         PointerMoved += (_, e) => Cursor = Edge(e.GetPosition(this)) switch
@@ -84,7 +88,7 @@ public sealed partial class MainWindow : Window
             {
                 if (e.Key == Key.Escape) { e.Handled = true; dismissDialog?.Invoke(); }
                 else if (e.Key == Key.Enter && held.Contains(Key.Enter)) e.Handled = true;
-                else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key is >= Key.D1 and <= Key.D7)
+                else if (e.KeyModifiers.HasFlag(App.CommandModifier) && e.Key is >= Key.D1 and <= Key.D7)
                     e.Handled = true;
                 return;
             }
@@ -92,7 +96,7 @@ public sealed partial class MainWindow : Window
             if (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt) { NavigateBack(vm, false); e.Handled = true; return; }
             if (!e.Handled && Host.Pages.Worlds.InWorldPreview && e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
                 e.Source is not TextBox && Host.Pages.Worlds.BackFromWorldPreview()) { e.Handled = true; return; }
-            if (!e.Handled && e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control && Host.FindVersion())
+            if (!e.Handled && e.Key == Key.F && e.KeyModifiers == App.CommandModifier && Host.FindVersion())
             {
                 e.Handled = true;
                 return;
@@ -190,6 +194,11 @@ public sealed partial class MainWindow : Window
         {
             e.Cancel = true;
             dismissDialog();
+            return;
+        }
+        if (!e.IsProgrammatic && e.CloseReason == WindowCloseReason.WindowClosing && HideToDock())
+        {
+            e.Cancel = true;
             return;
         }
         // App can veto either close, including when a job starts during the exit animation.
@@ -435,7 +444,10 @@ public sealed partial class MainWindow : Window
         restoreRequest++;
         WindowState = WindowState.Minimized;
     }
-    private void ExitWindow(object? sender, RoutedEventArgs e) => Close();
+    private void ExitWindow(object? sender, RoutedEventArgs e)
+    {
+        if (!HideToDock()) Close();
+    }
 
     private WindowEdge? Edge(Point p) => ResizeEdge(this, p);
 

@@ -174,7 +174,7 @@ internal sealed partial class InstancePages : WorkspacePage
             };
             host.documentHost.KeyDown += (_, e) =>
             {
-                if (e.Key != Key.A || e.KeyModifiers != KeyModifiers.Control || search.IsKeyboardFocusWithin ||
+                if (e.Key != Key.A || e.KeyModifiers != App.CommandModifier || search.IsKeyboardFocusWithin ||
                     e.Source is TextBox) return;
                 SelectAll(true);
                 e.Handled = true;

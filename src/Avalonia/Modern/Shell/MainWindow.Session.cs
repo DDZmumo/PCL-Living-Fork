@@ -1,18 +1,44 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia.Controls;
-using Avalonia.Threading;
+using PCLLF.Desktop.Backend;
 using PCLCS;
 
 namespace PCLLF.Modern;
 
 public sealed partial class MainWindow
 {
-    internal static Action<MainWindow, Workbench>? HostReady { get; set; }
+    internal void HandleRequest(Workbench vm, DesktopRequest request)
+    {
+        ShowFromHost();
+        // Reopening must not discard a modal choice, an edit, or a sign-in in progress.
+        if (!IsVisible || !IsEnabled || closing || finishing || !IsHitTestVisible ||
+            vm.Lifetime.IsCancellationRequested || dismissDialog != null || guide is { Modal: true } ||
+            vm.CancelDeviceLogin != null || OwnedWindows.Any(w => w.IsVisible) ||
+            Host.Pages.Layout.RestartBlocked || request == DesktopRequest.Restore) return;
+        vm.Go(request switch
+        {
+            DesktopRequest.Home => Route.Home,
+            DesktopRequest.Instances => Route.Instances,
+            DesktopRequest.Java => Route.Java,
+            DesktopRequest.Tasks => Route.Tasks,
+            DesktopRequest.Settings => Route.System,
+            DesktopRequest.Help => Route.Help,
+            _ => vm.Page
+        });
+    }
+
+    private bool HideToDock()
+    {
+        if (DataContext is not Workbench vm || !vm.Services.Capabilities.ReopenFromDock ||
+            closing || finishing || dismissDialog != null || OwnedWindows.Any(w => w.IsVisible)) return false;
+        Hide();
+        return true;
+    }
 
     internal void ShowFromHost()
     {
         if (closing || finishing || !IsEnabled || DataContext is not Workbench vm ||
-            vm.Lifetime.IsCancellationRequested || (!IsVisible && !vm.Running)) return;
+            vm.Lifetime.IsCancellationRequested || (!IsVisible && !vm.Running && !vm.Services.Capabilities.ReopenFromDock)) return;
         RestoreWindow();
         OwnedWindows.LastOrDefault(w => w.IsVisible)?.Activate();
     }

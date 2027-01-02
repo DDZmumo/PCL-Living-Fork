@@ -43,7 +43,7 @@ public sealed partial class MainWindow
         if (e.Key == Key.Escape) current.Leave(false);
         else if (e.Key == Key.Left) current.Previous();
         else if (e.Key == Key.Right) current.Advance();
-        else if (e.KeyModifiers != KeyModifiers.Control) return false;
+        else if (e.KeyModifiers != App.CommandModifier) return false;
         return e.Handled = true;
     }
 

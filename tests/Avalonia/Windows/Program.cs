@@ -34,7 +34,7 @@ internal static partial class Program
             using var profileLease = PCLLF.Host.Windows.WindowsSession.Enter([]);
             Check(profileLease is { Secondary: false }, "exclusive isolated launcher profile");
             Elapsed.Start();
-            WindowsHost.Build().AfterSetup(_ => Dispatcher.UIThread.Post(() => Run(profile, jdk), DispatcherPriority.Background))
+            WindowsHost.Build(profileLease).AfterSetup(_ => Dispatcher.UIThread.Post(() => Run(profile, jdk), DispatcherPriority.Background))
                 .StartWithClassicDesktopLifetime([]);
             return result;
         }

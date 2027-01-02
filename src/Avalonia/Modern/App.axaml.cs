@@ -11,7 +11,17 @@ public sealed partial class App : Application
     private readonly DesktopHostServices services;
 
     public App() : this(new DesktopHostServices()) { }
-    public App(DesktopHostServices services) => this.services = services;
+    private readonly DesktopSession? session;
+    private readonly Action<MainWindow, Workbench>? setup;
+    public App(DesktopHostServices services, DesktopSession? session = null, Action<MainWindow, Workbench>? setup = null)
+    {
+        this.services = services;
+        this.session = session;
+        this.setup = setup;
+    }
+
+    internal static Avalonia.Input.KeyModifiers CommandModifier =>
+        Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? Avalonia.Input.KeyModifiers.Control;
 
     // The avares URI is first so a partial system installation cannot mask the
     // bundled faces. System families remain available for missing glyphs.
@@ -40,6 +50,8 @@ public sealed partial class App : Application
             {
                 window.Opened -= InitializeWindow;
                 await window.OpenWorkspaceAsync(vm);
+                if (!vm.Lifetime.IsCancellationRequested && session != null)
+                    session.Attach(request => Avalonia.Threading.Dispatcher.UIThread.Post(() => window.HandleRequest(vm, request)));
             }
             window.Closing += (_, e) => {
                 if (!vm.MayExitWithGame && (vm.Running || vm.Working || runtime.HasActiveWork))
@@ -50,9 +62,10 @@ public sealed partial class App : Application
                     vm.Notify(vm.Running ? "请先退出游戏或点击停止。" : "请先等待当前任务完成，或取消任务。");
                 }
             };
-            window.Closed += (_, _) => vm.Shutdown();
+            if (session != null) vm.RestartLauncher = session.Restart;
+            window.Closed += (_, _) => { vm.RestartLauncher = null; vm.Shutdown(); };
             desktop.MainWindow = window;
-            MainWindow.HostReady?.Invoke(window, vm);
+            setup?.Invoke(window, vm);
         }
         base.OnFrameworkInitializationCompleted();
     }

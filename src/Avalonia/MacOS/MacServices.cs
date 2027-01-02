@@ -8,7 +8,7 @@ internal static class MacServices
 {
     internal static DesktopHostServices Create() => new()
     {
-        Capabilities = DesktopCapabilities.Default with { Session = "macOS  ·  " + DesktopTarget.Current.Cpu },
+        Capabilities = DesktopCapabilities.Default with { ReopenFromDock = true, Session = "macOS  ·  " + DesktopTarget.Current.Cpu },
         Java = new MacJavaDiscovery(),
         Files = new(new MacFileActions())
     };

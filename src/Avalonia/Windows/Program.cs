@@ -17,13 +17,13 @@ internal static class Program
         if (session?.Secondary == true) return 2;
         if (args is [MediaVideoWorker.Command])
             return MediaVideoWorker.Serve();
-        return Build().StartWithClassicDesktopLifetime(args);
+        return Build(session).StartWithClassicDesktopLifetime(args);
     }
 
-    internal static AppBuilder Build()
+    internal static AppBuilder Build(WindowsSession? session = null)
     {
         var platform = OperatingSystem.IsWindows() ? new PCLCS.Platform.WindowsLauncherPlatform() : null;
-        var builder = AppBuilder.Configure(() => new App(WindowsServices.Create(platform))).UseSkia().UseHarfBuzz().UseWin32();
+        var builder = AppBuilder.Configure(() => new App(WindowsServices.Create(platform), session?.Session, session == null ? null : session.Attach)).UseSkia().UseHarfBuzz().UseWin32();
         // The same opt-in fallback as the Linux host. Preserve the normal GPU
         // path and its automatic fallback for every ordinary invocation.
         if (Environment.GetCommandLineArgs().Contains("--software", StringComparer.OrdinalIgnoreCase))

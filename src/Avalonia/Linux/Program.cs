@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using Avalonia;
+using PCLLF.Desktop.Backend;
+using PCLLF.Desktop.Platform;
 using PCLLF.Modern;
 
 namespace PCLLF.Host.Linux;
@@ -15,7 +17,14 @@ internal static class Program
             Console.Error.WriteLine("请在 Linux x64 环境中运行。");
             return 1;
         }
-        var builder = AppBuilder.Configure(() => new App(LinuxServices.Create(args.Contains("--wayland"))));
+        using var session = DesktopSession.Open(DesktopPaths.Config, args);
+        if (session == null) return 1;
+        if (session.Secondary)
+        {
+            if (!session.Forwarded) Console.Error.WriteLine("此配置已被占用，未能唤起原窗口。");
+            return 2;
+        }
+        var builder = AppBuilder.Configure(() => new App(LinuxServices.Create(args.Contains("--wayland")), session));
         if (args.Contains("--wayland"))
         {
             if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))

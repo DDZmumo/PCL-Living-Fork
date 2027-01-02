@@ -10,6 +10,7 @@ public sealed record DesktopCapabilities(string Session, string TitleHelp)
     public bool CanPlaceWindow { get; init; } = true;
     public bool HasStartupGuide { get; init; }
     public bool CanEditManagedLaunch { get; init; }
+    public bool ReopenFromDock { get; init; }
     public bool CanExitForGame { get; init; }
 
     public static DesktopCapabilities Default { get; } = new(DesktopTarget.Current.Label,
