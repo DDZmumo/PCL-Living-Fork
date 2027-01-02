@@ -59,6 +59,7 @@ internal static partial class Program
             await CheckCustomHome(window, vm);
             await CheckAppearance(window, vm);
             await CheckModernGuide(window, vm);
+            await CheckToolbox(window, vm, pages);
             await CheckAgentHelp(window, vm);
             await CheckInputParity(window, vm);
             await CheckTooltipParity(window, vm);

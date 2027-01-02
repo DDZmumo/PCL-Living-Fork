@@ -13,78 +13,134 @@ namespace PCLLF.Modern;
 
 internal sealed partial class ToolPages : WorkspacePage
 {
-    internal ToolPages(WorkspacePages pages) : base(pages) { }
+    internal ToolPages(WorkspacePages pages) : base(pages)
+    {
+        if (vm.Services.MemoryOptimization is { } memory) StartOptimization = memory.TryStart;
+    }
+
+    internal Func<CancellationToken, Task<MemoryOptimizationResult>?>? StartOptimization { get; set; }
 
     internal Task MoveToTrash(string path, CancellationToken token) => vm.Services.Files.MoveToTrash(path, token);
 
-    internal async Task CleanLogs()
+    private bool cleanupActive;
+
+    internal async Task CleanGameFiles()
     {
-        RequireIdle();
-        var ct = Token;
-        var roots = vm.Versions.Where(v => v.HasDataDirectory).Select(v => v.Data).Prepend(vm.Root)
-            .Where(Directory.Exists).Select(Path.GetFullPath).Distinct().ToArray();
-        var cutoff = DateTime.UtcNow.AddDays(-30);
-        var files = await Task.Run(() =>
+        if (cleanupActive || TopLevel.GetTopLevel(deck) is not MainWindow owner) return;
+        var page = Token;
+        bool Busy() => vm.Running || vm.Launching || vm.Working || vm.Scanning;
+        if (Busy()) { vm.Notify(LauncherText.Get("请先关闭游戏，并等待启动和下载任务结束。")); return; }
+        cleanupActive = true;
+        try
         {
-            var candidates = new List<string>();
-            foreach (var root in roots)
+            string[] Roots() => vm.Services.Bundle == null ? Data.Folders.Prepend(vm.Root).ToArray() : [vm.Root];
+            var roots = Roots();
+            string cache = Data.CacheFolder;
+            var plan = await Task.Run(() => ToolboxCleanup.Scan(roots, cache, page), page);
+            page.ThrowIfCancellationRequested();
+            if (plan.Count == 0)
             {
-                ct.ThrowIfCancellationRequested();
-                var logs = new DirectoryInfo(Path.Combine(root, "logs"));
-                if (!logs.Exists || logs.LinkTarget != null) continue;
-                foreach (var log in logs.EnumerateFiles("*.log.gz"))
-                    if (log.LinkTarget == null && log.LastWriteTimeUtc < cutoff)
-                        candidates.Add(log.FullName);
+                vm.Notify(plan.Skipped == 0 ? "未找到可清理的游戏文件。" : $"没有可清理的文件，已跳过 {plan.Skipped} 项。");
+                return;
             }
-            return candidates;
-        }, ct);
-        ct.ThrowIfCancellationRequested();
-        if (files.Count == 0) { vm.Notify("没有找到超过 30 天的游戏压缩日志。"); return; }
-        if (!await vm.Confirm("清理游戏垃圾", $"将当前游戏目录内 {files.Count} 个超过 30 天的压缩日志移入回收站？存档、模组和资源包会保留。")) return;
-        ct.ThrowIfCancellationRequested();
-        RequireIdle();
-        await vm.Job("清理游戏垃圾", async (progress, token) =>
-        {
-            int done = 0;
-            foreach (var file in files)
+            string warning = "清理已添加游戏目录中的日志、崩溃报告和可重建临时文件。\n存档、模组、配置、截图及自定义缓存目录将保留。";
+            var message = MessageText(LauncherText.Get(warning) +
+                $"\n\n将 {plan.Count} 个文件移入回收站，共 {MeloongCore.StringUtils.FormatByteSize(plan.Bytes)}。");
+            if (!await owner.ShowPanelAsync("清理游戏垃圾", message, "清理", cancellation: page)) return;
+            page.ThrowIfCancellationRequested();
+            if (Busy() || !roots.SequenceEqual(Roots()) || cache != Data.CacheFolder)
             {
-                token.ThrowIfCancellationRequested();
-                var info = new FileInfo(file);
-                bool skip = !info.Exists || info.Directory?.LinkTarget != null || info.LinkTarget != null || info.LastWriteTimeUtc >= cutoff;
-                if (!skip) await MoveToTrash(file, token);
-                progress.Report(new(++done, files.Count, skip ? "已跳过 " + info.Name : info.Name)
-                    { RemainingFiles = files.Count - done, CountsFiles = true });
+                vm.Notify("游戏目录或任务状态已改变，本次清理已停止。");
+                return;
             }
-        }, retryable: false, access: JobAccess.Cleanup);
+            (int Moved, long Bytes, int Skipped)? result = null;
+            var shell = vm.Services.Files;
+            await vm.Job("清理游戏垃圾", async (progress, token) =>
+            {
+                result = await plan.MoveToTrashAsync(shell, progress, token);
+            }, retryable: false, access: JobAccess.Cleanup);
+            if (page.IsCancellationRequested || result is not { } summary) return;
+            string report = $"已将 {summary.Moved} 个文件移入回收站，共 {MeloongCore.StringUtils.FormatByteSize(summary.Bytes)}。";
+            if (summary.Skipped > 0) vm.Notify(report + $"已跳过 {summary.Skipped} 项。");
+            else vm.Notify(report, GlassToastKind.Success);
+        }
+        finally { cleanupActive = false; }
     }
 
-    internal async Task CleanManagedMemory()
+    private async Task OptimizeMemory()
     {
-        Pages.Downloads.ClearCache();
-        long before = GC.GetTotalMemory(false);
-        long after = await Task.Run(() => GC.GetTotalMemory(true));
-        vm.Notify($"已清理启动器缓存，释放约 {Math.Max(0, before - after) / 1048576d:0.0} MB 托管内存。");
+        var page = Token;
+        page.ThrowIfCancellationRequested();
+        if (StartOptimization is not { } start)
+        {
+            Pages.Downloads.ClearCache();
+            long before = GC.GetTotalMemory(false);
+            long after = await Task.Run(() => GC.GetTotalMemory(true), page);
+            if (!page.IsCancellationRequested)
+                vm.Notify($"已清理启动器缓存，释放约 {Math.Max(0, before - after) / 1048576d:0.0} MB 托管内存。");
+            return;
+        }
+
+        var operation = start(page);
+        if (operation == null) { vm.Notify(LauncherText.Get("内存优化尚未结束，请稍等！")); return; }
+        vm.Notify(LauncherText.Get("正在进行内存优化……"));
+        try
+        {
+            var result = await operation;
+            if (!page.IsCancellationRequested)
+                vm.Notify(LauncherText.Format("内存优化完成，目前可用 {0}，增加约 {1}。",
+                    MeloongCore.StringUtils.FormatByteSize(result.Available),
+                    MeloongCore.StringUtils.FormatByteSize(result.Released)), GlassToastKind.Success);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!page.IsCancellationRequested) vm.Notify(LauncherText.Get("已取消内存优化。"));
+        }
+        catch (Exception error)
+        {
+            if (!page.IsCancellationRequested)
+                vm.Notify(LauncherText.Get("内存优化未完成") + " · " + error.Message, GlassToastKind.Error);
+        }
+    }
+
+    private async Task DailyLuck()
+    {
+        if (TopLevel.GetTopLevel(deck) is not MainWindow owner) return;
+        var page = Token;
+        var date = DateTime.Now;
+        var score = LegacyDailyLuck.Score(date, Environment.MachineName + "/" + Environment.UserName);
+        if (score == 0 && !await owner.ShowPanelAsync("今日人品 - 附加使用条款",
+            MessageText(LauncherText.Get("在查看结果前，请先同意以下附加使用条款：\r\n\r\n1. 我知晓并了解 PCL 的今日人品功能完全没有出 Bug。\r\n2. PCL 不对使用本软件所间接造成的一切财产损失（如砸电脑等）等负责。")),
+            "同意并查看结果", cancellation: page, cancelLabel: "再见")) return;
+        var message = MessageText(LauncherText.Get("你今天的人品值是：") + score + LegacyDailyLuck.Description(score));
+        if (score < 20) message.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("WarningInk"));
+        await owner.ShowPanelAsync(LauncherText.Get("今日人品") + " - " + date.ToString("yyyy'/'M'/'d"),
+            message, "我知道了", canCancel: false, cancellation: page);
     }
 
     internal void ToolboxPage()
     {
         var ct = Token;
-        var luck = Btn("今日人品", () =>
-        {
-            var score = LegacyDailyLuck.Score(DateTime.Now, Environment.MachineName + "/" + Environment.UserName);
-            vm.Notify($"你今天的人品值是：{score}" + LegacyDailyLuck.Description(score));
-        });
-        ToolTip.SetTip(luck, "看看今天的运气。同一天、同一设备的结果保持一致。");
-        var optimize = AsyncBtn("内存优化", CleanManagedMemory);
-        ToolTip.SetTip(optimize, "清理启动器缓存并回收托管内存");
-        var cleanup = AsyncBtn("清理游戏垃圾", CleanLogs);
-        ToolTip.SetTip(cleanup, "检查超过 30 天的游戏压缩日志，确认后移入回收站");
+        var luck = AsyncBtn("今日人品", DailyLuck);
+        ToolTip.SetTip(luck, LauncherText.Get("看看今天的运气；同一天、同一设备的结果保持一致。"));
+        // WPF accepts another click to explain that optimization is still running.
+        var optimize = StartOptimization != null
+            ? Btn("内存优化", () => { _ = Guard(OptimizeMemory); })
+            : AsyncBtn("内存优化", OptimizeMemory);
+        ToolTip.SetTip(optimize, LauncherText.Get(StartOptimization != null
+            ? "整理系统工作集和缓存，需要管理员权限，可能短暂影响系统响应。"
+            : "当前平台仅清理启动器缓存并回收托管内存。"));
+        var cleanup = AsyncBtn("清理游戏垃圾", CleanGameFiles);
+        ToolTip.SetTip(cleanup, LauncherText.Get("清理已添加游戏目录中的日志、崩溃报告和可重建的临时文件。"));
         cleanup.Classes.Add("toolWarning");
         // The WPF switch starts another Windows executable and shuts down this host.
         // Keep the same destination, but require an explicit browser choice here.
         var surprise = AsyncBtn("千万别点", async () =>
         {
-            if (await vm.Confirm("千万别点", "这个彩蛋会带你认识 PCL 共生版。当前版本只会打开它的 GitHub 项目页，不会下载或运行程序，也不会退出启动器。\n\n要在浏览器中打开吗？") &&
+            if (TopLevel.GetTopLevel(deck) is MainWindow owner &&
+                await owner.ShowPanelAsync("千万别点", MessageText(LauncherText.Get(
+                    "这个彩蛋会带你认识 PCL 共生版。当前版本只会打开它的 GitHub 项目页，不会下载或运行程序，也不会退出启动器。\n\n要在浏览器中打开吗？")),
+                    "继续", cancellation: ct) &&
                 !ct.IsCancellationRequested) Pages.Links.OpenInformationSite(SymbioLauncherSwitch.Repository);
         });
         surprise.Classes.Add("toolDanger");
@@ -132,7 +188,11 @@ internal sealed partial class ToolPages : WorkspacePage
         var pick = AsyncBtn("选择", async () =>
         {
             var selected = await TopLevel.GetTopLevel(deck)!.StorageProvider.OpenFolderPickerAsync(new() { Title = "保存到" });
-            if (!ct.IsCancellationRequested && selected.FirstOrDefault()?.TryGetLocalPath() is { } path) folder.Text = path;
+            if (!ct.IsCancellationRequested && selected.FirstOrDefault()?.TryGetLocalPath() is { } path)
+            {
+                folder.Text = path;
+                SaveFolder();
+            }
         });
         pick.Width = 60;
         pick.MinHeight = pick.Height = 30;
@@ -183,7 +243,7 @@ internal sealed partial class ToolPages : WorkspacePage
                 {
                     LegacyToolboxDownloadSession.ParseUrl(url.Text);
                     var path = ToolboxDownload.Target(location, filename.Text ?? "");
-                    if (File.Exists(path) || Directory.Exists(path)) throw new IOException("已有同名文件，请更换文件名。");
+                    if (Directory.Exists(path)) throw new IOException("保存位置已存在同名文件夹。");
                     start.IsEnabled = !vm.Working;
                     if (vm.Working) error = "请先等待当前任务结束。";
                 }
@@ -198,11 +258,10 @@ internal sealed partial class ToolPages : WorkspacePage
             Reveal(validation, showingError);
         }
 
-        string suggested = "";
         url.TextChanged += (_, _) =>
         {
-            if (string.IsNullOrEmpty(filename.Text) || filename.Text == suggested)
-                filename.Text = suggested = LegacyToolboxDownloadSession.SuggestName(url.Text);
+            if (string.IsNullOrEmpty(filename.Text))
+                filename.Text = LegacyToolboxDownloadSession.SuggestName(url.Text);
             Validate();
         };
         folder.TextChanged += (_, _) =>
@@ -210,12 +269,15 @@ internal sealed partial class ToolPages : WorkspacePage
             ToolTip.SetTip(folder, folder.Text);
             Validate();
         };
-        folder.LostFocus += (_, _) =>
+        void SaveFolder()
         {
-            if (ct.IsCancellationRequested || !open.IsEnabled) return;
-            Data.DownloadFolder = folder.Text!.Trim();
+            if (ct.IsCancellationRequested) return;
+            var path = folder.Text?.Trim() ?? "";
+            if (path == Data.DownloadFolder || !Path.IsPathFullyQualified(path) || File.Exists(path) || path.Any(char.IsControl)) return;
+            Data.DownloadFolder = path;
             vm.Save();
-        };
+        }
+        folder.LostFocus += (_, _) => SaveFolder();
         filename.TextChanged += (_, _) => Validate();
         void BusyChanged(object? _, System.ComponentModel.PropertyChangedEventArgs e)
         {
@@ -238,13 +300,26 @@ internal sealed partial class ToolPages : WorkspacePage
             var name = filename.Text!;
             var location = folder.Text!.Trim();
             var path = ToolboxDownload.Target(location, name);
-            if (File.Exists(path) || Directory.Exists(path)) throw new IOException("已有同名文件，请更换文件名。");
+            var replace = ToolboxDownload.Replacement.Inspect(path);
+            if (replace != null)
+            {
+                if (TopLevel.GetTopLevel(deck) is not MainWindow owner ||
+                    !await owner.ShowPanelAsync("覆盖确认", MessageText(LauncherText.Get("目标文件已存在，下载成功后是否替换？") +
+                        "\n\n" + path), "替换", cancellation: ct)) return;
+                ct.ThrowIfCancellationRequested();
+                if (vm.Working || address != url.Text?.Trim() || name != filename.Text || location != folder.Text?.Trim()) return;
+            }
             int workers = Data.Parallelism;
             Data.DownloadFolder = location;
             vm.Save();
             url.Text = filename.Text = "";
-            await vm.Job("下载 " + name, (p, token) => ToolboxDownload.Shared.Save(address, location, name, workers, p, token));
-            if (!ct.IsCancellationRequested && !File.Exists(path) && string.IsNullOrEmpty(url.Text) && string.IsNullOrEmpty(filename.Text))
+            bool saved = false;
+            await vm.Job("下载 " + name, async (p, token) =>
+            {
+                await ToolboxDownload.Shared.Save(address, location, name, workers, p, token, replace);
+                saved = true;
+            }, retryable: replace == null);
+            if (!ct.IsCancellationRequested && !saved && string.IsNullOrEmpty(url.Text) && string.IsNullOrEmpty(filename.Text))
             {
                 url.Text = address;
                 filename.Text = name;

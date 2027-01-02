@@ -22,11 +22,27 @@ public sealed class ToolboxDownload(HttpClient client)
         return LibraryFiles.Child(folder, LibraryFiles.Leaf(filename));
     }
 
-    public async Task Save(string url, string folder, string name, int workers, IProgress<Transfer> progress, CancellationToken token)
+    // Only the exact file shown to the user can be replaced. Ordinary downloads
+    // and retries without a confirmation still use a non-overwriting move.
+    public sealed record Replacement(string Path, long Size, DateTime Modified, DateTime Created)
+    {
+        public static Replacement? Inspect(string path)
+        {
+            var file = new FileInfo(path);
+            if (file.LinkTarget != null || Directory.Exists(path))
+                throw new IOException("保存位置存在同名文件夹或链接。");
+            if (!file.Exists) return null;
+            CloneService.NoLinks(path);
+            return new(file.FullName, file.Length, file.LastWriteTimeUtc, file.CreationTimeUtc);
+        }
+    }
+
+    public async Task Save(string url, string folder, string name, int workers, IProgress<Transfer> progress,
+        CancellationToken token, Replacement? replace = null)
     {
         var address = LegacyToolboxDownloadSession.ParseUrl(url);
         var path = Target(folder, name);
-        if (File.Exists(path) || Directory.Exists(path)) throw new IOException("已有同名文件，请更换文件名。");
+        if (Replacement.Inspect(path) != replace) throw new IOException("目标文件已存在或发生变化，请重新确认。");
         Directory.CreateDirectory(folder);
         var stage = Path.Combine(folder, ".livingpcl-download-" + Guid.NewGuid().ToString("N"));
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -117,7 +133,14 @@ public sealed class ToolboxDownload(HttpClient client)
                 await output.FlushAsync(ct);
             }
             ct.ThrowIfCancellationRequested();
-            File.Move(stage, path, false);
+            if (replace == null) File.Move(stage, path, false);
+            else
+            {
+                if (Replacement.Inspect(path) != replace)
+                    throw new IOException("下载期间目标文件已发生变化，未替换原文件。");
+                ct.ThrowIfCancellationRequested();
+                File.Replace(stage, path, null);
+            }
             created = false;
         }
         finally { if (created) File.Delete(stage); }

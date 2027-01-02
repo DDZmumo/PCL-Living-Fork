@@ -16,11 +16,23 @@ internal static class Program
         PCLLF.Desktop.Backend.CurseForgeApplication.Capture();
         if (!PCLLF.Desktop.Backend.DesktopInstallation.TryHold(out var installed))
         {
+            if (args is [WindowsMemory.Command]) return PCLCS.LegacyMemoryOptimizationOperation.FailedExitCode;
             if (args.Length == 0)
                 MessageBoxW(0, PCLLF.Desktop.Backend.DesktopInstallation.Busy, "PCL Living Fork", 0x10);
             return 1;
         }
         using var installation = installed;
+        // The memory helper returns KiB through its exit code. It must not
+        // initialize a profile or activate the existing single-instance window.
+        if (args is [WindowsMemory.Command])
+        {
+            try { return WindowsMemory.Serve(); }
+            catch (Exception error)
+            {
+                MessageBoxW(0, error.Message, "内存优化失败", 0x10);
+                return PCLCS.LegacyMemoryOptimizationOperation.FailedExitCode;
+            }
+        }
         if (args is [PCLLF.Desktop.Backend.DesktopSkin.Command]) return PCLLF.Desktop.Backend.DesktopSkin.Serve();
         if (args is not [MediaVideoWorker.Command] && !PCLLF.Desktop.Backend.DesktopBundle.TryInitializeHost(out string? reason))
         {

@@ -290,8 +290,11 @@ internal sealed partial class HelpPage : WorkspacePage
                 }
                 vm.Notify(LauncherText.Get("帮助示例不允许运行外部程序、脚本或注册表文件。"));
                 break;
-            case "内存优化": await Pages.Tools.CleanManagedMemory(); break;
-            case "清理垃圾": await Pages.Tools.CleanLogs(); break;
+            case "内存优化":
+                Go(Route.Tools);
+                vm.Notify(LauncherText.Get("请在工具百宝箱中点击「内存优化」。"));
+                break;
+            case "清理垃圾": await Pages.Tools.CleanGameFiles(); break;
             default: vm.Notify("当前平台暂不支持此帮助操作。"); break;
         }
     }

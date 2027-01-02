@@ -12,4 +12,5 @@ public sealed record DesktopHostServices : DesktopServices
     public IRoomPlatform? Rooms { get; init; }
     public ILaunchScriptPlatform? LaunchScripts { get; init; }
     public IAudioOutput? Audio { get; init; }
+    public ToolboxMemory? MemoryOptimization { get; init; }
 }
