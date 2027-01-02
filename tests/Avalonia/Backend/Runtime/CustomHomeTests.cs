@@ -131,6 +131,30 @@ public sealed class CustomHomeTests
         Assert.Contains(page.Notices, message => message.Contains("第 9 行"));
     }
 
+    [Fact]
+    public void DiagnosticsIdentifyAttributeLinesWithoutEchoingValues()
+    {
+        var page = CustomHomeDocument.Parse("""
+            <local:MyImage
+                Source="private-path"/>
+            <local:MyButton
+                EventType="打开文件" EventData="private-path" Text="Example"/>
+            <TextBlock Text="Still visible"/>
+            """);
+        Assert.Equal(3, page.Items.Count);
+        Assert.Contains(page.Notices, n => n.Contains("第 2 行") && n.Contains("MyImage.Source"));
+        Assert.Contains(page.Notices, n => n.Contains("第 4 行") && n.Contains("MyButton.EventType"));
+        Assert.DoesNotContain(page.Notices, n => n.Contains("private-path"));
+        var error = Assert.Throws<InvalidDataException>(() =>
+            CustomHomeDocument.Parse("<TextBlock\n Click='private-path'/>"));
+        Assert.Contains("第 2 行", error.Message);
+        Assert.Contains("TextBlock", error.Message);
+        Assert.Contains("Click", error.Message);
+        Assert.DoesNotContain("private-path", error.Message);
+        var deep = string.Concat(Enumerable.Repeat("<StackPanel>\n", 25)) + string.Concat(Enumerable.Repeat("</StackPanel>", 25));
+        Assert.Contains("第 25 行", Assert.Throws<InvalidDataException>(() => CustomHomeDocument.Parse(deep)).Message);
+    }
+
     [Theory]
     [InlineData("<local:MyCard>\n<local:MyTextBox Text='{Binding User}'/></local:MyCard>")]
     [InlineData("<TextBlock>\n<Run Text='{x:Static Session.Password}'/></TextBlock>")]

@@ -13,6 +13,7 @@ internal static partial class Program
     private static async Task CheckCustomHome(Window window, Workbench vm)
     {
         var original = vm.Data.Home;
+        var dark = vm.Dark;
         var motion = vm.Data.Motion;
         var file = Path.Combine(vm.Root, $"Custom-{Guid.NewGuid():N}.xaml");
         var outlet = window.FindControl<ContentControl>("HomeContent")!;
@@ -27,6 +28,7 @@ internal static partial class Program
                 <local:MyCard Title="我的世界">
                   <TextBlock Text="Hello, Minecraft!" FontSize="18"/>
                   <local:MyImage Source="pack://application:,,,/images/Blocks/Grass.png"/>
+                  <local:MyImage Source="pack://application:,,,/images/Blocks/Absent.png"/>
                   <DockPanel>
                     <local:MyCheckBox Text="旧版选项" Checked="True" DockPanel.Dock="Left"/>
                     <local:MyComboBox><local:MyComboBoxItem IsSelected="True">一</local:MyComboBoxItem></local:MyComboBox>
@@ -66,6 +68,16 @@ internal static partial class Program
                 controls.OfType<TextBox>().Any(t => t.Text == "只在页面内" && !t.IsReadOnly), "legacy home controls");
             window.UpdateLayout();
             Snapshot(window, "windows-home-content");
+            Check(controls.OfType<TextBlock>().Any(t => t.Text?.Contains("MyImage.Source") == true) &&
+                controls.OfType<TextBlock>().Any(t => t.Text == PCLCS.LauncherText.Get("图片不可用")),
+                "missing image has a placeholder and source location");
+            for (int i = 0; i < 2; ++i)
+            {
+                vm.ThemeCommand.Execute(null);
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.UpdateLayout,
+                    Avalonia.Threading.DispatcherPriority.Background);
+                Snapshot(window, vm.Dark ? "windows-home-missing-dark" : "windows-home-missing-light");
+            }
             File.WriteAllText(file, "<Button Click='Unsupported'/>");
             Click(FindButton(outlet, "刷新本地内容")!);
             await Until(() => FindButton(outlet, "重试") != null, "rejected untrusted markup");
@@ -82,6 +94,7 @@ internal static partial class Program
         finally
         {
             vm.Home();
+            if (vm.Dark != dark) vm.ThemeCommand.Execute(null);
             vm.Data.Home = original;
             vm.Data.Motion = motion;
             vm.Save();

@@ -97,9 +97,13 @@ public sealed partial record CustomHomeDocument(IReadOnlyList<HomeItem> Items, I
             {
                 token.ThrowIfCancellationRequested();
                 if (scan.NodeType == XmlNodeType.ProcessingInstruction)
-                    throw new InvalidDataException("主页不允许处理指令。");
+                    throw new InvalidDataException($"主页第 {((IXmlLineInfo)scan).LineNumber} 行不允许处理指令。");
                 if (scan.NodeType == XmlNodeType.Element && (++count > 768 || scan.Depth > 24 || scan.AttributeCount > 36))
-                    throw new InvalidDataException("主页控件过多或嵌套过深。");
+                {
+                    string limit = count > 768 ? "控件过多" : scan.Depth > 24 ? "嵌套过深" : "属性过多";
+                    throw new InvalidDataException($"主页第 {((IXmlLineInfo)scan).LineNumber} 行，" +
+                        $"{scan.LocalName[..Math.Min(80, scan.LocalName.Length)]} {limit}。");
+                }
             }
         }
         using var reader = Reader();
@@ -115,11 +119,14 @@ public sealed partial record CustomHomeDocument(IReadOnlyList<HomeItem> Items, I
         {
             token.ThrowIfCancellationRequested();
             int line = ((IXmlLineInfo)element).LineNumber;
-            InvalidDataException Reject(string name) =>
-                new($"主页第 {line} 行不支持 {name[..Math.Min(name.Length, 80)]}。");
-            void Notice(string message)
+            var label = element.Name.LocalName;
+            label = label[..Math.Min(label.Length, 80)];
+            InvalidDataException Reject(string name, XObject? source = null) =>
+                new($"主页第 {((IXmlLineInfo)(source ?? element)).LineNumber} 行，{label} 不支持 {name[..Math.Min(name.Length, 80)]}。");
+            void Notice(string key, string message, XObject? source = null)
             {
-                if (notices.Count < 12) notices.Add($"第 {line} 行，{message}");
+                int row = ((IXmlLineInfo)(source ?? element.Attribute(key) ?? (XObject)element)).LineNumber;
+                if (notices.Count < 12) notices.Add($"第 {row} 行，{label}.{key} {message}");
                 else notices.Add("另有未显示的兼容提示。");
             }
             string Expand(string input) => input.Replace("{date}", now.ToString("yyyy-MM-dd"))
@@ -132,39 +139,39 @@ public sealed partial record CustomHomeDocument(IReadOnlyList<HomeItem> Items, I
             {
                 if (attr.IsNamespaceDeclaration)
                 {
-                    if (attr.Value is not (Wpf or Local or Xaml)) throw Reject("命名空间 " + attr.Value);
+                    if (attr.Value is not (Wpf or Local or Xaml)) throw Reject("此命名空间", attr);
                     continue;
                 }
                 string key = AttributeOf(kind, attr.Name.LocalName);
                 if (attr.Name.Namespace == Xaml && key == "Name" && kind == "TextBox") continue;
                 if (attr.Name.Namespace != XNamespace.None || !(Members.Contains(key) || key == "Source" && kind == "MyImage"
                     || kind == "Path" && key is "Data" or "Stretch" or "Fill"))
-                    throw Reject(key);
+                    throw Reject(key, attr);
                 string value = attr.Value;
-                if (value.Length > 16384) throw Reject("过长的属性 " + key);
+                if (value.Length > 16384) throw Reject("过长的属性 " + key, attr);
                 if (value.StartsWith("{}", StringComparison.Ordinal)) value = value[2..];
                 else
                 {
                     if (Variable.IsMatch(value))
                     {
-                        Notice("变量仅显示默认值。");
+                        Notice(key, "变量仅显示默认值。", attr);
                         value = Variable.Replace(value, m => m.Groups["fallback"].Value);
                     }
                     if (key is "Text" or "Title" or "Info" or "Content" or "Header" or "ToolTip") value = Expand(value);
                     if (value.TrimStart().StartsWith('{') && !((key is "Foreground" or "Background" or "BorderBrush" or "Fill") &&
-                        Regex.IsMatch(value, @"\A\{(?:Dynamic|Static)Resource ColorBrush[1-8]\}\z"))) throw Reject("标记扩展 " + key);
+                        Regex.IsMatch(value, @"\A\{(?:Dynamic|Static)Resource ColorBrush[1-8]\}\z"))) throw Reject("标记扩展 " + key, attr);
                 }
-                if (!fields.TryAdd(key, value)) throw Reject("重复属性 " + key);
+                if (!fields.TryAdd(key, value)) throw Reject("重复属性 " + key, attr);
             }
             var children = new List<HomeItem>();
             foreach (var child in kind == "TextBlock" ? Enumerable.Empty<XElement>() : element.Elements())
             {
                 if (child.Name == XName.Get("CustomEventService.Events", Local))
                 {
-                    Notice("已停用组合事件。");
+                    Notice("CustomEventService.Events", "已停用组合事件。", child);
                     continue;
                 }
-                if (!Containers.Contains(kind)) throw Reject(child.Name.LocalName);
+                if (!Containers.Contains(kind)) throw Reject(child.Name.LocalName, child);
                 if ((child.Name.LocalName, kind) switch
                     {
                         ("RowDefinition", "Grid.RowDefinitions") or ("ColumnDefinition", "Grid.ColumnDefinitions") => false,
@@ -172,9 +179,9 @@ public sealed partial record CustomHomeDocument(IReadOnlyList<HomeItem> Items, I
                         ("RowDefinition" or "ColumnDefinition" or "Grid.ColumnDefinitions" or "Grid.RowDefinitions", _) => true,
                         (_, "Grid.ColumnDefinitions" or "Grid.RowDefinitions") => true,
                         _ => false
-                    }) throw Reject(child.Name.LocalName);
+                    }) throw Reject(child.Name.LocalName, child);
                 var item = Read(child);
-                if ((kind == "ComboBox") != (item.Kind == "ComboBoxItem")) throw Reject(child.Name.LocalName);
+                if ((kind == "ComboBox") != (item.Kind == "ComboBoxItem")) throw Reject(child.Name.LocalName, child);
                 children.Add(item);
             }
             string text = kind == "TextBlock" ? InlineText(element) :
@@ -196,7 +203,7 @@ public sealed partial record CustomHomeDocument(IReadOnlyList<HomeItem> Items, I
                 enabled = false;
             if (!enabled)
             {
-                Notice("已停用不支持的操作或无效地址。");
+                Notice("EventType", "已停用不支持的操作或无效地址。");
                 fields.Remove("EventType");
                 fields.Remove("EventData");
             }
@@ -205,7 +212,7 @@ public sealed partial record CustomHomeDocument(IReadOnlyList<HomeItem> Items, I
             {
                 if (!fields.TryGetValue(key, out var source))
                 {
-                    if (kind == "MyImage" && key == "Source") Notice("图片缺少来源，已显示占位提示。");
+                    if (kind == "MyImage" && key == "Source") Notice(key, "图片缺少来源，已显示占位提示。");
                     continue;
                 }
                 if (key == "Logo" && IsVector(source)) continue;
@@ -216,7 +223,7 @@ public sealed partial record CustomHomeDocument(IReadOnlyList<HomeItem> Items, I
                 else
                 {
                     fields.Remove(key);
-                    Notice("图片不存在或不在内置方块资源中，已略过。");
+                    Notice(key, "图片不存在或不在内置方块资源中，已略过。");
                 }
             }
             return new(kind, fields, children) { SourceLine = line };
