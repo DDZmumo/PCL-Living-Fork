@@ -418,7 +418,7 @@ def mix(color_a: str, color_b: str, ratio: float) -> str:
 def load_launcher_icon_data_uri(repo: Path, target_size: int = 40) -> str:
     ico_path = repo / "Plain Craft Launcher 2" / "Images" / "Branding" / "LivingPCL.ico"
     if not ico_path.exists():
-        ico_path = repo / "desktop" / "Shared" / "Main" / "Images" / "Branding" / "LivingPCL.ico"
+        ico_path = repo / "src" / "Shared" / "Desktop" / "Main" / "Images" / "Branding" / "LivingPCL.ico"
     if not ico_path.exists():
         return ""
     data = ico_path.read_bytes()
@@ -927,8 +927,8 @@ BLOCK_THEMES = {
 
 
 def load_brand_logo_path(repo: Path) -> str | None:
-    """Read the single monochrome vector path from modern/Main/Images/Branding/PCLLF.svg."""
-    logo_file = repo / "modern/Main/Images/Branding/PCLLF.svg"
+    """Read the single monochrome vector path from src/WPF/Modern/Main/Images/Branding/PCLLF.svg."""
+    logo_file = repo / "src/WPF/Modern/Main/Images/Branding/PCLLF.svg"
     if not logo_file.is_file():
         return None
     try:

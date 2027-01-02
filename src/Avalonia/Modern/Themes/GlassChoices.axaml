@@ -1,0 +1,172 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:PCLLF.Modern">
+  <!-- Keep native group navigation, toggle behavior and automation. These themes have
+       no Fluent base, so its checked/disabled triggers cannot recolor the templates.
+       A local template such as LoginChoiceTile still takes precedence. -->
+  <Styles.Resources>
+    <ControlTheme x:Key="GlassChoiceBase" TargetType="ToggleButton">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Focusable" Value="True"/>
+      <Setter Property="FocusAdorner" Value="{x:Null}"/>
+      <Setter Property="MinWidth" Value="0"/>
+      <Setter Property="MinHeight" Value="36"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </ControlTheme>
+
+    <!-- GlassPresentationRadioButton. Selection and the hover edge are independent.
+         The edge never shifts the text, including when these segments wrap. -->
+    <ControlTheme x:Key="GlassChoiceRadio" TargetType="RadioButton" BasedOn="{StaticResource GlassChoiceBase}">
+      <Setter Property="MinHeight" Value="38"/>
+      <Setter Property="Padding" Value="12,8"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <local:GlassChoiceSurface Name="RadioSurface" Background="Transparent">
+            <Border Name="RadioSelection" Background="{DynamicResource GlassSelected}" CornerRadius="10" Opacity="0"/>
+            <Border Name="RadioEdge" CornerRadius="10" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0.7" Opacity="0"/>
+            <ContentPresenter Name="RadioLabel" Padding="{TemplateBinding Padding}" Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" RecognizesAccessKey="True"/>
+            <Border Name="ChoiceFocus" Margin="2" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource Ink}"
+                    IsHitTestVisible="False" Opacity="0"/>
+          </local:GlassChoiceSurface>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
+    <!-- GlassPresentationRadioBox is the separate ring variant for non-segmented choices. -->
+    <ControlTheme x:Key="GlassChoiceRadioBox" TargetType="RadioButton" BasedOn="{StaticResource GlassChoiceBase}">
+      <Setter Property="Padding" Value="0,6,14,6"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <local:GlassChoiceSurface Name="RadioSurface" Background="Transparent" ColumnDefinitions="20,*" Margin="{TemplateBinding Padding}">
+            <Ellipse Name="RadioRing" Width="20" Height="20" Fill="{DynamicResource GlassField}" Stroke="{DynamicResource Muted}"
+                     StrokeThickness="1" VerticalAlignment="Center"/>
+            <Border Name="RadioSelection" Width="20" Height="20" Background="{DynamicResource GlassAccent}" CornerRadius="10" Opacity="0">
+              <Ellipse Name="RadioDot" Width="8" Height="8" Fill="{DynamicResource GlassOnAccent}"/>
+            </Border>
+            <ContentPresenter Grid.Column="1" Margin="10,0,0,0" Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
+            <Border Name="ChoiceFocus" Width="24" Height="24" Margin="-2" CornerRadius="12" BorderThickness="1.5"
+                    BorderBrush="{DynamicResource Ink}" IsHitTestVisible="False" Opacity="0"/>
+          </local:GlassChoiceSurface>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
+    <!-- GlassPresentationCheckBox. The mark and the inset core share the same
+         position spring, so reversing a partially drawn check keeps it continuous. -->
+    <ControlTheme x:Key="GlassChoiceCheck" TargetType="CheckBox" BasedOn="{StaticResource GlassChoiceBase}">
+      <Setter Property="FontSize" Value="13.5"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <local:GlassChoiceSurface Name="CheckSurface" Background="Transparent" ColumnDefinitions="20,*" Margin="{TemplateBinding Padding}">
+            <Grid Name="CheckThumb" Width="20" Height="20" VerticalAlignment="Center" IsHitTestVisible="False">
+              <Border Name="CheckWell" CornerRadius="6" Background="{DynamicResource GlassField}"
+                      BorderBrush="{DynamicResource LineBrush}" BorderThickness="1.1"/>
+              <Border Name="CheckCap" Margin="1.6,1.5,1.6,2.5" CornerRadius="4.4" Background="{DynamicResource GlassHover}"
+                      BorderBrush="{DynamicResource GlassLine}" BorderThickness="0.8" Opacity="0.72"/>
+              <Grid Name="TrackActive" Opacity="0">
+                <Border CornerRadius="6" Background="{DynamicResource GlassAccent}" Opacity="0.16"/>
+                <Border CornerRadius="6" BorderBrush="{DynamicResource GlassAccent}" BorderThickness="1.2"/>
+                <Border Name="CheckCore" Margin="2.4" CornerRadius="3.8" Background="{DynamicResource GlassAccent}"/>
+              </Grid>
+              <Canvas Width="20" Height="20">
+                <Path Name="CheckMark" Data="M5.5,10.3 L8.6,13.5 14.6,6.8" Stroke="{DynamicResource GlassOnAccent}"
+                      StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" StrokeDashArray="8,10"
+                      StrokeDashOffset="7.6" Opacity="0"/>
+                <Path Name="CheckMixed" Data="M6,10 H14" Stroke="{DynamicResource GlassOnAccent}"
+                      StrokeThickness="2" StrokeLineCap="Round" Opacity="0"/>
+              </Canvas>
+              <Border Name="ChoiceFocus" Margin="-3" CornerRadius="8" BorderThickness="1.5" BorderBrush="{DynamicResource Ink}" Opacity="0"/>
+            </Grid>
+            <ContentPresenter Grid.Column="1" Margin="10,0,0,0" Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
+          </local:GlassChoiceSurface>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
+    <!-- GlassPresentationSwitch. Separate travelling and pressed layers let the
+         thumb shrink without interrupting the current 20-DIP slide. -->
+    <ControlTheme x:Key="GlassChoiceSwitch" TargetType="ToggleButton" BasedOn="{StaticResource GlassChoiceBase}">
+      <Setter Property="Width" Value="44"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="HorizontalAlignment" Value="Right"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <local:GlassChoiceSurface Name="SwitchSurface" Background="Transparent">
+            <Grid Width="44" Height="24" VerticalAlignment="Center" IsHitTestVisible="False">
+              <Border Name="SwitchTrack" CornerRadius="12" Background="{DynamicResource GlassField}"
+                      BorderBrush="{DynamicResource GlassLine}" BorderThickness="1"/>
+              <Border Name="TrackActive" CornerRadius="12" Background="{DynamicResource GlassAccent}" Opacity="0"/>
+              <Grid Name="ThumbTravel" Width="16" Height="16" Margin="4,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+                <Ellipse Name="SwitchThumb" Width="16" Height="16" Fill="{DynamicResource Ink}"/>
+              </Grid>
+              <Border Name="ChoiceFocus" Margin="-3" CornerRadius="15" BorderThickness="1.5" BorderBrush="{DynamicResource Ink}" Opacity="0"/>
+            </Grid>
+          </local:GlassChoiceSurface>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Styles.Resources>
+
+  <Style Selector="RadioButton">
+    <Setter Property="Theme" Value="{StaticResource GlassChoiceRadio}"/>
+  </Style>
+  <Style Selector="RadioButton.radioBox">
+    <Setter Property="Theme" Value="{StaticResource GlassChoiceRadioBox}"/>
+  </Style>
+  <Style Selector="CheckBox">
+    <Setter Property="Theme" Value="{StaticResource GlassChoiceCheck}"/>
+  </Style>
+  <Style Selector="ToggleButton.switch">
+    <Setter Property="Theme" Value="{StaticResource GlassChoiceSwitch}"/>
+  </Style>
+
+  <Style Selector="RadioButton:checked /template/ Border#RadioSelection">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="RadioButton:pointerover:not(:disabled) /template/ Border#RadioEdge">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="RadioButton.radioBox:pointerover:not(:disabled) /template/ Ellipse#RadioRing">
+    <Setter Property="Fill" Value="{DynamicResource GlassHover}"/>
+  </Style>
+  <Style Selector="CheckBox:pointerover:not(:disabled) /template/ Border#CheckCap">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="CheckBox:focus /template/ Border#CheckWell">
+    <Setter Property="BorderBrush" Value="{DynamicResource GlassFocusEdge}"/>
+  </Style>
+  <Style Selector="ToggleButton.switch:pointerover:not(:disabled) /template/ Border#SwitchTrack">
+    <Setter Property="Background" Value="{DynamicResource GlassHover}"/>
+  </Style>
+  <Style Selector="ToggleButton.switch:checked /template/ Ellipse#SwitchThumb">
+    <Setter Property="Fill" Value="{DynamicResource GlassOnAccent}"/>
+  </Style>
+  <Style Selector=":is(ToggleButton):focus-visible /template/ Border#ChoiceFocus">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="RadioButton:disabled, CheckBox:disabled, ToggleButton.switch:disabled">
+    <Setter Property="Cursor" Value="Arrow"/>
+  </Style>
+  <Style Selector=":is(ToggleButton):disabled /template/ local|GlassChoiceSurface">
+    <Setter Property="Opacity" Value="0.42"/>
+  </Style>
+  <Style Selector=":is(Window).reducedMotion :is(ToggleButton) /template/ local|GlassChoiceSurface">
+    <Setter Property="ReduceMotion" Value="True"/>
+  </Style>
+</Styles>

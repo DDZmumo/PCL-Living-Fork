@@ -12,6 +12,7 @@ internal static class ConnectorChecks
 {
     internal static void Run(FixtureEnvironment environment)
     {
+        OptiFabricChecks(environment);
         foreach (bool neo in new[] { false, true })
         {
             string folder = Directory.CreateDirectory(Path.Combine(environment.Root, neo ? "neo-connector" : "forge-connector")).FullName;
@@ -157,6 +158,44 @@ internal static class ConnectorChecks
                 "The Forge provider reversed an alias into a definite dependency.");
         }
         Console.WriteLine($"PASS Connector forward/reverse graph, {translated.Length} translated files with exact platform metadata.");
+    }
+
+    private static void OptiFabricChecks(FixtureEnvironment environment)
+    {
+        var context = new Inspector.InspectionContext { LoaderKnown = true, MinecraftVersion = "1.20.1", JavaVersion = "17" };
+        context.LoaderVersions["fabricloader"] = "0.16.10";
+        var root = Directory.CreateDirectory(Path.Combine(environment.Root, "fabric-bridge")).FullName;
+        var input = Path.Combine(root, "optifine.jar");
+        var bridge = Path.Combine(root, "optifabric.jar");
+        Jar(input, "META-INF/mods.toml", "modLoader=\"javafml\"\nloaderVersion=\"*\"\n[[mods]]\nmodId=\"optifine\"\nversion=\"1.0\"");
+        Jar(bridge, "fabric.mod.json", """{"schemaVersion":1,"id":"optifabric","version":"1.14.3"}""");
+        var report = Inspector.Inspect(root, context);
+        Native.Check(!string.IsNullOrEmpty(Inspector.LoaderWarningFor(root, input, context)),
+            "Fabric must not accept a Forge file based on the two IDs alone.");
+        var payload = report.Mods.Single(m => m.Id == "optifine");
+        var plugin = report.Mods.Single(m => m.Id == "optifabric");
+        Native.Check(payload.OptiFabric == OptiFabricRole.Unrelated && plugin.OptiFabric == OptiFabricRole.Unrelated,
+            "Missing artifact evidence was accepted.");
+        payload.OptiFabric = OptiFabricRole.Input;
+        plugin.OptiFabric = OptiFabricRole.Bridge;
+        foreach (var enabled in new[] { true, false, true })
+        {
+            plugin.Enabled = enabled;
+            Inspector.Reevaluate(report, context, default);
+            Native.Check(payload.IncompatibleLoader && report.Issues.Any(i =>
+                i.KindValue == ModDependencyIssueKind.LoaderMismatch && i.Owner == payload) != enabled,
+                "The bridge must only suppress the payload warning while it is enabled.");
+        }
+        if (Environment.GetEnvironmentVariable("PCLLF_TEST_OPTIFABRIC_MODS") is { Length: > 0 } mods)
+        {
+            var actual = Inspector.InspectForImpact(mods, context);
+            Native.Check(actual.Mods.Any(m => m.OptiFabric == OptiFabricRole.Input) &&
+                actual.Mods.Any(m => m.OptiFabric == OptiFabricRole.Bridge) &&
+                !actual.Issues.Any(i => i.KindValue == ModDependencyIssueKind.LoaderMismatch),
+                "OptiFine and OptiFabric were not recognized by the native inspector.");
+            Console.WriteLine("PASS real OptiFabric and OptiFine archives in native WPF inspector");
+        }
+        Console.WriteLine("PASS OptiFabric proof, active, disabled and re-enabled in native WPF inspector");
     }
 
     private static Inspector.InspectionContext Context(bool neo)

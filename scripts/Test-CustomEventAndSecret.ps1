@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 if($PSVersionTable.PSEdition -ne 'Desktop' -or [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Use powershell -NoProfile -STA.'}
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System.Xaml,System.Net.Http
 $root=[IO.Path]::GetFullPath($RepositoryRoot)
-$paths=@('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','PCLCS/bin/PCLCS.dll','presentation/bin/PCLLF.Presentation.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll','Plain Craft Launcher 2/Resources/ThrottleDebounce.dll')
+$paths=@('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','src/Core/PCLLF.Core/Source/bin/PCLCS.dll','presentation/bin/PCLLF.Presentation.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll','Plain Craft Launcher 2/Resources/ThrottleDebounce.dll')
 foreach($path in $paths){[Reflection.Assembly]::LoadFrom((Join-Path $root $path))|Out-Null}
 $asm=[Reflection.Assembly]::LoadFrom([IO.Path]::GetFullPath($ExecutablePath))
 $source=@'
@@ -76,7 +76,7 @@ try {
     [IO.File]::WriteAllBytes($mainReference,[IO.File]::ReadAllBytes($asm.Location))
     $metadata=[Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes($mainReference))
     if($metadata.FullName -cne $asm.FullName -or $metadata.ManifestModule.ModuleVersionId -ne $asm.ManifestModule.ModuleVersionId){throw 'Compiler reference differs from the actual LF EXE.'}
-    $refs=@($mainReference,(Join-Path $root 'PCLCS/bin/PCLCS.dll'),(Join-Path $root 'presentation/bin/PCLLF.Presentation.dll'),(Join-Path $root 'MeloongCore/Shared/bin/MeloongCore.dll'),[Windows.DependencyObject].Assembly.Location,[Windows.Controls.Button].Assembly.Location,[Windows.Media.Visual].Assembly.Location,[Windows.Markup.XamlReader].Assembly.Location,[System.Xaml.XamlServices].Assembly.Location,[Net.Http.HttpRequestMessage].Assembly.Location,'System.dll','System.Core.dll')
+    $refs=@($mainReference,(Join-Path $root 'src/Core/PCLLF.Core/Source/bin/PCLCS.dll'),(Join-Path $root 'presentation/bin/PCLLF.Presentation.dll'),(Join-Path $root 'MeloongCore/Shared/bin/MeloongCore.dll'),[Windows.DependencyObject].Assembly.Location,[Windows.Controls.Button].Assembly.Location,[Windows.Media.Visual].Assembly.Location,[Windows.Markup.XamlReader].Assembly.Location,[System.Xaml.XamlServices].Assembly.Location,[Net.Http.HttpRequestMessage].Assembly.Location,'System.dll','System.Core.dll')
     Add-Type -TypeDefinition $source -ReferencedAssemblies $refs
     if(-not [Object]::ReferenceEquals([LfCustomEventDpChecks]::BoundMainAssembly,$asm)){throw 'Custom-event verifier rebound away from the actual LF EXE.'}
     [LfCustomEventDpChecks]::Run()

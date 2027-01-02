@@ -1,0 +1,133 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Keep all three Slider template parts. Avalonia handles click-to-position,
+       continuous dragging, snapping, keyboard navigation and reversed ranges. -->
+  <!-- Use a control theme: Fluent installs an orientation-specific template
+       at trigger priority that wins over a regular Slider style setter. -->
+  <Styles.Resources>
+  <ControlTheme x:Key="GlassSliderTheme" TargetType="Slider">
+    <Setter Property="Focusable" Value="True"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="TickFrequency" Value="1"/>
+    <Setter Property="IsSnapToTickEnabled" Value="True"/>
+    <Setter Property="Background" Value="{DynamicResource GlassTrack}"/>
+    <Setter Property="Foreground" Value="{DynamicResource GlassAccent}"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid Background="Transparent">
+          <Track Name="PART_Track" Orientation="{TemplateBinding Orientation}"
+                 Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}"
+                 IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+            <Track.DecreaseButton>
+              <Button Name="PART_DecreaseButton" Classes="glassSliderPart"
+                      Background="{TemplateBinding Foreground}" Focusable="False"
+                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                      Padding="0" MinWidth="0" MinHeight="0" RenderTransform="scale(1)">
+                <Button.Template>
+                  <ControlTemplate>
+                    <Grid Background="Transparent">
+                      <Border Name="SliderLine" CornerRadius="2" Background="{TemplateBinding Background}"/>
+                    </Grid>
+                  </ControlTemplate>
+                </Button.Template>
+              </Button>
+            </Track.DecreaseButton>
+            <Track.Thumb>
+              <Thumb Name="PART_Thumb" Classes="glassSliderThumb" Width="20" Height="20"
+                     Classes.decreasePressed="{Binding #PART_DecreaseButton.IsPressed}"
+                     Classes.increasePressed="{Binding #PART_IncreaseButton.IsPressed}"
+                     MinWidth="0" MinHeight="0" Focusable="False" Cursor="Hand"
+                     HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Thumb.Template>
+                  <ControlTemplate>
+                    <Grid Background="Transparent">
+                      <Ellipse Fill="{DynamicResource GlassField}" Stroke="{DynamicResource GlassLine}" StrokeThickness="1"/>
+                      <Ellipse Name="ThumbDot" Width="12" Height="12" Fill="{DynamicResource GlassAccent}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="50%,50%"/>
+                    </Grid>
+                  </ControlTemplate>
+                </Thumb.Template>
+              </Thumb>
+            </Track.Thumb>
+            <Track.IncreaseButton>
+              <Button Name="PART_IncreaseButton" Classes="glassSliderPart"
+                      Background="{TemplateBinding Background}" Focusable="False"
+                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                      Padding="0" MinWidth="0" MinHeight="0" RenderTransform="scale(1)">
+                <Button.Template>
+                  <ControlTemplate>
+                    <Grid Background="Transparent">
+                      <Border Name="SliderLine" CornerRadius="2" Background="{TemplateBinding Background}"/>
+                    </Grid>
+                  </ControlTemplate>
+                </Button.Template>
+              </Button>
+            </Track.IncreaseButton>
+          </Track>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+  </Styles.Resources>
+  <Style Selector="Slider">
+    <Setter Property="Theme" Value="{StaticResource GlassSliderTheme}"/>
+  </Style>
+
+  <!-- The entire lane is clickable. Only its centered four-DIP line is painted. -->
+  <Style Selector="Slider:horizontal">
+    <Setter Property="MinHeight" Value="38"/>
+  </Style>
+  <Style Selector="Slider:vertical">
+    <Setter Property="MinWidth" Value="38"/>
+  </Style>
+  <Style Selector="Slider:horizontal /template/ Button.glassSliderPart /template/ Border#SliderLine">
+    <Setter Property="Height" Value="4"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="Slider:vertical /template/ Button.glassSliderPart /template/ Border#SliderLine">
+    <Setter Property="Width" Value="4"/>
+    <Setter Property="HorizontalAlignment" Value="Center"/>
+  </Style>
+  <!-- Do not inherit the workbench button press animation on a moving rail. -->
+  <Style Selector="Button.glassSliderPart:pressed">
+    <Setter Property="RenderTransform" Value="scale(1)"/>
+  </Style>
+  <Style Selector="Thumb.glassSliderThumb /template/ Ellipse#ThumbDot">
+    <Setter Property="RenderTransform" Value="scale(1)"/>
+  </Style>
+  <Style Selector="Thumb.glassSliderThumb:pointerover /template/ Ellipse#ThumbDot">
+    <Setter Property="RenderTransform" Value="scale(1.17)"/>
+  </Style>
+  <!-- Avalonia keeps the original rail button pressed during move-to-point
+       drags. Slider itself only publishes orientation pseudo-classes. -->
+  <Style Selector="Thumb.glassSliderThumb:pressed /template/ Ellipse#ThumbDot, Thumb.glassSliderThumb.decreasePressed /template/ Ellipse#ThumbDot, Thumb.glassSliderThumb.increasePressed /template/ Ellipse#ThumbDot">
+    <Setter Property="RenderTransform" Value="scale(0.83)"/>
+  </Style>
+  <Style Selector="Slider:disabled">
+    <Setter Property="Opacity" Value="0.42"/>
+    <Setter Property="Cursor" Value="Arrow"/>
+  </Style>
+  <Style Selector="Slider:disabled /template/ Button.glassSliderPart, Slider:disabled /template/ Thumb.glassSliderThumb">
+    <Setter Property="Opacity" Value="1"/>
+    <Setter Property="Cursor" Value="Arrow"/>
+  </Style>
+
+  <!-- Floating playback uses a fractional range and a compact volume row.
+       The hue picker already paints its rainbow beneath the transparent track. -->
+  <Style Selector="Slider.compact:horizontal">
+    <Setter Property="MinHeight" Value="20"/>
+  </Style>
+  <Style Selector="Slider[Minimum=0][Maximum=1]">
+    <Setter Property="IsSnapToTickEnabled" Value="False"/>
+  </Style>
+  <Style Selector="Slider.hue:horizontal">
+    <Setter Property="MinHeight" Value="28"/>
+    <Setter Property="IsSnapToTickEnabled" Value="False"/>
+    <Setter Property="Foreground" Value="Transparent"/>
+    <Setter Property="Background" Value="Transparent"/>
+  </Style>
+</Styles>

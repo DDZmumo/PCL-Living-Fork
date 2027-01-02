@@ -7,10 +7,74 @@ internal static partial class MmcSessionTests {
     internal static IEnumerable<(string Name, Action Run)> HeadlessMonitorCases() {
         yield return ("MMC registration failures terminate the owned child and preserve its pin until reconciliation",
             FailedHeadlessRegistration);
+        yield return ("MMC exit retry retains the instance lease and reports nonzero PostExit once without changing game exit",
+            () => MonitorExitRetry(false).GetAwaiter().GetResult());
+        yield return ("MMC failed PostExit emits only a stage diagnostic and cannot block verified exit",
+            () => MonitorExitRetry(true).GetAwaiter().GetResult());
         foreach (string outcome in new[] { "clean", "crash", "cancel", "stop" }) {
             yield return ("Headless verified MMC process, pipes and durable Java pin through " + outcome,
                 () => MonitorHeadless(outcome).GetAwaiter().GetResult());
         }
+    }
+
+    private sealed class RetryExitPin(IMmcJavaSessionPin pin, Action firstFailure) : IMmcJavaSessionPin {
+        internal int Attempts { get; private set; }
+        public MmcExecutableIdentity Identity => pin.Identity;
+        public void KeepForRecovery() => pin.KeepForRecovery();
+        public void Dispose() => pin.Dispose();
+        public void CompleteVerifiedExit() {
+            if (++Attempts == 1) {
+                firstFailure();
+                throw new IOException("Transient test pin release failure.");
+            }
+            pin.CompleteVerifiedExit();
+        }
+    }
+
+    private static async Task MonitorExitRetry(bool throwInHook) {
+        using Fixture fixture = new();
+        var input = fixture.Request();
+        input.StartInfo.RedirectStandardOutput = true;
+        input.StartInfo.RedirectStandardError = true;
+        input.StartInfo.ArgumentList.Add("--headless-monitor");
+        input.StartInfo.ArgumentList.Add("clean");
+        var owner = new LauncherSession();
+        var lifetime = owner.TryBeginLaunch(new(fixture.Root, input.StartInfo.WorkingDirectory))!;
+        var id = Guid.NewGuid();
+        string exit = Path.Combine(fixture.Sessions, id.ToString("N"), "Exited.record");
+        bool protectedDuringRetry = false, hookAfterExit = false;
+        int hooks = 0;
+        var diagnostics = new List<string>();
+        RetryExitPin? retry = null;
+        try {
+            MmcRunningSession running;
+            using (var lease = fixture.Lease()) {
+                running = MmcSessions.Launch(lease, input with { SessionId = id }, () => { }, (_, image) =>
+                    retry = new(new FixturePin(image, fixture.PinFile), () => {
+                        protectedDuringRetry = owner.ManagedGames.HasActive && owner.Instances.IsLocked(fixture.Root) &&
+                            !lifetime.Settled.IsCompleted && File.Exists(fixture.PinFile) && File.Exists(exit);
+                    }));
+            }
+            // A typed callback stands in for PostExit. No command is executed.
+            var result = await GameProcessRunner.MonitorManagedAsync(owner, lifetime, running, default, (error, text) => {
+                if (error && text.StartsWith("MMC PostExitCommand")) diagnostics.Add(text.ToString());
+            }, () => {
+                hooks++;
+                hookAfterExit = File.Exists(exit) && File.Exists(fixture.PinFile);
+                if (throwInHook) throw new IOException("sensitive fixture command text");
+                return 23;
+            }).WaitAsync(TimeSpan.FromSeconds(20));
+            Equal(0, result.ExitCode);
+            Equal(true, result.Ready);
+        } finally { lifetime.EndLaunch(); }
+        Equal(2, retry!.Attempts);
+        Equal(1, hooks);
+        Equal(true, hookAfterExit && protectedDuringRetry);
+        Equal(throwInHook ? "MMC PostExitCommand · failed\n" : "MMC PostExitCommand · exit 23\n", diagnostics.Single());
+        Equal(true, lifetime.Settled.IsCompleted && !owner.Instances.IsAnyLocked && !owner.ManagedGames.HasActive);
+        Equal(false, File.Exists(fixture.PinFile));
+        Equal(false, owner.HasRunningGames);
+        Equal(true, File.Exists(Path.Combine(fixture.Root, "PCL", "MmcSessionHistory", id.ToString("N"), "Exited.record")));
     }
 
     private static void FailedHeadlessRegistration() {

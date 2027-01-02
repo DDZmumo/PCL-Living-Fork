@@ -1,0 +1,251 @@
+name: Avalonia preview
+
+on:
+  pull_request:
+    branches: [avalonia-migration, main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "scripts/**"
+      - "native/**"
+      - "MeloongCore"
+      - "modern/ThirdParty/**"
+      - "modern/BuildEvents/**"
+      - "modern/BuildResources/**"
+      - "modern/Java/**"
+      - "Plain Craft Launcher 2/Resources/**"
+      - "licenses/**"
+      - "global.json"
+      - ".github/workflows/avalonia.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: avalonia-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows ModernOnly build, tests and standalone package
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Register the Java 17 fixture
+        shell: pwsh
+        run: |
+          "PCLLF_TEST_JAVA=$(Join-Path $env:JAVA_HOME 'bin/java.exe')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build all desktop projects and exercise the shared backend
+        shell: pwsh
+        run: |
+          $env:PCLLF_PREVIEW_HOME = Join-Path $env:RUNNER_TEMP 'avalonia-preview'
+          $env:PCLLF_MMC_TEST_JAVA = Join-Path $env:JAVA_HOME 'bin/java.exe'
+          python scripts/Test-LocalCi.py --suite avalonia --config Release
+      - name: Open the Windows framework and standalone packages, upgrade and roll back
+        run: |
+          python src/Avalonia/package.py --rid win-x64
+          python src/Avalonia/package.py --rid win-x64 --windows-self-contained
+          python tests/Avalonia/Scripts/check_package.py win-x64 --bundles --skin
+
+      - name: Retain the Windows runtime inventories
+        uses: actions/upload-artifact@v7
+        with:
+          name: preview-dependencies-win-x64
+          retention-days: 7
+          if-no-files-found: error
+          path: src/Avalonia/artifacts/*.dependencies.json
+      - name: Exercise the Windows handoff paths on an isolated desktop
+        timeout-minutes: 6
+        env:
+          PCLLF_AVA_HANDOFF: "1"
+          PCLLF_AVA_EVIDENCE: ${{ runner.temp }}/avalonia-handoff
+        run: dotnet run --project tests/Avalonia/Windows -c Release --no-build -- --software
+      - name: Exercise the native Media Foundation worker when installed
+        shell: pwsh
+        run: |
+          if ((Test-Path "$env:SystemRoot/System32/mfplat.dll") -and (Test-Path "$env:SystemRoot/System32/mfreadwrite.dll")) {
+            ./tests/Avalonia/Scripts/Windows/MediaVideoWorkerCheck.ps1
+          } else {
+            Write-Host "SKIP Media Foundation missing on this runner. The unavailable-service fallback is covered above."
+          }
+      - name: Retain isolated handoff UI samples
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-preview-handoff
+          retention-days: 7
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/avalonia-handoff/windows-*.png
+      - name: Select opt-in Windows checks
+        id: sample
+        if: "!cancelled()"
+        shell: pwsh
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $subject = git show -s --format=%s $env:PR_HEAD
+          if ($subject -match '\[window-sample\]') { "run=true" >> $env:GITHUB_OUTPUT }
+          if ($subject -match '\[java-sample\]') { "java=true" >> $env:GITHUB_OUTPUT }
+          if ($subject -match '\[voxel-sample\]') { "voxel=true" >> $env:GITHUB_OUTPUT }
+          if ($subject -match '\[resource-sample\]') { "resource=true" >> $env:GITHUB_OUTPUT }
+          if ($subject -match '\[wpf-shells\]') { "shells=true" >> $env:GITHUB_OUTPUT }
+      - name: Verify the three existing WPF packages and worker protocols
+        if: "!cancelled() && steps.sample.outputs.shells == 'true'"
+        timeout-minutes: 18
+        shell: pwsh
+        run: |
+          python scripts/Test-LocalCi.py --config Release --suite shells
+          if ($LASTEXITCODE -ne 0) { throw 'WPF distribution or worker check failed.' }
+          Get-Content artifacts/local-ci/Release-shells.log
+          Get-Content artifacts/local-ci/Release-workers-*.log
+      - name: Retain the WPF package inventory
+        if: "!cancelled() && steps.sample.outputs.shells == 'true'"
+        uses: actions/upload-artifact@v7
+        with:
+          name: wpf-preview-coexistence
+          retention-days: 7
+          if-no-files-found: warn
+          path: artifacts/shell-matrix/run-*/matrix.json
+      - name: Compare WPF and Avalonia resource transactions on the same samples
+        if: "!cancelled() && steps.sample.outputs.resource == 'true'"
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          dotnet build tests/PCLLF.Native.Facade.Tests -c Release -v:q -p:RunAnalyzers=false -m:1
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build the isolated WPF resource checks.' }
+          python tests/Avalonia/Scripts/Windows/compare_resources.py
+      - name: Compare the private D3D11 WARP fixture with CPU tracing
+        if: "!cancelled() && steps.sample.outputs.voxel == 'true'"
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tests/Avalonia/Scripts/Windows/Check-VoxelWarp.ps1
+      - name: Verify one pinned MSI and probe a temporary administrative image
+        if: "!cancelled() && steps.sample.outputs.java == 'true'"
+        timeout-minutes: 7
+        run: dotnet run --project tests/PCLLF.Migration.Tests -c Release -p:RunAnalyzers=false -- --sample-windows-msi
+      - name: Sample one isolated WPF group and the self-contained Avalonia test window
+        if: "!cancelled() && steps.sample.outputs.run == 'true'"
+        timeout-minutes: 18
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sample = Join-Path $env:RUNNER_TEMP 'sample-preview'
+          dotnet build tests/PCLLF.Native.Facade.Tests -c Release -v:q -p:RunAnalyzers=false -m:1
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build the isolated WPF workbench.' }
+          dotnet publish tests/Avalonia/Windows -c Release -v:q -r win-x64 --self-contained true -p:PCLLFPortablePreview=true -o $sample
+          if ($LASTEXITCODE -ne 0) { throw 'Could not publish the self-contained test workbench.' }
+          python tests/Avalonia/Scripts/Windows/measure_windows.py --avalonia (Join-Path $sample 'PCLLF.Desktop.Tests.exe') --output (Join-Path $env:RUNNER_TEMP 'window-samples.json')
+      - name: Retain raw paired samples
+        if: always() && steps.sample.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-workbench-samples
+          retention-days: 7
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/window-samples.json
+
+  unix:
+    name: ModernOnly native package on ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+          - os: macos-15
+            rid: osx-arm64
+    env:
+      RID: ${{ matrix.rid }}
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Check native architecture, preview storage and managed JVM
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(git show -s --format=%s "$PR_HEAD")" == *"[bundle-sample]"* ]]; then
+            echo 'PACK_SAMPLE=--bundles' >> "$GITHUB_ENV"
+          fi
+          uname -ms
+          dotnet --version
+          python -c "import sys; sys.path.insert(0, 'src/Avalonia'); import install, os; assert install.target() == os.environ['RID']"
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)"
+          export PCLLF_PREVIEW_HOME="$TMPDIR/preview-$RID"
+          export PCLLF_MMC_TEST_JAVA="$(python -c 'import pathlib,os; print((pathlib.Path(os.environ["JAVA_HOME"])/"bin/java").resolve(strict=True))')"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          echo "PCLLF_PREVIEW_HOME=$PCLLF_PREVIEW_HOME" >> "$GITHUB_ENV"
+          "$PCLLF_MMC_TEST_JAVA" -version
+          if [[ "$RID" == osx-arm64 ]]; then export PCLLF_TEST_KEYCHAIN=1; fi
+          filter='FullyQualifiedName~DesktopSessionTests|FullyQualifiedName~MacSettingsImportTests|FullyQualifiedName~MacKeychainTests|FullyQualifiedName~UnixRoomTests|FullyQualifiedName~PreviewUpdatesTests'
+          filter+='|FullyQualifiedName~ManagedInstanceChangeTests|FullyQualifiedName~AutomaticJavaTests|FullyQualifiedName~UnixJavaStoreTests|FullyQualifiedName~AutomaticBackupsTests'
+          filter+='|FullyQualifiedName~WorldPreviewTests.PackagedSeedBridge|FullyQualifiedName~LaunchScriptExportTests|FullyQualifiedName~GameLogBufferTests'
+          filter+='|FullyQualifiedName~SessionTests.TwoHosts|FullyQualifiedName~SessionTests.IndependentHost'
+          filter+='|FullyQualifiedName~SessionTests.LateScan|FullyQualifiedName~SessionTests.CoreCancellation|FullyQualifiedName~SessionTests.CompletingAnInstall'
+          if [[ "$RID" == linux-x64 ]]; then filter+='|FullyQualifiedName~InformationTests.LinuxReopen'; fi
+          dotnet test tests/Avalonia/Backend -c Release --filter "$filter"
+          python tests/Avalonia/Scripts/test_install.py
+      - name: Run opt-in Apple Silicon audio and game checks
+        if: runner.os == 'macOS'
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$(git show -s --format=%s "$PR_HEAD")" != *"[mac-demo]"* ]]; then exit 0; fi
+          export PCLLF_TEST_MAC_AUDIO=1 PCLLF_TEST_MAC_DEMO=1 PCLLF_TEST_SCRIPTS="$PWD/tests/Avalonia/Scripts"
+          export PCLLF_MMC_TEST_JAVA="$(python -c 'import pathlib,os; print((pathlib.Path(os.environ["JAVA_HOME"])/"bin/java").resolve(strict=True))')"
+          dotnet test tests/Avalonia/Backend -c Release --no-build --filter "FullyQualifiedName~MacDemoTests|FullyQualifiedName~MacAudioTests" --logger 'console;verbosity=detailed'
+      - name: Build and open the installed Linux x64 package in X11
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth x11-utils libfontconfig1 libice6 libsm6 libgl1
+          python src/Avalonia/package.py --rid "$RID"
+          xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' python tests/Avalonia/Scripts/check_package.py "$RID" --skin ${PACK_SAMPLE:-}
+      - name: Build and open the local arm64 app on macOS
+        if: runner.os == 'macOS'
+        run: |
+          sw_vers
+          python src/Avalonia/package.py --rid "$RID" --macos-app
+          python tests/Avalonia/Scripts/check_package.py "$RID" --skin ${PACK_SAMPLE:-}
+      - name: Retain the runtime inventory
+        uses: actions/upload-artifact@v7
+        with:
+          name: preview-dependencies-${{ matrix.rid }}
+          retention-days: 7
+          if-no-files-found: error
+          path: src/Avalonia/artifacts/*.dependencies.json

@@ -27,7 +27,7 @@ if ($Short) { $output += '-Short' }
 $native = Join-Path $root 'artifacts/ui-rendering-local/native'
 $wpf = 'tests/PCLLF.Modern.Wpf.Tests'
 $facade = 'tests/PCLLF.Native.Facade.Tests'
-$main = Join-Path $root "modern/Main/bin/$target/Release/net10.0-windows/LivingPCL.dll"
+$main = Join-Path $root "src/WPF/Modern/Main/bin/$target/Release/net10.0-windows/LivingPCL.dll"
 $components = Join-Path $root "$wpf/bin/$target/Release/PCLLF.Modern.Wpf.Tests.exe"
 $hostTests = Join-Path $root "$facade/bin/$target/Release/PCLLF.Native.Facade.Tests.exe"
 if ($Standard -and $Suite -in 'Gpu','Profile','Composition') { throw 'This suite requires the experimental build.' }
@@ -74,7 +74,7 @@ function Invoke-RenderGroup([string]$Name, [string]$Group, [hashtable]$Variables
 if ($Build) {
     if (!$Standard) { & (Join-Path $PSScriptRoot 'Build.ps1') }
     $opts = @('-c','Release','--no-restore','-m:1','-p:NuGetAudit=false',"-p:EnableUiEffectsPrototype=$(!$Standard)")
-    Invoke-RenderCheck build-main dotnet (@('build','modern/Main/PCL-Living-Fork.Modern.csproj') + $opts +
+    Invoke-RenderCheck build-main dotnet (@('build','src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj') + $opts +
         "-p:OutputPath=bin/$target/Release/net10.0-windows/")
     Invoke-RenderCheck build-wpf dotnet (@('build',"$wpf/PCLLF.Modern.Wpf.Tests.csproj") + $opts + "-p:OutputPath=bin/$target/Release/")
     Invoke-RenderCheck build-facade dotnet (@('build',"$facade/PCLLF.Native.Facade.Tests.csproj") + $opts +

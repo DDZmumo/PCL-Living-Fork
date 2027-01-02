@@ -1,24 +1,24 @@
 <Solution>
-  <Project Path="desktop/Host/PCLLF.WpfHost.csproj" />
-  <Project Path="desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj" />
-  <Project Path="modern/Main/PCL-Living-Fork.Modern.csproj" />
+  <Project Path="src/WPF/Host/PCLLF.WpfHost.csproj" />
+  <Project Path="src/WPF/Shared/HostContracts/PCLLF.Wpf.Shared.csproj" />
+  <Project Path="src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj" />
   <Folder Name="/Product/Classic/">
-    <Project Path="classic/modern/Main/PCLLF.Classic.csproj" />
-    <Project Path="classic/modern/Presentation/PCLLF.Classic.Presentation.csproj" />
-    <Project Path="classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj" />
+    <Project Path="src/WPF/Classic/Main/PCLLF.Classic.csproj" />
+    <Project Path="src/WPF/Classic/Presentation/PCLLF.Classic.Presentation.csproj" />
+    <Project Path="src/WPF/Shared/ClassicCore/PCLLF.Classic.WPF.Core.csproj" />
   </Folder>
   <Folder Name="/Product/">
-    <Project Path="PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj" />
-    <Project Path="PCLLF.Headless/PCLLF.Headless.csproj" />
-    <Project Path="PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
-    <Project Path="PCLLF.WorldPreview.Wpf/PCLLF.WorldPreview.Wpf.csproj" />
-    <Project Path="SchematicKit.Core/SchematicKit.Core.csproj" />
-    <Project Path="SchematicKit/SchematicKit.csproj" />
-    <Project Path="modern/Core/PCLLF.Core.csproj" />
-    <Project Path="PCLLF.WPF.Core/PCLLF.WPF.Core.csproj" />
-    <Project Path="modern/Presentation/PCLLF.Presentation.Modern.csproj" />
-    <Project Path="PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj" />
-    <Project Path="PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
+    <Project Path="src/Shared/Platform/Windows/PCLLF.Platform.Windows.csproj" />
+    <Project Path="src/Headless/PCLLF.Headless.csproj" />
+    <Project Path="src/Components/WorldPreview/Core/PCLLF.WorldPreview.Core.csproj" />
+    <Project Path="src/Components/WorldPreview/Wpf/PCLLF.WorldPreview.Wpf.csproj" />
+    <Project Path="src/Components/SchematicKit/Core/SchematicKit.Core.csproj" />
+    <Project Path="src/Components/SchematicKit/Wpf/SchematicKit.csproj" />
+    <Project Path="src/Core/PCLLF.Core/PCLLF.Core.csproj" />
+    <Project Path="src/WPF/Shared/ModernCore/PCLLF.WPF.Core.csproj" />
+    <Project Path="src/WPF/Modern/Presentation/PCLLF.Presentation.Modern.csproj" />
+    <Project Path="src/Core/PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj" />
+    <Project Path="src/Core/PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
   </Folder>
   <Folder Name="/Dependencies/">
     <Project Path="MeloongCore/Shared/MeloongCore.csproj" />
@@ -42,7 +42,7 @@
     <File Path="docs/BUILDING_MODERN.md" />
     <File Path="modern/BuildResources/ResourceGenerator.csproj" />
     <File Path="modern/BuildEvents/filter-task/Lf.Build.Tasks.csproj" />
-    <File Path="desktop/Shared/Main/MainResources.targets" />
+    <File Path="src/Shared/Desktop/Main/MainResources.targets" />
     <File Path="modern/BuildEvents/LfWithEvents.targets" />
   </Folder>
 </Solution>

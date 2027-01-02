@@ -8,6 +8,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj"/>
+    <ProjectReference Include="../../src/WPF/Shared/HostContracts/PCLLF.Wpf.Shared.csproj"/>
   </ItemGroup>
 </Project>

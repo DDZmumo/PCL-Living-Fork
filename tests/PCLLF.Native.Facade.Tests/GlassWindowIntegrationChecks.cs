@@ -57,6 +57,7 @@ internal static class GlassWindowIntegrationChecks {
         bool captureLinks = !string.IsNullOrWhiteSpace(linksPreview);
         string? morePreview = captureLinks ? linksPreview : Environment.GetEnvironmentVariable("PCLLF_ABOUT_PREVIEW");
         bool captureMore = instanceCheck == null && !string.IsNullOrWhiteSpace(morePreview);
+        bool sampling = PCLLF.Desktop.TestFixtures.WindowSampling.Enabled;
         bool interactive = instanceCheck == null && !captureMore && Environment.GetEnvironmentVariable("PCLLF_GLASS_INTERACTIVE") == "1";
         object? previousMain = Native.State(typeof(ModMain), "FrmMain").GetValue(null);
         FormMain? window = null;
@@ -79,7 +80,13 @@ internal static class GlassWindowIntegrationChecks {
         }
         int previewPage = 0;
         bool previewDependencies = true, previewAutoFill = true;
-        bool previewMotion = interactive;
+        bool previewMotion = interactive || sampling;
+        if (sampling)
+        {
+            Native.Cache(PCLCS.VisualProfiles.Key, 1);
+            Native.Cache("UiPanelOpacity", 850);
+            Native.Cache("UiGlassWallpaperPath", Path.Combine(AppContext.BaseDirectory, "assets", "DefaultBackground.png"));
+        }
         bool previewDarkText = true;
         string activeLanguage = PCLCS.LauncherText.Active, selectedLanguage = PCLCS.LauncherText.Selected;
         try {
@@ -141,6 +148,7 @@ internal static class GlassWindowIntegrationChecks {
             }
             ConstructorInfo constructor = typeof(FormMain).GetConstructor(Native.Flags, null, [typeof(Action<MainHost>)], null)
                 ?? throw new MissingMethodException("Actual FormMain guarded constructor is unavailable.");
+            var baseline = sampling ? new PCLLF.Desktop.TestFixtures.WindowSampling() : null;
             window = switchTarget == "modern" ? new FormMain(configure, true) : (FormMain)constructor.Invoke([configure]);
             if (switchTarget == "modern") cost!.Mark("window");
             Native.Check(window.Title == ModBase.LauncherDisplayName, "The product window does not expose its launcher display name.");
@@ -151,7 +159,8 @@ internal static class GlassWindowIntegrationChecks {
                 PageTitle = previewPage == 0 ? "" : captureMore ? PCLCS.LauncherText.Get("更多") :
                     Environment.GetEnvironmentVariable("PCLLF_LAUNCHER_IDLE") == "1"
                     ? "实验功能" : "界面预览 · 原生页面容器",
-                AccountName = "界面预览", HasInstance = true, InstanceName = "Minecraft 1.21.4",
+                AccountName = sampling ? "Steve" : "界面预览", HasInstance = true,
+                InstanceName = sampling ? "1.21.1" : "Minecraft 1.21.4",
                 InstanceDescription = "预览数据 · 未连接游戏", CanLaunch = false, LaunchText = "预览模式",
                 LaunchStatus = "此预览不会启动游戏", DependencyCheckEnabled = previewDependencies, AutoFillEnabled = previewAutoFill,
                 RecentWorldAvailable = false, UseDarkText = previewDarkText, ReduceMotion = !previewMotion
@@ -172,10 +181,10 @@ internal static class GlassWindowIntegrationChecks {
             view.SetAccountContent(new TextBlock { Text = "界面预览不会读取或更改登录账号。", Margin = new Thickness(18), TextWrapping = TextWrapping.Wrap });
             window.AllowDrop = false;
             window.Title = "PCL-LF 工作台界面预览";
-            window.Topmost = false; window.ShowActivated = interactive; window.ShowInTaskbar = interactive;
-            window.Width = 1110; window.Height = 740;
-            window.Left = interactive ? Math.Max(20, (SystemParameters.WorkArea.Width - window.Width) / 2) : -30000;
-            window.Top = interactive ? Math.Max(20, (SystemParameters.WorkArea.Height - window.Height) / 2) : -30000;
+            window.Topmost = false; window.ShowActivated = interactive || sampling; window.ShowInTaskbar = interactive || sampling;
+            window.Width = sampling ? 1005 : 1110; window.Height = sampling ? 634 : 740;
+            window.Left = interactive || sampling ? Math.Max(20, (SystemParameters.WorkArea.Width - window.Width) / 2) : -30000;
+            window.Top = interactive || sampling ? Math.Max(20, (SystemParameters.WorkArea.Height - window.Height) / 2) : -30000;
             Native.Check(window.GetType().Assembly == Native.Main && Native.Get(window, "Controller") is not null,
                 "Glass integration fixture replaced the genuine FormMain or its original controller.");
             if (switchTarget == "modern") {
@@ -188,7 +197,16 @@ internal static class GlassWindowIntegrationChecks {
             // and registration APIs at the same post-HWND point, without startup services.
             previewResizer = windowPorts!.CreateResizer(window);
             RegisterResizeGrips(window, previewResizer);
-            window.UpdateLayout(); VisualAssetChecks.Observe(550); Refresh(window); VisualAssetChecks.Drain();
+            window.UpdateLayout();
+            if (baseline != null)
+            {
+                Refresh(window);
+                VisualAssetChecks.Pump(() => window.IsHitTestVisible && !view.IsSplashing, "wait for usable preview");
+                WindowSamplingChecks.Run(window, baseline, () => previewPage = (int)FormMain.PageType.Setup);
+                environment.AssertNoForbiddenIo();
+                return;
+            }
+            VisualAssetChecks.Observe(550); Refresh(window); VisualAssetChecks.Drain();
             Native.Check(tasks.SubscriberCount == initialTaskSubscribers + 1, "The mounted workbench must attach one task subscription.");
             if (instanceCheck != null) {
                 previewMotion = true;

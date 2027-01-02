@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>PCLLF.Linux</AssemblyName>
+    <RootNamespace>PCLLF.Linux</RootNamespace>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../../native/cubiomes_bridge/libcubiomes_pcl.so.bin" Link="libcubiomes_pcl.so"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="../Platform/PCLLF.Desktop.Platform.csproj" />
+    <ProjectReference Include="../Backend/PCLLF.Desktop.Backend.csproj" />
+    <ProjectReference Include="../Modern/PCLLF.Avalonia.Modern.csproj" />
+    <PackageReference Include="Avalonia.X11" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Wayland" Version="$(AvaloniaVersion)" />
+  </ItemGroup>
+</Project>

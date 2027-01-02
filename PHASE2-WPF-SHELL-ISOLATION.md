@@ -15,19 +15,19 @@
 
 ## 2. 交接时的入口和拆分去向
 
-[现代项目](modern/Main/PCL-Living-Fork.Modern.csproj) 在交接时直接通过 classic、classicPresentation、classicWpf 别名引用三个经典工程。[经典项目](classic/modern/Main/PCLLF.Classic.csproj) 本身是 Library。仅删除 extern alias 会破坏当前页面、样式与切换流程。先按下表建立特征测试。
+[现代项目](src/WPF/Modern/Main/PCL-Living-Fork.Modern.csproj) 在交接时直接通过 classic、classicPresentation、classicWpf 别名引用三个经典工程。[经典项目](src/WPF/Classic/Main/PCLLF.Classic.csproj) 本身是 Library。仅删除 extern alias 会破坏当前页面、样式与切换流程。先按下表建立特征测试。
 
 | 源码或符号 | 目标与验证 |
 |---|---|
-| [LauncherEntryPoint](desktop/Host/LauncherEntryPoint.cs) 的 Main | 移到中立 Windows 宿主。WallpaperReaderWorker 和 LocalSkinServiceProcess 命令在初始化 UI 前分流。保持原命令行参数、标准输入输出、退出码和打包入口 |
+| [LauncherEntryPoint](src/WPF/Host/LauncherEntryPoint.cs) 的 Main | 移到中立 Windows 宿主。WallpaperReaderWorker 和 LocalSkinServiceProcess 命令在初始化 UI 前分流。保持原命令行参数、标准输入输出、退出码和打包入口 |
 | ConfigureClassic、ClassicContentAction | 改为注册前端工厂、功能提供者和路由。未知路由返回明确结果。现代界面不再写 ClassicFrontend 的静态委托 |
 | CreateAbout、CreateLinks、GlassAboutPage | 抽出共享内容模型与打开链接操作。差异仅是外观时共享中立 WPF 视图加模板；导航、滚动容器由各前端创建 |
 | ConfigureWorld、CreateClassicWorld、ExploreClassicWorld | 统一存档选择、种子与实例身份参数。世界数据服务共享，预览容器由发起方拥有。打开失败不关闭旧视图，成功后关闭来源一次 |
 | CreateSchematicPreview、ForceCpuPreview、WorldGameRoot | 公共预览服务读取同一配置快照。经典仍在窗内弹层显示，关闭后取消加载并释放图形资源 |
 | LauncherMarkup.LoadFragment、LoadClassicMarkup、PrepareWebP | 内容获取与校验沿用第一阶段。共享受限 WPF 解析器，样式由页面注入。验证经典 ColorBrushCard、WebP、主题切换。禁止依赖现代资源程序集才能解析 |
-| [ClassicAgentSession](classic/modern/Main/Application/ClassicAgentSession.cs) | 经典卡片、滚动、工作区桥接归经典适配层。Agent 会话与历史由共享服务拥有。切换不重复发送或丢失流式响应 |
-| [ShellPreparation](modern/Main/Application/ShellPreparation.cs) | PrepareSwitch、GetClassicResources、方法预热由目标模块提供。宿主只调用 PrepareAsync，不缓存对方页面或按类型反射对方 |
-| [LauncherShellSession](modern/Main/Application/LauncherShellSession.cs) | Start、AskStyleOnce、RequestSwitch、ShowReplacement、PlayHandoff 和退出处理归宿主。界面模块负责构造窗口、就绪信号和本地转场 |
+| [ClassicAgentSession](src/WPF/Classic/Main/Application/ClassicAgentSession.cs) | 经典卡片、滚动、工作区桥接归经典适配层。Agent 会话与历史由共享服务拥有。切换不重复发送或丢失流式响应 |
+| [ShellPreparation](src/WPF/Modern/Main/Application/ShellPreparation.cs) | PrepareSwitch、GetClassicResources、方法预热由目标模块提供。宿主只调用 PrepareAsync，不缓存对方页面或按类型反射对方 |
+| [LauncherShellSession](src/WPF/Modern/Main/Application/LauncherShellSession.cs) | Start、AskStyleOnce、RequestSwitch、ShowReplacement、PlayHandoff 和退出处理归宿主。界面模块负责构造窗口、就绪信号和本地转场 |
 | 经典 csproj 中 Link 到 modern 的源文件 | 逐个分类，业务回到第一阶段层，通用展示移入中立目录，专属展示归本模块。检查 XAML、pack URI、资源生成器和脚本中的隐式路径 |
 
 ## 3. 目标工程与契约
@@ -42,7 +42,7 @@
 | Modern.Wpf | 共享服务、契约、公共 WPF 和自己的资源 | Classic 的所有工程、源文件、生成物 |
 | Classic.Wpf | 共享服务、契约、公共 WPF 和自己的资源 | Modern 的所有工程、源文件、生成物 |
 
-中立契约传递 ShellKind、RouteId、实例标识、可选子页和滚动锚点；明确不传 Window、Page、控件、事件委托、账号令牌或不可序列化的历史栈。WPF 宿主内部可定义专用接口，示意如下。第三阶段继续使用中立数据，替换 WPF 接口。
+中立契约传递 ShellKind、RouteId、实例标识、可选子页和滚动锚点；明确不传 Window、Page、控件、事件委托、账号令牌或不可序列化的历史栈。WPF 宿主内部可定义专用接口，示意如下。第三阶段的现代 Avalonia 前端沿用中立数据，自行实现宿主适配。Windows 经典界面继续使用现有 WPF 接口，两套 WPF 的隔离与切换回归继续保留。
 
 ```csharp
 public interface IWpfShellFactory

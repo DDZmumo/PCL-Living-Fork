@@ -6,18 +6,102 @@
   "originalLicenseText": "LICENSE",
   "components": [
     {
+      "id": "HarmonyOS Sans SC",
+      "license": "HarmonyOS Sans Fonts License Agreement",
+      "scope": "Copyright 2021 Huawei Device Co., Ltd. 现代 Avalonia 版内嵌未修改的 Regular、Medium、Bold 字体。",
+      "version": "1.0 · Copyright 2021 Huawei Device Co., Ltd.",
+      "source": "https://developer.huawei.com/consumer/cn/doc/design-guides/font-0000001828772001/",
+      "texts": ["licenses/HarmonyOS-Sans.txt"]
+    },
+    {
+      "id": "Avalonia",
+      "license": "MIT",
+      "scope": "ModernOnly 窗口、控件、主题及系统集成，含上游 NOTICE。",
+      "version": "12.2.2",
+      "source": "https://github.com/AvaloniaUI/Avalonia/tree/544998eebf83ef4682b3201b40118a5554f9a69d",
+      "runtimeNames": ["Avalonia.FreeDesktop", "Avalonia.FreeDesktop.AtSpi", "Avalonia.HarfBuzz", "Avalonia.Native", "Avalonia.Remote.Protocol", "Avalonia.Skia", "Avalonia.Themes.Fluent", "Avalonia.Wayland", "Avalonia.Win32", "Avalonia.X11"],
+      "texts": ["licenses/texts/Avalonia-MIT.txt", "licenses/texts/Avalonia-NOTICE.txt"]
+    },
+    {
+      "id": "Avalonia.Angle.Windows.Natives",
+      "license": "BSD-3-Clause",
+      "scope": "Windows 预览版图形后端。",
+      "version": "2.1.27548.20260419",
+      "source": "https://github.com/AvaloniaUI/angle/tree/1c89805903c1482166356d3b950d474973180e61",
+      "texts": ["licenses/texts/Avalonia-ANGLE.txt"]
+    },
+    {
+      "id": "CommunityToolkit.Mvvm",
+      "license": "MIT",
+      "scope": "ModernOnly 工作台模型和命令。",
+      "version": "8.4.0",
+      "source": "https://www.nuget.org/packages/CommunityToolkit.Mvvm/8.4.0",
+      "texts": ["licenses/texts/CommunityToolkit-MIT.txt", "licenses/texts/CommunityToolkit-NOTICE.txt"]
+    },
+    {
+      "id": "MicroCom.Runtime",
+      "license": "MIT",
+      "scope": "Avalonia 原生接口。",
+      "version": "0.11.7",
+      "source": "https://github.com/kekekeks/MicroCom/tree/cd2fa3c89525fbe7b46bd13f9ec8c77bd829e815",
+      "texts": ["licenses/texts/MicroCom-MIT.txt"]
+    },
+    {
+      "id": "NWayland",
+      "license": "MIT",
+      "scope": "Linux 可选原生 Wayland 后端。",
+      "version": "0.11.0",
+      "source": "https://github.com/kekekeks/NWayland/tree/2c37c6f84c45e2e0428221b24ff486187e8ae873",
+      "texts": ["licenses/texts/NWayland-MIT.txt"]
+    },
+    {
+      "id": "Tmds.DBus.Protocol",
+      "license": "MIT",
+      "scope": "Linux 桌面总线通信。",
+      "version": "0.94.1",
+      "source": "https://github.com/tmds/Tmds.DBus/tree/b4a7fed0b878f74cb54f7cca84d2889af4e596ba",
+      "texts": ["licenses/texts/Tmds-DBus-MIT.txt"]
+    },
+    {
+      "id": "SkiaSharp",
+      "license": "MIT",
+      "scope": "现代预览版绘制及文字排版，含三个目标平台的原生库和第三方声明。",
+      "version": "3.119.4",
+      "source": "https://www.nuget.org/packages/SkiaSharp/3.119.4",
+      "runtimeNames": ["SkiaSharp.NativeAssets.Win32", "SkiaSharp.NativeAssets.Linux", "SkiaSharp.NativeAssets.macOS"],
+      "texts": ["licenses/texts/SkiaSharp-HarfBuzzSharp-MIT.txt", "licenses/texts/SkiaSharp-HarfBuzzSharp-NOTICES.txt"]
+    },
+    {
+      "id": "HarfBuzzSharp",
+      "license": "MIT",
+      "scope": "现代预览版绘制及文字排版，含三个目标平台的原生库和第三方声明。",
+      "version": "8.3.1.3",
+      "source": "https://www.nuget.org/packages/HarfBuzzSharp/8.3.1.3",
+      "runtimeNames": ["HarfBuzzSharp.NativeAssets.Win32", "HarfBuzzSharp.NativeAssets.Linux", "HarfBuzzSharp.NativeAssets.macOS"],
+      "texts": ["licenses/texts/SkiaSharp-HarfBuzzSharp-MIT.txt", "licenses/texts/SkiaSharp-HarfBuzzSharp-NOTICES.txt"]
+    },
+    {
+      "id": "Microsoft.NETCore.App.Runtime (Unix preview)",
+      "license": "MIT",
+      "scope": "独立预览包按 RID 附实际运行时的 LICENSE.TXT 与 THIRD-PARTY-NOTICES.TXT，见包内 licenses/dotnet-runtime。",
+      "version": "10.0.x",
+      "source": "https://github.com/dotnet/runtime",
+      "runtimeNames": ["runtimepack.Microsoft.NETCore.App.Runtime.linux-x64", "runtimepack.Microsoft.NETCore.App.Runtime.osx-arm64"],
+      "texts": ["licenses/texts/Dotnet-runtime-MIT.txt"]
+    },
+    {
       "id": "Prism Launcher 图标",
       "license": "CC-BY-SA-4.0",
       "scope": "Prism Launcher Contributors 提供的原始标志，未作修改",
       "source": "https://github.com/PrismLauncher/PrismLauncher#license",
-      "texts": ["desktop/Shared/Main/Images/Links/SOURCES.md"]
+      "texts": ["src/Shared/Desktop/Main/Images/Links/SOURCES.md"]
     },
     {
       "id": "友情链接图标",
       "license": "NOASSERTION",
       "scope": "除 Prism Launcher 外的其他官网或仓库原始图标",
-      "source": "desktop/Shared/Main/Images/Links/SOURCES.md",
-      "texts": ["desktop/Shared/Main/Images/Links/SOURCES.md"],
+      "source": "src/Shared/Desktop/Main/Images/Links/SOURCES.md",
+      "texts": ["src/Shared/Desktop/Main/Images/Links/SOURCES.md"],
       "pending": "已记录各文件的官方出处，图标及商标的具体再分发条款仍需按项目核实。"
     },
     {
@@ -31,7 +115,7 @@
     {
       "id": "PCL",
       "license": "LicenseRef-PCL",
-      "scope": "inherited source/assets; PCL 2.99 daily-luck reconstruction (see modern/Main/SOURCE_PROVENANCE.md)",
+      "scope": "inherited source/assets; PCL 2.99 daily-luck reconstruction (see src/WPF/Modern/Main/SOURCE_PROVENANCE.md)",
       "source": "https://github.com/Meloong-Git/PCL/tree/5ef81e490ae46b1100d61e33d0183094c7a80ca8",
       "texts": [
         "LICENCE"
@@ -60,7 +144,7 @@
     {
       "id": "Apache Maven Artifact",
       "license": "Apache-2.0",
-      "scope": "adapted ComparableVersion and VersionRange logic in PCLCS/Minecraft/ModDependencyVersions.Maven.cs",
+      "scope": "adapted ComparableVersion and VersionRange logic in src/Core/PCLLF.Core/Source/Minecraft/ModDependencyVersions.Maven.cs",
       "version": "3.8.5",
       "source": "https://github.com/apache/maven/tree/maven-3.8.5/maven-artifact",
       "texts": [
@@ -363,7 +447,7 @@
       "scope": "original independent MMC component, patch and launch-definition semantic core; host and inherited sources retain their existing scope",
       "source": "https://github.com/DDZmumo/PCL-Living-Fork/tree/main/PCLLF.MMCC.Core",
       "texts": [
-        "PCLLF.MMCC.Core/LICENSE"
+        "src/Core/PCLLF.MMCC.Core/LICENSE"
       ]
     },
     {
@@ -372,7 +456,7 @@
       "scope": "original independent embedded C# agent harness core, multi-root workspace guard, and launcher toolchains",
       "source": "https://github.com/DDZmumo/PCL-Living-Fork/tree/main/PCLLF.Agent.Core",
       "texts": [
-        "PCLLF.Agent.Core/LICENSE"
+        "src/Core/PCLLF.Agent.Core/LICENSE"
       ]
     },
     {
@@ -501,7 +585,7 @@
     {
       "id": "Lobe Icons",
       "license": "MIT",
-      "scope": "official AI provider SVG vector paths embedded in desktop/Shared/Features/Agent/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama)",
+      "scope": "official AI provider SVG vector paths embedded in src/Shared/Desktop/Features/Agent/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama)",
       "source": "https://github.com/lobehub/lobe-icons",
       "texts": [
         "licenses/texts/lobe-icons-MIT.txt"
@@ -530,7 +614,7 @@
     {
       "id": "PCL English font",
       "files": [
-        "desktop/Shared/Main/Resources/Font.ttf"
+        "src/Shared/Desktop/Main/Resources/Font.ttf"
       ],
       "source": "https://github.com/Meloong-Git/PCL",
       "reason": "Inherited bytes match the original resource; the name table has no copyright/license fields. Keep as inherited PCL asset pending font-specific provenance."
@@ -538,8 +622,8 @@
     {
       "id": "DragHelper article",
       "files": [
-        "desktop/Shared/Main/Modules/ThirdParty/DragHelper.cs",
-        "PCLLF.Platform.Windows/Startup/LegacyWindowDragNative.cs"
+        "src/Shared/Desktop/Main/Modules/ThirdParty/DragHelper.cs",
+        "src/Shared/Platform/Windows/Startup/LegacyWindowDragNative.cs"
       ],
       "source": "https://blog.csdn.net/simpleman2000/article/details/140952294",
       "reason": "Attribution is retained; the article could not be retrieved to verify its applicable code terms. No new license is inferred."
@@ -557,9 +641,9 @@
     {
       "id": "Inherited/new artwork and help assets",
       "files": [
-        "modern/Main/Images",
-        "desktop/Shared/Features/Agent/Images",
-        "desktop/Shared/Main/Images",
+        "src/WPF/Modern/Main/Images",
+        "src/Shared/Desktop/Features/Agent/Images",
+        "src/Shared/Desktop/Main/Images",
         "Plain Craft Launcher 2/Resources/Help.zip"
       ],
       "source": "NOTICE.md",

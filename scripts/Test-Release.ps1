@@ -4,7 +4,7 @@ $ExecutablePath=[IO.Path]::GetFullPath($ExecutablePath)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 $root=Split-Path $PSScriptRoot -Parent
-foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','PCLCS/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')) { [Reflection.Assembly]::LoadFrom((Join-Path $root $path)) | Out-Null }
+foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','src/Core/PCLLF.Core/Source/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')) { [Reflection.Assembly]::LoadFrom((Join-Path $root $path)) | Out-Null }
 $asm=[Reflection.Assembly]::LoadFrom($ExecutablePath)
 $product=[Diagnostics.FileVersionInfo]::GetVersionInfo($ExecutablePath)
 $executableName='PCL-Living-Fork-'+$product.ProductVersion+'.exe'

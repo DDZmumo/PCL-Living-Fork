@@ -1,0 +1,119 @@
+{
+  "1.7.2": {
+    "version": "1.7.2_05",
+    "sha1": "f8196218c447dcd9718b371ed747b0783fec92d4",
+    "size": 279127,
+    "libraries": [
+      "net.minecraft:launchwrapper:1.9",
+      "org.ow2.asm:asm-all:4.1"
+    ]
+  },
+  "1.7.10": {
+    "version": "1.7.10_04",
+    "sha1": "0b75e409003b6b4954afed9ef673dbdc7da6b734",
+    "size": 533903,
+    "libraries": [
+      "net.minecraft:launchwrapper:1.11",
+      "org.ow2.asm:asm-all:5.0.3"
+    ]
+  },
+  "1.8": {
+    "version": "1.8",
+    "sha1": "02bd2fc82506f36951ba612db3cf44fbe4da9158",
+    "size": 666286,
+    "libraries": [
+      "net.minecraft:launchwrapper:1.11",
+      "org.ow2.asm:asm-all:5.0.3"
+    ]
+  },
+  "1.8.9": {
+    "version": "1.8.9-SNAPSHOT",
+    "sha1": "ba18ae3974825642845ef4891e72fe96644f5db0",
+    "size": 1280555,
+    "libraries": [
+      "net.minecraft:launchwrapper:1.11",
+      "org.ow2.asm:asm-all:5.0.3"
+    ]
+  },
+  "1.9": {
+    "version": "1.9-SNAPSHOT",
+    "sha1": "750390ec4e4bdd29be825918f5c8771f69f40755",
+    "size": 1380321,
+    "libraries": [
+      "net.minecraft:launchwrapper:1.11",
+      "org.ow2.asm:asm-all:5.0.3"
+    ]
+  },
+  "1.9.4": {
+    "version": "1.9.4",
+    "sha1": "00579b466fd7533fba0399cfb1731bd4f41e31cc",
+    "size": 1404060,
+    "libraries": [
+      "net.minecraft:launchwrapper:1.12",
+      "org.ow2.asm:asm-all:5.0.3"
+    ]
+  },
+  "1.10": {
+    "version": "1.10-SNAPSHOT",
+    "sha1": "8d91cbf433f08dc20bd54ac61bfeb523eb5522ba",
+    "size": 1397049,
+    "libraries": [
+      "net.minecraft:launchwrapper:1.12",
+      "org.ow2.asm:asm-all:5.0.3"
+    ]
+  },
+  "1.10.2": {
+    "version": "1.10.2",
+    "sha1": "f88852339ad79b7d66cc7f3d5caaebfac7356dfe",
+    "size": 1477661,
+    "libraries": [
+      "net.minecraft:launchwrapper:1.12",
+      "org.ow2.asm:asm-all:5.0.3"
+    ]
+  },
+  "1.11": {
+    "version": "1.11-SNAPSHOT",
+    "sha1": "8e89317041dd55feba1dadbd3e84f3940113fc68",
+    "size": 1577336,
+    "libraries": [
+      "net.minecraft:launchwrapper:1.12",
+      "org.ow2.asm:asm-all:5.0.3"
+    ]
+  },
+  "1.11.2": {
+    "version": "1.11.2-SNAPSHOT",
+    "sha1": "c76c4c716c8f727267f68f2dc4361fb580aaf9e6",
+    "size": 1685422,
+    "libraries": [
+      "net.minecraft:launchwrapper:1.12",
+      "org.ow2.asm:asm-all:5.0.3"
+    ]
+  },
+  "1.12": {
+    "version": "1.12-SNAPSHOT",
+    "sha1": "58453a5f375b0e3efe19125e73014145673eca80",
+    "size": 1687699,
+    "libraries": [
+      "net.minecraft:launchwrapper:1.12",
+      "org.ow2.asm:asm-all:5.0.3"
+    ]
+  },
+  "1.12.1": {
+    "version": "1.12.1-SNAPSHOT",
+    "sha1": "e4a4ca371083391192d5a2dc6b97d0a2996e083c",
+    "size": 1687807,
+    "libraries": [
+      "net.minecraft:launchwrapper:1.12",
+      "org.ow2.asm:asm-all:5.0.3"
+    ]
+  },
+  "1.12.2": {
+    "version": "1.12.2-SNAPSHOT",
+    "sha1": "d71bcab251d1b36e4827c8f7e7499596a1bd7c62",
+    "size": 1680383,
+    "libraries": [
+      "net.minecraft:launchwrapper:1.12",
+      "org.ow2.asm:asm-all:5.2"
+    ]
+  }
+}

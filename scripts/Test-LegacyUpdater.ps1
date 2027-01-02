@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$ExecutablePath,[Parameter(Mandatory=$
 # Invoke only the published updater's pure validation/replacement methods; no application entry point or restart.
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','PCLCS/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){
+foreach($path in @('MeloongCore/Shared/bin/MeloongCore.dll','MeloongCore/Wpf/bin/MeloongCore.Wpf.dll','src/Core/PCLLF.Core/Source/bin/PCLCS.dll','Plain Craft Launcher 2/Resources/Newtonsoft.Json.dll')){
  [Reflection.Assembly]::LoadFrom((Join-Path $root $path))|Out-Null
 }
 $ExecutablePath=[IO.Path]::GetFullPath($ExecutablePath)

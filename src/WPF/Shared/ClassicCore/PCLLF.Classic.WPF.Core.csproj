@@ -1,0 +1,330 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Existing Windows/WPF controllers and platform services; business engines live in Core. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <OutputType>Library</OutputType>
+    <AssemblyName>PCLLF.Classic.WPF.Core</AssemblyName>
+    <RootNamespace>PCLCS</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Configurations>Debug;Release;Snapshot</Configurations>
+    <Deterministic>true</Deterministic>
+    <LangVersion>13.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../Shared/Platform/Windows/PCLLF.Platform.Windows.csproj" />
+    <ProjectReference Include="../../../Core/PCLLF.Core/PCLLF.Core.csproj" />
+    <Reference Include="Imazen.WebP">
+      <HintPath>../../../../Plain Craft Launcher 2/Resources/Imazen.WebP.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+    <Using Include="System.Diagnostics.CodeAnalysis" />
+    <Using Include="System.Collections" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.Collections.Concurrent" />
+    <Using Include="System.Text" />
+    <Using Include="System.Text.RegularExpressions" />
+    <Using Include="System.Net" />
+    <Using Include="System.Runtime.CompilerServices" />
+    <Using Include="System.Runtime.InteropServices" />
+    <Using Include="Newtonsoft.Json" />
+    <Using Include="Newtonsoft.Json.Linq" />
+    <Using Include="MeloongCore" />
+    <Using Include="MeloongCore.Extensions" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
+    <DefineConstants>$(DefineConstants);SNAPSHOT</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Snapshot|AnyCPU'">
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Downloads/DownloadInstallPageComponents.cs" />
+    <Compile Include="Downloads/DownloadInstallPageContracts.cs" />
+    <Compile Include="Downloads/DownloadInstallPageController.cs" />
+    <Compile Include="Downloads/DownloadInstallPageRules.cs" />
+    <Compile Include="Downloads/DownloadInstallPageVanilla.cs" />
+    <Compile Include="Downloads/DownloadModifyPageContracts.cs" />
+    <Compile Include="Downloads/DownloadModifyPageController.cs" />
+    <Compile Include="../ModernCore/Downloads/DownloadModifyPageInstall.cs">
+      <Link>Downloads/DownloadModifyPageInstall.cs</Link>
+    </Compile>
+    <Compile Include="Downloads/DownloadModifyPageSelection.cs" />
+    <Compile Include="Downloads/DownloadModifyPageWorker.cs" />
+    <Compile Include="../ModernCore/Downloads/DownloadNavigationController.cs">
+      <Link>Downloads/DownloadNavigationController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Downloads/DownloadPageAnimationHost.cs">
+      <Link>Downloads/DownloadPageAnimationHost.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Downloads/MinecraftInstallMenuContracts.cs">
+      <Link>Downloads/MinecraftInstallMenuContracts.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Downloads/MinecraftInstallMenuController.cs">
+      <Link>Downloads/MinecraftInstallMenuController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Downloads/MinecraftInstallMenuWiki.cs">
+      <Link>Downloads/MinecraftInstallMenuWiki.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Events/CustomEventContracts.cs">
+      <Link>Events/CustomEventContracts.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Events/CustomEventController.cs">
+      <Link>Events/CustomEventController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Events/CustomEventObjects.cs">
+      <Link>Events/CustomEventObjects.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Events/CustomEventPaths.cs">
+      <Link>Events/CustomEventPaths.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Glass/BlockCurveLoader.cs">
+      <Link>Glass/BlockCurveLoader.cs</Link>
+    </Compile>
+    <Compile Include="../../../Shared/WindowsGraphics/Composition/GlassBackdropRecovery.cs">
+      <Link>Glass/GlassBackdropRecovery.cs</Link>
+    </Compile>
+    <Compile Include="../../../Shared/WindowsGraphics/Composition/GlassCompositionHost.cs">
+      <Link>Glass/GlassCompositionHost.cs</Link>
+    </Compile>
+    <Compile Include="../../../Shared/WindowsGraphics/Composition/GlassDesktopComposition.cs">
+      <Link>Glass/GlassDesktopComposition.cs</Link>
+    </Compile>
+    <Compile Include="Glass/GlassMaterial.cs" />
+    <Compile Include="../ModernCore/Glass/GlassSurface.Opacity.cs" Link="Glass/GlassSurface.Opacity.cs" />
+    <Compile Include="../ModernCore/Agent/WindowsAgentPlatformHelpers.cs" Link="Agent/WindowsAgentPlatformHelpers.cs" />
+    <Compile Include="../ModernCore/Glass/GlassPopupBackdrop.cs">
+      <Link>Glass/GlassPopupBackdrop.cs</Link>
+    </Compile>
+    <Compile Include="Glass/GlassSurface.cs" />
+    <Compile Include="../ModernCore/Glass/GlassWindowBackdrop.cs">
+      <Link>Glass/GlassWindowBackdrop.cs</Link>
+    </Compile>
+    <Compile Include="../../../Shared/WindowsGraphics/Composition/GlassWindowCloakWatch.cs">
+      <Link>Glass/GlassWindowCloakWatch.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Glass/GlassWindowRegionClip.cs">
+      <Link>Glass/GlassWindowRegionClip.cs</Link>
+    </Compile>
+    <Compile Include="../../../Shared/WindowsGraphics/Composition/GlassWin10AccentHost.cs">
+      <Link>Glass/GlassWin10AccentHost.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Glass/LiveVideoFrost.cs">
+      <Link>Glass/LiveVideoFrost.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Glass/MediaFoundationVideoReader.cs">
+      <Link>Glass/MediaFoundationVideoReader.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Glass/ScrollEdgeFade.cs">
+      <Link>Glass/ScrollEdgeFade.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Glass/TrackDragSlider.cs">
+      <Link>Glass/TrackDragSlider.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Glass/WallpaperReaderWorker.cs" Link="Glass/WallpaperReaderWorker.cs" />
+    <Compile Include="../ModernCore/Glass/VideoWallpaperPlayback.cs">
+      <Link>Glass/VideoWallpaperPlayback.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Glass/VideoWallpaperBuffers.cs">
+      <Link>Glass/VideoWallpaperBuffers.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Glass/VideoWallpaperSampler.cs">
+      <Link>Glass/VideoWallpaperSampler.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Glass/GlassBackdropSampling.cs" Link="Glass/GlassBackdropSampling.cs" />
+    <Compile Include="../ModernCore/Glass/WallpaperBlurCache.cs">
+      <Link>Glass/WallpaperBlurCache.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Glass/WallpaperImageDecoder.cs">
+      <Link>Glass/WallpaperImageDecoder.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Glass/WallpaperPopupContext.cs">
+      <Link>Glass/WallpaperPopupContext.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Imaging/LegacyBitmap.cs">
+      <Link>Imaging/LegacyBitmap.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Imaging/LegacyBitmapHost.cs">
+      <Link>Imaging/LegacyBitmapHost.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/EnvironmentHistoryPageController.cs">
+      <Link>Instances/EnvironmentHistoryPageController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/EnvironmentHistoryPagePointPresenter.cs">
+      <Link>Instances/EnvironmentHistoryPagePointPresenter.cs</Link>
+    </Compile>
+    <Compile Include="Instances/FolderSelectionPageController.cs" />
+    <Compile Include="../ModernCore/Instances/FolderSelectionPageMenus.cs">
+      <Link>Instances/FolderSelectionPageMenus.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceClonePageController.cs">
+      <Link>Instances/InstanceClonePageController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceCloneSelectionPresenter.cs">
+      <Link>Instances/InstanceCloneSelectionPresenter.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceComponentsController.cs">
+      <Link>Instances/InstanceComponentsController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceDeletionOperation.cs">
+      <Link>Instances/InstanceDeletionOperation.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceModDisabledController.cs">
+      <Link>Instances/InstanceModDisabledController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceNavigationContracts.cs">
+      <Link>Instances/InstanceNavigationContracts.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceNavigationController.cs">
+      <Link>Instances/InstanceNavigationController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceOverallPageContracts.cs">
+      <Link>Instances/InstanceOverallPageContracts.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceOverallPageController.cs">
+      <Link>Instances/InstanceOverallPageController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceRamDisplayController.cs">
+      <Link>Instances/InstanceRamDisplayController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceSelectionPageController.cs">
+      <Link>Instances/InstanceSelectionPageController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceSettingsContracts.cs">
+      <Link>Instances/InstanceSettingsContracts.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceSettingsController.cs">
+      <Link>Instances/InstanceSettingsController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceSettingsRules.cs">
+      <Link>Instances/InstanceSettingsRules.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/InstanceSidebarContext.cs">
+      <Link>Instances/InstanceSidebarContext.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/KeybindingPageController.cs" Link="Instances/KeybindingPageController.cs" />
+    <Compile Include="../ModernCore/Instances/RecentWorldPageController.cs">
+      <Link>Instances/RecentWorldPageController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/RecentWorldQuickPlay.cs">
+      <Link>Instances/RecentWorldQuickPlay.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Instances/SelectionPageContracts.cs">
+      <Link>Instances/SelectionPageContracts.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/ModDependencies/ModDependencyCheckContracts.cs">
+      <Link>ModDependencies/ModDependencyCheckContracts.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/ModDependencies/ModDependencyCheckViewController.cs" Link="ModDependencies/ModDependencyCheckViewController.cs" />
+    <Compile Include="ModDependencies/ModDependencyDialogStyle.Classic.cs" />
+    <Compile Include="../ModernCore/ModDependencies/ModDependencyGraphContracts.cs">
+      <Link>ModDependencies/ModDependencyGraphContracts.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/ModDependencies/ModStarMap.cs" Link="ModDependencies/ModStarMap.cs" />
+    <Compile Include="../ModernCore/ModDependencies/ModCandidateBrowser.cs" Link="ModDependencies/ModCandidateBrowser.cs" />
+    <Compile Include="../ModernCore/ModDependencies/ModDependencyGraphController.cs" Link="ModDependencies/ModDependencyGraphController.cs" />
+    <Compile Include="ModDependencies/ModDependencyGraphRenderer.cs" />
+    <Compile Include="../ModernCore/ModDependencies/ModDependencyIconFiles.cs">
+      <Link>ModDependencies/ModDependencyIconFiles.cs</Link>
+    </Compile>
+    <Compile Include="ModDependencies/ModDependencyImpactViewController.cs" />
+    <Compile Include="Modpacks/ModpackDialogController.cs" />
+    <Compile Include="Modpacks/ModpackExportPageContracts.cs" />
+    <Compile Include="../ModernCore/Modpacks/ModpackExportPageController.Config.cs">
+      <Link>Modpacks/ModpackExportPageController.Config.cs</Link>
+    </Compile>
+    <Compile Include="Modpacks/ModpackExportPageController.cs" />
+    <Compile Include="../ModernCore/Modpacks/ModpackModeContracts.cs">
+      <Link>Modpacks/ModpackModeContracts.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Modpacks/PackPolicyPanel.cs" Link="Modpacks/PackPolicyPanel.cs" />
+    <Compile Include="Modpacks/ModpackModeController.cs" />
+    <Compile Include="../ModernCore/Modpacks/ModpackModeController.Policy.cs" Link="Modpacks/ModpackModeController.Policy.cs" />
+    <Compile Include="Modpacks/ModpackSetupPageController.cs" />
+    <Compile Include="../ModernCore/Modpacks/ModpackUpdatePreviewController.cs">
+      <Link>Modpacks/ModpackUpdatePreviewController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Modpacks/ModpackUpdatePreviewIcons.cs">
+      <Link>Modpacks/ModpackUpdatePreviewIcons.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Modpacks/ModpackVersionSelectController.cs">
+      <Link>Modpacks/ModpackVersionSelectController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Motion/MotionAssemblyInfo.cs">
+      <Link>Motion/MotionAssemblyInfo.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Motion/PressFeedback.cs">
+      <Link>Motion/PressFeedback.cs</Link>
+    </Compile>
+    <Compile Include="Motion/SmoothScroll.cs" />
+    <Compile Include="../ModernCore/Motion/WindowActivity.cs" Link="Motion/WindowActivity.cs" />
+    <Compile Include="../ModernCore/Motion/SpringMotion.cs">
+      <Link>Motion/SpringMotion.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Motion/SpringValue.cs">
+      <Link>Motion/SpringValue.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Motion/StaggeredEntrance.cs">
+      <Link>Motion/StaggeredEntrance.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Motion/ToggleFeedback.cs">
+      <Link>Motion/ToggleFeedback.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Resources/InstanceResourceImages.cs">
+      <Link>Resources/InstanceResourceImages.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Resources/ResourceDetailPageContracts.cs">
+      <Link>Resources/ResourceDetailPageContracts.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Resources/ResourceDetailPageController.cs">
+      <Link>Resources/ResourceDetailPageController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Resources/ResourceDetailPageDownloads.cs">
+      <Link>Resources/ResourceDetailPageDownloads.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Resources/ResourceItemContracts.cs">
+      <Link>Resources/ResourceItemContracts.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Resources/ResourceItemController.cs">
+      <Link>Resources/ResourceItemController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Resources/ResourcePageContracts.cs" Link="Resources/ResourcePageContracts.cs" />
+    <Compile Include="../ModernCore/Resources/ResourceLockArtwork.cs" Link="Resources/ResourceLockArtwork.cs" />
+    <Compile Include="../ModernCore/Resources/ResourcePageController.Backups.cs" Link="Resources/ResourcePageController.Backups.cs" />
+    <Compile Include="../ModernCore/Resources/ResourcePageController.cs" Link="Resources/ResourcePageController.cs" />
+    <Compile Include="../ModernCore/Resources/ResourcePageController.Toolbar.cs" Link="Resources/ResourcePageController.Toolbar.cs" />
+    <Compile Include="Resources/ResourcePageController.Classic.cs" />
+    <Compile Include="../ModernCore/Resources/ResourceSearchPageContracts.cs">
+      <Link>Resources/ResourceSearchPageContracts.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Resources/ResourceSearchPageController.cs">
+      <Link>Resources/ResourceSearchPageController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Resources/ResourceThumbnailController.cs">
+      <Link>Resources/ResourceThumbnailController.cs</Link>
+    </Compile>
+    <Compile Include="../ModernCore/Settings/LegacySettingsBindingController.cs">
+      <Link>Settings/LegacySettingsBindingController.cs</Link>
+    </Compile>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../ModernCore/Glass/WallpaperBlurCache.Work.cs" Link="Glass/WallpaperBlurCache.Work.cs" />
+    <Compile Include="../ModernCore/Glass/VideoWallpaperPlayback.D3D.cs" Link="Glass/VideoWallpaperPlayback.D3D.cs" />
+    <Compile Include="../ModernCore/Glass/Effects/DevComposition.cs" Link="Glass/Effects/DevComposition.cs" />
+    <Compile Include="../ModernCore/Glass/GlassSurface.Preparation.cs" Link="Glass/GlassSurface.Preparation.cs" />
+    <Compile Include="../ModernCore/Glass/Effects/SceneSnapshot.cs" Link="Glass/Effects/SceneSnapshot.cs" />
+    <Compile Include="../ModernCore/Glass/Effects/UiEffectDiagnostics.cs" Link="Glass/Effects/UiEffectDiagnostics.cs" />
+    <Compile Include="../ModernCore/Glass/Effects/UiEffectSession.cs" Link="Glass/Effects/UiEffectSession.cs" />
+    <Compile Include="../ModernCore/Glass/Effects/GlassCompositeEffect.cs" Link="Glass/Effects/GlassCompositeEffect.cs" />
+  </ItemGroup>
+  <Import Project="../../../../native/ui_effects/UiEffects.targets" />
+</Project>
