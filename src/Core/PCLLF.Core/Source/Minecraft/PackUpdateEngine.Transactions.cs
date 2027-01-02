@@ -155,7 +155,9 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
         }
         string txDir = Path.GetDirectoryName(box)!;
         using FileStream txLock = AcquireTransactionLock(txDir);
-        JObject log = new(new JProperty("complete", false), new JProperty("gameRoot", Path.GetFullPath(gameRoot)), new JProperty("files", new JArray()));
+        string stagingId = Guid.NewGuid().ToString("N");
+        JObject log = new(new JProperty("complete", false), new JProperty("gameRoot", Path.GetFullPath(gameRoot)),
+            new JProperty("stagingId", stagingId), new JProperty("files", new JArray()));
         JArray logFiles = (JArray)log["files"]!;
         for (int index = 0; index < operations.Count; index++) {
             token.ThrowIfCancellationRequested();
@@ -195,7 +197,7 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
                 try {
                     CheckedMutationResult result = op.Item2 is null
                         ? DeleteCheckedCore(op.Item1, op.Item3, conflictBackup, swapped ?? (op.Item1 + ".pcl-deleted-" + Guid.NewGuid().ToString("N")), out destinationMutated)
-                        : ReplaceCheckedWithProgress(op.Item2, op.Item1, op.Item3, expectedAfter, conflictBackup, swapped, restoreDisplaced, token, FileTaskProgress.Slice(fileProgress, 0.5, 1), out destinationMutated);
+                        : ReplaceCheckedWithProgress(op.Item2, op.Item1, op.Item1 + ".pcl-update-" + stagingId, op.Item3, expectedAfter, conflictBackup, swapped, restoreDisplaced, token, FileTaskProgress.Slice(fileProgress, 0.5, 1), out destinationMutated);
                     if (result.IsFailure) {
                         handledMutation = true;
                         if (result.ConflictPath is not null && PathUtils.IsParentOf(txDir, result.ConflictPath)) entry["conflictBackup"] = result.ConflictPath;
@@ -433,6 +435,7 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
     private static CheckedMutationResult ReplaceCheckedWithProgress(
         string source,
         string destination,
+        string temporary,
         string? expectedBeforeDigest,
         string? expectedAfterDigest,
         string conflictBackupPath,
@@ -444,7 +447,7 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
         destinationMutated = false;
         MmcInstanceCapabilities.RequireLegacyContainingInstance(destination, "旧环境文件替换");
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        string temporary = destination + ".pcl-update-" + Guid.NewGuid().ToString("N");
+        if (MmcInstancePaths.Attributes(temporary) is not null) throw new IOException("更新暂存文件已存在，请先检查原实例。");
         string swapped = swappedPath ?? (destination + ".pcl-replaced-" + Guid.NewGuid().ToString("N"));
         string restoreDisplaced = restoreDisplacedPath ?? (destination + ".pcl-restore-" + Guid.NewGuid().ToString("N"));
         string digestAlgorithm = AlgorithmOf(expectedBeforeDigest ?? expectedAfterDigest);
@@ -632,10 +635,17 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
             if (backup is null) return "缺少更新备份，保留现场：" + destination;
             host.EnsureWithin(txDir, backup);
             if (!MatchesLocked(backup, before, out _)) return "更新备份校验失败，保留现场：" + destination;
+            // Old journals have no staging id. Assign one only if recovery
+            // itself must copy a backup. Never guess an older temporary name.
+            if (log["stagingId"] == null) {
+                log["stagingId"] = Guid.NewGuid().ToString("N");
+                host.AtomicWrite(logFile, Encoding.UTF8.GetBytes(log.ToString()));
+            }
+            string temp = destination + ".pcl-rollback-" + StagingId(log);
             if (after is null) {
                 if (File.Exists(destination)) return "文件已被外部修改，保留现场：" + destination;
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                string temp = destination + ".pcl-rollback-" + Guid.NewGuid().ToString("N");
+                if (MmcInstancePaths.Attributes(temp) is not null) return "回滚暂存文件已存在，请先检查原实例。";
                 try {
                     FileTaskProgress.Copy(backup, temp, CancellationToken.None, null);
                     try {
@@ -659,7 +669,7 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
             host.AtomicWrite(logFile, Encoding.UTF8.GetBytes(log.ToString()));
 
             CheckedMutationResult result = ReplaceCheckedWithProgress(
-                backup, destination, expectedBeforeDigest: after, expectedAfterDigest: before,
+                backup, destination, temp, expectedBeforeDigest: after, expectedAfterDigest: before,
                 rollbackConflictBackup, rollbackSwapped, rollbackRestoreDisplaced,
                 CancellationToken.None, null, out _);
             if (!result.IsFailure) {
@@ -744,6 +754,29 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
         return true;
     }
 
+    private static string StagingId(JObject log) {
+        if (log["stagingId"]?.Type != JTokenType.String ||
+            !Guid.TryParseExact((string?)log["stagingId"], "N", out var id) || id == Guid.Empty)
+            throw new IOException("更新备份中的暂存标识无效，请检查原实例。");
+        return id.ToString("N");
+    }
+
+    // The copy may have stopped before Flush. It is never the installed
+    // copy or the rollback source. Retain unknown bytes inside the transaction
+    // and only remove the staging file if its contents still match the backup.
+    private void RecoverStaging(string versionFolder, string gameRoot, string path, string expected, string backup) {
+        if (MmcInstancePaths.Attributes(path) is not { } attributes) return;
+        EnsureTargetWithin(versionFolder, gameRoot, path);
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw new IOException("更新暂存文件类型已变化，保留现场：" + path);
+        var result = TryVerifyAndDeleteLocked(path, expected, out _);
+        if (result is LockedDeleteResult.Deleted or LockedDeleteResult.NotFound) return;
+        if (result == LockedDeleteResult.ContentMismatch &&
+            CopyLockedWithDigest(path, backup, "sha256", out var hash, out _, out _) &&
+            VerifyAndDeleteLocked(path, hash)) return;
+        throw new IOException("暂时无法保存或清理更新暂存文件，保留现场：" + path);
+    }
+
     public void Recover(string versionFolder, string gameRoot) {
         using var gameLock = AcquireGameLock(gameRoot);
         MmcInstanceCapabilities.RequireLegacy(versionFolder, "恢复旧环境文件事务");
@@ -756,6 +789,7 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
             JArray items = (JArray)log["files"]!;
             if (!PathUtils.IsSame(log["gameRoot"]!.ToString(), gameRoot)) throw new IOException("更新备份对应的游戏目录已经变化，请手动检查备份。");
 
+            string? stagingId = log["stagingId"] == null ? null : StagingId(log);
             List<string> errors = new();
             HashSet<int> blockedIndices = new();
             bool anyConfirmedConflict = false;
@@ -769,6 +803,13 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
                 string conflictBackup = OptionalString(item["conflictBackup"]) ?? Path.Combine(txDir, index + ".conflict.bak");
                 if (PathUtils.IsParentOf(txDir, conflictBackup)) host.EnsureWithin(txDir, conflictBackup);
                 else conflictBackup = Path.Combine(txDir, index + ".conflict.bak");
+
+                if (stagingId != null) {
+                    if (after != null) RecoverStaging(versionFolder, gameRoot, destination + ".pcl-update-" + stagingId,
+                        after, Path.Combine(txDir, index + ".update.partial.bak"));
+                    if (before != null) RecoverStaging(versionFolder, gameRoot, destination + ".pcl-rollback-" + stagingId,
+                        before, Path.Combine(txDir, index + ".rollback.partial.bak"));
+                }
 
                 // Keep the swap intact until an independently verified baseline exists.
                 if (before is not null && !EnsureRecoveryBackup(item, index, txDir, versionFolder, gameRoot, before, log, logFile)) {
