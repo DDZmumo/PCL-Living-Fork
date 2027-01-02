@@ -6,7 +6,7 @@ using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Host.MacOS;
 
-internal sealed class MacCredentials(string profile) : DesktopCredentials(profile)
+internal sealed class MacCredentials(string profile, nint keychain = 0) : DesktopCredentials(profile)
 {
     public override string Name => "macOS 钥匙串";
     private static readonly byte[] Service = "org.pcllf.ModernPreview"u8.ToArray();
@@ -16,7 +16,7 @@ internal sealed class MacCredentials(string profile) : DesktopCredentials(profil
     {
         var account = Encoding.UTF8.GetBytes(key);
         token.ThrowIfCancellationRequested();
-        var result = SecKeychainFindGenericPassword(0, Service.Length, Service, account.Length, account,
+        var result = SecKeychainFindGenericPassword(keychain, Service.Length, Service, account.Length, account,
             out var size, out var password, out var item);
         if (result != NotFound && result != 0) throw new IOException();
         try
@@ -37,7 +37,7 @@ internal sealed class MacCredentials(string profile) : DesktopCredentials(profil
             try
             {
                 int status = result == NotFound
-                    ? SecKeychainAddGenericPassword(0, Service.Length, Service, account.Length, account,
+                    ? SecKeychainAddGenericPassword(keychain, Service.Length, Service, account.Length, account,
                         input.Length, input, 0)
                     : SecKeychainItemModifyAttributesAndData(item, 0, input.Length, input);
                 if (status != 0) throw new IOException();

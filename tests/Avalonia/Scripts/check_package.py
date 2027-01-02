@@ -55,7 +55,7 @@ def close_x11(wid):
         x.XCloseDisplay(display)
 
 
-def mac_window(pid):
+def mac_windows():
     # Public CoreGraphics window metadata only. No screen capture or accessibility permission.
     cg = c.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
     cf = c.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
@@ -81,9 +81,54 @@ def mac_window(pid):
         cf.CFRelease(info)
     for entry in entries:
         bounds = entry.get("kCGWindowBounds", {})
-        if entry.get("kCGWindowOwnerPID") == pid and bounds.get("Width", 0) > 350 and bounds.get("Height", 0) > 200:
-            return entry["kCGWindowNumber"]
+        if bounds.get("Width", 0) > 350 and bounds.get("Height", 0) > 200:
+            yield entry["kCGWindowOwnerPID"], entry["kCGWindowNumber"]
+
+
+def mac_window(pid):
+    return next((wid for owner, wid in mac_windows() if owner == pid), None)
+
+
+def mac_executable(pid):
+    proc = c.CDLL("/usr/lib/libproc.dylib")
+    proc.proc_pidpath.argtypes = [c.c_int, c.c_void_p, c.c_uint32]
+    path = c.create_string_buffer(4096)
+    if proc.proc_pidpath(pid, path, len(path)) > 0:
+        return Path(os.fsdecode(path.value)).resolve()
     return None
+
+
+def check_launch_services(exe, profile):
+    # Same bundle registration and startup path as opening the .app. Only
+    # terminate a window owned by this unique temporary executable.
+    bundle = exe.parents[2]
+    if bundle.suffix != ".app":
+        raise ValueError("expected an installed Finder application")
+    setting = "PCLLF_PREVIEW_HOME=" + str(profile)
+    with subprocess.Popen(["/usr/bin/open", "-n", "-W", "--env", setting, bundle]) as opener:
+        pid = None
+        try:
+            deadline = time.monotonic() + 45
+            while time.monotonic() < deadline and opener.poll() is None:
+                pid = next((p for p, _ in mac_windows() if mac_executable(p) == exe.resolve()), None)
+                if pid is not None:
+                    break
+                time.sleep(.25)
+            if pid is None:
+                raise TimeoutError("no visible preview after Launch Services open")
+            result = subprocess.run([exe, "pcllf-preview://open/instances"], cwd=exe.parent, timeout=15,
+                                    env={**os.environ, "PCLLF_PREVIEW_HOME": str(profile)}, capture_output=True)
+            if result.returncode != 2 or result.stderr or not mac_window(pid):
+                raise RuntimeError("terminal activation did not reach the Launch Services instance")
+            close_mac(pid)
+            if opener.wait(timeout=25) or mac_executable(pid) == exe.resolve():
+                raise RuntimeError("Launch Services application failed to quit")
+        finally:
+            if opener.poll() is None:
+                if pid is not None and mac_executable(pid) == exe.resolve():
+                    os.kill(pid, 15)
+                opener.kill()
+    print("PASS Launch Services .app, same-profile terminal activation and quit", flush=True)
 
 
 def close_mac(pid):
@@ -219,6 +264,8 @@ def main():
                 elif not windows:
                     app.integrate()
             check_start(exe, profile, args.rid, root)
+            if mac:
+                check_launch_services(exe, profile)
             if windows:
                 with install.exclusive(root):
                     app = install.Installation(root, args.rid)

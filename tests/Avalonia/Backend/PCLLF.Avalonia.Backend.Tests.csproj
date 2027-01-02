@@ -10,6 +10,7 @@
     <None Condition="'$(NETCoreSdkRuntimeIdentifier)' == 'osx-arm64'"
           Include="../../../native/cubiomes_bridge/libcubiomes_pcl.dylib.bin" Link="libcubiomes_pcl.dylib" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../Fixtures/ManagedInstanceFixture.cs" Link="ManagedInstanceFixture.cs" />
+    <Compile Include="../../../src/Avalonia/MacOS/Integration/MacCredentials.cs" Link="MacCredentials.cs" />
     <Compile Include="../../../src/Avalonia/Modern/Shell/ShellNavigation.cs" Link="ShellNavigation.cs" />
     <Compile Include="../../../src/Shared/Desktop/Main/Glass/AccountCarousel.cs" Link="AccountCarousel.cs" />
     <Compile Include="../../../src/Shared/Desktop/Features/Multiplayer/TerracottaDiagnostics.cs" Link="TerracottaDiagnostics.cs" />
