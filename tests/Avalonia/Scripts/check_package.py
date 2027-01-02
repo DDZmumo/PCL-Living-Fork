@@ -146,7 +146,7 @@ def close_mac(pid):
         raise RuntimeError("macOS declined a normal application quit")
 
 
-def check_start(exe, profile, rid, root, *, bundled=True):
+def check_start(exe, profile, rid, root, *, bundled=True, delivery=None):
     mac = rid == "osx-arm64"
     windows = rid == "win-x64"
     if windows:
@@ -179,6 +179,9 @@ def check_start(exe, profile, rid, root, *, bundled=True):
                 raise TimeoutError("no stable desktop window")
             if windows:
                 win.check_runtime(app.pid, exe, bundled)
+                if delivery:
+                    time.sleep(1)
+                    win.check_delivery(current, delivery)
                 win.iconic(current, True)
             if root is not None:
                 try:
@@ -208,10 +211,37 @@ def check_start(exe, profile, rid, root, *, bundled=True):
     print("PASS native desktop window, two external activations and normal quit", flush=True)
 
 
+def check_windows_bundles(directory, payload):
+    export = directory / "三种交付"
+    export.mkdir()
+    backend = SOURCE.parents[1] / "tests/Avalonia/Backend"
+    profile = directory / "随包测试"
+    config = profile / "config"
+    config.mkdir(parents=True)
+    sentinel = config / "workspace.json"
+    sentinel.write_bytes(b"ordinary profile")
+    env = {**os.environ, "PCLLF_TEST_PAYLOAD": str(payload), "PCLLF_TEST_BUNDLES": str(export),
+           "PCLLF_PREVIEW_HOME": str(directory / "export-profile")}
+    subprocess.run(["dotnet", "test", backend, "-c", "Release", "--no-build",
+                    "--filter", "FullyQualifiedName~ExportInstalledPreviewInAllThreeModes"],
+                   check=True, timeout=150, env=env)
+    if not (export / "Content.zip").is_file():
+        raise RuntimeError("missing content-only export")
+    for folder, mode in (("Launcher", "随包启动器"), ("Restricted", "整合包模式")):
+        exe = export / folder / "PCLLF" / install.ENTRIES["win-x64"]
+        check_start(exe, profile, "win-x64", None, delivery=mode)
+    if sentinel.read_bytes() != b"ordinary profile" or len(list((config / "Bundles").iterdir())) != 2:
+        raise RuntimeError("exported apps did not keep independent profiles")
+    print("PASS three formats, two unpacked hosts and independent profiles", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rid", choices=list(install.ENTRIES))
+    parser.add_argument("--bundles", action="store_true", help="Exercise the installed Windows standalone payload")
     args = parser.parse_args()
+    if args.bundles and args.rid != "win-x64":
+        parser.error("--bundles requires the Windows package fixture")
     if install.target() != args.rid:
         raise ValueError("must run on the actual target OS and architecture")
     mac = args.rid == "osx-arm64"
@@ -264,6 +294,8 @@ def main():
                 elif not windows:
                     app.integrate()
             check_start(exe, profile, args.rid, root)
+            if args.bundles:
+                check_windows_bundles(directory, exe.parent)
             if mac:
                 check_launch_services(exe, profile)
             if windows:

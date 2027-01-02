@@ -84,3 +84,15 @@ def iconic(hwnd, minimized):
 def close(hwnd):
     if not user.PostMessageW(hwnd, 0x0010, 0, 0):  # WM_CLOSE
         raise c.WinError(c.get_last_error())
+
+
+def check_delivery(hwnd, mode):
+    title = c.create_unicode_buffer(256)
+    user.GetWindowTextW(hwnd, title, len(title))
+    if not title.value.startswith("测试世界 · " + mode + " · PCL Living Fork"):
+        raise RuntimeError("expected the exported launcher mode in the fixture window title")
+    # Cancel the first-run offer. The smoke check must never start an online install.
+    for message in (0x100, 0x101):
+        if not user.PostMessageW(hwnd, message, 0x1B, 0):
+            raise c.WinError(c.get_last_error())
+    print("PASS Windows exported " + mode, flush=True)

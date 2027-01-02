@@ -59,6 +59,64 @@ public sealed partial class BundleTests : IDisposable
         return new(Distribution, rid);
     }
 
+    private async Task CheckOnlyPublicFiles(ZipArchive content)
+    {
+        Assert.Equal(new[] { "modrinth.index.json", "overrides/PCL/Setup.ini", "overrides/mods/approved.jar" },
+            content.Entries.Select(entry => entry.FullName));
+        foreach (var entry in content.Entries)
+        {
+            using var reader = new StreamReader(entry.Open());
+            string text = await reader.ReadToEndAsync();
+            Assert.DoesNotContain(root, text);
+            Assert.DoesNotContain("private", text);
+        }
+    }
+
+    private sealed class PackagedHostFactAttribute : FactAttribute
+    {
+        public PackagedHostFactAttribute()
+        {
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PCLLF_TEST_PAYLOAD")) ||
+                string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PCLLF_TEST_BUNDLES")))
+                Skip = "Invoked by the installed-package check in an isolated temporary directory.";
+        }
+    }
+
+    [PackagedHostFact]
+    public async Task ExportInstalledPreviewInAllThreeModes()
+    {
+        string rid = Assert.IsType<string>(StandalonePayload.CurrentRid);
+        var payload = new StandalonePayload(Environment.GetEnvironmentVariable("PCLLF_TEST_PAYLOAD")!, rid);
+        string destination = Environment.GetEnvironmentVariable("PCLLF_TEST_BUNDLES")!;
+        Assert.Empty(Directory.EnumerateFileSystemEntries(destination));
+        var catalog = Catalog();
+        string[] selected = catalog.Items.Where(item => item.Default).Select(item => item.Key).ToArray();
+        foreach (var mode in Enum.GetValues<ExportDelivery>())
+        {
+            var options = new ExportOptions("测试世界", "1", Delivery: mode);
+            string path = Path.Combine(destination, mode + ".zip");
+            if (mode == ExportDelivery.Content)
+            {
+                await catalog.WriteAsync(path, options, selected, Silent, default);
+                using var zip = ZipFile.OpenRead(path);
+                await CheckOnlyPublicFiles(zip);
+                continue;
+            }
+            await catalog.WriteBundleAsync(path, options, selected, Silent, default, payload);
+            string target = Path.Combine(destination, mode.ToString());
+            ZipFile.ExtractToDirectory(path, target);
+            string app = Path.Combine(target, "PCLLF");
+            var bundle = Assert.IsType<DesktopBundle>(DesktopBundle.Read(app, rid));
+            Assert.Equal(mode == ExportDelivery.Restricted, bundle.Restricted);
+            using var buffer = new MemoryStream();
+            await bundle.CopyVerifiedAsync(buffer, Silent, default);
+            buffer.Position = 0;
+            using var content = new ZipArchive(buffer);
+            await CheckOnlyPublicFiles(content);
+        }
+        Assert.Empty(Directory.EnumerateFiles(destination, "*.partial"));
+    }
+
     [Theory]
     [InlineData("win-x64", ExportDelivery.Launcher)]
     [InlineData("win-x64", ExportDelivery.Restricted)]
@@ -91,15 +149,7 @@ public sealed partial class BundleTests : IDisposable
         await bundle.CopyVerifiedAsync(buffer, Silent, default);
         buffer.Position = 0;
         using var content = new ZipArchive(buffer);
-        Assert.Equal(new[] { "modrinth.index.json", "overrides/PCL/Setup.ini", "overrides/mods/approved.jar" },
-            content.Entries.Select(entry => entry.FullName));
-        foreach (var entry in content.Entries)
-        {
-            using var reader = new StreamReader(entry.Open());
-            string text = await reader.ReadToEndAsync();
-            Assert.DoesNotContain(root, text);
-            Assert.DoesNotContain("private", text);
-        }
+        await CheckOnlyPublicFiles(content);
         Put(app, DesktopBundle.Folder + "/" + DesktopBundle.Archive, "tamper");
         await Assert.ThrowsAsync<InvalidDataException>(() => bundle.CopyVerifiedAsync(Stream.Null, Silent, default));
         Put(app, DesktopBundle.Folder + "/" + ModpackPolicy.FileName, "{}");

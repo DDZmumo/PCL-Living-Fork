@@ -61,7 +61,7 @@ jobs:
         run: |
           python src/Avalonia/package.py --rid win-x64
           python src/Avalonia/package.py --rid win-x64 --windows-self-contained
-          python tests/Avalonia/Scripts/check_package.py win-x64
+          python tests/Avalonia/Scripts/check_package.py win-x64 --bundles
 
       - name: Retain the Windows runtime inventories
         uses: actions/upload-artifact@v7
