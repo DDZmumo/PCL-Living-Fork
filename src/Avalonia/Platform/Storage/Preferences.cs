@@ -8,14 +8,17 @@ public sealed record Preferences(string GameRoot, string JavaPath, bool Dark, st
 
     private ProfileFile? storage;
 
-    public static Preferences Load()
+    public static Preferences Load() => Load(FileName);
+
+    internal static Preferences Load(string path)
     {
-        var file = new ProfileFile(FileName);
+        var file = new ProfileFile(path);
         var settings = file.Load(() => new Preferences(DesktopPaths.DefaultGame, "", true),
             value => value is { GameRoot: not null, JavaPath: not null, Player: not null });
         settings.storage = file;
         return settings;
     }
 
-    public void Save() => (storage ??= new ProfileFile(FileName)).Save(this);
+    internal ProfileFile Storage => storage ??= new ProfileFile(FileName);
+    public void Save() => Storage.Save(this);
 }

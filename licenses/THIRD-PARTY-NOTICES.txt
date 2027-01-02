@@ -2211,6 +2211,8 @@ src/Avalonia/Modern/Controls/InputComposition.cs
 tests/Avalonia/Windows/Integration/HandoffChecks.cs
 src/Core/PCLLF.Core/Source/Minecraft/InstanceProcessLocks.cs
 tests/Avalonia/Windows/Integration/InstanceAdmission.cs
+src/Avalonia/Backend/Settings/WpfSettingsImport.cs
+tests/Avalonia/Backend/Preferences/WpfImportRecoveryTests.cs
 
 
 ========================================================================

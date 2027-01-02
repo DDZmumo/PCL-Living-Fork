@@ -32,27 +32,77 @@ public sealed class ProfileFile(string path)
         return defaults();
     }
 
-    public void Save<T>(T data)
+    private FileStream Lock()
     {
         if (blocked) throw new IOException($"无法读取 {Path.GetFileName(path)}，已暂停保存并保留原文件。");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         // Serialize writers across processes. The lock file must not be unlinked while another writer can open it.
-        using var lease = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        return new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+    }
+
+    private void Validate()
+    {
         var current = Read();
         if ((current == null) != (snapshot == null) || !current.AsSpan().SequenceEqual(snapshot))
         {
             blocked = true;
             throw new IOException($"{Path.GetFileName(path)} 已由其他窗口修改。已暂停保存，请重新打开启动器。");
         }
-        var next = JsonSerializer.SerializeToUtf8Bytes(data);
-        if (next.AsSpan().SequenceEqual(current)) return;
+    }
+
+    public void Save<T>(T data)
+    {
+        using var lease = Lock();
+        Validate();
+        Write(JsonSerializer.SerializeToUtf8Bytes(data));
+    }
+
+    private void Write(byte[] next, Action? commit = null)
+    {
+        if (next.AsSpan().SequenceEqual(snapshot)) { commit?.Invoke(); return; }
         var temp = path + "." + Guid.NewGuid().ToString("N");
+        string? previous = commit != null && snapshot != null ? temp + ".rollback" : null;
         try
         {
             File.WriteAllBytes(temp, next);
-            File.Move(temp, path, overwrite: current != null);
+            if (previous != null) File.Replace(temp, path, previous);
+            else File.Move(temp, path, overwrite: snapshot != null);
+            var old = snapshot;
             snapshot = next;
+            try { commit?.Invoke(); }
+            catch
+            {
+                // Both writer locks are still held. Leave the backup available
+                // if a third-party edit prevents restoring the original bytes.
+                Validate();
+                if (previous != null) File.Move(previous, path, overwrite: true);
+                else File.Delete(path);
+                snapshot = old;
+                throw;
+            }
+            if (previous != null)
+            {
+                try { File.Delete(previous); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                { Console.Error.WriteLine("无法移除设置导入的临时回退文件。"); }
+            }
         }
         finally { File.Delete(temp); }
+    }
+
+    // WPF import spans workspace.json and settings.json. Check both snapshots
+    // before the first rename and restore either file on a write or selection failure.
+    internal void SavePair<T>(T data, ProfileFile preferences, Preferences next, Func<bool> select)
+    {
+        var workspaceBytes = JsonSerializer.SerializeToUtf8Bytes(data);
+        var settingsBytes = JsonSerializer.SerializeToUtf8Bytes(next);
+        using var workspaceLock = Lock();
+        using var settingsLock = preferences.Lock();
+        Validate();
+        preferences.Validate();
+        Write(workspaceBytes, () => preferences.Write(settingsBytes, () =>
+        {
+            if (!select()) throw new IOException("游戏目录或任务状态已变化，请重新导入。");
+        }));
     }
 }

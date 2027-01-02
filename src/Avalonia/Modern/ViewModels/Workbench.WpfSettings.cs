@@ -25,13 +25,13 @@ public partial class Workbench
         importingSettings = true;
         try
         {
-            var (snapshot, preview) = await Task.Run(() =>
+            var (snapshot, plan) = await Task.Run(() =>
             {
                 var source = reader.Read(location);
-                return (source, source == null ? null : new WorkspaceData().ApplyWpfSettings(source, Services.Capabilities));
+                return (source, source == null ? null : new WpfSettingsImport(source, Services.Capabilities));
             }, token);
             if (token.IsCancellationRequested || startup && !IsHome) return false;
-            if (snapshot == null || preview == null || preview.Settings + preview.Folders + preview.JavaSuggestions == 0)
+            if (snapshot == null || plan?.Preview is not { } preview || preview.Settings + preview.Folders + preview.JavaSuggestions == 0)
             {
                 if (!startup) Notify("未找到可导入的设置。请选择原启动器旁的 PCL/Setup.ini 或启动器程序。");
                 return false;
@@ -48,17 +48,16 @@ public partial class Workbench
                 if (startup) { Data.WpfImportOffered = true; TrySave(); }
                 return false;
             }
-            if (Busy() || preview.GameRoot is { } root &&
-                (!Directory.Exists(Path.Combine(root, "versions")) || !runtime.ChangeRoot(root)))
+            var latest = await Task.Run(() => reader.Read(location), token);
+            if (token.IsCancellationRequested || Busy() || startup && !IsHome)
             {
-                Notify("游戏目录或任务状态已变化，请稍后重新导入。");
+                if (!token.IsCancellationRequested) Notify("任务或页面已变化，请稍后重新导入。");
                 return false;
             }
             var language = Data.Language;
             var previousSize = (Data.LauncherWidth, Data.LauncherHeight);
-            var applied = Data.ApplyWpfSettings(snapshot, Services.Capabilities);
+            var applied = plan.Commit(runtime, latest, JavaPath, Player, Dark, Expanded);
             if (previousSize != (Data.LauncherWidth, Data.LauncherHeight)) LauncherSizeImported?.Invoke();
-            Data.WpfImportOffered = true;
             if (applied.Dark is { } darkTheme) { Dark = darkTheme; ApplyTheme(); }
             PanelOpacity = Math.Clamp(Data.Opacity, 0, 1);
             // These property setters normally save on each click. Publish one coherent

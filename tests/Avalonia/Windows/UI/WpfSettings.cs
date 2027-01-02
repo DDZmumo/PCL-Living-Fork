@@ -66,7 +66,7 @@ internal static partial class Program
         var oldProfiles = vm.Data.Profiles.ToArray();
         var oldFavorites = vm.Data.Favorites.ToArray();
         vm.Go(Route.System);
-        async Task Import(bool accept)
+        async Task Import(bool accept, bool changeSource = false)
         {
             var result = vm.ImportWpfAsync(path, false, vm.Lifetime.Token);
             var caption = PCLCS.LauncherText.Get(accept ? "确定" : "取消");
@@ -74,11 +74,18 @@ internal static partial class Program
                 .GetVisualDescendants().OfType<Button>().FirstOrDefault(b => Equals(b.Content, caption));
             await Until(() => result.IsCompleted || Choice() != null, "WPF read-only decision");
             Check(Choice() != null, "no WPF preview decision");
-            Choice()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(await result == accept, "WPF import decision");
+            if (changeSource) File.AppendAllText(path, "UiPanelOpacity:123\r\n");
+            try
+            {
+                Choice()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(await result == (accept && !changeSource), "WPF import decision");
+            }
+            finally { if (changeSource) File.WriteAllText(path, contents); }
         }
         await Import(false);
         Check(vm.Root == oldRoot && vm.ShowLog == previous && vm.Dark == dark, "decline leaves selection and preferences untouched");
+        await Import(true, changeSource: true);
+        Check(vm.Root == oldRoot && vm.ShowLog == previous && vm.Dark == dark, "changed source requires review");
         await Import(true);
         await Import(true);
         var saved = Preferences.Load();
