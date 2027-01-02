@@ -42,6 +42,7 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
     {
         if (source.IsManaged || (local == null) == (selected == null)) throw new IOException("请选择普通实例和一个整合包。");
         source.Validate(ct);
+        source.CheckForInterruption();
         var preview = new DesktopPackPreview(source, catalog, ct);
         try
         {
@@ -277,7 +278,7 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
                     Status = "已核对两个平台版本和文件归属。更新前会建立备份，失败时自动尝试回滚。";
                 }
             }
-            catch (Exception e) when (e is not OperationCanceledException) { Status = "仅限预览。 " + e.Message; }
+            catch (Exception e) when (e is not (OperationCanceledException or PackUpdateInterruptedException)) { Status = "仅限预览。 " + e.Message; }
         }
         foreach (var warning in plan.Warnings.Concat(plan.RuntimeWarnings).Distinct())
             differences.Add(new("兼容性检查", "提示", warning));
@@ -294,6 +295,7 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
     {
         var game = source.Game;
         source.Validate(ct);
+        source.CheckForInterruption();
         InstalledGameService.VerifyOrdinaryInstance(game.Folder, ct);
         LaunchPlan.ValidateIsolation(game);
         if (!game.Isolated) throw new IOException("实例环境或隔离设置不一致。");

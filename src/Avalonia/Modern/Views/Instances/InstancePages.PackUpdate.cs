@@ -234,6 +234,21 @@ internal sealed partial class InstancePages : WorkspacePage
                 list.Children.Add(empty);
             }
         }
+        void ShowRecovery(PackUpdateInterruptedException error)
+        {
+            if (page.IsCancellationRequested || !Selected()) return;
+            state = null;
+            local.IsEnabled = online.IsEnabled = false;
+            original.IsVisible = versionCard.IsVisible = false;
+            backups.IsEnabled = true;
+            version.Text = "需要恢复上次修改";
+            Notice(error.Message, true);
+            actions.Children.Add(Btn("前往恢复", () =>
+            {
+                CheckTarget();
+                Go(Route.Backups);
+            }, true));
+        }
         async Task Review(string? file, CatalogFile? release)
         {
             if (state == null || waiting.Children.Count != 0) return;
@@ -279,6 +294,10 @@ internal sealed partial class InstancePages : WorkspacePage
                 await PackUpdateDecision(preview, game, CheckTarget, work.Token);
             }
             catch (OperationCanceledException) when (work.IsCancellationRequested) { }
+            catch (PackUpdateInterruptedException)
+            {
+                if (!work.IsCancellationRequested && Selected()) vm.Redraw();
+            }
             finally
             {
                 waiting.Children.Clear();
@@ -306,6 +325,7 @@ internal sealed partial class InstancePages : WorkspacePage
                 else if (state.Platform != null && !managed) error = "此平台来源暂不可用于在线更新，请从文件预览。";
             }
             catch (OperationCanceledException) when (page.IsCancellationRequested) { }
+            catch (PackUpdateInterruptedException e) { ShowRecovery(e); }
             catch (Exception e)
             {
                 if (state == null) { version.Text = "记录读取失败"; Notice(e.Message, true); }

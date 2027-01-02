@@ -15,6 +15,9 @@ internal sealed class DesktopPack : PackUpdatePackageData<PackUpdateFileData>, I
 internal sealed class DesktopPackPlan : PackUpdatePlanData<DesktopPack, PackUpdateChangeData<PackUpdateFileData>> { }
 public sealed record DesktopPackDifference(string Path, string Action, string Detail);
 
+public sealed class PackUpdateInterruptedException() : IOException(
+    "上次文件修改被中断，请先在备份页恢复原实例，再重新检查整合包。");
+
 // Hold the same instance and the same origin record from discovery to confirmation.
 // Mutable ModpackOrigin.json is an index for discovery, never proof of authorship.
 public sealed partial class DesktopPackUpdate
@@ -64,6 +67,7 @@ public sealed partial class DesktopPackUpdate
             return;
         }
         MmcInstanceCapabilities.RequireLegacy(game.Folder, "读取整合包记录");
+        CheckForInterruption();
         originHash = Digest(PackEngine.ManifestName, token);
         profileHash = Digest(game.Id + ".json", token);
         setupHash = Digest("PCL/Setup.ini", token);
@@ -102,11 +106,20 @@ public sealed partial class DesktopPackUpdate
             throw new IOException("实例或整合包来源记录已更改，请重新检查。");
     }
 
+    // Do this before contacting a provider or starting a new transaction.
+    // Validate also runs inside a commit, while its own journal is pending.
+    internal void CheckForInterruption()
+    {
+        if (!IsManaged && Engine().Pending(Game.Folder).Count > 0)
+            throw new PackUpdateInterruptedException();
+    }
+
     public async Task<CatalogFile[]> Versions(CancellationToken token)
     {
         if (!Online) throw new IOException("无法核实在线整合包项目。");
         if (IsManaged) return await ManagedVersionsAsync(token).ConfigureAwait(false);
         Validate(token);
+        CheckForInterruption();
         if (IsCurseForge)
         {
             var files = await Task.Run(() => new CurseForgePackFiles().Versions(Project!, Release, token), token).ConfigureAwait(false);

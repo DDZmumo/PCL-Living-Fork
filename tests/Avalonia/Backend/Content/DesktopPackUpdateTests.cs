@@ -155,6 +155,31 @@ public sealed partial class DesktopPackUpdateTests : IDisposable
     }
 
     [Fact]
+    public async Task InterruptedUpdateStopsDiscoveryAndStaleConfirmationUntilRecovery()
+    {
+        var original = new DesktopPackUpdate(game, default);
+        using var preview = await Prepare();
+        Assert.True(preview.CanApply);
+        var directory = Directory.CreateDirectory(Path.Combine(game.Folder, "PCL", "PackUpdateBackups", "unfinished"));
+        var journal = Path.Combine(directory.FullName, "transaction.json");
+        File.WriteAllText(journal, new JObject
+        {
+            ["complete"] = false, ["gameRoot"] = game.Data, ["files"] = new JArray()
+        }.ToString());
+        Assert.Throws<PackUpdateInterruptedException>(() => new DesktopPackUpdate(game, default));
+        await Assert.ThrowsAsync<PackUpdateInterruptedException>(() => original.Versions(default));
+        await Assert.ThrowsAsync<PackUpdateInterruptedException>(() =>
+            DesktopPackPreview.Prepare(original, "unread.mrpack", null, null, progress, default));
+        Assert.Throws<PackUpdateInterruptedException>(() => preview.Apply(progress, default, () => { }));
+        Assert.Equal("player=one", File.ReadAllText(config));
+        var service = new CloneService(root);
+        Assert.True(service.Pending(game));
+        service.Recover(game, default);
+        Assert.False(service.Pending(game));
+        Assert.Equal("old", new DesktopPackUpdate(game, default).Release);
+    }
+
+    [Fact]
     public async Task LocalFileWithoutRecordShowsDifferencesWithoutInventingOwnership()
     {
         File.Delete(manifest);
