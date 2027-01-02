@@ -156,10 +156,30 @@ internal static partial class Program
             await Click("取消");
             await Ask();
             await Click("允许读取一次");
+            await Until(() => Find("发送这份结果") != null, "review before folder switch");
+            vm.RefreshInstanceIcon();
+            Check(!models[2].TurnToken.IsCancellationRequested, "redrawing the same instance keeps its turn");
+            string root = vm.Root;
+            var empty = Directory.CreateTempSubdirectory("switch while reviewing ");
+            try
+            {
+                await vm.ChangeFolderAsync(empty.FullName);
+                await Until(() => models[2].Disposed && Find("发送这份结果") == null, "folder switch resolves preview");
+                Check(vm.IsHome && vm.Living && vm.Selected == null &&
+                    models[2].TurnToken.IsCancellationRequested && models[2].Received == null,
+                    "switching folders cancels the whole turn without sending a snapshot");
+            }
+            finally
+            {
+                await vm.ChangeFolderAsync(root);
+                empty.Delete(true);
+            }
+            await Ask();
+            await Click("允许读取一次");
             await Until(() => Find("发送这份结果") != null, "review before navigating away");
             vm.Go(Route.Agent);
-            await Until(() => models[2].Disposed, "navigation resolves preview");
-            Check(models[2].TurnToken.IsCancellationRequested && models[2].Received == null,
+            await Until(() => models[3].Disposed, "navigation resolves preview");
+            Check(models[3].TurnToken.IsCancellationRequested && models[3].Received == null,
                 "navigation cancels the pending turn without sending the local snapshot");
             vm.Confirm = (_, _) => Task.FromResult(true);
             await Click("清除全部对话");
@@ -169,7 +189,7 @@ internal static partial class Program
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             Option(local).IsChecked = previous.AgentLocalToolsEnabled;
             await Click("保存");
-            Console.WriteLine("PASS Living opt-in, one-use permission, preview, timeline, Escape and navigation, safe help actions");
+            Console.WriteLine("PASS Living opt-in, one-use permission, preview, timeline, Escape, folder change and navigation, safe help actions");
         }
         catch
         {

@@ -544,12 +544,23 @@ internal sealed partial class LivingView
 
     private async Task RunTurns(AgentProviderConfig provider, AgentPrompt request)
     {
+        // Changing folders or selecting another instance can keep Living visible.
+        // Cancel the entire chain (including an MCP call or an open approval), even
+        // when the user switches back before the provider's next streaming packet.
+        var instance = Vm.Selected;
+        var unchanged = Vm.CaptureSelection();
+        bool SameSelection() => unchanged() && ReferenceEquals(instance, Vm.Selected);
+        void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName is nameof(Workbench.Selected) or nameof(Workbench.Root) && !SameSelection()) Stop();
+        }
+        Vm.PropertyChanged += Changed;
         try
         {
             while (true)
             {
                 await RunTurn(provider, request);
-                if (Vm.Lifetime.IsCancellationRequested || !Settings.AgentEnabled || host.Provider != provider ||
+                if (!SameSelection() || Vm.Lifetime.IsCancellationRequested || !Settings.AgentEnabled || host.Provider != provider ||
                     !Vm.IsHome || !Vm.Living)
                 {
                     current.Pause();
@@ -563,6 +574,7 @@ internal sealed partial class LivingView
         }
         finally
         {
+            Vm.PropertyChanged -= Changed;
             response = null;
             RefreshQueue();
             if (Vm.IsHome && Vm.Living && !overlay.IsVisible && !Vm.Lifetime.IsCancellationRequested &&
