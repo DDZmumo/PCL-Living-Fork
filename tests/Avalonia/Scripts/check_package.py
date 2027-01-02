@@ -3,6 +3,7 @@
 """Start the installed preview in a disposable profile on a native CI runner."""
 import argparse
 import ctypes as c
+import json
 import os
 from pathlib import Path
 import platform
