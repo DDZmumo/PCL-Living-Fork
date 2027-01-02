@@ -2300,6 +2300,7 @@ tests/Avalonia/Backend/Content/DesktopPackUpdateTests.Install.cs
 src/Avalonia/Backend/Downloads/Catalog.Providers.cs
 src/Avalonia/Backend/Downloads/CurseForgeCatalog.cs
 tests/Avalonia/Backend/Runtime/CatalogProviderTests.cs
+tests/Avalonia/Windows/Integration/RestartHandoff.cs
 
 
 ========================================================================

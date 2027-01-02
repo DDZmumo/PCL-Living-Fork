@@ -26,6 +26,7 @@ internal static partial class Program
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Requires an interactive Windows desktop.");
         if (args is ["--hold-fixture-instance", var folder, var data]) return HoldInstance(folder, data);
+        if (args is ["--wait", ..]) return RunReplacement(args);
         var jdk = Environment.GetEnvironmentVariable("JAVA_HOME") ?? throw new IOException("Set JAVA_HOME to JDK 21.");
         var temp = Directory.CreateTempSubdirectory("lf-ava-");
         try
@@ -34,7 +35,7 @@ internal static partial class Program
             Environment.SetEnvironmentVariable("PCLLF_PREVIEW_HOME", profile);
             Prepare(profile, jdk);
             if (args is ["--sample-warp", var expected]) return SampleWarp(profile, expected);
-            using var profileLease = PCLLF.Host.Windows.WindowsSession.Enter([]);
+            using var profileLease = PCLLF.Host.Windows.WindowsSession.Enter(args);
             Check(profileLease is { Secondary: false }, "exclusive isolated launcher profile");
             if (WindowSampling.Enabled)
             {
@@ -43,11 +44,20 @@ internal static partial class Program
             }
             var sampling = WindowSampling.Enabled ? new WindowSampling() : null;
             Elapsed.Start();
-            WindowsHost.Build(profileLease).AfterSetup(_ => Dispatcher.UIThread.Post(() => Run(profile, jdk, sampling), DispatcherPriority.Background))
+            WindowsHost.Build(profileLease).AfterSetup(_ => Dispatcher.UIThread.Post(() => Run(profile, jdk, sampling, profileLease!), DispatcherPriority.Background))
                 .StartWithClassicDesktopLifetime([]);
+            if (replacementReady != null && result == 0)
+            {
+                Check(profileLease!.Tray == null, "window released the tray before the lease");
+                profileLease.Dispose();
+                Check(replacementReady.WaitOne(TimeSpan.FromSeconds(45)), "replacement loaded and released the same profile");
+                using var next = PCLLF.Host.Windows.WindowsSession.Enter([]);
+                Check(next is { Secondary: false }, "replacement released the session");
+                Console.WriteLine("PASS language restart in a second process, selected instance, preferences and lease");
+            }
             return result;
         }
-        finally { temp.Delete(true); }
+        finally { replacementReady?.Dispose(); temp.Delete(true); }
     }
 
     private static void Prepare(string profile, string jdk)
@@ -102,7 +112,7 @@ internal static partial class Program
         }
     }
 
-    private static async void Run(string profile, string jdk, WindowSampling? sampling)
+    private static async void Run(string profile, string jdk, WindowSampling? sampling, PCLLF.Host.Windows.WindowsSession session)
     {
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime lifetime)
             throw new InvalidOperationException("Desktop lifetime missing");
@@ -145,7 +155,8 @@ internal static partial class Program
             if (Environment.GetEnvironmentVariable("PCLLF_AVA_HANDOFF") == "1")
             {
                 await CheckHandoff((MainWindow)window, vm);
-                result = 0;
+                await CheckTray((MainWindow)window, vm, session);
+                await BeginLanguageRestart((MainWindow)window, vm);
                 return;
             }
             await CheckShell(window, vm);
@@ -290,7 +301,7 @@ internal static partial class Program
             result = 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); }
-        finally { lifetime.Shutdown(result); }
+        finally { if (result != 0 || replacementReady == null) lifetime.Shutdown(result); }
     }
 
     private static async Task Measure(Window window)

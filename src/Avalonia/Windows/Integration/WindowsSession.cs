@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
+using CommunityToolkit.Mvvm.Input;
 using PCLCS;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
@@ -16,7 +18,7 @@ namespace PCLLF.Host.Windows;
 internal sealed class WindowsSession : IDisposable
 {
     internal DesktopSession Session { get; }
-    private TrayIcon? tray;
+    internal TrayIcon? Tray { get; private set; }
     private bool disposed;
 
     internal bool Secondary => Session.Secondary;
@@ -55,35 +57,42 @@ internal sealed class WindowsSession : IDisposable
         }
         void TrayVisibility()
         {
+            if (disposed) return;
             bool hidden = !owner.IsVisible && vm.Running && vm.ProcessActive && !vm.Launching;
-            if (hidden && tray == null)
+            if (hidden && Tray == null)
             {
                 try
                 {
                     var show = new NativeMenuItem(LauncherText.Get("显示启动器"));
-                    show.Click += (_, _) => Restore();
+                    var restore = new RelayCommand(Restore);
+                    show.Command = restore;
                     var menu = new NativeMenu();
                     menu.Items.Add(show);
-                    tray = new TrayIcon { IsVisible = false, Icon = owner.Icon, ToolTipText = "PCL Living Fork", Menu = menu };
-                    tray.Clicked += (_, _) => Restore();
+                    Tray = new TrayIcon { IsVisible = false, Icon = owner.Icon, ToolTipText = "PCL Living Fork",
+                        Menu = menu, Command = restore };
                 }
                 catch (Exception error) when (error is PlatformNotSupportedException or InvalidOperationException)
                 { Trace.TraceWarning("Tray unavailable: {0}", error.GetType().Name); }
             }
-            if (tray != null) tray.IsVisible = hidden;
+            if (Tray != null) Tray.IsVisible = hidden;
         }
-        owner.PropertyChanged += (_, e) =>
+        void OnVisibility(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
             if (e.Property == Visual.IsVisibleProperty) TrayVisibility();
-        };
-        vm.PropertyChanged += (_, e) =>
+        }
+        void OnGameState(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName is nameof(Workbench.Running) or nameof(Workbench.ProcessActive)) TrayVisibility();
-        };
+            if (e.PropertyName is nameof(Workbench.Running) or nameof(Workbench.ProcessActive) or nameof(Workbench.Launching))
+                TrayVisibility();
+        }
+        owner.PropertyChanged += OnVisibility;
+        vm.PropertyChanged += OnGameState;
         owner.Closed += (_, _) =>
         {
-            tray?.Dispose();
-            tray = null;
+            owner.PropertyChanged -= OnVisibility;
+            vm.PropertyChanged -= OnGameState;
+            Tray?.Dispose();
+            Tray = null;
         };
     }
 
@@ -91,7 +100,8 @@ internal sealed class WindowsSession : IDisposable
     {
         if (disposed) return;
         disposed = true;
-        tray?.Dispose();
+        Tray?.Dispose();
+        Tray = null;
         Session.Dispose();
     }
 }
