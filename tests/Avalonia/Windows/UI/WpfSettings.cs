@@ -52,7 +52,19 @@ internal static partial class Program
         var oldRoot = vm.Root;
         bool previous = vm.Data.ShowLog;
         var contents = $"LaunchFolderSelect:$game\\\r\nLaunchShowLog:{!previous}\r\nUiLauncherColorMode:{(dark ? 0 : 1)}\r\n";
+        contents += "UiMode:Classic\r\nLoginMsRefreshToken:fixture-never-import\r\n";
         File.WriteAllText(path, contents);
+        var world = Directory.CreateDirectory(Path.Combine(game, "saves", "长期存档")).FullName;
+        var backup = Directory.CreateDirectory(Path.Combine(game, "backups")).FullName;
+        File.WriteAllText(Path.Combine(world, "level.dat"), "isolated world");
+        File.WriteAllText(Path.Combine(backup, "sample.zip"), "untouched backup");
+        var source = Path.GetDirectoryName(game)!;
+        Dictionary<string, string> Files() => Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
+            .ToDictionary(f => Path.GetRelativePath(source, f), f => Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f))));
+        var before = Files();
+        var oldProfiles = vm.Data.Profiles.ToArray();
+        var oldFavorites = vm.Data.Favorites.ToArray();
         vm.Go(Route.System);
         async Task Import(bool accept)
         {
@@ -68,12 +80,17 @@ internal static partial class Program
         await Import(false);
         Check(vm.Root == oldRoot && vm.ShowLog == previous && vm.Dark == dark, "decline leaves selection and preferences untouched");
         await Import(true);
+        await Import(true);
         var saved = Preferences.Load();
         var reloaded = WorkspaceData.Load();
         Check(vm.Root == game && vm.Selected?.Id == "1.21.1" && vm.ShowLog != previous && vm.Dark != dark &&
             saved.GameRoot == game && saved.Dark != dark && reloaded.ShowLog != previous && reloaded.WpfImportOffered &&
             reloaded.Selections.GetValueOrDefault(game) == "1.21.1", "import persists root, selection, theme and preferences");
-        Check(File.ReadAllText(path) == contents && Directory.GetFiles(wpf).Length == 1, "source launcher remains untouched");
+        Check(before.OrderBy(k => k.Key).SequenceEqual(Files().OrderBy(k => k.Key)), "WPF files, saves and backups unchanged");
+        Check(reloaded.Folders.Count(f => string.Equals(f, game, StringComparison.OrdinalIgnoreCase)) == 1 &&
+            reloaded.Profiles.SequenceEqual(oldProfiles) && reloaded.Favorites.SequenceEqual(oldFavorites) &&
+            !System.Text.Json.JsonSerializer.Serialize(reloaded).Contains("fixture-never-import"),
+            "repeat import preserves preview profiles and favorites, omits secrets and duplicates");
         Console.WriteLine("PASS wallpaper release, WPF import cancellation, acceptance, selection and profile reload");
     }
 }

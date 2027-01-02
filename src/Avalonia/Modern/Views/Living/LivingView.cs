@@ -182,6 +182,8 @@ internal sealed partial class LivingView
     private Button Circle(string glyph, string label, Action command)
     {
         var b = host.Symbol(glyph, label, command);
+        // Keep both the presenter and its non-square glyph on the same DIP center.
+        b.UseLayoutRounding = false;
         b.Content = AgentIcon(glyph, 14.5, 1.65);
         b.Width = b.Height = 30;
         b.CornerRadius = new(15);
