@@ -40,7 +40,10 @@ internal static partial class Program
         var host = new Window
         {
             Title = "Glass 提示", Width = 440, Height = 260, Content = page, Classes = { "reducedMotion" },
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            // Leave the desktop's stationary cursor out of the scripted pointer
+            // sequence. CenterOwner puts it on the help row on a fresh desktop.
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Position = (window.Screens.ScreenFromWindow(window)?.WorkingArea.Position ?? default) + new PixelPoint(24, 24),
             RequestedThemeVariant = vm.Dark ? ThemeVariant.Dark : ThemeVariant.Light
         };
 
@@ -49,7 +52,13 @@ internal static partial class Program
             ToolTip.SetIsOpen(owner, true);
             ToolTip? Current() => host.OpenedPopups.SingleOrDefault(p => p.PlacementTarget == owner &&
                 p.Child is ToolTip)?.Child as ToolTip;
-            await Until(() => Current() is { IsLoaded: true, Bounds.Width: > 0 }, "load native tooltip");
+            try { await Until(() => Current() is { IsLoaded: true, Bounds.Width: > 0 }, "load native tooltip"); }
+            catch (TimeoutException)
+            {
+                Console.Error.WriteLine($"tooltip owner={owner}, open={ToolTip.GetIsOpen(owner)}, active={host.IsActive}, " +
+                    $"targets={string.Join(", ", host.OpenedPopups.Select(p => p.PlacementTarget))}");
+                throw;
+            }
             var tip = Current()!;
             var surface = tip.GetVisualDescendants().OfType<GlassTipSurface>().Single(s => s.Name == "TipSurface");
             var text = surface.GetVisualDescendants().OfType<TextBlock>().Single();
@@ -72,6 +81,7 @@ internal static partial class Program
         {
             host.Show(window);
             await Until(() => note.IsLoaded && page.ScrollBarMaximum.Y > 100, "load tooltip owners");
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, Avalonia.Threading.DispatcherPriority.Background);
             Check(ToolTip.GetShowDelay(launch) == 100 && !disabled.IsEffectivelyEnabled &&
                 ToolTip.GetShowOnDisabled(disabled), "100 ms tooltip delay and disabled control support");
             using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);

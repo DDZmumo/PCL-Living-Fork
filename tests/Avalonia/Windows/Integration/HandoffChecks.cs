@@ -53,6 +53,9 @@ internal static partial class Program
         vm.PageUpdated += Observe;
         try
         {
+            await CheckMonitorTransfer(window, vm);
+            PreparePreviewFiles(vm.Selected!);
+            await CheckVoxelRendering(vm.Selected!);
             await CheckCustomHome(window, vm);
             await CheckModernGuide(window, vm);
             await CheckAgentHelp(window, vm);
@@ -61,7 +64,10 @@ internal static partial class Program
             await CheckGlassParity(window, vm);
             await CheckManagedInstances(window, vm);
             await CheckFastSwitch(window, vm, pages);
+            await CheckTaskParity(window, vm);
             await CheckProfileSessionAsync(window, vm);
+            await CheckLists(window, vm);
+            await CheckWpfSettings(window, vm, Path.GetDirectoryName(vm.Root)!);
             Console.WriteLine("PASS Windows handoff navigation, input, glass and session");
         }
         catch
