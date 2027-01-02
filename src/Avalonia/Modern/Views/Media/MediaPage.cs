@@ -633,7 +633,8 @@ internal sealed partial class MediaPage : WorkspacePage, IDisposable
         var library = Stack(count, actions, external);
         library.Margin = new(0, 12);
         if (audio?.Available != true)
-            return SectionBox("背景音乐", Hint("当前平台可管理本地曲目并交给系统播放器打开。内置播放和音频可视化目前仅支持 Windows。"), library);
+            return SectionBox("背景音乐", Hint("没有可用的内置音频输出。可以管理曲目并交给系统播放器打开。"), library);
+        if (vm.Services.Audio?.Formats is { } formats) library.Children.Add(Hint(formats));
         var visual = Toggle("音频可视化", Data.VisualMode != 2 && Data.MusicVisualizer,
             value => { Data.MusicVisualizer = value; updatePlayer?.Invoke(); });
         visual.IsEnabled = Data.VisualMode != 2;

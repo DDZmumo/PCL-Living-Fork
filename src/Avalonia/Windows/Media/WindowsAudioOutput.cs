@@ -4,7 +4,7 @@ using PCLLF.Desktop.Backend;
 
 namespace PCLLF.Host.Windows;
 
-internal sealed class WindowsAudioOutput : IAudioOutput
+internal sealed class WindowsAudioOutput : IWaveAudioOutput
 {
     public IWavePlayer Open(out Func<long> position)
     {

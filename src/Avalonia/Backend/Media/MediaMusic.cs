@@ -190,8 +190,14 @@ internal sealed class MusicCommands
         Task next;
         lock (gate) next = changed.Task;
         await next.ConfigureAwait(false);
+        return TakePending()!.Value;
+    }
+
+    internal State? TakePending()
+    {
         lock (gate)
         {
+            if (!changed.Task.IsCompleted) return null;
             var command = state;
             state = state with { Seek = null };
             changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -201,7 +207,7 @@ internal sealed class MusicCommands
 }
 
 // The UI only posts commands. Open, seek, pause and device disposal stay serialized off the UI thread.
-public sealed class MediaMusic(Action<Action> dispatch, Action ended, Action<string> failed,
+public sealed partial class MediaMusic(Action<Action> dispatch, Action ended, Action<string> failed,
     IAudioOutput? output = null) : IDisposable
 {
     public bool Available => output != null;
@@ -274,15 +280,20 @@ public sealed class MediaMusic(Action<Action> dispatch, Action ended, Action<str
 
     private async Task RunAsync(Request request)
     {
-        using var reader = MusicFileReader.Open(request.Path, out _);
+        using var reader = output!.OpenTrack(request.Path);
         if (request.Commands.Current.Stopped) return;
         var source = reader.ToSampleProvider();
         var generation = Samples.Reset(source.WaveFormat.SampleRate);
         try
         {
-            using var device = output!.Open(out var position);
-            device.PlaybackStopped += (_, e) => request.Commands.DeviceStopped(e.Exception);
             var tap = new VolumeTap(this, source, generation, reader, request);
+            if (output is QueuedAudioOutput queued)
+            {
+                await RunQueuedAsync(request, queued, tap, reader, generation).ConfigureAwait(false);
+                return;
+            }
+            using var device = ((IWaveAudioOutput)output).Open(out var position);
+            device.PlaybackStopped += (_, e) => request.Commands.DeviceStopped(e.Exception);
             device.Init(tap, false);
             Samples.SetClock(generation, position);
             Interlocked.Exchange(ref request.Duration, reader.TotalTime.Ticks);

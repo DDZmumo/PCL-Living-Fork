@@ -11,6 +11,7 @@ internal static class MacServices
         Credentials = new MacCredentials(DesktopPaths.Config),
         Capabilities = DesktopCapabilities.Default with { ReopenFromDock = true, Session = "macOS  ·  " + DesktopTarget.Current.Cpu },
         Java = new MacJavaDiscovery(),
+        Audio = MacAudio.Create(),
         Files = new(new MacFileActions())
     };
 }

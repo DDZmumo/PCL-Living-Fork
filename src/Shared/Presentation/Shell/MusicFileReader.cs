@@ -123,7 +123,7 @@ internal static class MusicFileReader {
     }
 
     // WaveStream uses decoded byte offsets. NVorbis seeks in frames and returns interleaved floats.
-    private sealed class VorbisWaveStream : WaveStream {
+    internal sealed class VorbisWaveStream : WaveStream {
         private readonly VorbisReader decoder;
         private readonly object gate = new();
         private bool atEnd;
