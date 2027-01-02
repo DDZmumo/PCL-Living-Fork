@@ -12,6 +12,8 @@ internal static class Program
     static int Main(string[] args)
     {
         if (!OperatingSystem.IsMacOS()) return 1;
+        if (args is [LaunchScriptExport.Command, ..])
+            return LaunchScriptExport.RunWorker(args, MacServices.Create());
         using var session = DesktopSession.Open(DesktopPaths.Config, args);
         if (session == null) return 1;
         if (session.Secondary)

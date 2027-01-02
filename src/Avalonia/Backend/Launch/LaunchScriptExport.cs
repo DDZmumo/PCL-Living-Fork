@@ -8,10 +8,11 @@ using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Backend;
 
-/// <summary>The batch file identifies a saved, local offline launch. It supplies no paths,
+/// <summary>The script identifies a saved, local offline launch. It supplies no paths,
 /// JVM options, account fields or game arguments to the host.</summary>
 public sealed class LaunchScriptExport(ILaunchScriptPlatform platform, DesktopServices services)
 {
+    public string Extension => platform.Extension;
     public const string Command = "--launch-script";
     internal const string Executable = "PCLLF.Desktop.Windows.exe";
     private const string Stale = "启动器、账号、Java 或实例设置已变化，请在当前实例的概览中重新导出启动脚本。";
@@ -108,7 +109,8 @@ public sealed class LaunchScriptExport(ILaunchScriptPlatform platform, DesktopSe
         if (local.EffectiveJavaMode == 1 || local.EffectiveJavaMode == 2 && string.IsNullOrEmpty(local.FolderJava))
             throw new IOException("脚本需要固定的 Java 路径，请先在实例 Java 设置中指定。");
         string java = local.ResolveJava(game, settings.JavaPath, []);
-        if (string.IsNullOrWhiteSpace(java) || !Path.GetFileName(java).Equals("java.exe", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(java) || !Path.GetFileName(java).Equals(DesktopTarget.Current.JavaFile,
+                DesktopTarget.Current.Windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             throw new IOException("请先选择本地 Java。");
         Local(java);
         if (local.EffectiveJavaMode == 2) GameSettings.CheckInstanceJava(game, java);
@@ -175,20 +177,21 @@ public sealed class LaunchScriptExport(ILaunchScriptPlatform platform, DesktopSe
         if (game.Folder != plan.Game.Folder || game.Data != plan.Game.Data || game.Version != plan.Game.Version ||
             game.Loader != plan.Game.Loader || player != plan.Player || javaPath != plan.Java)
             throw new IOException(Stale);
-        var runtime = await new JavaDiscovery().ProbeAsync(plan.Java, token);
+        var runtime = await new JavaDiscovery(services.Java).ProbeAsync(plan.Java, token);
         if (plan.Options.CheckMods && game.HasLoader)
             Dependencies.Inspect(game, token, true, runtime.ProbedVersion);
-        var natives = LaunchNativeDirectory.Plan(game.Data, DesktopPaths.Cache, windows: true);
+        var natives = LaunchNativeDirectory.Plan(game.Data, DesktopPaths.Cache, windows: DesktopTarget.Current.Windows);
         _ = await LaunchPlan.CreateAsync(game, runtime, player, natives, token, plan.Options, supportJar: _ => { });
         if ((await ReadAsync(access, token)).Key != plan.Key) throw new IOException(Stale);
-        await WriteNewAsync(target, platform.Render(plan.Host, plan.Key), token);
+        await WriteNewAsync(target, platform.Render(plan.Host, plan.Key), token, Extension);
     }
 
-    internal static async Task WriteNewAsync(string path, string text, CancellationToken ct)
+    internal static async Task WriteNewAsync(string path, string text, CancellationToken ct, string extension = "bat")
     {
         ct.ThrowIfCancellationRequested();
-        if (!Path.IsPathFullyQualified(path) || !path.EndsWith(".bat", StringComparison.OrdinalIgnoreCase))
-            throw new IOException("请选择新的本地 .bat 文件。");
+        if (extension is not ("bat" or "sh" or "command") || !Path.IsPathFullyQualified(path) ||
+            !path.EndsWith("." + extension, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("请选择与当前平台脚本格式匹配的新文件。");
         InstanceInstaller.ValidateName(Path.GetFileName(path));
         var folder = DirectoryBinding.Capture(Path.GetDirectoryName(path)!);
         var temp = Path.Combine(folder.LogicalPath, ".lf-script-" + Guid.NewGuid().ToString("N") + ".tmp");
@@ -202,13 +205,32 @@ public sealed class LaunchScriptExport(ILaunchScriptPlatform platform, DesktopSe
             }
             ct.ThrowIfCancellationRequested();
             folder.Validate();
+            if (!OperatingSystem.IsWindows() && extension is "sh" or "command")
+                File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             File.Move(temp, path, overwrite: false);
             owned = false;
         }
         finally { if (owned) { folder.Validate(); File.Delete(temp); } }
     }
 
-    // The dedicated WinExe entry accepts exactly the locally issued fingerprint.
+    // Workers do not start a second window or receive activations. Keep the
+    // profile lease on this thread for the lifetime of the game.
+    public static int RunWorker(string[] args, DesktopHostServices host)
+    {
+        if (args is not [Command, var key] || host.LaunchScripts == null) return 1;
+        try
+        {
+            _ = Parse(key);
+            using var lease = DesktopSession.TryAcquireWorker(DesktopPaths.Config);
+            if (lease != null && new LaunchScriptExport(host.LaunchScripts, host).RunAsync(key).GetAwaiter().GetResult() == 0)
+                return 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { }
+        Console.Error.WriteLine("启动失败。请关闭当前启动器，确认本地实例、离线账号和 Java。设置变化后请重新导出。");
+        return 1;
+    }
+
+    // The dedicated worker accepts exactly the locally issued fingerprint.
     // File arguments, Java paths, account details and version names are never accepted.
     public async Task<int> RunAsync(string key)
     {

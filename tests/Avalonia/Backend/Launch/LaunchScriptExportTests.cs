@@ -41,6 +41,35 @@ public sealed class LaunchScriptExportTests : IDisposable
         Assert.ThrowsAny<IOException>(() => LaunchScriptExport.CommandLine(host, key + " &echo"));
     }
 
+    [Theory]
+    [InlineData(DesktopFamily.Linux, "PCLLF.Linux", "sh")]
+    [InlineData(DesktopFamily.MacOS, "PCLLF.Desktop.MacOS", "command")]
+    public void UnixHostIsOneQuotedArgumentAndNeverAcceptsOtherInputs(DesktopFamily family, string name, string extension)
+    {
+        string ticket = LaunchScriptExport.Ticket(LaunchAccess.Demo, new string('C', 64));
+        var script = new UnixLaunchScript(family);
+        Assert.Equal(extension, script.Extension);
+        string path = "/Applications/本机 ' $quoted & path/" + name;
+        Assert.Equal("#!/bin/sh\nexec '/Applications/本机 '\\'' $quoted & path/" + name +
+            "' --launch-script " + ticket + "\n", script.Render(path, ticket));
+        foreach (string invalid in new[] { "./" + name, "/Apps/../" + name, "//host/" + name, "/Apps\n/" + name, path + ".exe" })
+            Assert.Throws<IOException>(() => script.Render(invalid, ticket));
+        Assert.Throws<IOException>(() => script.Render(path, ticket + " extra"));
+    }
+
+    [Fact]
+    public async Task LocalScriptPermissionsAreOwnerOnlyAndNeverOverwriteOtherFiles()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        string path = Path.Combine(temp.FullName, "启动预览.sh");
+        await LaunchScriptExport.WriteNewAsync(path, "first", default, "sh");
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(path));
+        await Assert.ThrowsAnyAsync<IOException>(() => LaunchScriptExport.WriteNewAsync(path, "second", default, "sh"));
+        await Assert.ThrowsAnyAsync<IOException>(() => LaunchScriptExport.WriteNewAsync(path + ".bat", "second", default, "command"));
+        Assert.Equal("first", File.ReadAllText(path));
+        Assert.Single(temp.GetFileSystemInfos());
+    }
+
     [Fact]
     public async Task WritesOnceAndCancellationLeavesNoFiles()
     {

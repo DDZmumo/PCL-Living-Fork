@@ -11,8 +11,7 @@ internal static class Program
     {
         if (!OperatingSystem.IsWindows()) return 1;
         if (args.Length > 0 && args[0] == PCLLF.Desktop.Backend.LaunchScriptExport.Command)
-            return args.Length == 2 ? new PCLLF.Desktop.Backend.LaunchScriptExport(
-                new WindowsLaunchScript(), WindowsServices.Create()).RunAsync(args[1]).GetAwaiter().GetResult() : 1;
+            return PCLLF.Desktop.Backend.LaunchScriptExport.RunWorker(args, WindowsServices.Create());
         using var session = WindowsSession.Enter(args);
         if (session?.Secondary == true) return 2;
         if (args is [MediaVideoWorker.Command])

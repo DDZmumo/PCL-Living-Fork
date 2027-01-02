@@ -375,7 +375,7 @@ internal sealed partial class InstancePages : WorkspacePage
         export.IsEnabled = vm.LaunchScripts != null;
         GroupBox("管理",
             Setting("补全文件", "校验依赖文件，重新下载缺失的文件和资源索引。游戏缺少音效时可以试试。", repair),
-            Setting("导出启动脚本", export.IsEnabled ? "生成一个批处理文件，不打开启动器也能启动这个版本。" : "当前仅 Windows 预览支持导出批处理文件。", export));
+            Setting("导出启动脚本", vm.LaunchScripts is { } scripts ? $"生成 .{scripts.Extension} 脚本，不打开启动器窗口也能启动这个版本。" : "当前宿主不支持导出脚本。", export));
         var remove = AsyncBtn("删除", () => TrashInstance(game));
         SizeCommand(remove);
         remove.Classes.Add("toolDanger");

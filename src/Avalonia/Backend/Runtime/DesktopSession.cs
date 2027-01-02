@@ -86,19 +86,7 @@ public sealed class DesktopSession : IDisposable
         var argument = args.LastOrDefault();
         var pack = LocalPack(argument);
         var request = pack == null ? Parse(argument) : DesktopRequest.ReviewPack;
-        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(profile));
-        if (OperatingSystem.IsWindows()) path = path.ToUpperInvariant();
-        else
-        {
-            Directory.CreateDirectory(path);
-            path = DirectoryBinding.Capture(path).PhysicalPath;
-        }
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
-        // Keep the old Windows mutex name across upgrades. Unix uses the actual file
-        // so aliases on a case-insensitive volume cannot acquire a second lease.
-        lease = OperatingSystem.IsWindows()
-            ? LauncherSessionLease.TryAcquire(["PCLLF.Modern." + hash + ".owner"], timeout)
-            : TryLock(Path.Combine(path, ".preview-session"), timeout);
+        lease = Acquire(profile, timeout, out var hash);
         string pipe = "lf-" + hash[..24]; // sockaddr_un also includes the user's temporary directory
         if (Secondary)
         {
@@ -117,6 +105,26 @@ public sealed class DesktopSession : IDisposable
             // Keep the lease even if IPC is not available in this sandbox.
             Console.Error.WriteLine("无法接收其他进程的唤起请求。");
         }
+    }
+
+    internal static IDisposable? TryAcquireWorker(string profile) =>
+        Directory.Exists(profile) ? Acquire(profile, 0, out _) : null;
+
+    private static IDisposable? Acquire(string profile, int timeout, out string hash)
+    {
+        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(profile));
+        if (OperatingSystem.IsWindows()) path = path.ToUpperInvariant();
+        else
+        {
+            Directory.CreateDirectory(path);
+            path = DirectoryBinding.Capture(path).PhysicalPath;
+        }
+        hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
+        // Keep the old Windows mutex name across upgrades. Unix uses the actual file
+        // so aliases on a case-insensitive volume cannot acquire a second lease.
+        return OperatingSystem.IsWindows()
+            ? LauncherSessionLease.TryAcquire(["PCLLF.Modern." + hash + ".owner"], timeout)
+            : TryLock(Path.Combine(path, ".preview-session"), timeout);
     }
 
     private static FileStream? TryLock(string file, int timeout)

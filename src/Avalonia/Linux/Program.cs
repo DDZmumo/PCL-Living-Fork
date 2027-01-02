@@ -17,6 +17,8 @@ internal static class Program
             Console.Error.WriteLine("请在 Linux x64 环境中运行。");
             return 1;
         }
+        if (args is [LaunchScriptExport.Command, ..])
+            return LaunchScriptExport.RunWorker(args, LinuxServices.Create(false));
         using var session = DesktopSession.Open(DesktopPaths.Config, args);
         if (session == null) return 1;
         if (session.Secondary)

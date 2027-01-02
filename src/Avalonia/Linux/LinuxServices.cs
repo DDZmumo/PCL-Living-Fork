@@ -11,6 +11,7 @@ internal static class LinuxServices
         Rooms = new LinuxRoomPlatform(),
         Video = new FfmpegWallpaper("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"),
         Audio = LinuxAudio.Create(),
+        LaunchScripts = new UnixLaunchScript(DesktopFamily.Linux),
         Notifications = new LinuxNotifications(),
         Credentials = new LinuxCredentials(DesktopPaths.Config),
         Capabilities = LinuxSession.Detect(nativeWayland),

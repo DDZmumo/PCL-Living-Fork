@@ -10,6 +10,23 @@ public sealed class DesktopSessionTests : IDisposable
     public void Dispose() => temp.Delete(true);
 
     [Fact]
+    public void DesktopAndScriptCannotOwnTheSameProfile()
+    {
+        static bool OtherThread(string profile) => Task.Factory.StartNew(() =>
+        {
+            using var lease = DesktopSession.TryAcquireWorker(profile);
+            return lease != null;
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).GetAwaiter().GetResult();
+        using (var owner = new DesktopSession(temp.FullName, [])) Assert.False(OtherThread(temp.FullName));
+        using (var worker = DesktopSession.TryAcquireWorker(temp.FullName))
+        {
+            Assert.NotNull(worker);
+            Assert.False(OtherThread(temp.FullName));
+        }
+        Assert.True(OtherThread(temp.FullName));
+    }
+
+    [Fact]
     public void OwnProfileBeforeStartupAndReleaseAtExit()
     {
         // The Windows mutex is thread-affine and reentrant on the owning thread.
