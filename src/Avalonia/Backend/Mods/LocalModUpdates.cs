@@ -163,6 +163,7 @@ public static class LocalModUpdates
         string mods = LocalMods.Folder(game);
         string stage = Child(mods, ".pcl-update-" + Guid.NewGuid().ToString("N"));
         var changes = new List<Change>();
+        int steps = updates.Count * 2 + 1;
         var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var instances = updates.Select(update => update.InstanceTarget).OfType<ModDownloadTarget>().Distinct().ToArray();
         foreach (var instance in instances) instance.Validate(game.Data);
@@ -186,7 +187,7 @@ public static class LocalModUpdates
                 var file = change.Update.File;
                 owner.Validate();
                 await download(new(file.Url, change.Temp, file.Hash, file.Size), token).ConfigureAwait(false);
-                progress.Report(new(++done, changes.Count * 2, file.Name));
+                progress.Report(new(++done, steps, file.Name));
             }
 
             // Refresh both lock keys under a single cross-process lease. Downloads must
@@ -225,7 +226,7 @@ public static class LocalModUpdates
                     change.Saved = true;
                     File.Move(change.Temp, change.Target);
                     change.Published = true;
-                    progress.Report(new(++done, changes.Count * 2, update.Name));
+                    progress.Report(new(++done, steps, update.Name));
                 }
                 await backups.Send(token, move, () =>
                 {
@@ -266,6 +267,8 @@ public static class LocalModUpdates
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
+
+        progress.Report(new(steps, steps, "更新已完成"));
 
         void CheckPaths(LocalModUpdate update, string target)
         {

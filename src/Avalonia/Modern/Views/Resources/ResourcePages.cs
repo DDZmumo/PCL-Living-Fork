@@ -450,8 +450,8 @@ internal sealed partial class ResourcePages : WorkspacePage
             var current = library;
             var planned = items.Where(CanUpdate).Select(item => updates[item]).ToArray();
             if (planned.Length == 0) return;
-            var names = string.Join("\n", planned.Take(5).Select(u => u.Entry.Name + " → " + u.Name));
-            if (!await host.vm.Confirm("更新" + current.Title, $"从 Modrinth 更新 {planned.Length} 项？旧版将移到系统回收站。\n\n" + names)) return;
+            var names = string.Join("\n", planned.Take(5).Select(u => u.Entry.Name + " → " + u.Version));
+            if (!await host.vm.Confirm("更新" + current.Title, LauncherText.Format("从 Modrinth 更新 {0} 项？保留本地文件名，旧版将移到系统回收站。", planned.Length) + "\n\n" + names)) return;
             lifetime.ThrowIfCancellationRequested();
             host.RequireIdle();
             if (current != library || !ReferenceEquals(game, host.vm.Selected)) throw new IOException("实例或目录已变化。");

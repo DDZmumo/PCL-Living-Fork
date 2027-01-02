@@ -254,10 +254,9 @@ public sealed class AssetLibraryTests : IDisposable
         var plan = await Check();
         Assert.Equal("New.zip", Assert.Single(plan).Name);
         var target = Path.Combine(library.DirectoryPath, "New.zip");
-        File.WriteAllText(target, "keep");
-        await Assert.ThrowsAnyAsync<IOException>(() => library.ApplyUpdates(plan, Progress, default, FetchFile, desktop.Move));
-        Assert.Equal("keep", File.ReadAllText(target));
-        File.Delete(target);
+        var local = library.Resolve(item);
+        await Assert.ThrowsAnyAsync<IOException>(() => library.ApplyUpdates([plan[0], plan[0]], Progress, default, FetchFile, desktop.Move));
+        Assert.Equal(original, File.ReadAllBytes(local));
         await Assert.ThrowsAnyAsync<IOException>(() => library.ApplyUpdates(plan, Progress, default, async (file, ct) =>
         {
             await FetchFile(file, ct);
@@ -266,7 +265,7 @@ public sealed class AssetLibraryTests : IDisposable
         Assert.False(File.Exists(target));
         library.Lock([item], false, default);
         using var cancel = new CancellationTokenSource();
-        var stop = new InlineProgress(p => { if (p.Done == p.Total) cancel.Cancel(); });
+        var stop = new InlineProgress(p => { if (p.Done == p.Total - 1) cancel.Cancel(); });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => library.ApplyUpdates(plan, stop, cancel.Token, FetchFile, desktop.Move));
         Assert.Equal(original, File.ReadAllBytes(library.Resolve(item)));
         Assert.False(File.Exists(target));
@@ -277,8 +276,17 @@ public sealed class AssetLibraryTests : IDisposable
         Assert.Equal(original, File.ReadAllBytes(library.Resolve(item)));
         Assert.False(File.Exists(target));
         Assert.Empty(Directory.EnumerateDirectories(library.DirectoryPath, ".pcl-update-*"));
-        await library.ApplyUpdates(plan, Progress, default, FetchFile, desktop.Move);
-        Assert.Equal(payload, File.ReadAllBytes(target));
+        File.WriteAllText(target, "unrelated");
+        var reports = new List<Transfer>();
+        await library.ApplyUpdates(plan, new InlineProgress(r =>
+        {
+            reports.Add(r);
+            if (r.Done == r.Total) Assert.Single(desktop.Moves);
+        }), default, FetchFile, desktop.Move);
+        Assert.Equal([1, 2, 3], reports.Select(r => r.Done));
+        Assert.Equal(3, reports[^1].Total);
+        Assert.Equal(payload, File.ReadAllBytes(local));
+        Assert.Equal("unrelated", File.ReadAllText(target));
         var sent = Assert.Single(desktop.Moves);
         Assert.Equal(original, File.ReadAllBytes(Path.Combine(sent.Stored, "Old.zip")));
         Assert.False(Directory.Exists(Path.Combine(library.DirectoryPath, ".pcllf-trash")));

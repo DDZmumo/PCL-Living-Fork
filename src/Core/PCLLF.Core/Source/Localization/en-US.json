@@ -1,4 +1,6 @@
 {
+  "更新已完成": "Update complete",
+  "从 Modrinth 更新 {0} 项？保留本地文件名，旧版将移到系统回收站。": "Update {0} items from Modrinth? Local filenames will stay the same. Old files will be moved to the system trash.",
   "预览版默认使用 Modrinth。使用 CurseForge 需设置 PCL_CURSEFORGE_API_KEY 并重启。": "The preview uses Modrinth by default. To use CurseForge, set PCL_CURSEFORGE_API_KEY and restart.",
   "默认使用 Modrinth。使用 CurseForge 需设置 PCL_CURSEFORGE_API_KEY 并重启。": "Modrinth is the default. To use CurseForge, set PCL_CURSEFORGE_API_KEY and restart.",
   "CurseForge 需要 PCL_CURSEFORGE_API_KEY。可以切换到 Modrinth，或配置后重新启动。": "CurseForge requires PCL_CURSEFORGE_API_KEY. Switch to Modrinth or set the key and restart.",

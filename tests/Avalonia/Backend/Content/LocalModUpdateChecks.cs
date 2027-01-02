@@ -179,7 +179,7 @@ public sealed class LocalModUpdateChecks : IDisposable
         var edited = Jar("external");
         var cancel = new Reports(p =>
         {
-            if (p.Done != p.Total) return;
+            if (p.Done != p.Total - 1) return;
             File.WriteAllBytes(item.Path, edited);
             source.Cancel();
         });

@@ -151,13 +151,14 @@ public sealed partial class AssetLibrary
         RequireEditable();
         var root = DirectoryPath;
         var stage = Child(root, ".pcl-update-" + Guid.NewGuid().ToString("N"));
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int steps = updates.Length * 2 + 1;
         var originals = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string Check(AssetUpdate update)
         {
             if (update.Owner != this || !Eligible(update.Entry)) throw new IOException("资源已锁定或实例已变化。");
-            var path = Child(root, update.Name);
-            if (update.Name != update.Entry.Name) Free(root, update.Name);
+            // Minecraft and shader loaders persist the local filename (including user renames).
+            // The upstream archive's name identifies a download, never the replacement destination.
+            var path = Resolve(update.Entry);
             ResourceUpdateLocks.Check(path);
             return path;
         }
@@ -165,12 +166,12 @@ public sealed partial class AssetLibrary
         foreach (var update in updates)
         {
             token.ThrowIfCancellationRequested();
-            if (!names.Add(Check(update)) || !originals.Add(Resolve(update.Entry)))
+            if (!originals.Add(Check(update)))
                 throw new IOException("多个更新指向同一资源，请分别处理。");
         }
         Directory.CreateDirectory(stage);
         var staging = DirectoryBinding.Capture(stage);
-        var saved = new List<(AssetUpdate Update, string From, string Backup, string To, string Temp)>();
+        var saved = new List<(AssetUpdate Update, string From, string Backup, string Temp)>();
         int published = 0;
         try
         {
@@ -187,11 +188,11 @@ public sealed partial class AssetLibrary
                     !update.File.Hash.Equals(await Digest(temp, token).ConfigureAwait(false), StringComparison.OrdinalIgnoreCase))
                     throw new IOException("更新包校验失败。");
                 InstanceResourcePackageRules.ValidatePackage(temp, (int)kind);
-                progress.Report(new(++i, updates.Length * 2, update.Name));
+                progress.Report(new(++i, steps, update.Entry.Name));
             }
             foreach (var validate in updates.Select(u => u.Validate).Distinct()) await validate(token).ConfigureAwait(false);
             CheckLockPaths();
-            using var lease = ResourceUpdateLocks.BeginReplace(names.Concat(originals));
+            using var lease = ResourceUpdateLocks.BeginReplace(originals);
             using var backups = new UpdateOriginals(staging);
             try
             {
@@ -208,13 +209,13 @@ public sealed partial class AssetLibrary
                     await update.Validate(token).ConfigureAwait(false);
                     staging.Validate();
                     backups.Validate();
-                    var target = Check(update);
+                    Check(update);
                     token.ThrowIfCancellationRequested();
                     RequireEditable();
                     var backup = backups.Save(source, update.Hash);
-                    saved.Add((update, source, backup, target, temp));
-                    File.Move(temp, target);
-                    progress.Report(new(updates.Length + ++published, updates.Length * 2, update.Name));
+                    saved.Add((update, source, backup, temp));
+                    File.Move(temp, source);
+                    progress.Report(new(updates.Length + ++published, steps, update.Entry.Name));
                 }
                 token.ThrowIfCancellationRequested();
                 RequireEditable();
@@ -233,11 +234,11 @@ public sealed partial class AssetLibrary
                         backups.Validate();
                         if (await Digest(item.Backup, default).ConfigureAwait(false) != item.Update.Hash)
                             throw new IOException("备份已变化，未覆盖。");
-                        if (index < published && File.Exists(item.To))
+                        if (index < published && File.Exists(item.From))
                         {
-                            if (!item.Update.File.Hash.Equals(await Digest(item.To, default).ConfigureAwait(false), StringComparison.OrdinalIgnoreCase))
+                            if (!item.Update.File.Hash.Equals(await Digest(item.From, default).ConfigureAwait(false), StringComparison.OrdinalIgnoreCase))
                                 throw new IOException("更新后的资源已变化，未覆盖。");
-                            File.Move(item.To, item.Temp);
+                            File.Move(item.From, item.Temp);
                         }
                         File.Move(item.Backup, item.From);
                     }
@@ -257,5 +258,6 @@ public sealed partial class AssetLibrary
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
+        progress.Report(new(steps, steps, "更新已完成"));
     }
 }
