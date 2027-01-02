@@ -146,7 +146,7 @@ def close_mac(pid):
         raise RuntimeError("macOS declined a normal application quit")
 
 
-def check_start(exe, profile, rid, root, *, bundled=True, delivery=None):
+def check_start(exe, profile, rid, root, *, bundled=True, delivery=None, while_open=None):
     mac = rid == "osx-arm64"
     windows = rid == "win-x64"
     if windows:
@@ -183,6 +183,10 @@ def check_start(exe, profile, rid, root, *, bundled=True, delivery=None):
                     time.sleep(1)
                     win.check_delivery(current, delivery)
                 win.iconic(current, True)
+            if while_open is not None:
+                while_open()
+                if app.poll() is not None:
+                    raise RuntimeError("second exported app displaced its neighbor")
             if root is not None:
                 try:
                     with install.exclusive(root):
@@ -227,11 +231,17 @@ def check_windows_bundles(directory, payload):
                    check=True, timeout=150, env=env)
     if not (export / "Content.zip").is_file():
         raise RuntimeError("missing content-only export")
-    for folder, mode in (("Launcher", "随包启动器"), ("Restricted", "整合包模式")):
-        exe = export / folder / "PCLLF" / install.ENTRIES["win-x64"]
-        check_start(exe, profile, "win-x64", None, delivery=mode)
-    if sentinel.read_bytes() != b"ordinary profile" or len(list((config / "Bundles").iterdir())) != 2:
-        raise RuntimeError("exported apps did not keep independent profiles")
+    # Cancelling preparation is deliberately read-only. A Windows mutex
+    # does not create a profile folder. Prove isolation by overlapping owners.
+    def host(folder):
+        return export / folder / "PCLLF" / install.ENTRIES["win-x64"]
+
+    def restricted():
+        check_start(host("Restricted"), profile, "win-x64", None, delivery="整合包模式")
+
+    check_start(host("Launcher"), profile, "win-x64", None, delivery="随包启动器", while_open=restricted)
+    if sentinel.read_bytes() != b"ordinary profile" or any(config.glob("Bundles/*/bundle-state.json")):
+        raise RuntimeError("cancelled preparation touched the ordinary profile or published bundle state")
     print("PASS three formats, two unpacked hosts and independent profiles", flush=True)
 
 
