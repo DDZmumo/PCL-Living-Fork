@@ -5,6 +5,8 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../../../native/cubiomes_bridge/libcubiomes_pcl.dylib.bin" Link="libcubiomes_pcl.dylib"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../Platform/PCLLF.Desktop.Platform.csproj" />
     <ProjectReference Include="../Backend/PCLLF.Desktop.Backend.csproj" />
     <ProjectReference Include="../Modern/PCLLF.Avalonia.Modern.csproj" />

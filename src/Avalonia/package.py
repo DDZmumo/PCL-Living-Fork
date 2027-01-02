@@ -18,6 +18,7 @@ HOSTS = {
     "osx-arm64": ("MacOS", "PCLLF.Desktop.MacOS", "Avalonia.Native.dll", "libSkiaSharp.dylib", "libAvaloniaNative.dylib"),
     "win-x64": ("Windows", "PCLLF.Desktop.Windows", "Avalonia.Win32.dll", "libSkiaSharp.dll", "Avalonia.Win32.Automation.dll"),
 }
+CUBIOMES = {"linux-x64": "libcubiomes_pcl.so", "osx-arm64": "libcubiomes_pcl.dylib", "win-x64": "cubiomes_pcl.dll"}
 CORE = ("PCLCS", "PCLLF.Agent.Core", "PCLLF.MMCC.Core", "PCLLF.WorldPreview.Core", "SchematicKit.Core")
 SHARED = ("PCLLF.Avalonia.Modern", "PCLLF.Avalonia.Shared", "PCLLF.Desktop.Backend", "PCLLF.Desktop.Platform", *CORE)
 COMMON = tuple(name + ".dll" for name in SHARED)
@@ -70,10 +71,15 @@ def verify(path, rid, *, windows_self_contained=False):
             for notice in ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"):
                 if not (path / "Licenses" / "dotnet-runtime" / notice).is_file():
                     raise ValueError(f"Standalone .NET runtime notice missing: {notice}")
+    bridge = CUBIOMES[rid]
+    if not (path / bridge).is_file() or sha(path / bridge) != sha(REPO / "native/cubiomes_bridge" / (bridge + ".bin")):
+        raise ValueError(f"{rid} missing or incorrect cubiomes library")
+    if (REPO / "native/cubiomes_bridge/cubiomes_pcl.dll.bin").read_bytes() in (path / "PCLLF.WorldPreview.Core.dll").read_bytes():
+        raise ValueError(f"{rid} still embeds the Windows cubiomes payload, publish with -p:PCLLFPortablePreview=true")
     forbidden = {"PresentationFramework.dll", "PresentationCore.dll", "PCLLF.WPF.Core.dll"}
     for other, (_, host, *native) in HOSTS.items():
         if other != rid:
-            forbidden.update([host + ".dll", *native])
+            forbidden.update([host + ".dll", CUBIOMES[other], *native])
     invalid = {name for name in files if name.startswith("PCLLF.") and
                any(word in name.lower() for word in ("classic", ".wpf."))}
     if required - files or forbidden & files or invalid:
@@ -143,7 +149,7 @@ def main():
                 if rid == "osx-arm64":
                     options.append("-p:UseAppHost=false")
                 subprocess.run(["dotnet", "publish", str(ROOT / HOSTS[rid][0]), "-r", rid, "-c", "Release",
-                                *options, "-p:PublishTrimmed=false", "-p:DebugType=None", "-o", str(directory)],
+                                *options, "-p:PCLLFPortablePreview=true", "-p:PublishTrimmed=false", "-p:DebugType=None", "-o", str(directory)],
                                check=True)
             observed = verify(directory, rid, windows_self_contained=args.windows_self_contained)
             if common is not None and observed != common:

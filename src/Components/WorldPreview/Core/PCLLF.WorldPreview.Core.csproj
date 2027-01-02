@@ -8,7 +8,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="PCLLF.WorldPreview.Tests" />
     <InternalsVisibleTo Include="PCLLF.WorldPreview.Wpf" />
-    <EmbeddedResource Include="../../../../native/cubiomes_bridge/cubiomes_pcl.dll.bin" LogicalName="cubiomes_pcl.dll" />
+    <!-- WPF keeps its existing embedded payload. ModernOnly distributions stage
+         exactly one checked native library alongside the platform apphost. -->
+    <EmbeddedResource Condition="'$(PCLLFPortablePreview)' != 'true'" Include="../../../../native/cubiomes_bridge/cubiomes_pcl.dll.bin" LogicalName="cubiomes_pcl.dll" />
     <EmbeddedResource Include="../../../../modern/Java/WorldGenWorker/WorldGenWorker.jar" LogicalName="WorldGenWorker.jar" />
     <EmbeddedResource Include="../../../../modern/Java/WorldGenWorker/ClientHashes.json" LogicalName="WorldGenClients.json" />
   </ItemGroup>

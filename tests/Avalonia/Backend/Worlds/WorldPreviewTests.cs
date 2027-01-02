@@ -13,6 +13,26 @@ public sealed class WorldPreviewTests : IDisposable
     public void Dispose() => scratch.Delete(true);
 
     [Fact]
+    public async Task PackagedSeedBridgeMatchesReferenceSpawnAndBiomeTiles()
+    {
+        if (System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier is not
+            ("win-x64" or "linux-x64" or "osx-arm64")) return;
+        Assert.Null(SeedWorldSource.PredictionUnavailableReason);
+        using var map = WorldPreviewSession.OpenSeed("12345", "1.21.4", false, default);
+        var view = map.Initial(96, 64);
+        Assert.Equal((96d, -32d), (view.X, view.Z));
+        Assert.False((await map.RenderAsync(view, default)).Empty);
+        var sample = Assert.IsType<WorldSample>(map.Probe(view, .5, .5, default));
+        Assert.True(sample.Predicted);
+        Assert.NotEmpty(sample.Biome);
+        using var seed = new SeedWorldSource(12345, "1.21.4");
+        Assert.True(await seed.FindStructureAsync(0, -1408, -1264, 5, default) is { X: -1408, Z: -1264 });
+        using var newer = new SeedWorldSource(-1234, "1.21.5");
+        var chunk = await newer.LoadChunkAsync(new(WorldDimension.Overworld, -1, 0), default);
+        Assert.Equal(ChunkFidelity.ApproximateHeightmap, chunk?.Fidelity);
+    }
+
+    [Fact]
     public async Task AnvilAndVoxelViewsUseOnlySavedChunks()
     {
         var level = Path.Combine(scratch.FullName, "level.dat");

@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-using System.Runtime.InteropServices;
 using PCLCS;
 using PCLLF.WorldPreview.Core;
 using PCLLF.WorldPreview.Core.VoxelEngine;
@@ -149,8 +148,7 @@ public sealed partial class WorldPreviewSession : IDisposable
     public bool IsSchematic => model != null;
     public bool IsSlime => slimeSeed.HasValue;
     public bool IsSave => source is SaveWorldSource;
-    public static bool CanPredictTerrain => OperatingSystem.IsWindows() &&
-        RuntimeInformation.ProcessArchitecture == Architecture.X64;
+    public static bool CanPredictTerrain => SeedWorldSource.PredictionUnavailableReason == null;
 
     private WorldPreviewSession(string title, string description, IWorldTileSource? source = null,
         DirectoryInfo? scratch = null, long? seed = null, string? version = null,
@@ -229,7 +227,7 @@ public sealed partial class WorldPreviewSession : IDisposable
         var value = SeedWorldSource.ParseSeed(text);
         if (slime)
             return new($"种子 {value}", "Java 版主世界 · 绿色为史莱姆区块，每格 16 × 16 方块", seed: value);
-        if (!CanPredictTerrain) throw new PlatformNotSupportedException("地形预测需要 Windows x64。");
+        if (SeedWorldSource.PredictionUnavailableReason is { } reason) throw new PlatformNotSupportedException(reason);
         if (!SeedWorldSource.Versions.Contains(version)) throw new ArgumentException("不支持的种子版本。");
         var generator = new SeedWorldSource(value, version);
         try

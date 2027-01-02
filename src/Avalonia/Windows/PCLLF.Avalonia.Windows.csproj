@@ -7,6 +7,8 @@
     <OutputType>WinExe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../../../native/cubiomes_bridge/cubiomes_pcl.dll.bin" Link="cubiomes_pcl.dll" Condition="'$(PCLLFPortablePreview)' == 'true'"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="PCLLF.Desktop.Tests" />
     <Reference Include="NAudio" HintPath="../../../Plain Craft Launcher 2/Resources/NAudio.dll" Private="true" />
     <Compile Include="../../Shared/WindowsGraphics/Diagnostics/WindowsGameResourceSampler.cs" Link="Diagnostics/WindowsGameResourceSampler.cs" />

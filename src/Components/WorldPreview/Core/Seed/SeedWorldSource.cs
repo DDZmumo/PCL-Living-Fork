@@ -7,6 +7,7 @@ namespace PCLLF.WorldPreview.Core;
 
 public sealed partial class SeedWorldSource(long seed, string version) : IWorldTileSource, IVoxelChunkSource
 {
+    public static string? PredictionUnavailableReason => CubiomesBridge.UnavailableReason;
     public static readonly string[] Versions = ["26.2","26.1","1.21.5","1.21.4","1.21.3","1.21.1","1.20","1.19","1.19.2","1.18","1.17",
         "1.16","1.16.1","1.15","1.14","1.13","1.12","1.11","1.10","1.9","1.8","1.7","1.6","1.5","1.4","1.3","1.2","1.1","1.0"];
     public static readonly string[] Structures = ["", "沙漠神殿", "丛林神庙", "女巫小屋", "雪屋", "村庄", "海底废墟", "沉船", "海底神殿", "林地府邸", "掠夺者前哨站", "废弃传送门", "下界废弃传送门", "远古城市", "埋藏的宝藏", "废弃矿井", "沙漠水井", "紫晶洞", "下界要塞", "堡垒遗迹", "末地城", "末地折跃门", "末地岛", "古迹废墟", "试炼密室", "要塞"];

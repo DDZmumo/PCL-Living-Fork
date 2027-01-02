@@ -257,7 +257,7 @@ internal sealed partial class WorldViewer
         var generate = Identify(host.Btn("生成", Generate, true), "Generate");
         generate.Padding = new Thickness(9, 0);
         seedBar.Children.AddRange([seed, Row(versions, generate), headerActions]);
-        if (!terrain) seedBar.Children.Add(Hint("此平台支持 Java 版史莱姆区块计算。生物群系与地形预测需要 Windows x64。"));
+        if (!terrain) seedBar.Children.Add(Hint(SeedWorldSource.PredictionUnavailableReason + " 仍可计算 Java 版史莱姆区块。"));
         Generate();
     }
 
