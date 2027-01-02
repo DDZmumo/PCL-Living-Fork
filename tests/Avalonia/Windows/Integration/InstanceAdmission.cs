@@ -16,6 +16,8 @@ internal static partial class Program
         if (lease == null) return 2;
         Console.WriteLine("held");
         Console.ReadLine();
+        lease.Dispose();
+        Console.WriteLine("released");
         return 0;
     }
 
@@ -42,16 +44,34 @@ internal static partial class Program
                 Check(conflict == null && shared == null && session.Instances.IsLocked(game.Folder) &&
                     !session.TryBeginCleanup(), "cross-process instance and shared save exclusion");
                 if (crash) other.Kill();
-                else other.StandardInput.Close();
+                else
+                {
+                    other.StandardInput.Close();
+                    Check(await other.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)) == "released",
+                        "test lease owner disposed its handles");
+                    Check(!session.Instances.IsLocked(game.Folder), "normal release before child exit");
+                }
                 await other.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
-                Check(crash || other.ExitCode == 0, "test lease owner closed");
+                Check(other.WaitForExit(5000) && (crash || other.ExitCode == 0), "test lease owner closed");
             }
             finally
             {
                 if (!other.HasExited) { other.Kill(); await other.WaitForExitAsync(); }
             }
+            other.Dispose();
+            var clock = Stopwatch.StartNew();
+            bool busy = session.Instances.IsLocked(game.Folder);
+            // A terminated process may have a signalled handle before Windows has
+            // finished releasing its file objects. Never clear another owner's lock.
+            if (crash && busy)
+            {
+                while (session.Instances.IsLocked(game.Folder) && clock.ElapsedMilliseconds < 1000)
+                    await Task.Delay(10);
+            }
             using var resumed = session.Instances.TryReserve(InstanceOperation.Update, game.Folder, game.Data);
-            Check(resumed != null, "lease survived process exit");
+            Console.WriteLine($"Instance lease forced={crash}, initially busy={busy}, " +
+                $"local={session.Instances.IsAnyLocked}, recovered={resumed != null}, {clock.ElapsedMilliseconds} ms");
+            Check(resumed != null, $"lease survived process exit (forced={crash})");
         }
         Console.WriteLine("PASS cross-process shared instance, cleanup, graceful and forced lease release");
     }
