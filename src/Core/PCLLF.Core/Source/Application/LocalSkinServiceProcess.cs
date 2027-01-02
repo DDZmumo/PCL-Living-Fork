@@ -16,7 +16,8 @@ public sealed class LocalSkinServiceProcess : IDisposable {
     private const int LaunchFrameSize = 12 * 1024 * 1024;
     private readonly Process worker;
     private bool attached, disposed;
-    private sealed record GameProcess(int Id, long StartStamp);
+    // Keep StartUtcTicks compatible with the Windows host and worker protocol.
+    private sealed record GameProcess(int Id, long StartUtcTicks, long? LinuxStartTicks = null);
     public LocalSkinEndpoint Endpoint { get; }
 
     private readonly string player;
@@ -80,7 +81,9 @@ public sealed class LocalSkinServiceProcess : IDisposable {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         try {
-            await WriteAsync(worker.StandardInput.BaseStream, new GameProcess(process.Id, GameProcessIdentity.StartStamp(process)), 256, deadline.Token).ConfigureAwait(false);
+            var identity = new GameProcess(process.Id, process.StartTime.ToUniversalTime().Ticks,
+                OperatingSystem.IsLinux() ? GameProcessIdentity.StartStamp(process) : null);
+            await WriteAsync(worker.StandardInput.BaseStream, identity, 256, deadline.Token).ConfigureAwait(false);
             attached = await ReadAsync<bool>(worker.StandardOutput.BaseStream, 32, deadline.Token).ConfigureAwait(false);
             if (!attached) throw new IOException("游戏进程已退出或发生变化。");
         } catch (Exception error) {
@@ -98,12 +101,13 @@ public sealed class LocalSkinServiceProcess : IDisposable {
             deadline.CancelAfter(TimeSpan.FromMinutes(3));
             var target = await ReadAsync<GameProcess>(input, 256, deadline.Token).ConfigureAwait(false);
             using var game = Process.GetProcessById(target.Id);
-            if (GameProcessIdentity.StartStamp(game) != target.StartStamp || game.HasExited) return 1;
+            long? stamp = OperatingSystem.IsLinux() ? target.LinuxStartTicks : target.StartUtcTicks;
+            if (stamp is not > 0 || GameProcessIdentity.StartStamp(game) != stamp || game.HasExited) return 1;
             await WriteAsync(output, true, 32, deadline.Token).ConfigureAwait(false);
             await game.WaitForExitAsync().ConfigureAwait(false);
             return 0;
         } catch (Exception error) when (error is IOException or InvalidOperationException or ArgumentException or
-            Win32Exception or System.Net.Sockets.SocketException or System.Security.Cryptography.CryptographicException or
+            Win32Exception or UnauthorizedAccessException or System.Net.Sockets.SocketException or System.Security.Cryptography.CryptographicException or
             System.Text.Json.JsonException or OperationCanceledException) {
             return 1;
         }

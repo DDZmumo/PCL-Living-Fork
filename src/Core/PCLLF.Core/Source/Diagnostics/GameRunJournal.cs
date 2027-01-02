@@ -19,6 +19,8 @@ public static class GameRunJournal
     internal sealed record Run(Guid Id, string InstanceName, string InstanceFolder, string GameFolder,
         string GameVersion, string JavaPath, int ProcessId, DateTime ProcessStartUtc, DateTime StartedAt)
     {
+        [System.Text.Json.Serialization.JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public long? LinuxStartTicks { get; init; }
         public GameRunOutcome Outcome { get; init; } = GameRunOutcome.Running;
         public DateTime? EndedAt { get; init; }
         public int? ExitCode { get; init; }
@@ -260,16 +262,23 @@ public static class GameRunJournal
         }
     }
 
-    internal static bool IsProcessAlive(Run run)
+    internal static bool IsProcessAlive(Run run) => IsProcessAlive(run.ProcessId, run.ProcessStartUtc, run.LinuxStartTicks);
+
+    // Crash recovery and instance maintenance must make the same decision.
+    public static bool IsProcessAlive(int pid, DateTime startedUtc, long? linuxStartTicks)
     {
         try
         {
-            using var process = Process.GetProcessById(run.ProcessId);
-            return !process.HasExited && process.StartTime.ToUniversalTime() == run.ProcessStartUtc;
+            using var process = Process.GetProcessById(pid);
+            if (process.HasExited) return false;
+            if (!OperatingSystem.IsLinux()) return process.StartTime.ToUniversalTime() == startedUtc;
+            // Old journals have only an estimated wall time. A live PID with
+            // no kernel timestamp is not sufficient proof that the game exited.
+            return linuxStartTicks is not > 0 || Applications.GameProcessIdentity.StartStamp(process) == linuxStartTicks;
         }
         catch (ArgumentException) { return false; }
         catch (InvalidOperationException) { return false; }
-        catch (Win32Exception error)
+        catch (Exception error) when (error is Win32Exception or IOException or UnauthorizedAccessException)
         {
             LogFailure(error, "无法确认游戏进程状态");
             return true;

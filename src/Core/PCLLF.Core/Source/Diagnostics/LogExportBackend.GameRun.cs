@@ -31,13 +31,16 @@ public sealed partial class LogExportBackend
             {
                 if (change.Change == GameProcessChange.Created)
                 {
-                    var started = ProcessStart(change.ProcessId);
+                    var (started, stamp) = ProcessStart(change.ProcessId);
                     activeRun = new(change.SessionId, Path.GetFileName(Path.TrimEndingDirectorySeparator(change.InstancePath)),
-                        change.InstancePath, gameFolder, version, javaPath, change.ProcessId, started, started);
+                        change.InstancePath, gameFolder, version, javaPath, change.ProcessId, started, started) { LinuxStartTicks = stamp };
                 }
                 else if (activeRun is not { } run || run.Id != change.SessionId) return;
                 else if (change.Change == GameProcessChange.Followed)
-                    activeRun = run with { ProcessId = change.ProcessId, ProcessStartUtc = ProcessStart(change.ProcessId) };
+                {
+                    var (started, stamp) = ProcessStart(change.ProcessId);
+                    activeRun = run with { ProcessId = change.ProcessId, ProcessStartUtc = started, LinuxStartTicks = stamp };
+                }
                 else if (change.Change == GameProcessChange.Exited)
                     activeRun = Conclude(run with
                     {
@@ -50,11 +53,17 @@ public sealed partial class LogExportBackend
         }
         catch (Exception error) { LogFailure(error, "记录游戏运行状态失败"); }
 
-        static DateTime ProcessStart(int id)
+        static (DateTime Started, long? LinuxStamp) ProcessStart(int id)
         {
-            try { using var process = Process.GetProcessById(id); return process.StartTime.ToUniversalTime(); }
-            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            { return DateTime.UtcNow; }
+            DateTime started = DateTime.UtcNow;
+            try
+            {
+                using var process = Process.GetProcessById(id);
+                started = process.StartTime.ToUniversalTime();
+                return (started, OperatingSystem.IsLinux() ? GameProcessIdentity.StartStamp(process) : null);
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception
+                or IOException or UnauthorizedAccessException) { return (started, null); }
         }
     }
 

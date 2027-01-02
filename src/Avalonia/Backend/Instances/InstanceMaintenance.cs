@@ -178,7 +178,8 @@ public static class InstanceMaintenance
         if (!folders.Any(folder => CloneService.Same(folder, version) || CloneService.Same(folder, game))) return;
         if (!int.TryParse(run["ProcessId"]?.ToString(), out int pid) || pid <= 0 ||
             run["ProcessStartUtc"] is not JValue { Value: DateTime start } ||
-            LocalGameDataStore.ProcessMatches(pid, start.ToUniversalTime().Ticks))
+            GameRunJournal.IsProcessAlive(pid, start.ToUniversalTime(),
+                run["LinuxStartTicks"] is JValue { Value: long ticks } ? ticks : null))
             throw new IOException("上次启动的游戏尚未确认退出，请先检查游戏进程。");
     }
 

@@ -79,6 +79,39 @@ public sealed class InformationTests : IDisposable
     }
 
     [Fact]
+    public void LinuxReopenUsesKernelStartTimeForBothLogRecoveryAndDirectoryLocks()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string profile = Path.Combine(root.FullName, "profile");
+        var journal = new DesktopLogs(profile);
+        string game = Directory.CreateDirectory(Path.Combine(root.FullName, "game")).FullName;
+        var session = new LauncherSession();
+        session.GameChanged += change => journal.Backend.RecordGameChange(change, game, "fixture", "java");
+        var launch = session.TryBeginLaunch(new(game, game))!;
+        try
+        {
+            launch.Created(Environment.ProcessId);
+            string path = Path.Combine(profile, "LastGameRun.json");
+            var json = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path));
+            long stamp = (long)json["LinuxStartTicks"]!;
+            Assert.True(stamp > 0);
+            // Independent .NET hosts have slightly different estimates of boot time.
+            json["ProcessStartUtc"] = ((DateTime)json["ProcessStartUtc"]!).AddMilliseconds(7);
+            File.WriteAllText(path, json.ToString());
+            Assert.Equal(GameRunOutcome.Running, new DesktopLogs(profile).Export.ReadLastGameRun().Outcome);
+            Assert.Throws<IOException>(() => InstanceMaintenance.CheckJournal(path, [game]));
+            json.Remove("LinuxStartTicks");
+            File.WriteAllText(path, json.ToString());
+            Assert.Throws<IOException>(() => InstanceMaintenance.CheckJournal(path, [game]));
+            json["LinuxStartTicks"] = stamp + 1;
+            File.WriteAllText(path, json.ToString());
+            InstanceMaintenance.CheckJournal(path, [game]);
+            Assert.NotEqual(GameRunOutcome.Running, new DesktopLogs(profile).Export.ReadLastGameRun().Outcome);
+        }
+        finally { launch.Exited(0); launch.EndLaunch(); }
+    }
+
+    [Fact]
     public async Task CrashReviewOnlyExplainsTheSelectedRunAndDoesNotReturnLogContent()
     {
         var journal = new DesktopLogs(Path.Combine(root.FullName, "profile"));
