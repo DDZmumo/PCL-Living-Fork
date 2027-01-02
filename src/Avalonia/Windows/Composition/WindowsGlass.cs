@@ -11,7 +11,7 @@ namespace PCLLF.Host.Windows;
 
 // Transparent parts of the modern shell are separate islands. A whole-window
 // backdrop would also frost the gaps, clip the corners and change hit testing.
-internal sealed class WindowsGlass : IDisposable
+internal sealed partial class WindowsGlass : IDisposable
 {
     private readonly MainWindow window;
     private readonly nint owner;
@@ -31,7 +31,11 @@ internal sealed class WindowsGlass : IDisposable
     {
         if (!window.IsVisible || window.TryGetPlatformHandle() is not { Handle: not 0 } handle) return;
         if (GlassCompositionHost.IsIconic(handle.Handle)) _ = ShowWindow(handle.Handle, 9); // SW_RESTORE
-        if (window is MainWindow { DesktopGlass: WindowsGlass glass }) glass.QueueSync();
+        if (window is MainWindow { DesktopGlass: WindowsGlass glass })
+        {
+            glass.QueueSync();
+            glass.CheckAfterTransition();
+        }
     }
 
     private readonly WallpaperScene scene;
@@ -45,7 +49,7 @@ internal sealed class WindowsGlass : IDisposable
     private int visibilityGeneration;
     private double lastScaling;
     internal nint Handle => composition?.Handle ?? accent?.Handle ?? 0;
-    internal bool Shown => Handle != 0 && GlassCompositionHost.IsWindowVisible(Handle);
+    internal bool Shown => Handle != 0 && GlassCompositionHost.IsWindowVisible(Handle) && Cloak(Handle) == 0;
     internal bool OwnerMinimized => GlassCompositionHost.IsIconic(owner);
     internal IReadOnlyList<GlassWindowRegion> Regions => regions;
     internal string Status { get; private set; } = "pending";
@@ -169,24 +173,11 @@ internal sealed class WindowsGlass : IDisposable
     private void WindowChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
     {
         if (args.Property != Visual.IsVisibleProperty && args.Property != Window.WindowStateProperty) return;
-        var generation = ++visibilityGeneration;
         Sync();
-        // Native show/restore may finish after the managed state change. Recheck
-        // even when the restored size is identical and no layout event follows.
-        if (Visible())
-        {
-            QueueSync();
-            recovery.Request(GlassBackdropRefreshReason.ExplicitRefresh);
-            // DWM can finish hiding the companion HWND after both the managed
-            // restore and its next layout pass. Reconcile once after the native
-            // transition, still respecting a newer minimize and desktop cloaking.
-            DispatcherTimer.RunOnce(() =>
-            {
-                if (generation != visibilityGeneration || !Visible() || OwnerMinimized || Shown ||
-                    window.GlassMode != DesktopGlassMode.Native) return;
-                Sync();
-            }, TimeSpan.FromMilliseconds(480));
-        }
+        CheckAfterTransition();
+        if (!Visible()) return;
+        QueueSync();
+        recovery.Request(GlassBackdropRefreshReason.ExplicitRefresh);
     }
     private void SyncCore(bool force)
     {
@@ -219,7 +210,11 @@ internal sealed class WindowsGlass : IDisposable
             if (current != 0 && current != monitor) { monitor = current; reason |= GlassBackdropRefreshReason.Monitor; }
         }
         if (message is 0x031A or 0x001A) reason |= GlassBackdropRefreshReason.SystemPreferences;
-        if ((reason & GlassBackdropRefreshReason.RebuildReasons) != 0) accent?.Suspend();
+        if ((reason & GlassBackdropRefreshReason.RebuildReasons) != 0)
+        {
+            accent?.Suspend();
+            CheckAfterTransition();
+        }
         if (reason != GlassBackdropRefreshReason.None) recovery.Request(reason);
         if (message is 0x0047 or 0x0018 or 0x0006 or 0x001C or 0x0005) Sync();
         if (message is 0x0047 or 0x02E0 or 0x0005) QueueSync();
@@ -241,6 +236,7 @@ internal sealed class WindowsGlass : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        CancelVisibilityCheck();
         window.LayoutUpdated -= OnLayout;
         window.GlassTransformChanged -= Sync;
         window.PropertyChanged -= WindowChanged;

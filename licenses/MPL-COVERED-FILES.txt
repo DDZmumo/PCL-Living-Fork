@@ -1443,3 +1443,4 @@ src/Avalonia/Backend/Logs/OptiFabricRemapping.cs
 tests/Avalonia/Scripts/check_optifabric_log.py
 src/Avalonia/Backend/Runtime/DesktopInstallation.cs
 tests/Avalonia/Scripts/Windows/package_window.py
+src/Avalonia/Windows/Composition/WindowsGlass.Visibility.cs

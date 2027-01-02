@@ -217,6 +217,7 @@ internal static partial class Program
                     if (turn > 1)
                     {
                         await Task.Delay(350);
+                        Console.WriteLine($"Glass settle {turn - 1} {desktop.Snapshot} scale={window.RenderScaling} sample={desktop.Regions[0]}");
                         Check(desktop.Shown && !desktop.OwnerMinimized && window.WindowState == WindowState.Normal,
                             $"restored owner and desktop material stayed visible after turn {turn - 1}");
                     }
@@ -236,7 +237,7 @@ internal static partial class Program
                     {
                         Console.WriteLine($"After restore {turn}: {window.WindowState}, visible={window.IsVisible}, " +
                             $"nativeMinimized={desktop.OwnerMinimized}, mode={main.GlassMode}, {desktop.Status}, " +
-                            $"shown={desktop.Shown}, bounds={desktop.Regions[0]}");
+                            $"shown={desktop.Shown}, {desktop.Snapshot}, bounds={desktop.Regions[0]}");
                         throw;
                     }
                 }
