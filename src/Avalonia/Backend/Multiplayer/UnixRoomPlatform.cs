@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using PCL;
 using PCLCS.Applications;
@@ -20,8 +19,7 @@ internal sealed partial class UnixRoomPlatform(string directory, string runtime,
 
     internal static IRoomPlatform? Create(DesktopTarget target)
     {
-        if (target is not ({ Family: DesktopFamily.MacOS, Cpu: Architecture.Arm64 } or
-            { Family: DesktopFamily.Linux, Cpu: Architecture.X64 })) return null;
+        if (target.Windows || !target.SupportsTerracotta) return null;
         return new UnixRoomPlatform(Path.Combine(DesktopPaths.Data, "Terracotta"),
             Path.Combine(DesktopPaths.Runtime, "Terracotta"), target.Family == DesktopFamily.MacOS, Downloads.Value);
     }

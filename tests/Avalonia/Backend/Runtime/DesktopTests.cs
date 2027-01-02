@@ -41,7 +41,7 @@ public sealed class DesktopTests
     [InlineData(DesktopFamily.Linux, Architecture.X64, "linux", "natives-linux", "java", true)]
     [InlineData(DesktopFamily.Windows, Architecture.X64, "windows", "natives-windows", "java.exe", true)]
     [InlineData(DesktopFamily.Windows, Architecture.Arm64, "windows", "natives-windows-arm64", "java.exe", false)]
-    [InlineData(DesktopFamily.MacOS, Architecture.Arm64, "osx", "natives-macos-arm64", "java", false)]
+    [InlineData(DesktopFamily.MacOS, Architecture.Arm64, "osx", "natives-macos-arm64", "java", true)]
     [InlineData(DesktopFamily.MacOS, Architecture.X64, "osx", "natives-macos", "java", false)]
     public void PlatformIdentity(DesktopFamily family, Architecture cpu, string os, string suffix, string executable, bool lobby)
     {
@@ -50,6 +50,7 @@ public sealed class DesktopTests
         Assert.Equal(suffix, target.NativeClassifier);
         Assert.Equal(executable, target.JavaFile);
         Assert.Equal(lobby, target.SupportsTerracotta);
+        Assert.Equal(lobby && !target.Windows, UnixRoomPlatform.Create(target) != null);
         Assert.True(target.IncludesArtifact("com/sample.jar"));
         Assert.False(target.IncludesArtifact("com/sample-natives-windows-x86.jar"));
         Assert.True(target.MatchesArchitecture(cpu == Architecture.Arm64 ? "arm64" : "amd64"));

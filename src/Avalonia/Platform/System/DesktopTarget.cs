@@ -25,7 +25,9 @@ public sealed record DesktopTarget(DesktopFamily Family, Architecture Cpu)
     public string JavaOS => Family == DesktopFamily.MacOS ? "mac" : MinecraftOS;
     public string JavaArch => Cpu switch { Architecture.X64 => "x64", Architecture.Arm64 => "aarch64", _ => "unsupported" };
     public string Archive => Windows ? "zip" : "tar.gz";
-    public bool SupportsTerracotta => (Linux || Windows) && Cpu == Architecture.X64;
+    public bool SupportsTerracotta => Family == DesktopFamily.MacOS
+        ? Cpu == Architecture.Arm64
+        : (Linux || Windows) && Cpu == Architecture.X64;
     public string NativeClassifier => "natives-" + (Family == DesktopFamily.MacOS ? "macos" : MinecraftOS) +
         (Cpu == Architecture.Arm64 ? "-arm64" : "");
 
