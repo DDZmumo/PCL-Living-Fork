@@ -12,7 +12,7 @@ import subprocess
 REPO = Path(__file__).resolve().parents[4]
 PREFIX = "PCLLF_SAMPLE "
 NAV = ["system", "appearance", "download", "experiments"] * 3
-STAGES = ["ready", "idle", *NAV, "settled", "minimized", "restore", "resumed"]
+STAGES = ["ready", "arrived", "idle", *NAV, "settled", "idleAfterNavigation", "minimized", "restore", "resumed"]
 
 
 def run(host, target):
@@ -38,17 +38,24 @@ def run(host, target):
 
 def summarize(sample):
     rows = sample["rows"]
+    def stage(name):
+        return next(r for r in rows if r["Stage"] == name)
+
+    idle = stage("idle")
     pages = [r for r in rows if r["Stage"] in NAV]
     intervals = sorted(t for row in pages for t in row["CallbackMs"][1:])
     if not intervals:
         raise ValueError("Missing animation callbacks")
-    return dict(readyMs=rows[0]["EndMs"], idlePrivateMiB=rows[1]["PrivateBytes"] / 1048576,
-                idleWorkingSetMiB=rows[1]["WorkingSetBytes"] / 1048576,
-                idleCpuPct=rows[1]["CpuMs"] * 100 / rows[1]["DurationMs"],
+    return dict(readyMs=rows[0]["EndMs"], processReadyMs=sample["processReadyMs"],
+                idlePrivateMiB=idle["PrivateBytes"] / 1048576,
+                idleWorkingSetMiB=idle["WorkingSetBytes"] / 1048576,
+                idleCpuPct=idle["CpuMs"] * 100 / idle["DurationMs"],
                 navigationCpuMs=sum(row["CpuMs"] for row in pages),
                 navigationAllocatedMiB=sum(row["AllocatedBytes"] for row in pages) / 1048576,
                 firstCallbackMedianMs=statistics.median(row["CallbackMs"][0] for row in pages),
                 frameMedianMs=statistics.median(intervals), frameP95Ms=intervals[math.ceil(len(intervals) * .95) - 1],
+                settledMiB=stage("settled")["PrivateBytes"] / 1048576,
+                postIdlePrivateMiB=stage("idleAfterNavigation")["PrivateBytes"] / 1048576,
                 restoreMs=rows[-2]["CallbackMs"][0], resumedPrivateMiB=rows[-1]["PrivateBytes"] / 1048576)
 
 

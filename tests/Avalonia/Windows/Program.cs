@@ -113,7 +113,7 @@ internal static partial class Program
             if (((MainWindow)window).Starting)
             {
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Loaded);
-                if (((MainWindow)window).Starting) Snapshot(window, "windows-startup");
+                if (sampling == null && ((MainWindow)window).Starting) Snapshot(window, "windows-startup");
             }
             await Until(() => !vm.Scanning && vm.Selected != null && window.Bounds.Width > 0 && !((MainWindow)window).Starting,
                 "scan instance and release startup feedback");
@@ -126,7 +126,6 @@ internal static partial class Program
                 {
                     var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     window.RequestAnimationFrame(_ => completed.TrySetResult());
-                    window.InvalidateVisual();
                     return completed.Task;
                 }
                 await sampling.Run("Avalonia", window.RenderScaling, window.Bounds.Width, window.Bounds.Height,

@@ -51,7 +51,11 @@ internal sealed class WindowSampling
         }
         if (!visible()) throw new InvalidOperationException("Unusable initial window.");
         Record("ready", [await Frame(Stopwatch.GetTimestamp())]);
+        using var process = Process.GetCurrentProcess();
+        double processReadyMs = (DateTime.UtcNow - process.StartTime.ToUniversalTime()).TotalMilliseconds;
         await Task.Delay(2000);
+        Record("arrived");
+        await Task.Delay(3000);
         Record("idle");
         for (int i = 0; i < 12; i++)
         {
@@ -64,6 +68,9 @@ internal sealed class WindowSampling
         }
         await Task.Delay(1500);
         Record("settled");
+        // Include the normal 8s post-navigation reclaim policy in the sample.
+        await Task.Delay(8500);
+        Record("idleAfterNavigation");
         minimize(true);
         await Task.Delay(1800);
         if (visible()) throw new InvalidOperationException("Failed to minimize fixture.");
@@ -77,7 +84,7 @@ internal sealed class WindowSampling
         Record("resumed");
         Console.WriteLine("PCLLF_SAMPLE " + JsonSerializer.Serialize(new
         {
-            host, scale, width, height, runtime = Environment.Version.ToString(),
+            host, scale, width, height, processReadyMs, runtime = Environment.Version.ToString(),
             os = Environment.OSVersion.Version.ToString(), cores = Environment.ProcessorCount, rows
         }));
     }

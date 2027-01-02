@@ -21,17 +21,23 @@ internal static class WindowSamplingChecks
             window.UpdateLayout();
         }
 
+        // Re-subscribing and forcing layout can produce several callbacks in
+        // one composition tick. Keep a single subscription for the run.
+        TimeSpan? previous = null;
+        TaskCompletionSource? pending = null;
+        void Render(object? sender, EventArgs e)
+        {
+            if (pending == null || e is not RenderingEventArgs frame || previous == frame.RenderingTime) return;
+            previous = frame.RenderingTime;
+            var completed = pending;
+            pending = null;
+            completed.TrySetResult();
+        }
+
         Task Frame()
         {
-            var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            void Render(object? sender, EventArgs e)
-            {
-                CompositionTarget.Rendering -= Render;
-                completed.TrySetResult();
-            }
-            CompositionTarget.Rendering += Render;
-            window.InvalidateVisual();
-            return completed.Task;
+            pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return pending.Task;
         }
         var pump = new DispatcherFrame();
         Task? running = null;
@@ -47,7 +53,9 @@ internal static class WindowSamplingChecks
             catch { /* Rethrow on the owning test stack after the nested dispatcher exits. */ }
             finally { pump.Continue = false; }
         }));
-        Dispatcher.PushFrame(pump);
+        CompositionTarget.Rendering += Render;
+        try { Dispatcher.PushFrame(pump); }
+        finally { CompositionTarget.Rendering -= Render; }
         (running ?? throw new InvalidOperationException("Sampling did not start.")).GetAwaiter().GetResult();
     }
 }
