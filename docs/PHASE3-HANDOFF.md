@@ -1,0 +1,66 @@
+# PR #265 · Windows 现代版交接清单复核
+
+对应[原评论](https://github.com/DDZmumo/PCL-Living-Fork/pull/265#issuecomment-8285143032)在 `dd3f264d` 列出的 28 项。工程已移到 [src/Avalonia](../src/Avalonia)，测试在 [tests/Avalonia](../tests/Avalonia)。[功能映射](design-maps/AVALONIA_MIGRATION_MAP.md)按新目录查服务，[页面清单](../src/Avalonia/docs/WORKSPACE-PAGES.md)按界面查两端实现。
+
+**7 项待接入都有代码，28 项尚未全部验收。** 下表按原分组记录最相关的提交。通过范围以中栏为准。右栏列出仍缺的验证，特别区分模拟服务和真实账号、软件渲染和显卡、局部复现和完整用户路径。经典版及现代 WPF 入口保留，未切换稳定渠道。
+
+## 原清单中的 7 项待接入
+
+| 编号及入口 | 已交付与验证 | 仍需验证 |
+| --- | --- | --- |
+| **A3-01** [随包导出与权限](../src/Avalonia/docs/BUNDLES.md) | `c1a6d316`、`0e31d3c4`。仅内容、附带启动器、整合包模式。Windows 自包含包导出三种成品，校验清单、玩家权限、隐私样例、取消和失败清理，解压启动两个带程序的 ZIP | 发布前逐个核对第三方内容的分发权。任意模组的二进制隐私无法靠文本过滤保证 |
+| **A3-02** [随包启动](../src/Avalonia/Backend/Modpacks/DesktopBundle.Session.cs) | `47588abf`、`94022bbe`。模式标题、按包隔离、首次确认、写入检查、临时或永久解除与安装回执恢复。Windows 两个包能并存并各自唤回，首次取消后未提交安装 | 完整联网安装后进游戏、异常断电后的整轮实窗恢复。回执故障用夹具覆盖 |
+| **A3-03** [MMC 来源、升级与修复](../src/Avalonia/Backend/Modpacks/DesktopPackUpdate.Managed.cs) | `2c301d45`。原 ZIP 与 Modrinth 项目绑定、差异、确认、回滚、缺失投影与损坏恢复。受控 Prism 包实际启动 Java，核对源包、工作目录、参数、锁和退出 | 外部整合包的在线多版本升级及真实账号进游戏 |
+| **A3-04** [普通包更新](../src/Avalonia/Backend/Modpacks/CurseForgePackFiles.cs) | `5fdd996f`、`af4b5c35`。Modrinth 和 CurseForge 的项目、文件、摘要与初装来源记录。用相同副本验明错误项目、过期、离线、缺文件、无来源、保留本地修改及新实例分流 | 真实 CurseForge 授权接口和第三方下载权限。未绑定 ZIP 不能获得原地更新权限 |
+| **A3-06** [授权配置及会话](microsoft-account-storage.md) | `da1db49b`、`dd70449d`。公共客户端 ID、可选持久化、刷新令牌轮换、切换、失效、取消及注销。Windows DPAPI、临时 Linux 密钥环和 macOS 测试钥匙串均有读写记录 | 有游戏授权的 Microsoft 账号、真实外置服务、多角色和远端撤销。模拟令牌不会算作登录成功 |
+| **A3-12** [LivingAgent 与 MCP](../src/Avalonia/Modern/Views/Living/LivingPage.Mcp.cs) | `6271d3a3`。审阅配置后连接，读取与发送分别确认，拒绝、取消、切换及释放均有检查。本地标准输入输出服务可启动、调用并退出，Windows 覆盖权限窗与预览 | 已授权的真实模型和外部工具全程会话 |
+| **A7-01** [升级回退](../src/Avalonia/docs/INSTALL.md) | `506c42a7`、`5f311b3d`、`cf58cc18`。Windows 依赖系统运行时 → 自包含 → 回退，每次均重开。Linux 两份独立包验证锁、写满失败、切换中断恢复和用户目录保留 | 真实生产版本之间的升级、发行签名与公开渠道。当前是用户手动选择并校验预览包 |
+
+## 原清单中的 5 项补对齐
+
+| 编号及入口 | 已交付与验证 | 仍需验证 |
+| --- | --- | --- |
+| **A2-01** [控件与输入](../tests/Avalonia/Windows/UI) | `1779155d`。预编辑时保护 Enter 和 Esc，实窗测可编辑下拉、滚动关闭提示、弹层、拖动和焦点。预编辑事件由测试注入 | Windows 真实中英文输入法切换、读屏和两版同条件录屏 |
+| **A2-02** [资源行和任务](../src/Avalonia/Modern/Views/Resources) | `ac357e99`。千项模组与实例、过滤滚动后行身份和选择、首尾页、窄任务、失败、取消、重试和移除。截图含 `windows-mods`、`windows-tasks-failed` | 两版全部资源类型的长文本、混选、异步图标和实机鼠标对照 |
+| **A3-13** [双向页面清单](../src/Avalonia/docs/WORKSPACE-PAGES.md) | `7589e7be`。54 条路由及嵌套入口对照 WPF、目标视图和测试。主窗口内管理账号、世界和投影，日志独立开关。目录检查核对注册表和链接 | 真实登录失败或游戏崩溃后逐条返回、视觉差异复核 |
+| **A4-01** [历史主页和安全动作](../src/Avalonia/docs/CUSTOM-HOME.md) | `4a1048e7`、`1b97563b`。读取原历史样例的 14 张卡片，支持旧标签、令牌、折叠与主题。危险类型、命令、越权路径和未确认联网更新均被拒绝 | 更多作者样例在两版同条件下的布局对照 |
+| **A4-02** [异常与恢复](../tests/Avalonia/Windows/UI/CustomHome.cs) | `aa56547f`。行列及属性定位、脱敏预览、缺图、重试和空白回退。Windows 深浅色实窗见 `windows-home-missing-dark`、`windows-home-missing-light`，保留源文件 | 扩展历史样例和真实环境的无动画对照 |
+
+## 原清单中的 3 项待排障
+
+| 编号及入口 | 已定位和处理 | 仍需验证 |
+| --- | --- | --- |
+| **A3-08** [OptiFabric 复现](../src/Avalonia/docs/OPTIFABRIC.md) | `95375f06`。Linux、Java 21、1.20.1 试玩。Loader 0.16.10 就绪，0.18.4 和 0.20.1 停在重映射。绕开启动器直接运行 0.18.4 同样阻塞。提供新建兼容组合提示，不自动降级 | Windows 两版相同副本复测。结论只覆盖所列组合 |
+| **A3-14** [切页与窗口动画](../tests/Avalonia/Windows/Integration/HandoffChecks.cs) | `1779155d`、`ac357e99`。复现已离开帮助页的点击抢回导航，增加失效检查。Windows 隔离桌面四轮切页、日志退出中重开三次、关窗被拒后继续操作。Linux 动画开关均复核 | 正常有人操作的桌面、多显示器及长时间交错输入 |
+| **A5-01** [原生磨砂恢复](../src/Avalonia/Windows/Composition/WindowsGlass.Visibility.cs) | `22c9994c`。区分主窗被系统隐藏与底板丢失，过期恢复任务退出，失败时降级。Windows Server 26100 原生合成反复最小化、立即恢复及后一次最小化优先均通过 | Windows 10、11 实际虚拟桌面、节能、透明关闭和混合显示环境 |
+
+## 原清单中的 13 项补验收
+
+| 编号及入口 | 已有验证 | 仍需验证 |
+| --- | --- | --- |
+| **A1-01** [同机采样及原始数据](PHASE3-PERFORMANCE.md) | `9fbfd704`、`94c673a8`。两轮各三对。外观单页重复分配从 14.48 降到 6.46 MiB。最新一轮导航后静置 10 秒私有提交为 224.79 MiB，同机 WPF 为 118.64 MiB | 热启动、内存和导航开销仍高。开机冷启动及真实游戏失焦与切回未覆盖 |
+| **A1-02** [依赖与许可](licensing-audit.md) | `3ea3b993`。干净 CI 还原、构建、打包，按实际发布文件生成 `.dependencies.json`。57 个组件、离线许可及三档内嵌字体可核查 | 6 项既有证据待补，最低 Windows 客户端版未实测，清单不能替代锁定全部传递依赖 |
+| **A2-03** [缩放和文字](../tests/Avalonia/Windows/UI) | `ac357e99`、`f164cfe8`。虚拟桌面 100%，448 组模拟布局含负坐标和切屏。过去 125% / 150% 实机见[历史记录](PHASE3-PROGRESS.md) | 实体 100% / 200% 显示器、拔屏、多语言、读屏与字体回退 |
+| **A3-05** [托管启动与命令](../src/Avalonia/Backend/Launch) | `f8ed5a35`。JDK 21 托管实例夹具、一次性命令审阅、拒绝、取消、输出脱敏、进程退出与锁。未授予旧版命令自动执行权限 | 正版游戏与真实第三方包装器退出时的收尾故障 |
+| **A3-07** [账号与皮肤](../src/Avalonia/Modern/Views/Accounts) | `dd70449d`。离线角色、固定方式、账号卡片及会话取消有检查。引导实窗进入账号页 | 正版授权、XSTS 恢复、在线皮肤披风、外置站点多角色及迟到头像 |
+| **A3-09** [Java 管理](../src/Avalonia/Backend/Java) | `b570d6f6`、`7b15336a`。Windows 官方 Temurin MSI 保存、摘要、签名、错误发布者拒绝。`msiexec /a` 隔离解包探测到 8.0.514 x64。Linux 受管 21.0.13.1+2 安装、重扫、拒绝删除已编辑目录和卸载 | Windows 系统安装、UAC 拒绝和安装后重新发现。旧版正版游戏主菜单与正常退出另验 |
+| **A3-10** [下载与事务](../src/Avalonia/Backend/Downloads) | `82906af2`、`0f56f123`、`dfbfc1db`。目录换源、独立另存、双平台收藏与前置审查。任务、锁、批量暂存、校验失败、撤销、提交冲突和保留用户文件有局部回归 | WPF 和 Avalonia 全链路同副本磁盘对照、低空间下断点及真实平台批量更新 |
+| **A3-11** [陶瓦联机](../src/Avalonia/Backend/Multiplayer) | `1f9d4625`。校验正式 0.4.2 归档。Linux 隔离网络中两次本地握手、退出、释放并卸载。端口和进程生命周期另有模拟测试 | 两台获准设备进入同一世界、直连、回退和重连均未验证 |
+| **A5-02** [媒体生命周期](../tests/Avalonia/Windows/Integration/MediaLifetime.cs) | `df828e85`。阻塞解码器夹具 8 次创建、3 次恢复、0 重叠。Windows 真实 Media Foundation 对静音片段解码 9 帧，验证方向、循环及退出 | 物理音频设备与热拔插、长时间游戏遮挡、频谱和句柄趋势 |
+| **A5-03** [三维渲染](../tests/Avalonia/Windows/Worlds/VoxelRendering.cs) | `00df45dc`、`7b15336a`。私有测试构建用 WARP 执行 D3D11。每类 6 帧，各比较 155897 像素。超出 24/255 容差的像素，Anvil、Sponge 分别 0，种子 4。超宽场景回退、释放与两端拾取通过 | 不同物理 GPU、驱动重置、真实大存档与材质包 |
+| **A6-01** [启动与托盘](../tests/Avalonia/Windows/Integration/WindowsSessionChecks.cs) | `3092e38f`、`cf58cc18`。二次唤回、多配置、worker、语言延后、任务否决关窗和重启失败回退 | 真实托盘、语言切换后成功重启、长期启停 |
+| **A6-02** [独立发布](../.github/workflows/avalonia.yml) | `34612c49`、`cf58cc18`。Windows x64 两类包启动及已加载模块检查，Linux x64 和 macOS arm64 原生包在目标系统安装、唤回和退出 | 全新 Windows 客户机的真实下载、任务与日志串联，稳定 WPF 三种包完整回归 |
+| **A7-02** [WPF 共存与回退](../src/Core/PCLLF.Core/Source/Minecraft/InstanceProcessLocks.cs) | `6d50971e`、`bad518a4`。配置导入取消、变化后拒绝、重复导入、重载和故障回滚。不同进程争用同一目录，正常退出和强制终止后均可再次取得锁 | 真实账号与历史收藏往返。互斥限采用这套协议的同用户进程，旧二进制、其他启动器和脱离宿主的游戏仍应避免并发写入 |
+
+## 复现和证据
+
+- [Windows 专项及三端 CI](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53270136158)使用 `7b15336a`，包含 D3D11 WARP 和 Java MSI 专项。[实窗截图](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53270136158/artifacts/18454802290)是临时制品，预计 2027-01-09 到期。Windows Server 2025 x64 10.0.26100，普通窗口检查用 Avalonia 软件绘制。原生合成、视频和 WARP 是独立检查。
+- [整合包初装后的三端 CI](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53271274661)使用 `af4b5c35`。后续提交按该分支最新检查结果追踪。Linux 和 macOS 的运行环境及系统集成见[第四阶段矩阵](../src/Avalonia/docs/PHASE4-PROGRESS.md)。
+- 普通变更按[功能映射](design-maps/AVALONIA_MIGRATION_MAP.md)筛选相关后端测试。独占 Windows 测试桌面可在完成 Release 构建后执行下列实窗子集。依赖和环境变量见[构建说明](../src/Avalonia/README.md)。
+
+```powershell
+$env:PCLLF_AVA_HANDOFF = '1'
+dotnet run --project tests/Avalonia/Windows -c Release --no-build -- --software
+```
+
+可选的同机性能、WARP 和 MSI 验证分别由最后一个提交标题中的 `[window-sample]`、`[voxel-sample]` 和 `[java-sample]` 触发。WARP 使用测试专用临时 DLL。MSI 检查不注册系统 Java。日常页面变更无需重复这些专项。

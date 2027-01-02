@@ -1,33 +1,37 @@
 # 第三阶段 Windows Avalonia 迁移记录
 
-[现行功能映射](design-maps/AVALONIA_MIGRATION_MAP.md) · [第三阶段路线图](../PHASE3-WINDOWS-AVALONIA.md) · [跨平台记录](../src/Avalonia/docs/PHASE4-PROGRESS.md) · [PR #265](https://github.com/DDZmumo/PCL-Living-Fork/pull/265)
+[PR 交接 28 项](PHASE3-HANDOFF.md) · [同机性能](PHASE3-PERFORMANCE.md) · [现行功能映射](design-maps/AVALONIA_MIGRATION_MAP.md) · [第三阶段路线图](../PHASE3-WINDOWS-AVALONIA.md) · [跨平台记录](../src/Avalonia/docs/PHASE4-PROGRESS.md) · [PR #265](https://github.com/DDZmumo/PCL-Living-Fork/pull/265)
 
 以 `avalonia-migration` 的 `39e70ddb` 为 WPF 基线。稳定入口、经典版与现代 WPF 仍保留。开发预览使用 `src/Avalonia/Windows` 的独立 ModernOnly 宿主、一个 `LauncherSession` 和单独的预览目录。停用预览后可以直接返回 WPF。表中“受限”表示已覆盖部分路径，未验收的功能不作为替换依据。
 
 ## 页面及服务映射
 
-[三端 CI 记录](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53254782658)覆盖 Windows ModernOnly 和两套 Unix 原生包。Windows 预览与经典、现代 WPF 宿主独立构建。下表的状态描述已经验证的范围，历史截图与手工对照保留在后文。视觉调整、真实账号和特定硬件另验。
+[三端 CI 记录](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53271274661)覆盖 Windows ModernOnly 和两套 Unix 原生包。Windows 预览与经典、现代 WPF 宿主独立构建。下表的状态描述已经验证的范围，历史截图与手工对照保留在后文。视觉调整、真实账号和特定硬件另验。
 
 | 阶段与 WPF 行为 | Avalonia 入口 | 状态 | 自动验证 | 画面证据与待办 |
 |---|---|---|---|---|
-| A1 · 入口、实例、Java 与离线启动 | [Windows](../src/Avalonia/Windows/Program.cs)、[DesktopRuntime](../src/Avalonia/Backend/Runtime/DesktopRuntime.cs) | 受限 | SessionTests、SharedRuntimeTests、LaunchParityTests | 下文留有 Windows 实例和试玩记录，冷暖启动与帧分布需同机复测 |
+| A1 · 入口、实例、Java 与离线启动 | [Windows](../src/Avalonia/Windows/Program.cs)、[DesktopRuntime](../src/Avalonia/Backend/Runtime/DesktopRuntime.cs) | 受限 | SessionTests、SharedRuntimeTests、LaunchParityTests | 下文留有 Windows 实例和试玩记录，[同机对照](PHASE3-PERFORMANCE.md)已记录首轮和重复样例，真实游戏失焦与恢复未测 |
 | A2 · GlassControls、主题、动效、回收列表 | [Shared](../src/Avalonia/Shared)、[工作台控件](../src/Avalonia/Modern/Views/Common) | 受限 | Gallery、Lists、InputParity、MessageDialog、ToastParity | 现有实窗记录覆盖高分屏，全部缩放组合和输入法另验 |
 | A3 · GlassLauncherView、导航、账号、设置与诊断 | [主壳](../src/Avalonia/Modern/Shell)、[按页清单](../src/Avalonia/docs/WORKSPACE-PAGES.md) | 受限 | ShellTests、CredentialTests、InformationTests、GameLogBufferTests | Windows 实窗检查导航与设置。第三方登录需用户重新授权 |
-| A3 · 下载、收藏、整合包、MMC、克隆与导出 | [下载](../src/Avalonia/Modern/Views/Downloads)、[实例](../src/Avalonia/Modern/Views/Instances)、[整合包](../src/Avalonia/Backend/Modpacks) | 受限 | DesktopJobQueueTests、ManagedInstanceChangeTests、CloneTests、ExportHostedTests | 本机 ZIP 和在线版本更新预检，保留还原点。导出包中不嵌入启动器 |
+| A3 · 下载、收藏、整合包、MMC、克隆与导出 | [下载](../src/Avalonia/Modern/Views/Downloads)、[实例](../src/Avalonia/Modern/Views/Instances)、[整合包](../src/Avalonia/Backend/Modpacks) | 受限 | DesktopJobQueueTests、ManagedInstanceChangeTests、CloneTests、ExportHostedTests | 已接入 MMC、Modrinth、CurseForge 和[随包导出](../src/Avalonia/docs/BUNDLES.md)。两种含程序的 ZIP 均在 Windows 实际启动，真实平台账号另验 |
 | A3 · Agent、联机、帮助 | [Living](../src/Avalonia/Modern/Views/Living)、[联机](../src/Avalonia/Modern/Views/Multiplayer)、[帮助](../src/Avalonia/Modern/Views/About) | 受限 | AgentMcpTests、DesktopMultiplayerTests、InformationTests | 本地模拟调用覆盖同意、拒绝和撤销。外部模型与真实跨网联机未测 |
 | A4 · LauncherMarkup 自定义主页 | [兼容清单](../src/Avalonia/docs/CUSTOM-HOME.md)、[页面](../src/Avalonia/Modern/Views/Home) | 通过 | CustomHomeTests、OnlineHomeTests、[实窗预览与恢复](../tests/Avalonia/Windows/UI/CustomHome.cs) | 内置、本机和 HTTPS 快照使用受限解析。14 张历史示例卡片已读，危险动作停用。实窗截图点 `windows-home-content` |
 | A5 · 系统合成、壁纸、媒体、存档、种子和投影 | [Windows 合成](../src/Avalonia/Windows/Composition)、[媒体](../src/Avalonia/Windows/Media)、[预览会话](../src/Avalonia/Backend/Worlds) | 受限 | GlassParity、WorldPreviewParity、WorldPreviewTests、MediaTests | CPU 回退、Windows 离屏 D3D11、Media Foundation 和 WaveOut。跨屏、显卡驱动、设备丢失与音频设备热拔插仍需实机 |
-| A6 · 独立入口、转发、托盘、重启、脚本和 worker | [WindowsSession](../src/Avalonia/Windows/Integration/WindowsSession.cs)、[DesktopSession](../src/Avalonia/Backend/Runtime/DesktopSession.cs) | 通过 | DesktopSessionTests、LaunchScriptExportTests、WindowsSessionChecks、独立包检查 | 仅注册 Modern。预览读取导入项时跳过 WPF 界面偏好，后台脚本独占配置 |
+| A6 · 独立入口、转发、托盘、重启、脚本和 worker | [WindowsSession](../src/Avalonia/Windows/Integration/WindowsSession.cs)、[DesktopSession](../src/Avalonia/Backend/Runtime/DesktopSession.cs) | 受限 | DesktopSessionTests、LaunchScriptExportTests、WindowsSessionChecks、独立包检查 | 仅注册 Modern。预览读取导入项时跳过 WPF 界面偏好，后台脚本独占配置 |
 | A7 · 升级、重装、回退与稳定版共存 | [设置导入](../src/Avalonia/Modern/ViewModels/Workbench.WpfSettings.cs)、[安装与回退](../src/Avalonia/docs/INSTALL.md) | 受限 | WpfSettings、PreviewUpdatesTests、test_install.py | 原版设置保留。安装回退不撤销用户对游戏文件的修改。未替换稳定发布入口 |
 
 ## Windows 现代版交接
 
-现代界面工程位于 [avalonia](../src/Avalonia/README.md)。Windows 入口在 [Desktop.Windows](../src/Avalonia/Windows/Program.cs)，Linux、macOS 和 Windows 使用同一份现代界面源码。独立预览沿用自己的配置目录，不改变经典 WPF 和现代 WPF 发布入口。
+本轮以[原评论 28 项逐条复核](PHASE3-HANDOFF.md)为准。现代界面工程位于 [src/Avalonia](../src/Avalonia/README.md)。Windows 入口在 [Desktop.Windows](../src/Avalonia/Windows/Program.cs)，Linux、macOS 和 Windows 使用同一份现代界面源码。独立预览沿用自己的配置目录，不改变经典 WPF 和现代 WPF 发布入口。
 
 - [游戏日志](../src/Avalonia/Modern/Views/Logs/GameLogWindow.axaml)使用非从属窗口，自动打开、手动查看、启动错误和异常退出复用该窗口。与 WPF 共用[输出解析与筛选规则](../src/Shared/Desktop/Main/Application/LaunchLogModel.cs)、Windows 资源采样器与运行栈导出。见[实窗测试](../tests/Avalonia/Windows/UI/GameLogWindowChecks.cs)。
 - 账号、设置、菜单和提示统一使用随包字体，游戏输出保持等宽。常规、中等、粗体来自未修改的 HarmonyOS Sans SC，见[字体校验](../tests/Avalonia/Windows/UI/LauncherFontChecks.cs)。账号卡片共享[排列算法](../src/Shared/Desktop/Main/Glass/AccountCarousel.cs)，启动引导共享[步骤定义](../src/Shared/Desktop/Main/Glass/ModernGuide.cs)。
 - 在 Windows x64 上执行 [ModernOnly CI](../.github/workflows/avalonia.yml) 中的命令。测试 Java 17 的路径放在 `PCLLF_TEST_JAVA`，托管实例的可信 Java 21 路径放在 `PCLLF_MMC_TEST_JAVA`，均指向 java.exe。实窗套件另需 JAVA_HOME 指向 JDK 21。默认不访问在线目录，设置 `PCLLF_CATALOG_TEST=1` 后才测试在线目录。
-- 后续复核随包启动器导出的分发条件、真实登录、跨网联机与硬件矩阵。不在该分支实现另一个 WPF 切换宿主，独立对照包在 [#270](https://github.com/DDZmumo/PCL-Living-Fork/pull/270) 跟进。对接时将其新增的 WindowsWorkbenchLink.cs、WorkbenchSwitch.cs 和 windows_preview.py 放在 avalonia 下，同时保留 WindowsSession 和本机诊断接线。
+- 后续复核随包启动器导出的分发条件、真实登录、跨网联机与硬件矩阵。不在该分支实现另一个 WPF 切换宿主，独立对照包在 [#270](https://github.com/DDZmumo/PCL-Living-Fork/pull/270) 跟进。跨分支对接须按现有宿主目录核对，避免覆盖 WindowsSession 和本机诊断接线。
+
+## 既往工作记录
+
+下文按原提交保留当时的路径、命令、结果及未完成项。复测请使用[当前说明](../src/Avalonia/README.md)。
 
 ## 合入前的保护项
 

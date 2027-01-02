@@ -2,7 +2,7 @@
 
 [阶段 1](PHASE1-WPF-DECOUPLING.md) · [阶段 2](PHASE2-WPF-SHELL-ISOLATION.md) · [阶段 3](PHASE3-WINDOWS-AVALONIA.md) · [阶段 4](PHASE4-CROSS-PLATFORM-MODERN.md)
 
-[当前实现与路径](docs/design-maps/AVALONIA_MIGRATION_MAP.md) · [Windows 记录](docs/PHASE3-PROGRESS.md) · [三端验证矩阵](src/Avalonia/docs/PHASE4-PROGRESS.md)
+[当前实现与路径](docs/design-maps/AVALONIA_MIGRATION_MAP.md) · [Windows 记录](docs/PHASE3-PROGRESS.md) · [28 项交接复核](docs/PHASE3-HANDOFF.md) · [三端验证矩阵](src/Avalonia/docs/PHASE4-PROGRESS.md)
 
 > Codex 任务：仅将 Windows 现代界面迁至 Avalonia，复用第一阶段 C# 业务和第二阶段中立契约。经典界面暂时保留 WPF。原有两套 WPF 及其切换、构建和发布流程继续维护。验收目标是可独立运行的现代预览，保留用户主题、账号、实例、主页和界面偏好。
 
