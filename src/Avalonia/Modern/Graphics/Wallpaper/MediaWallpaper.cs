@@ -89,7 +89,7 @@ internal sealed class MediaWallpaper : IDisposable
         if (closed || vm.BackgroundPath is not { } path || !IsVideo(path)) return false;
         if (!vm.Services.Video.Available)
         {
-            vm.Notify("此平台暂不支持视频壁纸，已显示默认背景。请选择静态图片。");
+            vm.Notify(vm.Services.Video.UnavailableReason);
             return false;
         }
         Start(path);

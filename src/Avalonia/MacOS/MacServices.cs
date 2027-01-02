@@ -15,6 +15,7 @@ internal static class MacServices
         Capabilities = DesktopCapabilities.Default with { CanEditManagedLaunch = DesktopTarget.Current.Cpu == System.Runtime.InteropServices.Architecture.Arm64,
             ReopenFromDock = true, Session = "macOS  ·  " + DesktopTarget.Current.Cpu },
         Java = new MacJavaDiscovery(),
+        Video = new FfmpegWallpaper("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"),
         Audio = MacAudio.Create(),
         Files = new(new MacFileActions())
     };

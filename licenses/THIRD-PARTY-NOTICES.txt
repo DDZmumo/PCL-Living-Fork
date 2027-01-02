@@ -2179,6 +2179,8 @@ src/Avalonia/MacOS/Integration/MacNotifications.cs
 src/Avalonia/Platform/Contracts/DesktopNotifications.cs
 src/Avalonia/Windows/Integration/WindowsNotifications.cs
 tests/Avalonia/Backend/Runtime/DesktopNotificationTests.cs
+src/Avalonia/Platform/Media/FfmpegWallpaper.cs
+tests/Avalonia/Backend/Preferences/FfmpegWallpaperTests.cs
 
 
 ========================================================================

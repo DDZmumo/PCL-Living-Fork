@@ -9,6 +9,7 @@ internal static class LinuxServices
     internal static DesktopHostServices Create(bool nativeWayland) => new()
     {
         Rooms = new LinuxRoomPlatform(),
+        Video = new FfmpegWallpaper("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"),
         Audio = LinuxAudio.Create(),
         Notifications = new LinuxNotifications(),
         Credentials = new LinuxCredentials(DesktopPaths.Config),
