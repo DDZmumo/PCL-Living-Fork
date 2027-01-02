@@ -115,7 +115,8 @@ public partial class Workbench : ObservableObject
     public async Task InitializeAsync(Action<bool, bool, bool>? progress = null)
     {
         progress?.Invoke(false, false, false);
-        await ImportWpfAsync(null, true, Lifetime.Token);
+        if (NeedsBundle) { await PrepareBundleAsync(); return; }
+        if (Services.Bundle == null) await ImportWpfAsync(null, true, Lifetime.Token);
         if (Lifetime.IsCancellationRequested) return;
         progress?.Invoke(true, false, false);
         await RefreshAsync();

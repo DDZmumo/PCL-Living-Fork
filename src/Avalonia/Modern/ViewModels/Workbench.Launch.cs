@@ -22,6 +22,8 @@ public partial class Workbench
         if (awaitingAccess) return;
         if (Running || Working) { Notify("请等待当前任务结束。"); return; }
         if (Scanning) return;
+        if (Selected == null && NeedsBundle) { await PrepareBundleAsync(); return; }
+        if (Selected == null && PCLCS.PackGuard.Locked(PCLCS.PackFeature.Create)) { Go(Route.System); return; }
         if (Selected == null) { Go(Route.Install); return; }
         if (Selected.Problem != null) { Instances(); return; }
         if (!Data.For(Selected).AllowsLogin(Account, External) || Account?.Expires <= DateTimeOffset.UtcNow ||

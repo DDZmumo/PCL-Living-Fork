@@ -4,6 +4,13 @@ namespace PCLLF.Desktop.Platform;
 
 public sealed record DesktopLayout(string Config, string Data, string Cache, string Logs, string Runtime, string DefaultGame)
 {
+    internal DesktopLayout ForBundle(string key)
+    {
+        if (key.Length != 32 || !key.All(char.IsAsciiHexDigit)) throw new ArgumentException("随包配置标识无效。");
+        string Scope(string path) => Path.Combine(path, "Bundles", key);
+        return new(Scope(Config), Scope(Data), Scope(Cache), Scope(Logs), Scope(Runtime), Path.Combine(Scope(Data), "game"));
+    }
+
     public static DesktopLayout Resolve(DesktopFamily family, string home, string appData, string cacheRoot,
         Func<string, string?> get)
     {

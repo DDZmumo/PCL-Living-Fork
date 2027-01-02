@@ -137,6 +137,8 @@ public static class GameFiles
 
     public static async Task RestoreWorldAsync(string archive, string saves, CancellationToken ct)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Maps);
+        PackGuard.ThrowIfLocked(PackFeature.Restore);
         ct.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(saves) || new DirectoryInfo(saves).LinkTarget != null)
             throw new IOException("请选择有效的存档目录。");
@@ -177,6 +179,8 @@ public static class GameFiles
 
     public static async Task RestoreCopy(Instance game, string archive, string id, CancellationToken ct)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Restore);
+        PackGuard.ThrowIfLocked(PackFeature.Create);
         ct.ThrowIfCancellationRequested();
         InstanceInstaller.ValidateName(game.Id);
         InstanceInstaller.ValidateName(id);

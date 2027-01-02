@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using PCLCS.Applications;
+using PCLCS;
 using PCLLF.Desktop.Platform;
 
 namespace PCLLF.Desktop.Backend;
@@ -37,6 +38,7 @@ public sealed class DesktopRuntime
 
     public static DesktopRuntime Load(DesktopHostServices? services = null)
     {
+        if (DesktopBundle.Current is { } bundle) services = (services ?? new()) with { Bundle = bundle };
         var data = WorkspaceData.Load();
         DesktopPaths.ConfigureCache(data.CacheFolder);
         DownloadBandwidth.Shared.SetLimit(data.DownloadLimitKiB);
@@ -54,6 +56,7 @@ public sealed class DesktopRuntime
         Settings = settings;
         Data = data;
         session = shared ?? new LauncherSession();
+        data.BindPackSettings();
         data.PersonalBusy = () => HasActiveWork;
         instances = catalog ?? new InstanceService();
         java = discovery ?? new JavaDiscovery(Services.Java);
@@ -90,6 +93,7 @@ public sealed class DesktopRuntime
         if (!Path.IsPathFullyQualified(path)) throw new IOException("请填写游戏目录的绝对路径。");
         var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         if (Root == folder) return true;
+        if (PackGuard.Locked(PackFeature.Switch) || Services.Bundle?.Preparing == true) return false;
         if (!selection.SelectFolder(folder)) return false;
         selectionRevision++;
         Versions = [];
@@ -98,6 +102,7 @@ public sealed class DesktopRuntime
 
     public bool Select(Instance game)
     {
+        if (!PackGuard.CanSelectInstance(Selected?.Folder, game.Folder) || Services.Bundle?.Preparing == true) return false;
         if (!Versions.Any(row => ReferenceEquals(row, game)) || !selection.Select(game)) return false;
         selectionRevision++;
         Data.Selections[Root] = game.Id;
@@ -118,7 +123,7 @@ public sealed class DesktopRuntime
     {
         token.ThrowIfCancellationRequested();
         var folder = Root;
-        if (session.Launching != null || session.IsCleaning) return false;
+        if (session.Launching != null || session.IsCleaning || Services.Bundle?.Preparing == true) return false;
         var scan = selection.BeginScan(folder);
         if (scan == null) return false;
         var previous = Selected;
@@ -132,8 +137,13 @@ public sealed class DesktopRuntime
             throw;
         }
         token.ThrowIfCancellationRequested();
-        if (session.Launching != null || session.IsCleaning) return false;
-        var retainSelection = stillSelecting?.Invoke() == false;
+        if (session.Launching != null || session.IsCleaning || Services.Bundle?.Preparing == true) return false;
+        var retainSelection = stillSelecting?.Invoke() == false || previous != null && PackGuard.Locked(PackFeature.Switch);
+        if (Services.Bundle is { Prepared: true } bundle && PackGuard.Locked(PackFeature.Switch))
+        {
+            last = bundle.Name;
+            preferred = bundle.Name;
+        }
         var next = retainSelection && previous == null ? null :
             InstanceService.InitialSelection(rows, retainSelection ? last : preferred ?? last);
         // Editors use reference identity to reject obsolete actions. A refresh that only
@@ -173,6 +183,8 @@ public sealed class DesktopRuntime
 
     public void Save(string javaPath, string player, bool dark, bool expanded)
     {
+        if (PackGuard.Locked(PackFeature.Java)) javaPath = Settings.JavaPath;
+        if (PackGuard.Locked(PackFeature.Theme) && dark != Settings.Dark) throw new IOException(PackGuard.Reason(PackFeature.Theme));
         Data.ProfileName ??= player;
         Data.Expanded = expanded;
         Data.Save();
@@ -201,6 +213,7 @@ public sealed class DesktopRuntime
         Func<Instance, PCLCS.MmcCommandReview, CancellationToken, Task<bool>>? reviewManaged = null)
     {
         token.ThrowIfCancellationRequested();
+        Data.CheckPackSettings();
         if (access == PCLCS.LaunchAccess.Cancel) throw new OperationCanceledException(token);
         if (account == null && access != PCLCS.LaunchAccess.Demo && OfflineLoginPolicy.RequiresDemoDecision(Data.HintBuy))
             throw new InvalidOperationException("请先在启动器中完成正版验证或选择试玩。");

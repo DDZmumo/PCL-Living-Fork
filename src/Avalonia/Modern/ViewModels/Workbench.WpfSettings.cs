@@ -13,6 +13,7 @@ public partial class Workbench
     // A preview never writes back to WPF or silently replaces its own preferences.
     internal async Task<bool> ImportWpfAsync(string? location, bool startup, CancellationToken token)
     {
+        if (Services.Bundle != null) return false;
         if (importingSettings || Services.WpfSettings is not { } reader || startup && (Data.WpfImportOffered ||
             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PCLLF_PREVIEW_HOME")))) return false;
         bool Busy() => Working || Running || Scanning || JavaScanning || runtime.HasActiveWork;

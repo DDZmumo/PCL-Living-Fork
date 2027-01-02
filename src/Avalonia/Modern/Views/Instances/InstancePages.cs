@@ -26,6 +26,7 @@ internal sealed partial class InstancePages : WorkspacePage
 
     private async Task TrashInstance(Instance game)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Delete);
         RequireIdle();
         if (game.ManagedId != null) throw new IOException("请通过受管实例操作删除此实例。");
         var ct = Token;
@@ -38,6 +39,7 @@ internal sealed partial class InstancePages : WorkspacePage
         await vm.Job("删除实例", (_, token) =>
         {
             MmcInstanceCapabilities.RequireLegacy(path, "删除实例");
+            PackGuard.ThrowIfLocked(PackFeature.Delete);
             return Pages.Tools.MoveToTrash(Child(game.Root, "versions/" + Leaf(game.Id)), token);
         },
             async () =>
@@ -102,7 +104,7 @@ internal sealed partial class InstancePages : WorkspacePage
                 else options.Pinned = !options.Pinned;
             });
         var trash = Symbol(Filled(LegacyBaseIcons.IconButtonDelete), "删除", () => _ = Guard(() => TrashInstance(game)));
-        trash.IsVisible = game.ManagedId == null;
+        trash.IsVisible = game.ManagedId == null && !PackGuard.Locked(PackFeature.Delete);
         var settings = Symbol(Icon(Route.GameOptions), broken ? "查看详情" : "设置", Setup);
         var actions = Row(star, trash, settings);
         actions.Spacing = 0;

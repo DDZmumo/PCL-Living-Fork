@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using Newtonsoft.Json.Linq;
+using PCLCS;
 using PCLCS.Applications;
 using System.Net;
 using System.Security.Cryptography;
@@ -278,7 +279,15 @@ public static partial class Downloads
         return target;
     }
 
-    public static async Task Install(string root, string name, string version, string? fabric, int workers,
+    public static Task Install(string root, string name, string version, string? fabric, int workers,
+        IProgress<Transfer> progress, CancellationToken token, bool repair = false, string? pack = null, bool isolated = true,
+        Release? selected = null, CatalogFile? fabricApi = null, LoaderComponent? component = null,
+        string? optiFine = null, OptiFabricRelease? optiFabric = null, bool manualOrigins = false,
+        IJavaDiscoverySource? javaSource = null) =>
+        InstallCore(null, root, name, version, fabric, workers, progress, token, repair, pack, isolated, selected,
+            fabricApi, component, optiFine, optiFabric, manualOrigins, javaSource);
+
+    internal static async Task InstallCore(DesktopBundle? bundle, string root, string name, string version, string? fabric, int workers,
         IProgress<Transfer> progress, CancellationToken token, bool repair = false, string? pack = null, bool isolated = true,
         Release? selected = null, CatalogFile? fabricApi = null, LoaderComponent? component = null,
         string? optiFine = null, OptiFabricRelease? optiFabric = null, bool manualOrigins = false,
@@ -286,6 +295,15 @@ public static partial class Downloads
     {
         token.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(root)) throw new InvalidDataException("请选择游戏目录。");
+        void CheckAccess()
+        {
+            if (bundle != null) { bundle.CheckInstall(root, name, pack); return; }
+            if (!repair) PackGuard.ThrowIfLocked(PackFeature.Create);
+            if (pack != null) PackGuard.ThrowIfLocked(PackFeature.Import);
+            if (!repair && (fabric != null || component != null || optiFine != null)) PackGuard.ThrowIfLocked(PackFeature.Loader);
+            if (fabricApi != null || optiFabric != null) PackGuard.ThrowIfLocked(PackFeature.Mods);
+        }
+        CheckAccess();
         ValidateOptiFabricSelection(version, fabric, component, optiFine, optiFabric, manualOrigins);
         if (fabric != null && component != null || repair && (component != null || optiFine != null) ||
             optiFine != null && (pack != null || (component != null || fabric != null) && !isolated))
@@ -376,6 +394,8 @@ public static partial class Downloads
             if (NewTarget(root, name) != folder) throw new IOException("安装目录已变化。");
             owner.Validate();
             token.ThrowIfCancellationRequested();
+            CheckAccess();
+            bundle?.WriteReceipt(stage);
             Directory.Move(stage, folder);
             published = true;
         }

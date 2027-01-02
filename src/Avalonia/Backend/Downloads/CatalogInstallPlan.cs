@@ -20,6 +20,8 @@ internal sealed class CatalogTarget
     private readonly bool scanMods;
     private readonly PackFeature feature;
     private readonly (string Path, long Size, DateTime Written)[] snapshot;
+    internal PackFeature Feature => feature;
+    internal void RequireConsent() { if (scanMods) JobAccess.CheckMods(instance); }
     internal string Folder { get; }
     internal string Parent => parent.PhysicalPath;
     internal IEnumerable<string> Mods => snapshot.Select(file => file.Path);
@@ -169,6 +171,7 @@ internal sealed class CatalogTarget
 
 public sealed class CatalogInstallPlan
 {
+    public PackFeature Feature => target.Feature;
     private readonly CatalogTarget target;
     private readonly IReadOnlyList<CatalogFile> retained;
     public IReadOnlyList<CatalogFile> Files { get; }
@@ -186,6 +189,7 @@ public sealed class CatalogInstallPlan
         void Validate()
         {
             token.ThrowIfCancellationRequested();
+            target.RequireConsent();
             validateTarget?.Invoke();
             token.ThrowIfCancellationRequested();
             target.Validate();

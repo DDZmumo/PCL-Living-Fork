@@ -9,7 +9,7 @@ using Xunit;
 
 namespace PCLLF.Modern.Tests;
 
-public sealed class BundleTests : IDisposable
+public sealed partial class BundleTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("pcllf-bundle 发布-").FullName;
     private string Distribution => Path.Combine(root, "launcher");

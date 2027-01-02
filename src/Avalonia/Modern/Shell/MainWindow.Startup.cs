@@ -20,7 +20,7 @@ public sealed partial class MainWindow
 
     internal async Task OpenWorkspaceAsync(Workbench vm)
     {
-        if (!vm.Services.Capabilities.HasStartupGuide) { await vm.InitializeAsync(); return; }
+        if (vm.Services.Bundle != null || !vm.Services.Capabilities.HasStartupGuide) { await vm.InitializeAsync(); return; }
         var token = vm.Lifetime.Token;
         // Do not insert a fixed delay. Even if a Java probe is slow, expose
         // the rest of the workbench after the WPF splash timeout.

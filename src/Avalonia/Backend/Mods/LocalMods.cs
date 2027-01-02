@@ -156,7 +156,7 @@ public static class LocalMods
     private static void CheckBatch(Instance game, IReadOnlyList<string> paths, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        PackGuard.ThrowIfLocked(PackFeature.Mods);
+        JobAccess.CheckMods(game);
         CheckPreferences(game);
         if (paths.Distinct(Names).Count() != paths.Count) throw new IOException("选择中有重名的 Mod，请分别操作。");
         foreach (var path in paths)
@@ -189,6 +189,7 @@ public static class LocalMods
         var folder = DirectoryBinding.Capture(Folder(game));
         void CheckTargets()
         {
+            JobAccess.CheckMods(game);
             folder.Validate();
             foreach (string target in targets)
             {
@@ -207,6 +208,7 @@ public static class LocalMods
 
     public static void Install(Instance game, string[] sources, CancellationToken token)
     {
+        JobAccess.CheckMods(game);
         token.ThrowIfCancellationRequested();
         CheckPreferences(game);
         var folder = Folder(game);
@@ -221,7 +223,7 @@ public static class LocalMods
             using var zip = ZipFile.OpenRead(path);
             if (zip.Entries.Count == 0) throw new InvalidDataException("Mod 压缩包为空：" + name);
         }
-        if (LocalModInstall.Install(game.Data, sources, _ => false, commit => commit(), _ => { }, token) == null)
+        if (LocalModInstall.Install(game.Data, sources, _ => false, commit => { JobAccess.CheckMods(game); commit(); }, _ => { }, token) == null)
             throw new IOException("已有同名 Mod，已保留原文件。");
     }
 
@@ -238,7 +240,7 @@ public static class LocalMods
         using var lease = ResourceUpdateLocks.BeginReplace(paths);
         await ResourceTrash.Delete(paths, i =>
         {
-            PackGuard.ThrowIfLocked(PackFeature.Mods);
+            JobAccess.CheckMods(game);
             live.Validate(Folder(game));
             Validate(game, paths[i]);
         }, token, move).ConfigureAwait(false);

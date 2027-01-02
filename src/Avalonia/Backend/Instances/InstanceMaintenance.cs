@@ -13,6 +13,7 @@ public static class InstanceMaintenance
 {
     public static string Rename(Instance game, string name, CancellationToken ct)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Switch);
         ct.ThrowIfCancellationRequested();
         InstanceInstaller.ValidateName(Leaf(name));
         if (name.Contains(Path.PathSeparator) || FitLeaf(name, "", "-natives") != name)
@@ -24,6 +25,7 @@ public static class InstanceMaintenance
 
     public static void SetIsolation(Instance game, bool isolated, CancellationToken ct)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Arguments);
         var check = Prepare(game, game with { Isolated = isolated }, ct);
         OrdinaryInstanceMaintenance.SetIsolation(game.Folder, isolated, check, ct);
     }

@@ -144,6 +144,7 @@ public sealed class CloneService
     public InstanceCloneResultData Create(Instance game, string name, CloneOptions options,
         CancellationToken token, IProgress<Transfer>? progress = null)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Clone);
         token.ThrowIfCancellationRequested();
         Validate(game);
         Destination(game, name);
@@ -193,6 +194,7 @@ public sealed class CloneService
 
     public string? Apply(ClonePreview preview, CancellationToken token, IProgress<Transfer>? progress = null)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Clone);
         token.ThrowIfCancellationRequested();
         ValidatePair(preview.Copy, preview.Original);
         progress?.Report(new(0, 0, "正在重新校验变更并保存原环境还原点"));
@@ -317,6 +319,7 @@ public sealed class CloneService
 
     public string Restore(Instance game, string id, CancellationToken token, IProgress<Transfer>? progress = null)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Restore);
         CheckHistory(game);
         if (!Guid.TryParseExact(id, "N", out _)) throw new IOException("还原点编号无效。");
         return history.RestoreWithProgress(game.Folder, game.Data, game.Root, id, token, Progress(progress, "正在恢复游戏环境"));

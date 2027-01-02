@@ -159,7 +159,7 @@ public static class LocalModUpdates
     {
         token.ThrowIfCancellationRequested();
         if (updates.Count == 0) return;
-        PackGuard.ThrowIfLocked(PackFeature.Mods);
+        JobAccess.CheckMods(game);
         string mods = LocalMods.Folder(game);
         string stage = Child(mods, ".pcl-update-" + Guid.NewGuid().ToString("N"));
         var changes = new List<Change>();
@@ -220,7 +220,7 @@ public static class LocalModUpdates
                     update.Mods.Validate(mods);
                     CheckPaths(update, change.Target);
                     token.ThrowIfCancellationRequested();
-                    PackGuard.ThrowIfLocked(PackFeature.Mods);
+                    JobAccess.CheckMods(game);
                     change.Backup = backups.Save(update.Path, update.OriginalHash);
                     change.Saved = true;
                     File.Move(change.Temp, change.Target);
@@ -231,7 +231,7 @@ public static class LocalModUpdates
                 {
                     foreach (var instance in instances) instance.Validate(game.Data);
                     token.ThrowIfCancellationRequested();
-                    PackGuard.ThrowIfLocked(PackFeature.Mods);
+                    JobAccess.CheckMods(game);
                 }).ConfigureAwait(false);
             }
             catch (Exception failure)

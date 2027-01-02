@@ -66,6 +66,7 @@ public partial class Workbench
 
     private async Task<bool> RefreshCatalogAsync(string? preferred = null, Func<bool>? stillSelecting = null)
     {
+        if (preparingBundle || Services.Bundle is { Prepared: false, Enabled: true }) return false;
         var previous = Selected;
         scanningRoot?.Cancel();
         using var scan = CancellationTokenSource.CreateLinkedTokenSource(Lifetime.Token);

@@ -6,10 +6,19 @@ namespace PCLLF.Host.Windows;
 
 internal static class Program
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int MessageBoxW(nint owner, string text, string caption, uint type);
+
     [STAThread]
     static int Main(string[] args)
     {
         if (!OperatingSystem.IsWindows()) return 1;
+        if (args is not [MediaVideoWorker.Command] && !PCLLF.Desktop.Backend.DesktopBundle.TryInitializeHost(out string? reason))
+        {
+            if (args is not [PCLLF.Desktop.Backend.LaunchScriptExport.Command, ..])
+                MessageBoxW(0, reason!, "PCL Living Fork", 0x10);
+            return 1;
+        }
         if (args.Length > 0 && args[0] == PCLLF.Desktop.Backend.LaunchScriptExport.Command)
             return PCLLF.Desktop.Backend.LaunchScriptExport.RunWorker(args, WindowsServices.Create());
         using var session = WindowsSession.Enter(args);

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="PCLLF.Desktop.Windows" />
+    <InternalsVisibleTo Include="PCLLF.Desktop.Backend" />
     <InternalsVisibleTo Include="PCLLF.Linux.Tests" />
   </ItemGroup>
 </Project>

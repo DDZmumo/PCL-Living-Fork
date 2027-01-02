@@ -45,6 +45,7 @@ public static partial class JavaSettingsDownloads
     public static async Task<JavaRuntime> InstallAsync(JavaRuntimePackage package, IProgress<Transfer> progress,
         CancellationToken token)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Java);
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         token.ThrowIfCancellationRequested();
         progress.Report(Transfer.Phase("解析 Java 安装包"));
@@ -55,6 +56,7 @@ public static partial class JavaSettingsDownloads
     internal static async Task<JavaRuntime> InstallVerifiedAsync(ManagedJavaRuntimeStore store,
         JavaRuntimePackage package, JavaRuntimeArchive source, IProgress<Transfer> progress, CancellationToken token)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Java);
         const string download = "下载 Java 安装包", install = "校验并安装 Java";
         progress.Report(Transfer.Phase(download));
         ManagedJavaRuntimeStore.PreparedInstall prepared;
@@ -79,6 +81,7 @@ public static partial class JavaSettingsDownloads
 
     public static async Task UninstallAsync(JavaRuntime selected, IProgress<Transfer> progress, CancellationToken token)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Java);
         if (!OperatingSystem.IsWindows() || selected.ManagedPackage is not { } package ||
             PackageFor(selected.Path) is not { } installed || !installed.IsSameArchive(package))
             throw new IOException("此 Java 不是当前预览版安装的运行时，或已被替换。");
@@ -90,6 +93,7 @@ public static partial class JavaSettingsDownloads
     public static Task<JavaWindowsInstaller.Result> OfficialInstallerAsync(JavaRuntimePackage package, bool install,
         PCLCS.Platform.IJavaInstallerPlatform platform, IProgress<Transfer> progress, CancellationToken token)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Java);
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var service = new JavaWindowsInstaller(Client, platform);
         const string stage = "下载并验证官方 Java 安装包";

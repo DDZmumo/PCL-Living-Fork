@@ -170,6 +170,7 @@ public sealed class LaunchScriptExport(ILaunchScriptPlatform platform, DesktopSe
     public async Task ExportAsync(Instance game, string player, string javaPath, LaunchAccess access,
         string target, CancellationToken token)
     {
+        PackGuard.ThrowIfLocked(PackFeature.Export);
         token.ThrowIfCancellationRequested();
         Local(target);
         if (Path.Exists(target)) throw new IOException("文件已存在，请选择新的脚本名称。");

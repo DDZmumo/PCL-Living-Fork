@@ -41,6 +41,8 @@ public sealed partial class DesktopPackUpdate
         {
             Validate(token);
             PackGuard.ThrowIfLocked(PackFeature.OnlineUpdate);
+            if (PackGuard.ReadPolicy()?[PackFeature.OnlineUpdate] == PackAccess.Preview)
+                throw new IOException("整合包仅允许预览更新，无法修改来源。");
             if (preview.Selection.Instance != Selection) throw new IOException("来源核实记录不属于当前实例。");
         }
         Check();
@@ -157,16 +159,19 @@ public sealed partial class DesktopPackUpdate
             Preview = result.Preview!;
         }
 
+        public string? Refusal => Preview.CreatePolicyCheck(feature == PackFeature.OnlineUpdate)();
+
         public async Task Apply(string digest, IProgress<Transfer> progress, CancellationToken token)
         {
             Check(digest);
             if (Preview.RequiresChoices || Preview.Errors.Length > 0) throw new IOException("请先解决更新中的冲突。");
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
             using var writer = PackGuard.TrackWriter(feature, linked.Cancel);
+            var policy = Preview.CreatePolicyCheck(feature == PackFeature.OnlineUpdate, PackGuard.ReadPolicy() != null);
             void Guard()
             {
                 Check(digest);
-                if (Preview.ChangesMinecraftVersion) PackGuard.ThrowIfLocked(PackFeature.Minecraft);
+                if (policy() is { } refusal) throw new IOException(refusal);
             }
             Guard();
             progress.Report(Transfer.Phase("核对更新、创建还原点并写入 MMC 实例"));

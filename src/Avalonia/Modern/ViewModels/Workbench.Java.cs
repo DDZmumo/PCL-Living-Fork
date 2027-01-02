@@ -22,6 +22,7 @@ public partial class Workbench
 
     public bool PrioritizeJava(IReadOnlyList<JavaRuntime> ordered)
     {
+        if (PCLCS.PackGuard.Locked(PCLCS.PackFeature.Java)) { Notify("整合包 Java 设置为只读。"); return false; }
         javaRevision++;
         javaScan?.Cancel();
         var before = (Runtimes, Data.JavaPriority, SelectedJava, JavaPath);
@@ -84,6 +85,7 @@ public partial class Workbench
     [RelayCommand]
     public async Task BrowseJavaAsync()
     {
+        if (PCLCS.PackGuard.Locked(PCLCS.PackFeature.Java)) { Notify("整合包 Java 设置为只读。"); return; }
         try
         {
             if (await desktop.PickExecutableAsync() is not { } path) return;
@@ -96,6 +98,7 @@ public partial class Workbench
     [RelayCommand]
     public async Task CheckJavaAsync()
     {
+        if (PCLCS.PackGuard.Locked(PCLCS.PackFeature.Java)) { Notify("整合包 Java 设置为只读。"); return; }
         var revision = ++javaRevision;
         javaScan?.Cancel();
         var path = JavaPath;

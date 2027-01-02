@@ -121,6 +121,11 @@ internal sealed partial class DownloadPages : WorkspacePage
             host.Children.Remove(shade);
         }
         var title = projects.Length == 1 ? "下载 " + projects[0].Title : $"批量下载 {projects.Length} 项资源";
-        await vm.Job(title, (progress, ct) => Catalog.Install(plan, progress, ct, VerifyTarget), access: JobAccess.Update(game));
+        var access = plan.Feature == PackFeature.Mods ? await JobAccess.ReviewModsAsync(game, vm.Confirm) :
+            JobAccess.Update(game) with { Feature = plan.Feature };
+        if (access == null || page.IsCancellationRequested) return;
+        VerifyTarget();
+        bool review = plan.Feature == PackFeature.Mods && PackGuard.ReadPolicy()?[PackFeature.Mods] == PackAccess.Warn;
+        await vm.Job(title, (progress, ct) => Catalog.Install(plan, progress, ct, VerifyTarget), retryable: !review, access: access);
     }
 }

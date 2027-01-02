@@ -40,7 +40,10 @@ internal sealed partial class SettingsPages : WorkspacePage
         var motion = Toggle("页面切换动画", Data.Motion && Data.VisualMode != 2, v => Data.Motion = v);
         motion.IsEnabled = Data.VisualMode != 2;
         // GlassPersonalizationPage only shows the shell picker on hosts that can switch.
-        Add(VisualProfilesCard(),
+        Protect(themes, PackFeature.Theme);
+        Protect(expanded, PackFeature.Custom);
+        Protect(motion, PackFeature.Custom);
+        Add(Protect(VisualProfilesCard(), PackFeature.Custom),
             SectionBox("基础",
                 Setting("外观主题", "启动器使用浅色或深色界面。", themes),
                 Setting("跳过启动和关闭动画", "打开或退出启动器时跳过窗口动画。",
@@ -50,9 +53,10 @@ internal sealed partial class SettingsPages : WorkspacePage
                         v => vm.PanelOpacity = Data.Opacity = v / 1000d), 300),
                 Setting("展开导航栏", "同时显示图标和页面名称。", expanded),
                 Setting("页面切换动画", "控制页面、列表与面板的过渡。", motion)),
-            WallpaperSettings());
-        Add(SidebarColorSettings());
-        Add(Pages.Media.MusicSettings(), Pages.Home.CustomHomeSettings(), VisibilitySettings());
+            Protect(WallpaperSettings(), PackFeature.Background));
+        Add(Protect(SidebarColorSettings(), PackFeature.Theme));
+        Add(Protect(Pages.Media.MusicSettings(), PackFeature.Custom), Protect(Pages.Home.CustomHomeSettings(), PackFeature.Home),
+            Protect(VisibilitySettings(), PackFeature.Custom));
     }
 
     private int? refocusProfile;

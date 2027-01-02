@@ -20,19 +20,30 @@ public static class Modpacks
             return;
         }
         var temp = Child(root, ".pack-" + Guid.NewGuid().ToString("N"));
+        await InstallContent(archive, root, name, workers, progress, token, temp, null);
+    }
+
+    internal static async Task InstallContent(string archive, string root, string name, int workers,
+        IProgress<Transfer> progress, CancellationToken token, string temp, DesktopBundle? bundle)
+    {
+        var owner = DirectoryBinding.Capture(Directory.CreateDirectory(root).FullName);
+        bundle?.CheckInstall(root, name, temp);
         progress.Report(Transfer.Phase("读取整合包…"));
         await ExtractNew(archive, temp, token);
         try
         {
             var manifest = await Read(temp, token);
+            if (bundle != null && ((string?)manifest["name"] != bundle.Name || (string?)manifest["versionId"] != bundle.Version))
+                throw new InvalidDataException("整合包清单与随包身份不一致。");
+            owner.Validate();
             var dependencies = (JObject)manifest["dependencies"]!;
             var version = (string)dependencies["minecraft"]!;
             var loader = ReadLoader(dependencies);
             progress.Report(new(0, 0, "准备 Minecraft " + version) { Stage = "准备 Minecraft" });
-            await Downloads.Install(root, Leaf(name), version, loader?.Name == "Fabric" ? loader.Version : null,
+            await Downloads.InstallCore(bundle, root, Leaf(name), version, loader?.Name == "Fabric" ? loader.Version : null,
                 workers, progress, token, pack: temp, component: loader?.Name == "Fabric" ? null : loader);
         }
-        finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+        finally { owner.Validate(); if (Directory.Exists(temp)) Directory.Delete(temp, true); }
     }
 
     internal static bool SupportsGame(string version) => InstanceService.SupportedRelease(version) || Release.SupportedSnapshot(version);

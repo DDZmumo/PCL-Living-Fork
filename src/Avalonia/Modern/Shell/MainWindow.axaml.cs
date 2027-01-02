@@ -44,6 +44,12 @@ public sealed partial class MainWindow : Window
 
     public void Bind(Workbench vm)
     {
+        if (vm.Services.Bundle is { } bundle)
+        {
+            void SetTitle() => Title = $"{bundle.Name} · {(bundle.Enabled ? "整合包模式" : "随包启动器")} · PCL Living Fork";
+            SetTitle();
+            ObservePage(vm, SetTitle);
+        }
         Wallpaper.Attach(this, vm);
         DataContext = vm;
         Host.Pages.Home.BindCustomHome(HomeContent, vm);

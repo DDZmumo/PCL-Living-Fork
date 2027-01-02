@@ -5,8 +5,26 @@ using PCLCS.Applications;
 namespace PCLLF.Desktop.Backend;
 
 // The instance directory and the effective game directory can be different.
-public sealed record JobAccess(InstanceOperation Operation, params string[] Paths)
+public sealed partial record JobAccess(InstanceOperation Operation, params string[] Paths)
 {
+    internal DesktopBundle? Preparation { get; init; }
+    public PackFeature? Feature { get; init; }
+
+    internal void CheckPolicy()
+    {
+        if (Feature is { } feature) PackGuard.ThrowIfLocked(feature);
+        switch (Operation)
+        {
+            case InstanceOperation.Install:
+                if (Preparation == null || !ReferenceEquals(Preparation, DesktopBundle.Current) ||
+                    !Paths.SequenceEqual(Preparation.PreparationAccess.Paths)) PackGuard.ThrowIfLocked(PackFeature.Create);
+                break;
+            case InstanceOperation.Delete: PackGuard.ThrowIfLocked(PackFeature.Delete); break;
+            case InstanceOperation.Clone: PackGuard.ThrowIfLocked(PackFeature.Clone); break;
+            case InstanceOperation.Restore: PackGuard.ThrowIfLocked(PackFeature.Restore); break;
+        }
+    }
+
     public static JobAccess Install(string root, string name) =>
         new(InstanceOperation.Install, Path.Combine(root, "versions", name));
     public static JobAccess Update(Instance game) => new(InstanceOperation.Update, game.Folder, game.Data);
@@ -116,6 +134,7 @@ public sealed class DesktopJob(LauncherSession session, string title) : IProgres
         try
         {
             token.ThrowIfCancellationRequested();
+            access?.CheckPolicy();
             session.Tasks.Refresh();
             if (access?.Operation == InstanceOperation.Cleanup)
             {
@@ -128,7 +147,8 @@ public sealed class DesktopJob(LauncherSession session, string title) : IProgres
 
             var tasks = new TaskApplicationService<DesktopJob>(job => job.Read(), job => job.RequestCancellation(), () => session.Tasks);
             handle = tasks.Track(this);
-            await Task.Run(() => Bytes.RunAsync(() => work(this, token)), token).ConfigureAwait(false);
+            Task Produce() => Bytes.RunAsync(() => work(this, token));
+            await Task.Run(() => access != null ? access.RunReviewed(Produce) : Produce(), token).ConfigureAwait(false);
             // A normally returning producer has committed. Only a producer that
             // actually aborted can turn a late cancellation request into cancellation.
             state = ApplicationTaskState.Succeeded;

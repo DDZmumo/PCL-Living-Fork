@@ -135,6 +135,7 @@ public sealed partial class WorkspaceData
             result.DisableKeybindPatch ??= game.DisableKeybindPatch;
             result.DisableLwjglAgent ??= game.DisableLwjglAgent;
         }
+        BindGame(result);
         return result;
     }
     private ProfileFile? storage;
@@ -156,10 +157,15 @@ public sealed partial class WorkspaceData
         data.LoginSites ??= [];
         data.SavedMicrosoft = (data.SavedMicrosoft ?? []).Where(a => a?.Valid() == true)
             .DistinctBy(a => a.Key()).ToList();
+        data.BindPackSettings();
         return data;
     }
 
-    public void Save() => (storage ??= new ProfileFile(Location)).Save(this);
+    public void Save()
+    {
+        CheckPackSettings();
+        (storage ??= new ProfileFile(Location)).Save(this);
+    }
 }
 
 public static class LibraryFiles

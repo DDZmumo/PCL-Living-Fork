@@ -4,10 +4,19 @@ namespace PCLLF.Desktop.Platform;
 
 public static class DesktopPaths
 {
-    private static readonly DesktopLayout Layout = DesktopLayout.Resolve(DesktopTarget.Current.Family,
+    private static DesktopLayout Layout = DesktopLayout.Resolve(DesktopTarget.Current.Family,
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Environment.GetEnvironmentVariable);
+    // Called by the entry point before the first session, profile or service.
+    internal static void UseBundle(string key)
+    {
+        if (bundleKey != null) throw new InvalidOperationException("此进程已绑定随包配置。");
+        Layout = Layout.ForBundle(key);
+        bundleKey = key;
+    }
+    private static string? bundleKey;
+
     public static string Config => Layout.Config;
     public static string Data => Layout.Data;
     private static string? configuredCache;
@@ -17,7 +26,7 @@ public static class DesktopPaths
     // a user chooses a shared cache parent. Changes apply on the next startup.
     public static void ConfigureCache(string? parent) =>
         configuredCache = !string.IsNullOrWhiteSpace(parent) && ValidCacheParent(parent)
-            ? Path.Combine(Path.GetFullPath(parent), "PCLLF-ModernCache") : null;
+            ? Path.Combine(Path.GetFullPath(parent), "PCLLF-ModernCache", bundleKey ?? "") : null;
 
     public static bool ValidCacheParent(string? parent)
     {

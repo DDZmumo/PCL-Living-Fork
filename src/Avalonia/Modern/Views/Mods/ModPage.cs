@@ -305,11 +305,13 @@ internal sealed partial class ModPage
         Action? completed = null, bool keepUpdates = false)
     {
         RequireReady();
+        if (await JobAccess.ReviewModsAsync(game, Model.Confirm) is not { } access) return;
+        RequireReady();
         await Model.Job(title, work, () =>
         {
             completed?.Invoke();
             return Task.CompletedTask;
-        }, retryable: false, access: JobAccess.Update(game));
+        }, retryable: false, access: access);
         // The core can commit part of a status batch before cancellation. Always re-read the directory.
         Reload(keepUpdates);
     }

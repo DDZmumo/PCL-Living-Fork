@@ -113,6 +113,12 @@ internal sealed partial class InstancePages : WorkspacePage
                 if (rows.Count == 50) content.Children.Add(more);
             }
             Append();
+            if (update.Refusal is { } refusal)
+            {
+                content.Children.Add(Hint(refusal));
+                await Pages.Downloads.ResourceDialog("预览 MMC 更新", content, "关闭", page);
+                return;
+            }
             if (!await Pages.Downloads.ResourceDialog("确认 MMC 更新", content, "创建还原点并更新", page) || !current()) return;
         }
         page.ThrowIfCancellationRequested();

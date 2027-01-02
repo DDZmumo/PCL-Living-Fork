@@ -49,7 +49,7 @@ public partial class Workbench
         Selected.Id == Selected.Version ? "Minecraft " + Selected.Version : Selected.Id;
     public string GameDetail => Selected?.Problem ?? (Selected == null ? "从已有的游戏目录开始" :
         $"{Selected.Loader} · Java {Selected.Java}");
-    public string LaunchLabel => PCLCS.LauncherText.Get(Scanning ? "正在加载" : Selected == null ? "下载游戏" : Selected.Problem == null ? "启动游戏" : "选择实例");
+    public string LaunchLabel => PCLCS.LauncherText.Get(Scanning ? "正在加载" : Selected == null && NeedsBundle ? "准备整合包" : Selected == null && PCLCS.PackGuard.Locked(PCLCS.PackFeature.Create) ? "整合包设置" : Selected == null ? "下载游戏" : Selected.Problem == null ? "启动游戏" : "选择实例");
     public event Action? PageUpdated;
     public Func<string, string, Task<bool>> Confirm { get; set; } = (_, _) => Task.FromResult(false);
     public PCLCS.Applications.MultiplayerSession Multiplayer => runtime.Multiplayer;
@@ -111,8 +111,19 @@ public partial class Workbench
     [RelayCommand] void Options() => OptionsOpen = !OptionsOpen;
     [RelayCommand] void Logs() => GameLogRequested?.Invoke(true);
     [RelayCommand] void Tasks() => Go(Route.Tasks);
-    [RelayCommand] void Expand() { Expanded = !Expanded; Save(); }
-    [RelayCommand] void Theme() { Dark = !Dark; ApplyTheme(); Save(); }
+    [RelayCommand] void Expand()
+    {
+        if (PCLCS.PackGuard.Locked(PCLCS.PackFeature.Custom)) { Notify("整合包个性化设置为只读。"); return; }
+        Expanded = !Expanded;
+        Save();
+    }
+    [RelayCommand] void Theme()
+    {
+        if (PCLCS.PackGuard.Locked(PCLCS.PackFeature.Theme)) { Notify("整合包主题为只读。"); return; }
+        Dark = !Dark;
+        ApplyTheme();
+        Save();
+    }
     [RelayCommand] public void Back()
     {
         if (!IsHome) Go(navigation.Previous);

@@ -2189,6 +2189,12 @@ src/Avalonia/Backend/Modpacks/ExportBundle.cs
 src/Avalonia/Backend/Modpacks/StandalonePayload.cs
 src/Avalonia/Modern/Views/Export/ExportPages.Delivery.cs
 tests/Avalonia/Backend/Content/BundleTests.cs
+src/Avalonia/Backend/Modpacks/DesktopBundle.Session.cs
+src/Avalonia/Backend/Settings/WorkspaceData.Pack.cs
+src/Avalonia/Backend/Tasks/JobAccess.Mods.cs
+src/Avalonia/Modern/ViewModels/Workbench.Bundle.cs
+src/Avalonia/Modern/Views/Settings/SettingsPages.Bundle.cs
+tests/Avalonia/Backend/Content/BundlePolicyTests.cs
 
 
 ========================================================================

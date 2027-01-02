@@ -372,11 +372,12 @@ internal sealed partial class InstancePages : WorkspacePage
         SizeCommand(repair);
         var export = AsyncBtn("导出", () => Pages.Launch.ExportLaunchScriptAsync(game));
         SizeCommand(export);
-        export.IsEnabled = vm.LaunchScripts != null;
+        export.IsEnabled = vm.LaunchScripts != null && !PackGuard.Locked(PackFeature.Export);
         GroupBox("管理",
             Setting("补全文件", "校验依赖文件，重新下载缺失的文件和资源索引。游戏缺少音效时可以试试。", repair),
             Setting("导出启动脚本", vm.LaunchScripts is { } scripts ? $"生成 .{scripts.Extension} 脚本，不打开启动器窗口也能启动这个版本。" : "当前宿主不支持导出脚本。", export));
         var remove = AsyncBtn("删除", () => TrashInstance(game));
+        remove.IsEnabled = !PackGuard.Locked(PackFeature.Delete);
         SizeCommand(remove);
         remove.Classes.Add("toolDanger");
         var warningPanel = new Border { CornerRadius = new(12), BorderThickness = new(1),

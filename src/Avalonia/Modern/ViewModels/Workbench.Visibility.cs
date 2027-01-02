@@ -28,15 +28,22 @@ public partial class Workbench
             Data.Games.TryGetValue(game.Folder, out var settings) && settings.DisableModUpdates ||
         !RevealHidden && Data.HiddenFeatures?.Contains(key) == true;
 
-    public bool IsRailHidden(int row) => row > 0 && row <= LauncherVisibility.Main.Count &&
+    public bool IsRailHidden(int row) => PackRailHidden(row) ||
+        (row != 4 || Services.Bundle == null) && row > 0 && row <= LauncherVisibility.Main.Count &&
         LauncherVisibility.PageHidden(LauncherVisibility.Main[row - 1].Key, IsFeatureHidden);
 
-    public bool IsPageHidden(Route page) => page is not (Route.Home or Route.Detail) &&
-        (IsRailHidden(Group.For(page).Row) || VisibilityKeys.TryGetValue(page, out var key) && IsFeatureHidden(key));
+    public bool IsPageHidden(Route page)
+    {
+        if (page == Route.Home || page == Route.System && Services.Bundle != null) return false;
+        if (page == Route.Detail) return PackRailHidden(1) && PackRailHidden(2);
+        return PackPageHidden(page) || IsRailHidden(Group.For(page).Row) ||
+            VisibilityKeys.TryGetValue(page, out var key) && IsFeatureHidden(key);
+    }
 
     public Route VisibleDestination(Route target)
     {
-        if (target is Route.Home or Route.Detail || !IsPageHidden(target)) return target;
+        if (!IsPageHidden(target)) return target;
+        if (target == Route.Detail) return Route.Home;
         var group = Group.For(target);
         if (IsRailHidden(group.Row)) return Route.Home;
         return group.Pages.FirstOrDefault(item => !IsPageHidden(item.Page))?.Page ?? Route.Home;

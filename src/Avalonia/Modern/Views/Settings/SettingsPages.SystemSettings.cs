@@ -14,6 +14,7 @@ internal sealed partial class SettingsPages : WorkspacePage
     private void SystemSettings()
     {
         var token = Token;
+        if (vm.Services.Bundle is { } bundle) BundleSettings(bundle);
         async Task Export()
         {
             var target = await TopLevel.GetTopLevel(deck)!.StorageProvider.SaveFilePickerAsync(new()
@@ -49,7 +50,7 @@ internal sealed partial class SettingsPages : WorkspacePage
         // Keep the WPF launcher page's two groups. Platform-specific import
         // methods are alternatives for the same command, not another panel.
         var import = AsyncBtn("导入设置", Import);
-        if (vm.Services.WpfSettings != null)
+        if (vm.Services.WpfSettings != null && vm.Services.Bundle == null)
         {
             var files = new ContextMenu
             {

@@ -9,6 +9,16 @@ namespace PCLLF.Modern;
 
 internal static class WorkspaceControls
 {
+    internal static T Protect<T>(T control, PackFeature feature) where T : Control
+    {
+        if (PackGuard.Locked(feature))
+        {
+            control.IsEnabled = false;
+            ToolTip.SetTip(control, PackGuard.Reason(feature));
+        }
+        return control;
+    }
+
     internal static TextBlock Text(string? label, double size = 14, bool bold = false) =>
         new() { Text = label == null ? null : LauncherText.Get(label), TextWrapping = TextWrapping.Wrap, FontSize = size,
             VerticalAlignment = VerticalAlignment.Center, FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal };

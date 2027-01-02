@@ -379,8 +379,8 @@ internal sealed partial class LaunchPages : WorkspacePage
             ? Toggle("启动前优化内存", Data.CompactBeforeLaunch, v => Data.CompactBeforeLaunch = v)
             : Choice(["跟随全局设置", "开启", "不启用"], local.CompactBeforeLaunch switch { true => 1, false => 2, _ => 0 },
                 i => local.CompactBeforeLaunch = i switch { 1 => true, 2 => false, _ => null });
-        return SectionBox("内存分配", modes, manual, Setting("启动前优化内存",
-            "整理启动器自身的内存后再启动游戏，可能延长启动时间。", optimize), detail);
+        return Protect(SectionBox("内存分配", modes, manual, Setting("启动前优化内存",
+            "整理启动器自身的内存后再启动游戏，可能延长启动时间。", optimize), detail), PackFeature.Memory);
     }
 
     internal Control AdvancedSettings(GameSettings? local)
@@ -433,6 +433,9 @@ internal sealed partial class LaunchPages : WorkspacePage
         jvm.TextChanged += (_, _) => Changed();
         game.TextChanged += (_, _) => Changed();
         var reset = Btn("恢复默认", () => { jvm.Text = ""; Changed(); });
+        Protect(jvm, PackFeature.Jvm);
+        Protect(reset, PackFeature.Jvm);
+        Protect(game, PackFeature.Arguments);
         fields.Children.Add(WithSettingDetail(Setting("Java 虚拟机参数", AdvancedLaunchOptions.JvmHelp, reset), jvm));
         fields.Children.Add(Divider());
         var gameEditor = Stack(game, Pair(validation, Btn("应用", Apply, true)));
@@ -451,6 +454,7 @@ internal sealed partial class LaunchPages : WorkspacePage
             if (local == null) Data.GarbageCollector = values[i];
             else local.GarbageCollector = values[i] < 0 ? null : values[i];
         });
+        Protect(gc, PackFeature.Jvm);
         fields.Children.Add(Setting("内存管理", "Java 使用的垃圾回收器。OpenJ9 沿用虚拟机的默认策略。", gc));
         if (local != null)
         {
