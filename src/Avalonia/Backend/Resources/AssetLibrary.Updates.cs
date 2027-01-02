@@ -12,6 +12,7 @@ public sealed class AssetUpdate
 {
     public AssetEntry Entry { get; }
     public string Version => File.Version;
+    public ResourcePlatforms Platform => File.Platform;
     public string Name => File.Name;
     internal CatalogFile File { get; }
     internal string Hash { get; }
@@ -40,11 +41,13 @@ public sealed partial class AssetLibrary
         return !ResourceUpdateLocks.IsLocked(Resolve(entry));
     }
 
-    public Task<AssetUpdate[]> CheckUpdates(AssetEntry[] items, IProgress<Transfer> progress, CancellationToken token) =>
-        CheckUpdates(items, progress, token, LocalModUpdates.Post, Downloads.Json);
+    public Task<AssetUpdate[]> CheckUpdates(AssetEntry[] items, IProgress<Transfer> progress, CancellationToken token,
+        ResourcePlatforms platform = ResourcePlatforms.Modrinth) =>
+        CheckUpdates(items, progress, token, LocalModUpdates.Post, Downloads.Json, CurseForgeUpdateLookup.For(platform));
 
     internal async Task<AssetUpdate[]> CheckUpdates(AssetEntry[] items, IProgress<Transfer> progress, CancellationToken token,
-        Func<string, object, CancellationToken, Task<JObject>> post, Func<string, CancellationToken, Task<JToken>> get)
+        Func<string, object, CancellationToken, Task<JObject>> post, Func<string, CancellationToken, Task<JToken>> get,
+        CurseForgeUpdateLookup? curse = null)
     {
         token.ThrowIfCancellationRequested();
         if (!CanLock || items.All(item => item.Directory || item.Locked)) return [];
@@ -73,42 +76,58 @@ public sealed partial class AssetLibrary
             progress.Report(new(++done, items.Length * 2, item.Name));
         }
         var result = new List<AssetUpdate>();
-        bool Unlocked(string hash) => byHash[hash].Any(Eligible);
-        string type = kind == AssetKind.ShaderPack ? "shader" : "resourcepack";
-        foreach (var group in byHash.Keys.Chunk(100))
+        string? UnlockedPath(string hash)
         {
-            token.ThrowIfCancellationRequested();
-            var hashes = group.Where(Unlocked).ToArray();
-            if (hashes.Length == 0) continue;
-            var current = await post("version_files", new { algorithm = "sha512", hashes }, token).ConfigureAwait(false);
-            var known = hashes.Where(hash => Unlocked(hash) && current[hash] is JObject old &&
-                old["files"] is JArray files && files.Any(f => (files.Count == 1 || (bool?)f["primary"] == true) &&
-                    hash.Equals((string?)f["hashes"]?["sha512"], StringComparison.OrdinalIgnoreCase)) &&
-                (string?)old["project_id"] is { Length: > 0 } id && id.All(char.IsAsciiLetterOrDigit)).ToArray();
-            if (known.Length == 0) continue;
-            var ids = known.Select(hash => (string)current[hash]!["project_id"]!).Distinct();
-            string url = "https://api.modrinth.com/v2/projects?ids=" +
-                Uri.EscapeDataString(new JArray(ids).ToString(Newtonsoft.Json.Formatting.None));
-            var projects = await get(url, token).ConfigureAwait(false);
-            var trusted = projects.OfType<JObject>().Where(p => (string?)p["project_type"] == type)
-                .Select(p => (string?)p["id"]).ToHashSet(StringComparer.Ordinal);
-            var queries = known.Where(hash => Unlocked(hash) && trusted.Contains((string?)current[hash]!["project_id"]))
-                .Select(hash => new { hash, loaders = Loaders(current[hash]!), game_versions = new[] { game.Version },
-                    version_types = Channels(current[hash]!) }).ToArray();
-            if (queries.Length == 0) continue;
-            var next = await post("version_files/update_individual", new { algorithm = "sha512", hashes = queries }, token)
+            directory.Validate(DirectoryPath);
+            return byHash[hash].FirstOrDefault(Eligible) is { } item ? Resolve(item) : null;
+        }
+        bool Unlocked(string hash) => UnlockedPath(hash) != null;
+        string type = kind == AssetKind.ShaderPack ? "shader" : "resourcepack";
+        if (curse != null)
+        {
+            var offers = await curse.Check(game, type, byHash.Keys, UnlockedPath, progress, token)
                 .ConfigureAwait(false);
-            foreach (var query in queries)
+            foreach (var (hash, file) in offers)
+                foreach (var item in byHash[hash])
+                    result.Add(new(this, item, hash, file, Validate));
+        }
+        else
+        {
+            foreach (var group in byHash.Keys.Chunk(100))
             {
                 token.ThrowIfCancellationRequested();
-                string hash = query.hash;
-                if (next[hash] is not JObject candidate || Candidate(current[hash]!, candidate, hash) is not { } file) continue;
-                foreach (var item in byHash[hash].Where(Eligible)) result.Add(new(this, item, hash, file, Validate));
+                var hashes = group.Where(Unlocked).ToArray();
+                if (hashes.Length == 0) continue;
+                var current = await post("version_files", new { algorithm = "sha512", hashes }, token).ConfigureAwait(false);
+                var known = hashes.Where(hash => Unlocked(hash) && current[hash] is JObject old &&
+                    old["files"] is JArray files && files.Any(f => (files.Count == 1 || (bool?)f["primary"] == true) &&
+                        hash.Equals((string?)f["hashes"]?["sha512"], StringComparison.OrdinalIgnoreCase)) &&
+                    (string?)old["project_id"] is { Length: > 0 } id && id.All(char.IsAsciiLetterOrDigit)).ToArray();
+                if (known.Length == 0) continue;
+                var ids = known.Select(hash => (string)current[hash]!["project_id"]!).Distinct();
+                string url = "https://api.modrinth.com/v2/projects?ids=" +
+                    Uri.EscapeDataString(new JArray(ids).ToString(Newtonsoft.Json.Formatting.None));
+                var projects = await get(url, token).ConfigureAwait(false);
+                var trusted = projects.OfType<JObject>().Where(p => (string?)p["project_type"] == type)
+                    .Select(p => (string?)p["id"]).ToHashSet(StringComparer.Ordinal);
+                var queries = known.Where(hash => Unlocked(hash) && trusted.Contains((string?)current[hash]!["project_id"]))
+                    .Select(hash => new { hash, loaders = Loaders(current[hash]!), game_versions = new[] { game.Version },
+                        version_types = Channels(current[hash]!) }).ToArray();
+                if (queries.Length == 0) continue;
+                var next = await post("version_files/update_individual", new { algorithm = "sha512", hashes = queries }, token)
+                    .ConfigureAwait(false);
+                foreach (var query in queries)
+                {
+                    token.ThrowIfCancellationRequested();
+                    string hash = query.hash;
+                    if (next[hash] is not JObject candidate || Candidate(current[hash]!, candidate, hash) is not { } file) continue;
+                    foreach (var item in byHash[hash].Where(Eligible)) result.Add(new(this, item, hash, file, Validate));
+                }
             }
         }
         token.ThrowIfCancellationRequested();
         await Validate(token).ConfigureAwait(false);
-        progress.Report(new(1, 1, "已检查 Modrinth"));
+        progress.Report(new(1, 1, curse == null ? "已检查 Modrinth" : "已检查 CurseForge"));
         return result.Where(u => Eligible(u.Entry)).ToArray();
     }
 
@@ -182,10 +201,9 @@ public sealed partial class AssetLibrary
                 staging.Validate();
                 Check(update);
                 string temp = Child(stage, i + ".zip");
-                await download(new(update.File.Url, temp, update.File.Hash, update.File.Size), token).ConfigureAwait(false);
+                await download(update.File.Download(temp), token).ConfigureAwait(false);
                 staging.Validate();
-                if (new FileInfo(temp).Length != update.File.Size ||
-                    !update.File.Hash.Equals(await Digest(temp, token).ConfigureAwait(false), StringComparison.OrdinalIgnoreCase))
+                if (!await update.File.VerifyUpdate(temp, token).ConfigureAwait(false))
                     throw new IOException("更新包校验失败。");
                 InstanceResourcePackageRules.ValidatePackage(temp, (int)kind);
                 progress.Report(new(++i, steps, update.Entry.Name));
@@ -204,7 +222,7 @@ public sealed partial class AssetLibrary
                     var temp = Child(stage, published + ".zip");
                     string source = Resolve(update.Entry);
                     if (await Digest(source, token).ConfigureAwait(false) != update.Hash ||
-                        !update.File.Hash.Equals(await Digest(temp, token).ConfigureAwait(false), StringComparison.OrdinalIgnoreCase))
+                        !await update.File.VerifyUpdate(temp, token).ConfigureAwait(false))
                         throw new IOException("资源已变化，请重新检查更新。");
                     await update.Validate(token).ConfigureAwait(false);
                     staging.Validate();
@@ -236,7 +254,7 @@ public sealed partial class AssetLibrary
                             throw new IOException("备份已变化，未覆盖。");
                         if (index < published && File.Exists(item.From))
                         {
-                            if (!item.Update.File.Hash.Equals(await Digest(item.From, default).ConfigureAwait(false), StringComparison.OrdinalIgnoreCase))
+                            if (!await item.Update.File.VerifyUpdate(item.From, default).ConfigureAwait(false))
                                 throw new IOException("更新后的资源已变化，未覆盖。");
                             File.Move(item.From, item.Temp);
                         }

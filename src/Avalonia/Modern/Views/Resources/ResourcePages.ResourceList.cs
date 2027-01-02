@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using PCLCS;
+using PCLLF.Desktop.Backend;
 using static PCLLF.Modern.WorkspaceControls;
 
 namespace PCLLF.Modern;
@@ -91,12 +92,33 @@ internal sealed partial class ResourcePages : WorkspacePage
         return button;
     }
 
-    internal Button ResourceCheckUpdates(WrapPanel panel, Func<Task> check)
+    internal Button ResourceCheckUpdates(WrapPanel panel, Func<ResourcePlatforms, Task> check)
     {
-        var button = Symbol(Filled(LegacyBaseIcons.IconButtonRefresh), "检查更新", () => _ = Guard(check));
+        // Configuring a catalog key does not authorize sending local fingerprints.
+        // Pick one source for this request, with no implicit cross-provider fallback.
+        bool choose = Catalog.CurseForgeAvailable;
+        void Run(ResourcePlatforms provider) => _ = Guard(() => check(provider));
+        var button = Symbol(Filled(LegacyBaseIcons.IconButtonRefresh), "检查更新", () =>
+        {
+            if (!choose) Run(ResourcePlatforms.Modrinth);
+        });
         button.Classes.Add("resourceRefresh");
         button.Width = button.Height = 34;
-        ToolTip.SetTip(button, "检查更新 · 仅向 Modrinth 提交未锁定资源的文件哈希和游戏版本");
+        if (choose)
+        {
+            var menu = new MenuFlyout();
+            void Add(ResourcePlatforms source, string label)
+            {
+                var option = new MenuItem { Header = label };
+                option.Click += (_, _) => Run(source);
+                menu.Items.Add(option);
+            }
+            Add(ResourcePlatforms.Modrinth, "Modrinth · 发送文件哈希和游戏版本");
+            Add(ResourcePlatforms.CurseForge, "CurseForge · 发送文件指纹和游戏版本");
+            button.Flyout = menu;
+        }
+        ToolTip.SetTip(button, choose ? "检查更新 · 选择本次查询的平台，跳过已锁定资源" :
+            "检查更新 · 仅向 Modrinth 提交未锁定资源的文件哈希和游戏版本");
         panel.Children.Add(button);
         return button;
     }

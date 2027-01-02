@@ -10,13 +10,14 @@ using static PCLLF.Desktop.Backend.LibraryFiles;
 
 namespace PCLLF.Desktop.Backend;
 
-// Only a verified Modrinth match can produce a candidate. Keep the original hash and
+// Only a verified platform match can produce a candidate. Keep the original hash and
 // directory identity across the interval in which the user reviews the update list.
 public sealed record LocalModUpdate
 {
     public string Path { get; }
     public string Name { get; }
     public string Version => File.Version;
+    public ResourcePlatforms Platform => File.Platform;
     internal CatalogFile File { get; }
     internal string OriginalHash { get; }
     internal string GameVersion { get; }
@@ -59,15 +60,17 @@ public static class LocalModUpdates
     {
         token.ThrowIfCancellationRequested();
         if (new FileInfo(path).LinkTarget != null) throw new IOException("不能更新链接文件。");
-        using var stream = File.OpenRead(path);
+        using var stream = LauncherWorkspace.OpenRegularFile(path);
         return Convert.ToHexStringLower(await SHA512.HashDataAsync(stream, token).ConfigureAwait(false));
     }
 
     public static Task<IReadOnlyList<LocalModUpdate>> Check(Instance game, IReadOnlyList<string> files,
-        IProgress<Transfer> progress, CancellationToken token) => Check(game, files, progress, token, Post);
+        IProgress<Transfer> progress, CancellationToken token, ResourcePlatforms platform = ResourcePlatforms.Modrinth) =>
+        Check(game, files, progress, token, Post, CurseForgeUpdateLookup.For(platform));
 
     internal static async Task<IReadOnlyList<LocalModUpdate>> Check(Instance game, IReadOnlyList<string> files,
-        IProgress<Transfer> progress, CancellationToken token, Func<string, object, CancellationToken, Task<JObject>> post)
+        IProgress<Transfer> progress, CancellationToken token, Func<string, object, CancellationToken, Task<JObject>> post,
+        CurseForgeUpdateLookup? curse = null)
     {
         token.ThrowIfCancellationRequested();
         if (files.Count == 0) return [];
@@ -89,37 +92,55 @@ public static class LocalModUpdates
             if (++read == files.Count || read % Math.Max(1, files.Count / 200) == 0)
                 progress.Report(new(read, files.Count * 2, Path.GetFileName(path)));
         }
-        int checkedHashes = 0;
-        foreach (var hashes in byHash.Keys.Chunk(100))
+        void Add(string hash, CatalogFile file)
         {
-            token.ThrowIfCancellationRequested();
-            var current = await post("version_files", new { algorithm = "sha512", hashes }, token).ConfigureAwait(false);
-            var known = hashes.Where(hash => current[hash]?["files"]?.Any(file =>
-                hash.Equals((string?)file["hashes"]?["sha512"], StringComparison.OrdinalIgnoreCase)) == true).ToArray();
-            if (known.Length != 0)
+            foreach (var path in byHash[hash]) result.Add(new(path, hash, file, game.Version, mods, target));
+        }
+        string? Unlocked(string hash)
+        {
+            mods.Validate();
+            return byHash[hash].FirstOrDefault(path => !LocalMods.IsLocked(game, path));
+        }
+        if (curse != null)
+        {
+            var offers = await curse.Check(game, "mod", byHash.Keys, Unlocked, progress, token).ConfigureAwait(false);
+            foreach (var (hash, file) in offers) Add(hash, file);
+        }
+        else
+        {
+            int checkedHashes = 0;
+            foreach (var group in byHash.Keys.Chunk(100))
             {
-                var newer = await post("version_files/update_individual", new
+                token.ThrowIfCancellationRequested();
+                var hashes = group.Where(hash => Unlocked(hash) != null).ToArray();
+                if (hashes.Length == 0) continue;
+                var current = await post("version_files", new { algorithm = "sha512", hashes }, token).ConfigureAwait(false);
+                var known = hashes.Where(hash => Unlocked(hash) != null && current[hash]?["files"]?.Any(file =>
+                    hash.Equals((string?)file["hashes"]?["sha512"], StringComparison.OrdinalIgnoreCase)) == true).ToArray();
+                if (known.Length != 0)
                 {
-                    algorithm = "sha512",
-                    hashes = known.Select(hash => new { hash, loaders = new[] { game.LoaderKey }, game_versions = new[] { game.Version } })
-                }, token).ConfigureAwait(false);
-                foreach (string hash in known)
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (newer[hash] is not JObject next || current[hash] is not JObject old ||
-                        Candidate(game, hash, old, next) is not { } file) continue;
-                    foreach (string path in byHash[hash])
-                        if (!LocalMods.IsLocked(game, path)) result.Add(new(path, hash, file, game.Version, mods, target));
+                    var newer = await post("version_files/update_individual", new
+                    {
+                        algorithm = "sha512",
+                        hashes = known.Select(hash => new { hash, loaders = new[] { game.LoaderKey }, game_versions = new[] { game.Version } })
+                    }, token).ConfigureAwait(false);
+                    foreach (string hash in known)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (newer[hash] is not JObject next || current[hash] is not JObject old ||
+                            Candidate(game, hash, old, next) is not { } file) continue;
+                        Add(hash, file);
+                    }
                 }
+                checkedHashes += hashes.Length;
+                progress.Report(new(byHash.Count + checkedHashes, 2 * byHash.Count, "正在比对 Modrinth 版本"));
             }
-            checkedHashes += hashes.Length;
-            progress.Report(new(byHash.Count + checkedHashes, 2 * byHash.Count, "正在比对 Modrinth 版本"));
         }
         token.ThrowIfCancellationRequested();
         mods.Validate();
         target?.Validate(game.Data);
         if (byHash.Count == 0) progress.Report(new(1, 1, "未找到可检查更新的模组"));
-        return result;
+        return result.Where(item => !LocalMods.IsLocked(game, item.Path)).ToArray();
     }
 
     private static CatalogFile? Candidate(Instance game, string hash, JObject old, JObject next)
@@ -186,7 +207,7 @@ public static class LocalModUpdates
                 token.ThrowIfCancellationRequested();
                 var file = change.Update.File;
                 owner.Validate();
-                await download(new(file.Url, change.Temp, file.Hash, file.Size), token).ConfigureAwait(false);
+                await download(file.Download(change.Temp), token).ConfigureAwait(false);
                 progress.Report(new(++done, steps, file.Name));
             }
 
@@ -209,8 +230,7 @@ public static class LocalModUpdates
                 {
                     owner.Validate();
                     var update = change.Update;
-                    if (new FileInfo(change.Temp).Length != update.File.Size ||
-                        !update.File.Hash.Equals(await Digest(change.Temp, token).ConfigureAwait(false), StringComparison.OrdinalIgnoreCase))
+                    if (!await update.File.VerifyUpdate(change.Temp, token).ConfigureAwait(false))
                         throw new IOException("模组更新文件校验失败。");
                     using (var jar = ZipFile.OpenRead(change.Temp))
                         if (!HasMetadata(jar, game.LoaderKey))
@@ -298,7 +318,7 @@ public static class LocalModUpdates
             throw new IOException("备份内容已变化，无法自动恢复。");
         if (change.Published && File.Exists(change.Target))
         {
-            if (!change.Update.File.Hash.Equals(await Digest(change.Target, default).ConfigureAwait(false), StringComparison.OrdinalIgnoreCase))
+            if (!await change.Update.File.VerifyUpdate(change.Target, default).ConfigureAwait(false))
                 throw new IOException("保留了外部修改的模组：" + change.Target);
             File.Move(change.Target, change.Temp);
             change.Published = false;

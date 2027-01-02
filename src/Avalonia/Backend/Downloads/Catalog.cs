@@ -28,6 +28,17 @@ public sealed record CatalogFile(string VersionId, string Version, string Name, 
         return new(Url, path, Hash, Size);
     }
 
+    internal async Task<bool> VerifyUpdate(string path, CancellationToken token)
+    {
+        if (new FileInfo(path).LinkTarget != null) return false;
+        using var file = PCLCS.Applications.LauncherWorkspace.OpenRegularFile(path);
+        if (file.Length != Size) return false;
+        var algorithm = Platform == ResourcePlatforms.CurseForge ? HashAlgorithmName.SHA1 : HashAlgorithmName.SHA512;
+        var bytes = await CryptographicOperations.HashDataAsync(algorithm, file, token).ConfigureAwait(false);
+        DesktopTransfer.Read(file.Position);
+        return file.Position == Size && Hash.Equals(Convert.ToHexString(bytes), StringComparison.OrdinalIgnoreCase);
+    }
+
     public string Title { get; init; } = Version;
     public string Channel { get; init; } = "Release";
     public string[] Loaders { get; init; } = [];

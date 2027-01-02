@@ -38,6 +38,7 @@ internal sealed partial class ModPage
     private Filter filter;
     private int generation;
     private bool reviewing, checkedUpdates;
+    private ResourcePlatforms updateSource = ResourcePlatforms.Modrinth;
     private ViewportList<string> rows = null!;
     private Button selectAll = null!, updateAll = null!;
     private ResourcePager pager = null!;
@@ -75,7 +76,6 @@ internal sealed partial class ModPage
         ResourceCommand(commands, host.AsyncBtn("检查依赖", Review), Filled(LegacyBaseIcons.IconButtonList));
         var checkUpdates = host.Pages.Resources.ResourceCheckUpdates(commands, CheckUpdates);
         checkUpdates.IsVisible = ShowUpdates;
-        ToolTip.SetTip(checkUpdates, "使用 Modrinth 按文件哈希检查当前游戏版本的更新，跳过已锁定的 Mod。");
         ToolTip.SetTip(install, "也可以将一个或多个 .jar 文件拖到此页面。");
         ToolTip.SetTip(open, folder);
         var bar = host.SearchBar(search, () => { Fill(true); return Task.CompletedTask; });
@@ -249,7 +249,7 @@ internal sealed partial class ModPage
         updateCount.Text = $"{available} 个 Mod 有可用更新";
         updateBanner.IsVisible = ShowUpdates && Model.Data.ShowModUpdateBanner && !dismissed && available > 0;
         status.IsVisible = checkedUpdates && available == 0;
-        status.Text = "Modrinth 未找到可用的更新。";
+        status.Text = $"{updateSource} 未找到可用的更新。";
         RefreshSelection();
     }
 
@@ -334,7 +334,7 @@ internal sealed partial class ModPage
         await Write("删除 Mod", (_, ct) => LocalMods.DeleteAsync(game, paths, ct, host.vm.Services.Files));
     }
 
-    private async Task CheckUpdates()
+    private async Task CheckUpdates(ResourcePlatforms source)
     {
         if (!ShowUpdates) return;
         RequireReady();
@@ -342,13 +342,14 @@ internal sealed partial class ModPage
         IReadOnlyList<LocalModUpdate> result = [];
         await Model.Job("检查 Mod 更新", async (p, ct) =>
         {
-            result = await LocalModUpdates.Check(game, files, p, ct);
+            result = await LocalModUpdates.Check(game, files, p, ct, source);
         }, () =>
         {
             if (lifetime.IsCancellationRequested) return Task.CompletedTask;
             updates.Clear();
             foreach (var item in result) updates[item.Path] = item;
             dismissed = false;
+            updateSource = source;
             checkedUpdates = true;
             Fill(false);
             return Task.CompletedTask;
@@ -372,7 +373,7 @@ internal sealed partial class ModPage
         string changes = string.Join(Environment.NewLine, items.Take(4).Select(item =>
             $"{UpdateDescription(item)}（{item.Name}）"));
         if (items.Length > 4) changes += $"\n… 共 {items.Length} 项";
-        if (!await Model.Confirm("更新 Mod", "将从 Modrinth 下载并替换这些 Mod。更新前请备份存档，更新后请检查依赖。\n\n" + changes)) return;
+        if (!await Model.Confirm("更新 Mod", $"将从 {items[0].Platform} 下载并替换这些 Mod。更新前请备份存档，更新后请检查依赖。\n\n" + changes)) return;
         if (ShowUpdates) await Write("更新 Mod", (p, ct) => LocalModUpdates.Apply(game, items, p, ct, host.vm.Services.Files));
     }
 }

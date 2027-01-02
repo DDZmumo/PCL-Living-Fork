@@ -416,7 +416,7 @@ internal sealed partial class ResourcePages : WorkspacePage
             return Task.CompletedTask;
         }
 
-        private async Task CheckUpdates()
+        private async Task CheckUpdates(ResourcePlatforms source)
         {
             if (!ShowUpdates || loading) return;
             host.RequireIdle();
@@ -431,13 +431,13 @@ internal sealed partial class ResourcePages : WorkspacePage
             Fill();
             AssetUpdate[] found = [];
             await host.vm.Job("检查" + current.Title + "更新", async (progress, ct) =>
-                found = await current.CheckUpdates(items, progress, ct), () =>
+                found = await current.CheckUpdates(items, progress, ct, source), () =>
             {
                 if (lifetime.IsCancellationRequested || current != library) return Task.CompletedTask;
                 foreach (var update in found) updates.Add(update.Entry, update);
                 updateCount.Text = $"{updates.Count} 个{current.Title}有可用更新";
                 updateBanner.IsVisible = updates.Count > 0;
-                updateStatus.Text = "Modrinth 未找到可用的更新。";
+                updateStatus.Text = $"{source} 未找到可用的更新。";
                 updateStatus.IsVisible = updates.Count == 0;
                 Fill();
                 return Task.CompletedTask;
@@ -451,7 +451,7 @@ internal sealed partial class ResourcePages : WorkspacePage
             var planned = items.Where(CanUpdate).Select(item => updates[item]).ToArray();
             if (planned.Length == 0) return;
             var names = string.Join("\n", planned.Take(5).Select(u => u.Entry.Name + " → " + u.Version));
-            if (!await host.vm.Confirm("更新" + current.Title, LauncherText.Format("从 Modrinth 更新 {0} 项？保留本地文件名，旧版将移到系统回收站。", planned.Length) + "\n\n" + names)) return;
+            if (!await host.vm.Confirm("更新" + current.Title, LauncherText.Format("从 {0} 更新 {1} 项？保留本地文件名，旧版将移到系统回收站。", planned[0].Platform, planned.Length) + "\n\n" + names)) return;
             lifetime.ThrowIfCancellationRequested();
             host.RequireIdle();
             if (current != library || !ReferenceEquals(game, host.vm.Selected)) throw new IOException("实例或目录已变化。");

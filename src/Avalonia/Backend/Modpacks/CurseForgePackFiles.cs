@@ -33,7 +33,7 @@ internal sealed class CurseForgePackFiles
             return ModDependencyTransport.DefaultRequest(endpoint, method, body, stop.Token, (address, request) =>
             {
                 if (address != endpoint || !(address.StartsWith(Api + "/", StringComparison.Ordinal) ||
-                    address == Api && method == HttpMethod.Post))
+                    (address == Api || address == CurseForgeUpdateLookup.Endpoint) && method == HttpMethod.Post))
                     throw new IOException("CurseForge 请求地址无效。");
                 request.Headers.UserAgent.ParseAdd("PCL-Living-Fork/ModernPreview");
                 request.Headers.Add("x-api-key", key);
