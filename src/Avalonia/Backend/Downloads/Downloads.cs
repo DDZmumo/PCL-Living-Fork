@@ -21,6 +21,7 @@ public sealed record Transfer(int Done, int Total, string Label)
 }
 public sealed record Fetch(string Url, string Target, string Hash, long? Size = null)
 {
+    internal string? CurseForgeFileId { get; init; }
     internal long? MaximumBytes { get; init; }
 }
 
@@ -116,7 +117,7 @@ public static partial class Downloads
 
     private static async Task<bool> DownloadOnce(Fetch file, CancellationToken token, DesktopTransfer.DownloadPool pool)
     {
-        var uri = Trusted(file.Url);
+        var uri = file.CurseForgeFileId is { } id ? CurseForgePackFiles.Cdn(file.Url, id) : Trusted(file.Url);
         _ = Algorithm(file.Hash);
         if (await Valid(file, file.Target, token)) return false;
         if (File.Exists(file.Target)) throw new IOException($"文件校验不符，已保留原文件，请移走后重试：{file.Target}");

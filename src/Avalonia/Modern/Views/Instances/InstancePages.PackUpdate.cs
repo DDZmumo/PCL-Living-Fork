@@ -63,7 +63,7 @@ internal sealed partial class InstancePages : WorkspacePage
         {
             CheckTarget();
             var file = managed ? await Pick("选择新版 MMC / Prism 整合包", "*.zip") :
-                await Pick("选择新版 Modrinth 整合包", "*.mrpack", "*.zip");
+                await Pick("选择新版 CurseForge 或 Modrinth 整合包", "*.mrpack", "*.zip");
             if (file != null)
                 await Review(file, null);
         });
@@ -205,13 +205,13 @@ internal sealed partial class InstancePages : WorkspacePage
                     var row = AsyncBtn(file.Title, async () =>
                     {
                         if (current) return;
-                        if (!managed && !ProjectCompatibility.SupportsPack(file)) { await Pages.Downloads.SaveProjectFile(file); return; }
+                        if (!managed && !state.IsCurseForge && !ProjectCompatibility.SupportsPack(file)) { await Pages.Downloads.SaveProjectFile(file); return; }
                         await Review(null, file);
                     });
                     var detail = current ? "当前已安装版本" : $"{file.Published:yyyy-MM-dd} · Minecraft {games}";
                     int kind = Array.IndexOf(kinds, file.Channel);
                     VersionRow(row, file.Title, detail, current, kind is >= 0 and < 3 ? labels[kind] : "发布类型未知",
-                        !current && !managed && !ProjectCompatibility.SupportsPack(file));
+                        !current && !managed && !state.IsCurseForge && !ProjectCompatibility.SupportsPack(file));
                     offset++;
                 }
                 if (offset < rows.Length) list.Children.Add(more);
@@ -239,6 +239,8 @@ internal sealed partial class InstancePages : WorkspacePage
             if (state == null || waiting.Children.Count != 0) return;
             CheckTarget();
             RequireIdle();
+            if (!managed && file != null &&
+                !await vm.Confirm("核对本地整合包", "只有清单包含 CurseForge 文件引用时，才会把文件编号发送给 CurseForge 以核实项目、文件名和校验值。不会上传本地文件。")) return;
             if (release != null && !await vm.Confirm("更新整合包",
                 $"{release.Title}\n将下载并核对当前与所选平台版本，必要时下载新版文件以检查模组组合。确认之前不会修改原实例。")) return;
             page.ThrowIfCancellationRequested();
@@ -297,6 +299,7 @@ internal sealed partial class InstancePages : WorkspacePage
                 original.IsVisible = !managed && !state.HasBaseline && local.IsEnabled;
                 backups.IsEnabled = true;
                 Notice(managed ? "可从新版 ZIP 预览更新。用原始 ZIP 核实 Modrinth 项目后，还可检查该项目的在线版本。" :
+                    state.IsCurseForge ? "通过 CurseForge 官方接口核实两个版本及引用文件。需要 PCL_CURSEFORGE_API_KEY。仅支持相同游戏和加载器的原地更新。" :
                     !state.HasBaseline ? "尚未找到完整的整合包记录。从文件更新时，可选择正确的原始整合包补全记录。" :
                     "以整合包新版为准，保留兼容的个人修改。确认更新前可查看全部文件变更。", managed || !state.HasBaseline);
                 if (state.Online) releases = await Task.Run(() => state.Versions(page), page);

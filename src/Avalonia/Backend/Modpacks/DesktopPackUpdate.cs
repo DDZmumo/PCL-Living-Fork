@@ -34,7 +34,10 @@ public sealed partial class DesktopPackUpdate
     public string? Release { get; }
     public bool IsManaged => managed != null;
     public bool HasBaseline => !PackEngine.RequiresBaselineRepair(record);
-    public bool Online => Platform == "Modrinth" && ValidId(Project) && !PackGuard.Locked(PackFeature.OnlineUpdate);
+    public bool IsCurseForge => !IsManaged && Platform == "CurseForge";
+    public bool Online => !PackGuard.Locked(PackFeature.OnlineUpdate) &&
+        (Platform == "Modrinth" && ValidId(Project) || IsCurseForge && CurseForgePackFiles.Id(Project) &&
+            (Release == null || CurseForgePackFiles.Id(Release)));
     public bool IsCurrent(CatalogFile item) => !string.IsNullOrWhiteSpace(Release) ? Release == item.VersionId : Version == item.Version;
     private static bool ValidId(string? id) => ResourceFavoriteIdentity.TryCreate(ResourcePlatforms.Modrinth, id, out _);
 
@@ -103,6 +106,13 @@ public sealed partial class DesktopPackUpdate
     {
         if (!Online) throw new IOException("无法核实在线整合包项目。");
         if (IsManaged) return await ManagedVersionsAsync(token).ConfigureAwait(false);
+        Validate(token);
+        if (IsCurseForge)
+        {
+            var files = await Task.Run(() => new CurseForgePackFiles().Versions(Project!, Release, token), token).ConfigureAwait(false);
+            Validate(token);
+            return files;
+        }
         var detail = await Downloads.Json("https://api.modrinth.com/v2/project/" + Project, token).ConfigureAwait(false);
         if ((string?)detail["id"] != Project || (string?)detail["project_type"] != "modpack")
             throw new IOException("来源与所记录的整合包项目不符。");
@@ -125,22 +135,26 @@ public sealed partial class DesktopPackUpdate
     }
 
     internal JObject? Baseline => HasBaseline ? (JObject?)record?.DeepClone() : null;
-    internal static PackEngine Engine() => new(new()
+    internal static PackEngine Engine(CurseForgePackFiles? origin = null, CancellationToken token = default)
     {
-        CreateFile = () => new(), CreatePackage = () => new(), CreateChange = () => new(), CreatePlan = () => new(),
-        EnsureWithin = (root, path) =>
+        var files = origin ?? new CurseForgePackFiles();
+        return new(new()
         {
-            var relative = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
-            _ = Child(root, relative);
-        },
-        AtomicWrite = (file, bytes) => LocalGameDataStore.AtomicWrite(file, bytes, null, false),
-        Request = (_, _, _) => throw new IOException("此页面未接入该平台的文件查询。"),
-        ParseVersion = (_, _) => throw new IOException("无法确认此外部文件的来源。"),
-        CreateDownload = (urls, path, hash) =>
-        {
-            var url = urls.FirstOrDefault(value => value.StartsWith("https://cdn.modrinth.com/data/", StringComparison.Ordinal));
-            if (url == null) throw new IOException("更新文件缺少可验证的 Modrinth 来源。");
-            return new Fetch(url, path, hash);
-        }
-    });
+            CreateFile = () => new(), CreatePackage = () => new(), CreateChange = () => new(), CreatePlan = () => new(),
+            EnsureWithin = (root, path) =>
+            {
+                var relative = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
+                _ = Child(root, relative);
+            },
+            AtomicWrite = (file, bytes) => LocalGameDataStore.AtomicWrite(file, bytes, null, false),
+            Request = (url, method, body) => files.Request(url, method, body, token),
+            ParseVersion = files.Resolve,
+            CreateDownload = (urls, path, hash) =>
+            {
+                var url = urls.FirstOrDefault(value => value.StartsWith("https://cdn.modrinth.com/data/", StringComparison.Ordinal));
+                if (url == null) return files.Download(urls, path, hash);
+                return new Fetch(url, path, hash);
+            }
+        });
+    }
 }

@@ -2195,6 +2195,8 @@ src/Avalonia/Backend/Tasks/JobAccess.Mods.cs
 src/Avalonia/Modern/ViewModels/Workbench.Bundle.cs
 src/Avalonia/Modern/Views/Settings/SettingsPages.Bundle.cs
 tests/Avalonia/Backend/Content/BundlePolicyTests.cs
+src/Avalonia/Backend/Modpacks/CurseForgePackFiles.cs
+tests/Avalonia/Backend/Content/DesktopPackUpdateTests.CurseForge.cs
 
 
 ========================================================================

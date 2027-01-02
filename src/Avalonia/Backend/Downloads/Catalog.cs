@@ -9,6 +9,7 @@ namespace PCLLF.Desktop.Backend;
 
 public sealed record CatalogFile(string VersionId, string Version, string Name, string Url, string Hash, long Size, string[] Required)
 {
+    public ResourcePlatforms Platform { get; init; } = ResourcePlatforms.Modrinth;
     public string Title { get; init; } = Version;
     public string Channel { get; init; } = "Release";
     public string[] Loaders { get; init; } = [];

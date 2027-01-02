@@ -8,7 +8,7 @@ using Xunit;
 
 namespace PCLLF.Modern.Tests;
 
-public sealed class DesktopPackUpdateTests : IDisposable
+public sealed partial class DesktopPackUpdateTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("lf-pack-update-").FullName;
     private readonly Instance game;
