@@ -308,9 +308,13 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
     }
 
     /// <summary>Read the original windows-x64 list; do not add platforms, components or version rules.</summary>
-    public static List<LegacyJavaRuntime> ParseRuntimeIndex(string indexFileStr, CancellationToken? cancellationToken = null) {
+    public static List<LegacyJavaRuntime> ParseRuntimeIndex(string indexFileStr, CancellationToken? cancellationToken = null) =>
+        ParseRuntimeComponents((JObject)indexFileStr.DeserializeJson<JObject>()!["windows-x64"]!, cancellationToken);
+
+    /// <summary>Parse only the components of the platform explicitly selected by the host.</summary>
+    public static List<LegacyJavaRuntime> ParseRuntimeComponents(JObject components, CancellationToken? cancellationToken = null) {
         List<LegacyJavaRuntime> results = [];
-        foreach (JProperty prop in indexFileStr.DeserializeJson<JObject>()!["windows-x64"]!) {
+        foreach (JProperty prop in components.Properties()) {
             cancellationToken?.ThrowIfCancellationRequested();
             if (prop.Name == "minecraft-java-exe") continue;
             try {

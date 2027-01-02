@@ -14,18 +14,28 @@ namespace PCLLF.Desktop.Backend;
 /// instance can suggest a component name but cannot supply a URL or an executable.
 /// Publish only after the complete runtime is checked and its Java probe succeeds.
 /// </summary>
-public static class AutomaticJavaRuntime
+public static partial class AutomaticJavaRuntime
 {
     private const string Index = "https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static string Root => Path.GetFullPath(Path.Combine(DesktopPaths.Runtime, "MojangJava"));
-    public static bool Supported => DesktopTarget.Current is { Windows: true, JavaArch: "x64" };
+    public static bool Supported => PlatformKey(DesktopTarget.Current) != null;
+
+    internal static string? PlatformKey(DesktopTarget target) => (target.Family, target.Cpu) switch
+    {
+        (DesktopFamily.Windows, System.Runtime.InteropServices.Architecture.X64) => "windows-x64",
+        (DesktopFamily.Linux, System.Runtime.InteropServices.Architecture.X64) => "linux",
+        (DesktopFamily.MacOS, System.Runtime.InteropServices.Architecture.Arm64) => "mac-os-arm64",
+        _ => null
+    };
 
     internal static LegacyJavaRuntime Select(JToken index, ValueRange<Version> range, string? preferred,
-        CancellationToken token)
+        CancellationToken token, DesktopTarget target)
     {
-        if (index["windows-x64"] is not JObject) throw new InvalidDataException("Java 下载目录中没有 Windows x64 项。");
-        var options = LegacyJavaService<Instance>.ParseRuntimeIndex(index.ToString(Newtonsoft.Json.Formatting.None), token);
+        token.ThrowIfCancellationRequested();
+        if (PlatformKey(target) is not { } key || index[key] is not JObject components)
+            throw new InvalidDataException($"Java 下载目录中没有 {target.Label} {target.JavaArch} 项，请手动选择本机运行时。");
+        var options = LegacyJavaService<Instance>.ParseRuntimeComponents(components, token);
         return options.Where(x => range.Contains(x.JavaVersion))
             .OrderByDescending(x => x.ComponentName.Equals(preferred, StringComparison.OrdinalIgnoreCase))
             .ThenBy(x => x.ComponentName.EndsWith("-snapshot", StringComparison.Ordinal))
@@ -45,34 +55,6 @@ public static class AutomaticJavaRuntime
             !uri.AbsolutePath.StartsWith((metadata ? "/v1/packages/" : "/v1/objects/") + hash + "/", StringComparison.Ordinal))
             throw new InvalidDataException("Java 下载清单包含无效地址、校验值或大小。");
         return new(url, path, hash, size);
-    }
-
-    internal static List<Fetch> Plan(JObject manifest, string folder, CancellationToken token)
-    {
-        if (manifest["files"] is not JObject files || files.Count is 0 or > 16_384)
-            throw new InvalidDataException("Java 运行时文件清单不完整。");
-        List<Fetch> plan = [];
-        var relative = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        long bytes = 0;
-        foreach (var file in files.Properties())
-        {
-            token.ThrowIfCancellationRequested();
-            var name = file.Name;
-            if (name.Length > 512 || !relative.Add(name) || name.Split('/').Any(p =>
-                p is "" or "." or ".." || p.EndsWith('.') || p.EndsWith(' ') ||
-                p.IndexOfAny(['\\', ':', '<', '>', '"', '|', '?', '*']) >= 0 || p.Any(char.IsControl)))
-                throw new InvalidDataException("Java 运行时文件路径无效。");
-            if ((string?)file.Value["type"] == "directory") continue;
-            if ((string?)file.Value["type"] != "file" || file.Value["downloads"]?["raw"] is not JObject raw)
-                throw new InvalidDataException("Java 清单包含无法安全安装的文件。");
-            var item = Item(raw, Child(folder, name), false);
-            bytes += item.Size!.Value;
-            if (bytes > 1L << 30) throw new InvalidDataException("Java 运行时超出安装大小限制。");
-            plan.Add(item);
-        }
-        if (!plan.Any(f => f.Target.Equals(Path.Combine(folder, "bin", "java.exe"), StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException("Java 清单缺少 bin/java.exe。");
-        return plan;
     }
 
     internal static ValueRange<Version> Range(Instance game, GameSettings local)
@@ -105,7 +87,7 @@ public static class AutomaticJavaRuntime
         try
         {
             progress.Report(Transfer.Phase("查询 Mojang Java 运行时"));
-            var choice = Select(await Downloads.Json(Index, token).ConfigureAwait(false), range, component, token);
+            var choice = Select(await Downloads.Json(Index, token).ConfigureAwait(false), range, component, token, DesktopTarget.Current);
             if (choice.Java["manifest"] is not JObject manifest) throw new InvalidDataException("缺少 Java 运行时清单。");
             var entry = Item(manifest, "", true);
             string root = Root;
@@ -124,12 +106,13 @@ public static class AutomaticJavaRuntime
                 var descriptor = Child(directory, "runtime-manifest.json");
                 await Downloads.GetAsync(entry with { Target = descriptor }, token).ConfigureAwait(false);
                 var data = JObject.Parse(await File.ReadAllTextAsync(descriptor, Encoding.UTF8, token).ConfigureAwait(false));
-                var plan = Plan(data, directory, token);
-                await Downloads.Batch(plan, workers, progress, token, LauncherText.Format("准备 Java {0}", choice.JavaVersion.Major)).ConfigureAwait(false);
+                var plan = Plan(data, directory, token, DesktopTarget.Current);
+                await Downloads.Batch(plan.Files, workers, progress, token, LauncherText.Format("准备 Java {0}", choice.JavaVersion.Major)).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 owner.Validate();
                 staging.Validate();
-                var java = await new JavaDiscovery().ProbeAsync(Child(directory, "bin/java.exe"), token).ConfigureAwait(false);
+                await plan.PrepareFilesAsync(token).ConfigureAwait(false);
+                var java = await new JavaDiscovery().ProbeAsync(Child(directory, plan.Entry), token).ConfigureAwait(false);
                 if (!java.Supports(choice.JavaVersion.Major) || !range.Contains(GameSettings.VersionOf(java)))
                     throw new InvalidDataException($"已下载的 Java {java.Version} 不符合游戏要求 {range}。");
                 token.ThrowIfCancellationRequested();
@@ -140,7 +123,7 @@ public static class AutomaticJavaRuntime
                     Directory.Move(directory, final);
                     published = true;
                 }
-                return java with { Path = Child(final, "bin/java.exe") };
+                return java with { Path = Child(final, plan.Entry) };
             }
             finally
             {

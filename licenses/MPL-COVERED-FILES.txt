@@ -1395,3 +1395,4 @@ src/Avalonia/install.py
 tests/Avalonia/Scripts/test_install.py
 src/Avalonia/Backend/Downloads/PreviewUpdates.cs
 tests/Avalonia/Backend/Runtime/PreviewUpdatesTests.cs
+src/Avalonia/Backend/Java/AutomaticJavaRuntime.Layout.cs

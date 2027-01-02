@@ -96,7 +96,7 @@ public static partial class Downloads
         _ => throw new IOException("缺少可用的校验值。")
     };
 
-    static async Task<bool> Valid(Fetch file, string path, CancellationToken token)
+    internal static async Task<bool> Valid(Fetch file, string path, CancellationToken token)
     {
         var info = new FileInfo(path);
         if (!info.Exists || info.LinkTarget != null || file.Size is { } expected && expected != info.Length ||
