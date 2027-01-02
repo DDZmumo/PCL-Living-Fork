@@ -52,13 +52,15 @@ internal sealed partial class DownloadPages : WorkspacePage
         var product = Text("PCL Living Fork", 30, true);
         product.FontWeight = FontWeight.Bold;
         product.Margin = new Thickness(0, 18, 0, 0);
-        var subtitle = Text("开发版  ·  " + DesktopTarget.Current.Label, 20, true);
+        var updates = PreviewUpdates.Current();
+        string releasePage = Repository + "/releases";
+        var subtitle = Text("现代预览  ·  " + DesktopTarget.Current.Label, 20, true);
         subtitle.Classes.Add("muted");
         subtitle.Margin = new Thickness(0, 2, 0, 0);
         var title = Text("尚未检查更新", 16.5, true);
         title.Margin = new Thickness(0, 14, 0, 0);
         AutomationProperties.SetLiveSetting(title, AutomationLiveSetting.Polite);
-        var detail = Hint("点击“检查更新”读取最新正式版的发布信息。");
+        var detail = Hint(updates.Hint);
         detail.FontSize = 13;
         detail.Margin = new Thickness(32, 4, 32, 0);
         var checkedAt = Hint("");
@@ -96,6 +98,8 @@ internal sealed partial class DownloadPages : WorkspacePage
         async Task Check()
         {
             if (page.IsCancellationRequested || busy) return;
+            if (updates.Package == null && !updates.Development) { State("手动更新", updates.Hint); return; }
+            releasePage = Repository + "/releases";
             busy = true;
             int run = ++pass;
             notes.IsVisible = checkedAt.IsVisible = false;
@@ -114,19 +118,35 @@ internal sealed partial class DownloadPages : WorkspacePage
             if (Data.Motion && Data.VisualMode != 2) TopLevel.GetTopLevel(arc)?.RequestAnimationFrame(Spin);
             try
             {
-                var release = await Downloads.Json("https://api.github.com/repos/DDZmumo/PCL-Living-Fork/releases/latest", page);
+                var results = await Downloads.Json("https://api.github.com/repos/DDZmumo/PCL-Living-Fork/releases" +
+                    (updates.Development ? "/latest" : "?per_page=20"), page);
                 page.ThrowIfCancellationRequested();
-                string tag = (string?)release["tag_name"] ?? throw new InvalidDataException("无法读取发布信息。");
-                var text = (string?)release["body"];
-                State("本机开发构建", $"最新正式版为 {tag}。开发构建不会自动更新。", "M5,12 L10,17 19,7");
+                var release = updates.Development
+                    ? new PreviewRelease((string?)results["tag_name"] ?? throw new InvalidDataException("无法读取发布信息。"),
+                        (string?)results["body"] ?? "", "")
+                    : updates.Select(results);
                 checkedAt.Text = LauncherText.Format("上次检查 · 今天 {0}", DateTime.Now.ToString("HH:mm"));
                 checkedAt.IsVisible = true;
+                if (release == null)
+                {
+                    State("未找到匹配的预览包", $"最近的发布中没有 {updates.Package}。请沿用当前版本或从原渠道更新。");
+                    return;
+                }
+                string tag = release.Tag;
+                var text = release.Notes;
+                if (updates.Development) State("本机开发构建", $"最新正式版为 {tag}。开发构建不会自动更新。");
+                else
+                {
+                    releasePage = release.ReleasePage;
+                    State("可手动获取匹配的预览包", $"{tag} · {release.Package}。请核对版本和校验值，本程序不会自动替换。",
+                        "M5,12 L10,17 19,7");
+                }
                 var contents = Text(string.IsNullOrWhiteSpace(text) ? "此版本未提供更新说明。" : text, 13);
                 var rule = Surface(new Border(), "Action", 2, false);
                 rule.Width = 3;
                 contents.LineHeight = 21;
                 notes.Children.Add(new GlassPanel { CornerRadius = new(20), Padding = new Thickness(24, 20, 24, 22),
-                    Child = Lines(16, Pair(Text(LauncherText.Format("{0} 更新内容", tag), 18, true), Chip("正式版", 12, true)),
+                    Child = Lines(16, Pair(Text(LauncherText.Format("{0} 更新内容", tag), 18, true), Chip(updates.Development ? "正式版" : "预览包", 12, true)),
                         Leading(rule, contents, 16)) });
                 notes.IsVisible = true;
                 InformationRise(notes, 0);
@@ -144,7 +164,7 @@ internal sealed partial class DownloadPages : WorkspacePage
             }
         }
         check = AsyncBtn("检查更新", Check, true);
-        var releases = Btn("发布页", () => Visit(Repository + "/releases"));
+        var releases = Btn("发布页", () => Visit(releasePage));
         var actions = Row(check, releases);
         actions.HorizontalAlignment = HorizontalAlignment.Center;
         actions.Margin = new Thickness(0, 22, 0, 0);
