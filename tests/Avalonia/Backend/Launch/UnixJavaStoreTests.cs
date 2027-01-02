@@ -96,6 +96,7 @@ public sealed class UnixJavaStoreTests : IDisposable
     {
         internal int Calls;
         internal string Arch = Architecture;
+        internal string RuntimeVersion = "21.0.13+7-LTS";
         public Task<IReadOnlyList<JavaRuntime>> DiscoverAsync(CancellationToken token) => throw new NotSupportedException();
         public Task<JavaRuntime> ProbeAsync(string path, CancellationToken token)
         {
@@ -103,7 +104,7 @@ public sealed class UnixJavaStoreTests : IDisposable
             Assert.Equal("fixture", File.ReadAllText(path));
             if (!OperatingSystem.IsWindows())
                 Assert.Equal(UnixFileMode.UserExecute | UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
-            return Task.FromResult(new JavaRuntime(path, 21, Arch) { Version = "21.0.13+7-LTS" });
+            return Task.FromResult(new JavaRuntime(path, 21, Arch) { Version = RuntimeVersion });
         }
     }
 
@@ -160,6 +161,25 @@ public sealed class UnixJavaStoreTests : IDisposable
         await store.UninstallAsync(runtime, default);
         Assert.Empty(folder.EnumerateFileSystemInfos());
         Assert.Equal(1, probe.Calls);
+    }
+
+    [Fact]
+    public async Task FullArchiveReadsFitTheBandwidthBudget()
+    {
+        byte[] contents = new byte[256 * 1024 + 7];
+        using var input = new MemoryStream(contents);
+        using var budget = new DownloadBandwidth().BeginTransfer(default, TimeSpan.FromSeconds(5));
+        string target = Path.Combine(folder.FullName, "release.tar.gz");
+        await JavaSettingsDownloads.SaveVerified(input, target, contents.Length, Convert.ToHexString(SHA256.HashData(contents)),
+            new Progress<Transfer>(), budget.Token, budget);
+        Assert.Equal(contents.Length, new FileInfo(target).Length);
+    }
+
+    [UnixFact]
+    public async Task DifferentBuildOfSameVersionCannotBePublished()
+    {
+        await Assert.ThrowsAsync<InvalidDataException>(() => Install(Archive(), new Probe { RuntimeVersion = "21.0.13+1-LTS" }));
+        Assert.Empty(folder.EnumerateFileSystemInfos());
     }
 
     [UnixFact]

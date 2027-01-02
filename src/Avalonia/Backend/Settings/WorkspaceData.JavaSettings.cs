@@ -49,11 +49,11 @@ public static partial class JavaSettingsDownloads
         await using var input = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
         long expected = response.Content.Headers.ContentLength ?? package.Size;
         if (package.Size > 0 && expected != package.Size) throw new InvalidDataException("安装包大小与目录不符。");
-        await SaveVerified(input, path, expected, archive.Sha512 ?? archive.Sha256, progress, limit.Token, count => limit.PaceAsync(count)).ConfigureAwait(false);
+        await SaveVerified(input, path, expected, archive.Sha512 ?? archive.Sha256, progress, limit.Token, limit).ConfigureAwait(false);
     }
 
     internal static async Task SaveVerified(Stream input, string path, long expected, string digest,
-        IProgress<Transfer> progress, CancellationToken token, Func<int, ValueTask>? pace = null)
+        IProgress<Transfer> progress, CancellationToken token, DownloadBandwidth.TransferBudget? budget = null)
     {
         const int limit = 768 * 1024 * 1024;
         if (expected is < 0 or > limit || digest.Length is not (64 or 128)) throw new InvalidDataException("安装包信息无效。");
@@ -65,16 +65,16 @@ public static partial class JavaSettingsDownloads
             await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
             {
                 owns = true;
-                byte[] buffer = new byte[131072];
+                byte[] buffer = new byte[65536];
                 int total = 0;
                 while (true)
                 {
-                    int count = await input.ReadAsync(buffer.AsMemory(), token).AsTask().WaitAsync(TimeSpan.FromSeconds(45), token).ConfigureAwait(false);
+                    int count = await input.ReadAsync(buffer.AsMemory(0, budget?.ReadSize(buffer.Length) ?? buffer.Length), token).AsTask().WaitAsync(TimeSpan.FromSeconds(45), token).ConfigureAwait(false);
                     if (count == 0) break;
                     DesktopTransfer.Downloaded(count);
                     total += count;
                     if (total > limit || expected > 0 && total > expected) throw new InvalidDataException("安装包超出大小限制。");
-                    if (pace != null) await pace(count).ConfigureAwait(false);
+                    if (budget != null) await budget.PaceAsync(count).ConfigureAwait(false);
                     hash.AppendData(buffer, 0, count);
                     await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                     DesktopTransfer.Written(count);

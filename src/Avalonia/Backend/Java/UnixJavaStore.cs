@@ -127,7 +127,21 @@ internal sealed partial class UnixJavaStore(string root)
         var actual = JavaUpdates.ComparisonVersion(runtime.Version);
         var expected = JavaUpdates.ComparisonVersion(package.Version);
         if (actual == null || expected == null) return false;
-        if (actual == expected) return true;
+        if (actual == expected)
+        {
+            // A few vendors omit the build in java.version. Compare it when both
+            // sides provide one, ignoring vendor suffixes such as "+7-LTS".
+            static int? Build(string value)
+            {
+                int plus = value.IndexOf('+');
+                if (plus == -1) return null;
+                var rest = value.AsSpan(plus + 1);
+                int length = 0;
+                while (length < rest.Length && char.IsAsciiDigit(rest[length])) length++;
+                return int.TryParse(rest[..length], out var number) ? number : null;
+            }
+            return Build(runtime.Version) is not int found || Build(package.Version) is not int wanted || found == wanted;
+        }
         // OpenJ9 also reports Semeru's build counter as a fourth component.
         return package.Distribution == "semeru" && runtime.Machine.Contains("OpenJ9", StringComparison.OrdinalIgnoreCase) &&
             runtime.Vendor.StartsWith("IBM", StringComparison.Ordinal) && actual.Major == expected.Major &&
