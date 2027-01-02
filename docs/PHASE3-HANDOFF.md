@@ -13,7 +13,7 @@
 | **A3-03** [MMC 来源、升级与修复](../src/Avalonia/Backend/Modpacks/DesktopPackUpdate.Managed.cs) | `2c301d45`。原 ZIP 与 Modrinth 项目绑定、差异、确认、回滚、缺失投影与损坏恢复。受控 Prism 包实际启动 Java，核对源包、工作目录、参数、锁和退出 | 外部整合包的在线多版本升级及真实账号进游戏 |
 | **A3-04** [普通包更新](../src/Avalonia/Backend/Modpacks/CurseForgePackFiles.cs) | `5fdd996f`、`af4b5c35`。Modrinth 和 CurseForge 的项目、文件、摘要与初装来源记录。用相同副本验明错误项目、过期、离线、缺文件、无来源、保留本地修改及新实例分流 | 真实 CurseForge 授权接口和第三方下载权限。未绑定 ZIP 不能获得原地更新权限 |
 | **A3-06** [授权配置及会话](microsoft-account-storage.md) | `da1db49b`、`dd70449d`。公共客户端 ID、可选持久化、刷新令牌轮换、切换、失效、取消及注销。Windows DPAPI、临时 Linux 密钥环和 macOS 测试钥匙串均有读写记录 | 有游戏授权的 Microsoft 账号、真实外置服务、多角色和远端撤销。模拟令牌不会算作登录成功 |
-| **A3-12** [LivingAgent 与 MCP](../src/Avalonia/Modern/Views/Living/LivingPage.Mcp.cs) | `6271d3a3`。审阅配置后连接，读取与发送分别确认，拒绝、取消、切换及释放均有检查。本地标准输入输出服务可启动、调用并退出，Windows 覆盖权限窗与预览 | 已授权的真实模型和外部工具全程会话 |
+| **A3-12** [LivingAgent 与 MCP](../src/Avalonia/Modern/Views/Living/LivingPage.Mcp.cs) | `6271d3a3`、`8b5bdbf8`。Linux 实窗用本机真实模型和独立 MCP 进程完成两次授权、预览、切换目录取消、再次对话和断开。Windows 覆盖权限窗、预览与拒绝 | Windows 同模型与远程 HTTP MCP 组合、第三方服务授权 |
 | **A7-01** [升级回退](../src/Avalonia/docs/INSTALL.md) | `506c42a7`、`5f311b3d`、`cf58cc18`。Windows 依赖系统运行时 → 自包含 → 回退，每次均重开。Linux 两份独立包验证锁、写满失败、切换中断恢复和用户目录保留 | 真实生产版本之间的升级、发行签名与公开渠道。当前是用户手动选择并校验预览包 |
 
 ## 原清单中的 5 项补对齐
@@ -76,6 +76,19 @@
 | Fabric API | `rvI2dfzR` | `de9da2344043b3e9` | 哈希、文件名及锁定不变 |
 
 [CurseForge 专项](../tests/Avalonia/Backend/Content/CurseForgeUpdateTests.cs)使用模拟接口，覆盖同指纹但摘要不同、多项目歧义、版本与加载器、作者禁用分发、下载地址错误、检查中上锁、回收站失败和保留资源包或光影本地文件名。未使用真实密钥。
+
+## A3-12 本地模型和工具权限
+
+2027-01-02 在 Debian 13 x64、Xvfb 和仅有回环网络的临时环境中，运行 llama.cpp `b13895` 及 [Qwen3-0.6B Q8_0](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/tree/23749fefcc72300e3a2ad315e1317431b06b590a)。模型和推理服务都在启动器进程之外。标准输入输出 MCP 工具只返回固定的合成标记。未提供账号、密钥或真实游戏文件。模型权重和服务未加入安装包。
+
+| 操作 | MCP 读取 | 后续发送给模型的工具结果 |
+|---|---|---|
+| 拒绝调用 | 0 次 | 拒绝状态，无标记 |
+| 允许调用，拒绝发送 | 1 次 | 拒绝状态，无标记 |
+| 允许调用并确认预览结果 | 1 次 | 只读预览中的标记出现在请求和模型回答中 |
+| 实窗在结果预览时更换游戏目录 | 1 次 | 取消本轮，没有第二次请求。返回原目录后可另发新消息 |
+
+前三项使用实际的 `AgentProviderFactory`、`AgentLocalTools.ConnectTurn` 和 `ReviewedMcpServers`，在回环转发处核对后续请求中的标记和拒绝状态。另在实窗的「扩展」页审阅并连接，完成表中最后一项后重新提问，允许发送成功，手动断开后子进程退出。[实窗回归](../tests/Avalonia/Windows/UI/AgentHelpParity.cs)使用离线服务，不依赖模型下载。
 
 ## 复现和证据
 
