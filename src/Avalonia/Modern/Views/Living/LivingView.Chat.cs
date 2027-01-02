@@ -299,6 +299,8 @@ internal sealed partial class LivingView
             }));
             if (reply.State == AgentReplyState.Failed && Settings.AgentLocalToolsEnabled)
                 body.Children.Add(Hint("如果模型不支持工具调用，请在「LivingAgent → 工具」中关闭模型请求本地检查。"));
+            if (reply.State == AgentReplyState.Failed && host.ExternalTools is { Count: > 0 })
+                body.Children.Add(Hint("请检查外部工具连接，或断开 MCP 后重试。"));
             if (!current.Archived)
             {
                 actions.Children.Add(host.AsyncBtn("重试", () => Retry(reply)));
@@ -617,7 +619,9 @@ internal sealed partial class LivingView
                 async () => await Dispatcher.UIThread.InvokeAsync(() =>
                     Settings.ResolveMemory(Settings.Games.GetValueOrDefault(game.Folder))));
             var transport = host.AgentClientFactory?.Invoke(provider) ?? AgentProviderFactory.CreateChatClient(provider);
-            using var client = tools?.Connect(transport, options) ?? transport;
+            var external = host.ExternalTools;
+            bool hasTools = tools != null || external is { Count: > 0 };
+            using var client = AgentLocalTools.ConnectTurn(transport, options, tools, external);
             var input = new List<ChatMessage>();
             if (!string.IsNullOrWhiteSpace(Settings.AgentInstructions))
                 input.Add(new ChatMessage(ChatRole.System, Settings.AgentInstructions));
@@ -637,10 +641,10 @@ internal sealed partial class LivingView
                         case TextContent text when part.Role is null || part.Role == ChatRole.Assistant:
                             log.Answer.Append(text.Text);
                             break;
-                        case FunctionCallContent call when tools != null:
+                        case FunctionCallContent call when hasTools:
                             log.Begin(call.CallId, call.Name, null, elapsed.ElapsedMilliseconds);
                             break;
-                        case FunctionResultContent result when tools != null:
+                        case FunctionResultContent result when hasTools:
                             log.End(result.CallId, result.Result, result.Exception != null, elapsed.ElapsedMilliseconds);
                             break;
                     }

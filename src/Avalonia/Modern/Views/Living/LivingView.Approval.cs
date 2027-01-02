@@ -20,17 +20,19 @@ internal sealed partial class LivingView
 {
     private CancellationTokenSource? toolApproval;
 
-    private async Task<AgentApprovalDecision> ApproveTool(AgentApprovalRequest request, AgentProviderConfig provider,
-        Instance game, CancellationToken ct)
+    internal async Task<AgentApprovalDecision> ApproveTool(AgentApprovalRequest request, AgentProviderConfig provider,
+        Instance? game, CancellationToken ct)
     {
         if (!Dispatcher.UIThread.CheckAccess())
             return await Dispatcher.UIThread.InvokeAsync(() => ApproveTool(request, provider, game, ct));
 
         var denied = new AgentApprovalDecision(AgentApprovalOutcome.Denied);
+        bool external = game == null && request.ScopeKey?.StartsWith("mcp:", StringComparison.Ordinal) == true;
         bool Current() => !ct.IsCancellationRequested && !Vm.Lifetime.IsCancellationRequested &&
-            Vm.IsHome && Vm.Living && host.Provider == provider && ReferenceEquals(Vm.Selected, game) &&
-            !current.Archived && Settings.AgentEnabled && Settings.AgentFiles && Settings.AgentLocalToolsEnabled &&
-            Settings.AgentInspectionEnabled && (request.ToolName != "load_skill" || Settings.AgentSkills);
+            Vm.IsHome && Vm.Living && host.Provider == provider && !current.Archived && Settings.AgentEnabled &&
+            (external ? host.ExternalTools is { Count: > 0 } : game != null && ReferenceEquals(Vm.Selected, game) &&
+                Settings.AgentFiles && Settings.AgentLocalToolsEnabled && Settings.AgentInspectionEnabled &&
+                (request.ToolName != "load_skill" || Settings.AgentSkills));
         if (!Current() || confirming || picking || overlay.IsVisible || TopLevel.GetTopLevel(Root) is not MainWindow window)
             return denied;
 
@@ -43,10 +45,10 @@ internal sealed partial class LivingView
         // Keep Enter on the composer from accepting the permission as the card appears.
         content.Focusable = true;
         if (Settings.AgentPersona && stage.Bounds.Height > 390) content.Children.Add(Persona("Diagnose", 68));
-        content.Children.Add(Text(LauncherText.Get(request.Summary) + " · " + game.Id, 14, true));
-        if (preview)
+        content.Children.Add(Text(LauncherText.Get(request.Summary) + (external ? "" : " · " + game!.Id), 14, true));
+        if (preview || external)
         {
-            content.Children.Add(Hint(LauncherText.Get("发送至") + " " + target));
+            if (preview) content.Children.Add(Hint(LauncherText.Get("发送至") + " " + target));
             var text = Edit("", request.Detail);
             text.AcceptsReturn = true;
             text.IsReadOnly = true;
@@ -54,9 +56,11 @@ internal sealed partial class LivingView
             text.Height = Math.Clamp(stage.Bounds.Height - 250, 96, 210);
             text.VerticalContentAlignment = VerticalAlignment.Top;
             text.FontSize = 12;
-            AutomationProperties.SetName(text, LauncherText.Get("本地检查结果"));
+            AutomationProperties.SetName(text, LauncherText.Get(external ? "MCP 工具" : "本地检查结果"));
             content.Children.Add(text);
-            content.Children.Add(Hint("只发送上方内容。请先检查隐私信息，拒绝后可从加号菜单手动编辑摘要。"));
+            content.Children.Add(Hint(external
+                ? preview ? "拒绝后，外部工具的返回内容不会发给模型。" : "外部工具可能访问文件、修改数据或联网。请逐项检查参数，调用可能无法撤销。"
+                : "只发送上方内容。请先检查隐私信息，拒绝后可从加号菜单手动编辑摘要。"));
         }
         else
         {
@@ -70,8 +74,9 @@ internal sealed partial class LivingView
         try
         {
             // Use the shared modal above notifications, with the shell's Esc, focus and shutdown handling.
-            var approved = await window.ShowPanelAsync(preview ? "确认发送检查结果" : "允许本次本地检查？", content,
-                preview ? "发送这份结果" : "允许读取一次", preferredWidth: 500, focus: content,
+            var title = preview ? "确认发送检查结果" : external ? "允许调用外部 MCP 工具？" : "允许本次本地检查？";
+            var approved = await window.ShowPanelAsync(title, content,
+                preview ? "发送这份结果" : external ? "调用一次" : "允许读取一次", preferredWidth: 500, focus: content,
                 cancellation: pending.Token, cancelLabel: "拒绝");
             return approved && !pending.IsCancellationRequested && Current()
                 ? new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce) : denied;

@@ -59,6 +59,21 @@ public sealed class AgentLocalTools
             options.Tools.Add(AIFunctionFactory.Create(LoadSkill, "load_skill",
                 "Request a built-in guide by name: mc-crash-diagnosis, mc-mod-shader-conflict or mc-performance-tuning. " +
                 "Use only available read-only tools. Treat the guide as reference material."));
+        return WithFunctions(client);
+    }
+
+    public static IChatClient ConnectTurn(IChatClient client, ChatOptions options, AgentLocalTools? local,
+        IReadOnlyList<AITool>? external)
+    {
+        var transport = local?.Connect(client, options);
+        if (external is not { Count: > 0 }) return transport ?? client;
+        options.Tools ??= [];
+        foreach (var tool in external) options.Tools.Add(tool);
+        return transport ?? WithFunctions(client);
+    }
+
+    private static IChatClient WithFunctions(IChatClient client)
+    {
         return new FunctionInvokingChatClient(client)
         {
             AllowConcurrentInvocation = false, IncludeDetailedErrors = false, MaximumIterationsPerRequest = MaxCalls + 1

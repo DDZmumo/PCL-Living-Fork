@@ -395,8 +395,7 @@ internal sealed partial class LivingPage : WorkspacePage
             Hint("把含 SKILL.md 的文件夹放进技能目录，文件夹名需与技能名称相同。"));
         skills.Loaded += (_, _) => { if (skillRevision == 0) _ = RefreshSkills(); };
         allowSkills.IsCheckedChanged += (_, _) => { if (agentTab == 3) _ = RefreshSkills(); else skillRevision = 0; };
-        pages.Add(Stack(skills,
-            SectionBox("MCP 服务器（高级）", Caption("外部工具", "此版本未接入 MCP 服务。"))));
+        pages.Add(Stack(skills, McpSettings()));
         var paths = new List<Control>();
         foreach (var (title, path) in new[] { ("游戏目录", vm.Root), ("当前实例", vm.Selected?.Folder),
             ("启动器配置", DesktopPaths.Config), ("启动器数据", DesktopPaths.Data) })
@@ -489,7 +488,10 @@ internal sealed partial class LivingPage : WorkspacePage
                 return;
             }
             if (archive) livingView?.ArchiveForProviderChange();
+            bool disconnect = mcp != null && (next == null || model == null || model.Kind != next.Kind ||
+                model.BaseUrl != next.BaseUrl || model.ApiKey != next.ApiKey);
             model = next;
+            if (disconnect) _ = DisconnectMcpAsync();
             knownModels = catalog;
             credential.Clear(); forgetKey = false;
             credential.PlaceholderText = next?.ApiKey.Length > 0 ? "本次会话已设置" : "仅本次会话使用";
@@ -561,7 +563,7 @@ internal sealed partial class LivingPage : WorkspacePage
         enabled.IsCheckedChanged += (_, _) =>
         {
             Data.AgentEnabled = enabled.IsChecked == true;
-            if (!Data.AgentEnabled) livingView?.Stop();
+            if (!Data.AgentEnabled) { livingView?.Stop(); _ = DisconnectMcpAsync(); }
             if (TopLevel.GetTopLevel(deck) is MainWindow window) window.SetAgentAvailable(Data.AgentEnabled);
             bool saved = vm.TrySave();
             SyncHeader();
