@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using fNbt;
 using PCLLF.Desktop.Backend;
 using PCLLF.WorldPreview.Core;
+using PCLLF.WorldPreview.Core.Worker;
 using Xunit;
 
 namespace PCLLF.Modern.Tests;
@@ -11,6 +12,40 @@ public sealed class WorldPreviewTests : IDisposable
 {
     private readonly DirectoryInfo scratch = Directory.CreateTempSubdirectory("pcllf-viewer-tests-");
     public void Dispose() => scratch.Delete(true);
+
+    private sealed class Generator(bool wrong, bool repeat) : IExactChunkSource
+    {
+        public string Status => "";
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public async IAsyncEnumerable<ChunkColumnData> GenerateAsync(IReadOnlyList<ChunkKey> keys,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+        {
+            await Task.Yield();
+            Assert.Equal(9, keys.Distinct().Count());
+            token.ThrowIfCancellationRequested();
+            yield return new(wrong ? new(WorldDimension.Nether, 0, 0) : keys[0], 3465);
+            if (repeat) yield return new(keys[0], 3465);
+        }
+    }
+
+    [Fact]
+    public async Task OnlyAnExplicitMatchingRequestCanRefineTheThreeDimensionalSeedView()
+    {
+        if (!WorldPreviewSession.CanPredictTerrain) return;
+        using var map = WorldPreviewSession.OpenSeed("12345", "1.20.1", false, default);
+        Assert.True(map.CanGenerate);
+        var flat = map.Initial(64, 48);
+        var camera = flat with { ThreeD = true, Scale = .115 };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => map.RefineAsync(flat, new Generator(false, false), default));
+        await Assert.ThrowsAsync<InvalidDataException>(() => map.RefineAsync(camera, new Generator(true, false), default));
+        await Assert.ThrowsAsync<InvalidDataException>(() => map.RefineAsync(camera, new Generator(false, true), default));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => map.RefineAsync(camera, new Generator(false, false), new(true)));
+        Assert.DoesNotContain("本机生成", (await map.RenderAsync(camera, default)).Detail);
+        Assert.Equal(1, await map.RefineAsync(camera, new Generator(false, false), default));
+        Assert.Contains("1 个为本机生成", (await map.RenderAsync(camera, default)).Detail);
+        using var early = WorldPreviewSession.OpenSeed("0", "1.12", false, default);
+        Assert.False(early.CanGenerate);
+    }
 
     [Fact]
     public async Task PackagedSeedBridgeMatchesReferenceSpawnAndBiomeTiles()

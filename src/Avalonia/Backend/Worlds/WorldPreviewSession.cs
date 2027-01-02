@@ -228,13 +228,13 @@ public sealed partial class WorldPreviewSession : IDisposable
         if (slime)
             return new($"种子 {value}", "Java 版主世界 · 绿色为史莱姆区块，每格 16 × 16 方块", seed: value);
         if (SeedWorldSource.PredictionUnavailableReason is { } reason) throw new PlatformNotSupportedException(reason);
-        if (!SeedWorldSource.Versions.Contains(version)) throw new ArgumentException("不支持的种子版本。");
-        var generator = new SeedWorldSource(value, version);
+        if (!SeedVersions.Contains(version)) throw new ArgumentException("不支持的种子版本。");
+        var generator = new SeedWorldSource(value, SeedWorldSource.Versions.Contains(version) ? version : SeedWorldSource.ResolveVersion(version));
         try
         {
             var spawn = generator.Spawn();
             token.ThrowIfCancellationRequested();
-            return new($"种子 {value} · Java {generator.VersionLabel}",
+            return new($"种子 {value} · Java {version}",
                 (generator.Experimental ? "实验性预测" : "种子预测") + " · 地形为近似结果，未读取实际存档",
                 generator, seed: value, version: version, locations: [new("出生点", spawn.X, spawn.Z, 0)]);
         }

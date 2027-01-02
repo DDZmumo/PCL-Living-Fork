@@ -2183,6 +2183,7 @@ src/Avalonia/Platform/Media/FfmpegWallpaper.cs
 tests/Avalonia/Backend/Preferences/FfmpegWallpaperTests.cs
 src/Avalonia/Backend/Launch/UnixLaunchScript.cs
 tests/Avalonia/Scripts/check_unix_package.py
+src/Avalonia/Backend/Worlds/WorldPreviewSession.Generation.cs
 
 
 ========================================================================

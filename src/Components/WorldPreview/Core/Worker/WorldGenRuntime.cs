@@ -36,6 +36,7 @@ public sealed class WorldGenRuntime
     public string CacheKey { get; }
     public string JavaPath { get; }
     public string ClientJar { get; }
+    readonly string resources;
     readonly string? mappings;
     readonly string[] libraries;
     readonly int heap;
@@ -43,9 +44,10 @@ public sealed class WorldGenRuntime
     readonly WorldDataPack[] packs;
     readonly WorldLoaderProfile? loader;
     WorldGenRuntime(string java, string version, long seed, string client, string[] libraries, string? mappings,
-        string hash, int heap, WorldDataPack[] packs, WorldLoaderProfile? loader)
+        string hash, int heap, WorldDataPack[] packs, WorldLoaderProfile? loader, string resources)
     {
         this.loader = loader;
+        this.resources = resources;
         JavaPath = java; Seed = seed; VersionId = version; ClientJar = client;
         this.libraries = libraries; this.mappings = mappings; this.heap = heap; this.packs = packs;
         CacheKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"2/{hash}/{seed}/{loader?.Fingerprint}/" +
@@ -54,7 +56,7 @@ public sealed class WorldGenRuntime
     static bool Valid(string path, string expected, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (path.IndexOfAny([';', '"', '\n', '\r', '*']) >= 0 || !File.Exists(path) ||
+        if (path.IndexOfAny([Path.PathSeparator, ';', '"', '\n', '\r', '*']) >= 0 || !File.Exists(path) ||
             (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return false;
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 65536, FileOptions.SequentialScan);
         if (file.Length > 512L * 1024 * 1024) return false;
@@ -95,8 +97,10 @@ public sealed class WorldGenRuntime
 
     public static async Task<WorldGenRuntime?> ResolveAsync(string gameRoot, string selected, long seed, string? preferred,
         IReadOnlyList<JavaHome> java, CancellationToken ct, IReadOnlyList<WorldDataPack>? packs = null, bool allowDownload = true,
-        WorldLoaderProfile? loader = null)
+        WorldLoaderProfile? loader = null, string? resourceRoot = null)
     {
+        string resources = resourceRoot ?? Home;
+        if (!Path.IsPathFullyQualified(resources) || resources.Contains(Path.PathSeparator)) return null;
         if (loader != null && loader.GameVersion != selected) return null;
         string? version = Alias(selected);
         if (version == null || !Path.IsPathFullyQualified(gameRoot)) return null;
@@ -118,7 +122,7 @@ public sealed class WorldGenRuntime
         if (loader?.Kind != "neoforge" && entry.Mapping is { Length: 40 } hash)
         {
             string beside = Path.Combine(Path.GetDirectoryName(client)!, "client_mappings.txt");
-            string cache = Path.Combine(Home, "WorldPreviewCache", "mappings", hash + ".txt");
+            string cache = Path.Combine(resources, "WorldPreviewCache", "mappings", hash + ".txt");
             if (Valid(beside, hash, ct)) mappings = beside;
             else if (Valid(cache, hash, ct)) mappings = cache;
             else
@@ -148,7 +152,7 @@ public sealed class WorldGenRuntime
         var mem = GC.GetGCMemoryInfo();
         int heap = mem.TotalAvailableMemoryBytes < 10L * 1024 * 1024 * 1024 || mem.HighMemoryLoadThresholdBytes - mem.MemoryLoadBytes < 3L * 1024 * 1024 * 1024
             ? 1024 : 1536;
-        return new(jvm.Executable, version, seed, client, libs, mappings, entry.Client, heap, packs?.ToArray() ?? [], loader);
+        return new(jvm.Executable, version, seed, client, libs, mappings, entry.Client, heap, packs?.ToArray() ?? [], loader, resources);
     }
 
     internal static void AtomicWrite(string path, ReadOnlySpan<byte> contents)
@@ -162,13 +166,13 @@ public sealed class WorldGenRuntime
         }
         finally { File.Delete(temp); }
     }
-    static string ExtractWorker()
+    string ExtractWorker()
     {
         const string name = "WorldGenWorker.jar";
         using var resource = typeof(WorldGenRuntime).Assembly.GetManifestResourceStream(name)!;
         byte[] bytes = new byte[resource.Length]; resource.ReadExactly(bytes);
         string digest = Convert.ToHexString(SHA256.HashData(bytes));
-        string file = Path.Combine(Home, "Native", digest, name);
+        string file = Path.Combine(resources, "Native", digest, name);
         if (!File.Exists(file)) AtomicWrite(file, bytes);
         using var check = File.OpenRead(file);
         if (check.Length != bytes.Length || Convert.ToHexString(SHA256.HashData(check)) != digest) throw new InvalidDataException("生成组件校验失败。");

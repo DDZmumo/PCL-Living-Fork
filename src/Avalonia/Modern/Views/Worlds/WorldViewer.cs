@@ -241,7 +241,7 @@ internal sealed partial class WorldViewer
         ToolTip.SetTip(seed, "数字或文本种子，按 Enter 生成");
         seed.Width = 182;
         seed.MaxLength = 256;
-        var versions = Identify(Combo(SeedWorldSource.Versions, SeedWorldSource.ResolveVersion(version)), "Version");
+        var versions = Identify(Combo(WorldPreviewSession.SeedVersions, version != null && WorldPreviewSession.SeedVersions.Contains(version) ? version : SeedWorldSource.ResolveVersion(version)), "Version");
         bool terrain = WorldPreviewSession.CanPredictTerrain;
         versions.IsVisible = terrain;
         versions.Width = 114;
@@ -367,7 +367,10 @@ internal sealed partial class WorldViewer
 
     // Drain the previous request before reusing a source or releasing native handles.
     // Resize and wheel bursts cancel during the debounce and never build a queue of CPU renders.
-    private void Schedule(Func<CancellationToken, WorldPreviewSession>? open = null, bool debounce = false, bool survey = false)
+    private sealed record Generation(string Root, string Java, DesktopHostServices Host);
+
+    private void Schedule(Func<CancellationToken, WorldPreviewSession>? open = null, bool debounce = false, bool survey = false,
+        Generation? generation = null)
     {
         if (token.IsCancellationRequested || open == null && (session == null || loading)) return;
         deferred = paused && open == null;
@@ -387,11 +390,11 @@ internal sealed partial class WorldViewer
             ShowMessage("正在读取预览数据…");
         }
         else { syncControls?.Invoke(); ShowMessage(""); }
-        work = RunAsync(work, request, open, debounce, survey);
+        work = RunAsync(work, request, open, debounce, survey, generation);
     }
 
     private async Task RunAsync(Task previous, CancellationTokenSource current,
-        Func<CancellationToken, WorldPreviewSession>? open, bool debounce, bool survey)
+        Func<CancellationToken, WorldPreviewSession>? open, bool debounce, bool survey, Generation? generation)
     {
         var ct = current.Token;
         try
@@ -436,6 +439,15 @@ internal sealed partial class WorldViewer
                 UpdateWorldDrawer(found, camera);
                 ShowMessage("");
                 return;
+            }
+            if (generation != null)
+            {
+                ShowMessage("正在校验并生成区块，首次准备出生区域可能需要数分钟，可随时取消…");
+                int count = await Task.Run(() => source.GenerateTerrainAsync(camera, generation.Root,
+                    generation.Java, generation.Host, ct), ct);
+                ct.ThrowIfCancellationRequested();
+                ShowMessage("");
+                host.vm.Notify($"已生成 {count} 个原版区块，周围仍显示预测地形。");
             }
             if (source.CanAnimateSchematic && image.Source == null && host.ResourceMotion)
                 await AnimateProjection(source, camera, ct);

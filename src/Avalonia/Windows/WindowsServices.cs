@@ -14,6 +14,7 @@ internal static class WindowsServices
     internal static DesktopHostServices Create(PCLCS.Platform.ILauncherPlatform? platform = null) => new()
     {
         Rooms = Rooms(platform),
+        CreateWorkerGroup = platform == null ? null : platform.CreateChildProcessGroup,
         LaunchScripts = new WindowsLaunchScript(),
         Audio = new WindowsAudioOutput(),
         Notifications = new WindowsNotifications(),

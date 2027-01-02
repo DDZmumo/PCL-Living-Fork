@@ -15,6 +15,7 @@ public sealed class HeadlessWorldGenClient : IExactChunkSource
     readonly string cache;
     readonly Timer idle;
     readonly TimeSpan timeout;
+    readonly TimeSpan startup;
     WorldGenSession? session;
     string status = "等待区块请求";
     int closing;
@@ -28,12 +29,13 @@ public sealed class HeadlessWorldGenClient : IExactChunkSource
     public int CacheHits => Volatile.Read(ref cacheHits);
 
     public HeadlessWorldGenClient(WorldGenRuntime runtime, Func<Process, IDisposable> attach,
-        string? cacheRoot = null, TimeSpan? idleTimeout = null)
+        string? cacheRoot = null, TimeSpan? idleTimeout = null, TimeSpan? startupTimeout = null)
     {
         this.runtime = runtime;
         this.attach = attach;
         cache = Path.Combine(cacheRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "PCL Living Fork", "WorldPreviewCache", "seeds"), runtime.CacheKey);
+        startup = startupTimeout ?? TimeSpan.FromSeconds(95);
         timeout = idleTimeout ?? TimeSpan.FromSeconds(120);
         idle = new Timer(_ => _ = StopIfIdle(), null, Timeout.Infinite, Timeout.Infinite);
     }
@@ -114,7 +116,7 @@ public sealed class HeadlessWorldGenClient : IExactChunkSource
                         neighborhoods.Add(((key.ChunkX >> 2) + x, (key.ChunkZ >> 2) + z));
                 }
                 var expected = batch.ToHashSet();
-                await using var results = session.Generate(batch, ct).GetAsyncEnumerator(ct);
+                await using var results = session.Generate(batch, startup, ct).GetAsyncEnumerator(ct);
                 while (true)
                 {
                     bool moved;

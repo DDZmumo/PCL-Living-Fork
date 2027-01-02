@@ -172,6 +172,26 @@ internal sealed partial class WorldViewer
         spawn.IsEnabled = origin.Label != null;
         ToolTip.SetTip(spawn, spawn.IsEnabled ? $"世界出生点 · X {origin.X} · Z {origin.Z}" : "未读取到出生点");
         headerActions.Children.Add(spawn);
+        Button? refine = null;
+        if (source.CanGenerate)
+        {
+            refine = Identify(host.AsyncBtn("生成真实区块", async () =>
+            {
+                var vm = host.vm;
+                string java = vm.JavaPath, root = vm.Root;
+                if (string.IsNullOrWhiteSpace(java)) { vm.Notify("请先在设置中选择可信的 Java。"); return; }
+                var reviewed = view;
+                if (!view.ThreeD || vm.Running || vm.Working) { vm.Notify("请先结束正在运行的游戏或任务。"); return; }
+                if (!await vm.Confirm("使用本机 Java 生成原版区块",
+                    $"在当前 3D 视图中心生成 3 × 3 个区块。需要 Java 版 {source.Version} 对应的原版游戏文件，并可能从 Mojang 下载官方映射。\n\n" +
+                    $"Java 路径 · {java}\n游戏目录 · {root}\n不加载实例模组、账号或自定义命令。")) return;
+                if (token.IsCancellationRequested || session != source || view != reviewed || paused ||
+                    vm.JavaPath != java || vm.Root != root || vm.Running || vm.Working) return;
+                Schedule(generation: new(root, java, vm.Services));
+            }), "GenerateTerrain");
+            ToolTip.SetTip(refine, "仅为当前视口生成真实原版区块，其他区块继续使用种子预测。");
+            headerActions.Children.Add(refine);
+        }
         if (source.IsSave)
         {
             var overlay = Identify(new CheckBox { Content = "叠加未探索种子", IsEnabled = source.CanOverlaySeed }, "SeedOverlay");
@@ -304,6 +324,7 @@ internal sealed partial class WorldViewer
             syncing = true;
             try
             {
+                if (refine != null) refine.IsVisible = view.ThreeD;
                 dimensions.SelectedIndex = Array.IndexOf(Dimensions, view.Dimension);
                 var range = source.Height(view.Dimension);
                 slider.Minimum = range.Min;

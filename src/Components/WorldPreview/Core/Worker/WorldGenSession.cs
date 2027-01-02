@@ -121,10 +121,10 @@ internal sealed class WorldGenSession : IAsyncDisposable
         }
     }
 
-    public async IAsyncEnumerable<ChunkReply> Generate(IReadOnlyList<ChunkKey> keys,
+    public async IAsyncEnumerable<ChunkReply> Generate(IReadOnlyList<ChunkKey> keys, TimeSpan startupTimeout,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
-        await ready.Task.WaitAsync(TimeSpan.FromSeconds(95), ct).ConfigureAwait(false);
+        await ready.Task.WaitAsync(startupTimeout, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var batch = new Batch(Interlocked.Increment(ref nextBatch));
         var request = new byte[9 + keys.Count * 8];

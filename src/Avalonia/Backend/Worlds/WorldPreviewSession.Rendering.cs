@@ -297,6 +297,7 @@ public sealed partial class WorldPreviewSession
         }
         var volume = columns.Snapshot(center, radius, Height(view.Dimension));
         string detail = $"{volume.Loaded} 个区块" + (skipped > 0 ? $" · 已跳过 {skipped} 个损坏区块" : "") +
+            (source is SeedWorldSource && volume.Exact > 0 ? $" · 其中 {volume.Exact} 个为本机生成" : "") +
             (view.SeedOverlay && volume.Exact < volume.Loaded ? $" · 其中 {volume.Loaded - volume.Exact} 个为预测" : "");
         double target = ground ?? Math.Min(top, 64);
         // Look rotates around the eye. Don't change the eye height as the ray moves across hills.
