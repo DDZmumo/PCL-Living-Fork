@@ -71,7 +71,7 @@ public static partial class Downloads
         stop.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
-            string? key = Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY");
+            string? key = CurseForgeApplication.Key;
             return await Task.Run(() =>
             {
                 var response = ModDependencyTransport.DefaultRequest(api, HttpMethod.Get, null, stop.Token,

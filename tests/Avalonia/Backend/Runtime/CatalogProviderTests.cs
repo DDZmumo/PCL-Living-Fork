@@ -12,6 +12,15 @@ public sealed class CatalogProviderTests : IDisposable
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("平台选择 ");
     public void Dispose() => root.Delete(true);
 
+    [Fact]
+    public void CatalogKeyMustBeOnePrintableHeader()
+    {
+        Assert.True(CurseForgeApplication.Valid("fixture-1$+"));
+        Assert.True(CurseForgeApplication.Valid(new string('X', 1024)));
+        foreach (string invalid in new[] { "", " ", "a b", "a\tb", "a\r\nb", "a\u007f", "a\u00e0", new string('X', 1025) })
+            Assert.False(CurseForgeApplication.Valid(invalid));
+    }
+
     private static JObject Card(int id) => JObject.FromObject(new
     {
         id, gameId = 432, classId = 6, name = "Test " + id, summary = "test", downloadCount = 7, isAvailable = true,

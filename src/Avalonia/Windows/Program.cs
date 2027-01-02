@@ -13,6 +13,7 @@ internal static class Program
     static int Main(string[] args)
     {
         if (!OperatingSystem.IsWindows()) return 1;
+        PCLLF.Desktop.Backend.CurseForgeApplication.Capture();
         if (!PCLLF.Desktop.Backend.DesktopInstallation.TryHold(out var installed))
         {
             if (args.Length == 0)

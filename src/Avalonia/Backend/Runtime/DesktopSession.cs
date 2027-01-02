@@ -254,6 +254,8 @@ public sealed class DesktopSession : IDisposable
     public void Restart()
     {
         var command = RestartCommand(Environment.ProcessPath, Assembly.GetEntryAssembly()?.Location);
+        // The only child that needs the catalog key is this very same launcher.
+        if (CurseForgeApplication.Key is { } key) command.Environment[CurseForgeApplication.Variable] = key;
         using var replacement = Process.Start(command);
         if (replacement == null) throw new InvalidOperationException("No replacement process.");
     }

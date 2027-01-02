@@ -22,8 +22,7 @@ internal sealed class CurseForgePackFiles
     internal static JToken Official(string endpoint, HttpMethod method, string? body, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        string? key = Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY");
-        if (string.IsNullOrWhiteSpace(key) || key.Length > 1024 || key.Any(c => c < 33 || c > 126))
+        string key = CurseForgeApplication.Key ??
             throw new IOException("核实 CurseForge 来源需要设置 PCL_CURSEFORGE_API_KEY 并重启预览版。");
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         stop.CancelAfter(TimeSpan.FromSeconds(30));

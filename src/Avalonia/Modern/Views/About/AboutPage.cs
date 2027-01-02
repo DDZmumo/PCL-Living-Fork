@@ -241,7 +241,8 @@ internal sealed partial class AboutPage : WorkspacePage
             details.Children.Add(section);
         }
         SectionRow("原项目鸣谢", AboutPeople, () => Lines(0, AboutContent.Credits.Select(c => CreditRow(c, true)).ToArray()));
-        SectionRow("项目说明", AboutInfo, () => AboutText(AboutContent.ProjectText, AboutContent.ProjectLinks));
+        SectionRow("项目说明", AboutInfo, () => AboutText(AboutContent.ProjectOverview.Add(
+            "预览版默认使用 Modrinth。使用 CurseForge 需设置 PCL_CURSEFORGE_API_KEY 并重启。"), AboutContent.ProjectLinks));
         SectionRow("隐私与法律", AboutPrivacy, () => AboutText(AboutContent.LegalText, AboutContent.LegalLinks));
         SectionRow("许可与版权声明", AboutDocument, LicenseList);
         // GlassSurface measures its .7 DIP border in addition to AboutView's

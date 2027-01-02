@@ -1,4 +1,8 @@
 {
+  "预览版默认使用 Modrinth。使用 CurseForge 需设置 PCL_CURSEFORGE_API_KEY 并重启。": "The preview uses Modrinth by default. To use CurseForge, set PCL_CURSEFORGE_API_KEY and restart.",
+  "默认使用 Modrinth。使用 CurseForge 需设置 PCL_CURSEFORGE_API_KEY 并重启。": "Modrinth is the default. To use CurseForge, set PCL_CURSEFORGE_API_KEY and restart.",
+  "CurseForge 需要 PCL_CURSEFORGE_API_KEY。可以切换到 Modrinth，或配置后重新启动。": "CurseForge requires PCL_CURSEFORGE_API_KEY. Switch to Modrinth or set the key and restart.",
+  "核实 CurseForge 来源需要设置 PCL_CURSEFORGE_API_KEY 并重启预览版。": "To verify a CurseForge source, set PCL_CURSEFORGE_API_KEY and restart the preview.",
   "本地分析异常退出": "Analyze the last exit locally",
   "正在分析本次运行的日志…": "Analyzing logs for this run…",
   "运行记录已更改，请重新打开日志页。": "The run has changed. Reopen the logs page.",

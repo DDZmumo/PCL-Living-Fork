@@ -34,11 +34,12 @@ public static class AboutContent
         new("PCL 内群的各位", "感谢内群的沙雕网友们这么久以来对我和 PCL 的支持与鼓励！", "PCL2.png", null),
     ];
 
-    public static readonly ImmutableArray<string> ProjectText = [
+    public static readonly ImmutableArray<string> ProjectOverview = [
         "PCL Living Fork 是基于 PCL 原项目的第三方修改版本，由 DDZmumo 维护。源码基线与逆向参考说明见项目 NOTICE。",
         "PCLLF 确认原创的独立源码采用 MPL-2.0；继承的 PCL 代码、混合来源及第三方组件保留各自许可。具体范围和完整协议可在本页下方离线查看。",
-        "CurseForge 第三方 API 申请已获批。\n本版已接入正式 API Key。",
     ];
+    public static readonly ImmutableArray<string> ProjectText =
+        ProjectOverview.Add("CurseForge 第三方 API 申请已获批。\n本版已接入正式 API Key。");
     public static readonly ImmutableArray<Link> ProjectLinks = [
         new("PCL 原作仓库", "https://github.com/Meloong-Git/PCL"),
     ];

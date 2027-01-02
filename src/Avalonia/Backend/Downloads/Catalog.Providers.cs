@@ -6,7 +6,7 @@ namespace PCLLF.Desktop.Backend;
 
 public static partial class Catalog
 {
-    public static bool CurseForgeAvailable => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"));
+    public static bool CurseForgeAvailable => CurseForgeApplication.Key != null;
 
     public static Task<CatalogFile[]> FilesFor(Favorite project, string version, string loader, CancellationToken token)
     {
