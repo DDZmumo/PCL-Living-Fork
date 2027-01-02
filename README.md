@@ -128,6 +128,8 @@
 
 ## 运行环境与获取方式
 
+以下是 Windows WPF 稳定版的要求。另有使用同一套现代界面的 [Avalonia 预览版](src/Avalonia/README.md)，目标为 Windows x64、Linux x64 和 macOS arm64。预览配置独立存放。试用前请查看[各端验证范围](src/Avalonia/docs/PHASE4-PROGRESS.md)和[安装与回退步骤](src/Avalonia/docs/INSTALL.md)。macOS 应用包仅供本地测试。
+
 | 项目 | 说明 |
 | --- | --- |
 | **运行要求** | `1.4.0` 及后续版本基于 **C# / .NET 10 (Windows x64)**。运行或自动升级前请先安装 [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0)。 |

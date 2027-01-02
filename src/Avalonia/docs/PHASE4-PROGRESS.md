@@ -1,15 +1,42 @@
 # Avalonia 现代工作台跨平台验证
 
-2026-12-31 · `feature/avalonia-modern` · [分支起点 4150e99b](https://github.com/DDZmumo/PCL-Living-Fork/tree/4150e99be5cfe046c7e00cd39b784fe40083817c) · [原型存档 dc652273](https://github.com/DDZmumo/PCL-Living-Fork/tree/dc65227313f6adeb3d27a94ee9dec4be0dc8936b) · [Windows 方案](https://github.com/DDZmumo/PCL-Living-Fork/blob/4150e99b/PHASE3-WINDOWS-AVALONIA.md) · [跨平台方案](https://github.com/DDZmumo/PCL-Living-Fork/blob/4150e99b/PHASE4-CROSS-PLATFORM-MODERN.md)
+2027-01-02 · [PR #265](https://github.com/DDZmumo/PCL-Living-Fork/pull/265) · [三、四阶段功能映射](../../../docs/design-maps/AVALONIA_MIGRATION_MAP.md) · [Windows 28 项交接](../../../docs/PHASE3-HANDOFF.md) · [实验版 32 组复核](MAC-PARITY.md) · [构建、安装与回退](INSTALL.md)
 
-## 工程边界
+## 当前范围
 
-独立验证第三阶段的 ModernOnly 入口和第四阶段的宿主边界。预览工程位于 `src/Avalonia/`。[PR #265](https://github.com/DDZmumo/PCL-Living-Fork/pull/265) 以 `avalonia-migration` 为合并目标，已同步到 [39e70ddb](https://github.com/DDZmumo/PCL-Living-Fork/commit/39e70ddb96b9d1d98f3a133bce05140163d63470)。公共服务扩展位于 PCLCS。Windows 宿主与 WPF 共享系统磨砂的原生实现，按编译目标选择窗口类型和调度器。Windows 端的启动验证、控件样例和千行列表见[第三阶段进度](../../../docs/PHASE3-PROGRESS.md)。Windows 双 Avalonia、数据迁移和安装升级仍需单独验收。
+三个宿主使用同一套 [Modern](../Modern)、[Shared](../Shared)、[Backend](../Backend)、[Platform](../Platform) 和 [PCLLF.Core](../../Core/PCLLF.Core)。稳定 Windows WPF 两个界面及其原配置保留。预览仅提供现代界面。未将 macOS 实验版、WPF 视图或 Headless 工作区作为启动依赖。安装目录和配置独立，用户可以选择同一个游戏目录。遇到异常先关闭正在使用它的游戏和启动器，保留实例副本，再退回上一程序。
 
-- App 选择 X11 或 Wayland，Desktop.Windows 选择 Win32，Desktop.MacOS 选择 Avalonia.Native。只有对应宿主直接引用对应的 Avalonia 平台包。
-- Avalonia.Modern 和 Avalonia.Shared 面向 net10.0。复用仓库的图标、图片、说明和部分中立 C# 文件。现代页面共享同一套视图与交互，Shared 已提供动画、基础控件和虚拟化列表。
-- Backend 引用 modern/Core（PCLCS）和 Platform。Agent 功能引用 PCLLF.Agent.Core。Platform 处理路径、系统注册的 Java 位置、回收站及桌面能力。
-- 本次构建使用 .NET SDK 10.0.403、Avalonia 12.2.2 和 MeloongCore c774ae4c。直接包版本见 Directory.Build.props 与各 csproj。尚未锁定所有传递依赖。跨平台发布使用 package.py，Linux 单端测试打包可用 build.sh。使用方法见 [README](../README.md)。
+- [三端检查 c4161f8b](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53273106332)实际使用 .NET SDK 10.0.405、Avalonia 12.2.2 和固定子模块。构建机器在干净工作区还原和打包。每份压缩包旁有摘要与 `.dependencies.json`，[离线许可](../../../docs/licensing-audit.md)有 6 项历史证据待补。尚未锁定所有传递依赖。
+- Linux x64 使用 Ubuntu 24.04、glibc 2.39、Xvfb 和 JDK 21，筛选后端 108 项通过、2 项跳过。另在 Debian 13 x64 用隔离的 X11 及 Weston 14 无头合成器复核。没有将 XWayland 算成原生 Wayland。
+- macOS 15.8.3 arm64 使用原生 .app、JDK 21 和临时测试钥匙串，筛选后端 109 项通过、1 项跳过。通过 Launch Services 启动后检查 CoreGraphics 窗口，再由第二进程唤起。未测手动 Finder 双击、Intel 和 Rosetta。
+- Windows Server 2025 x64 build 26100 使用 Win32 实窗、软件绘制、JDK 21。普通包与自包含包分别检查实际模块。另有[同机 WPF 对照](../../../docs/PHASE3-PERFORMANCE.md)和[WARP、MSI 专项](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53270136158)。现有 125% 与 150% 用户桌面记录见[第三阶段历史](../../../docs/PHASE3-PROGRESS.md)。
+
+## 验收矩阵
+
+**通过**限定在单元格写明的步骤。**受限**表示有可用子集或依赖外部条件。**失败**表示实际尝试后未达到目标。**未测**表示没有该环境的运行记录。下列证据包含上方 CI、局部测试和本地隔离环境。历史数据单列。
+
+| 功能 | 共享实现 | Linux x64 | macOS arm64 | Windows x64 回归 | 故障回退 | 测试证据 |
+|---|---|---|---|---|---|---|
+| P1 宿主与发布 | [统一入口](../Modern/App.axaml.cs)、[打包](../package.py) | 通过，自包含、X11 | 通过，本地 .app、原生窗口 | 通过，框架依赖及自包含 | 保留上一份可运行包 | [原生安装检查](../../../tests/Avalonia/Scripts/check_package.py)，依赖项分别为 70、65、67 和 68 |
+| P2 配置、目录与备份 | [目录](../Platform/System/DesktopLayout.cs)、[设置](../Backend/Settings)、[目录绑定](../../Core/PCLLF.Core/Source/Application/DirectoryBinding.cs) | 通过，隔离 XDG、中文路径、链接与回收站 | 受限，实验设置导入和回退用副本验证，外接卷未测 | 通过，旧设置导入、拒绝变化、重开与锁 | 只读预检，冲突保留原目录，按记录回退 | [迁移步骤](MAC-MIGRATION.md)、`AutomaticBackupsTests` 和 `WpfImportRecoveryTests` |
+| P3 Java 与启动 | [探测](../Backend/Java)、[启动服务](../Backend/Launch) | 通过，实际 1.20.1 原版和 Fabric 试玩 | 受限，JDK 21 实际进程，原版游戏未测 | 受限，JVM 夹具、历史试玩及 MSI 管理解包 | 手选 Java，缺少匹配架构时停止准备 | 下方实测，`AutomaticJavaTests`、`UnixJavaStoreTests` |
+| P3 托管实例 | [导入和组件计划](../Backend/Instances) | 通过，导入并启动受控 Prism ZIP | 通过，原生 Java 运行同一夹具 | 通过，JDK 21 夹具 | 原包只读，发布前取消或退回旧计划 | `ManagedInstanceChangeTests`。夹具核对工作目录、参数和退出，未包含完整 GTNH |
+| P3 OptiFabric 1.20.1 | [兼容提示](../Backend/Downloads/Downloads.OptiFabric.cs) | 失败，Loader 0.18.4、0.20.1 重映射停滞 | 未测 | 受限，有历史阻塞记录 | 可另建 0.16.10 组合，不修改原实例 | [复现及直接 Java 对照](OPTIFABRIC.md) |
+| P4 系统凭据 | [可选保存与续期](../../../docs/microsoft-account-storage.md) | 通过，临时 Secret Service | 通过，独立测试钥匙串 | 通过，当前用户 DPAPI | 锁定或不可用时使用本次会话 | `CredentialTests` 和 `MacKeychainTests`。各端真实账号、远程撤销另验 |
+| P4 单实例、桌面与通知 | [DesktopSession](../Backend/Runtime/DesktopSession.cs) | 受限，X11、Wayland 首帧、二次唤起和 D-Bus | 受限，Launch Services 与终端进程唤起、正常退出 | 受限，唤起、托盘命令、语言重启和忙时否决 | 协议仅允许指定页面，打开文件先预检。通知默认关闭 | [实窗验证](../../../tests/Avalonia/Windows/Integration/RestartHandoff.cs)和 `DesktopSessionTests` |
+| P5 安装、更新与导出 | [文件源](../Backend/Downloads)、[整合包](../Backend/Modpacks)、[任务](../Backend/Tasks) | 受限，换源、保存组件、下载暂停及随包隔离 | 受限，托管变更与取消 | 受限，实窗任务、三种导出和两个随包程序并存 | 暂存后提交，来源失效或冲突时保留原件 | [整合包与权限](BUNDLES.md)、`DesktopJobQueueTests`。CurseForge 真实授权另验 |
+| P5 多人及 Agent | [陶瓦](../Backend/Multiplayer)、[工具](../Backend/Living) | 受限，0.4.2 本地握手、MCP 子进程 | 受限，归档架构与受控进程 | 受限，权限窗及本地模拟服务 | 校验或连接失败后退出子进程，保留本地功能 | `UnixRoomTests`、`AgentMcpTests`。双设备入服与模型授权未测 |
+| P6 世界与投影 | [共享会话](../Backend/Worlds)和[投影](../Backend/Schematics) | 通过，原生预测、CPU 和 Java 真实区块 | 受限，原生预测库实测，3D 交互未测 | 受限，CPU 和 WARP 逐帧对照，无物理 GPU 记录 | 缺少可选库时保留存档和史莱姆视图，生成失败保留原预览 | `WorldPreviewTests.PackagedSeedBridge`、[像素对照](../../../tests/Avalonia/Windows/Worlds/VoxelRendering.cs) |
+| P6 音频和视频 | [播放队列](../Backend/Media)、[可选视频](../Platform/Media) | 受限，SDL2 虚拟输出、音频队列和本机 FFmpeg | 未测，已接入系统音频及可选 FFmpeg | 受限，Media Foundation 实际解码、循环和退出 | 设备或编解码器缺失时静音或恢复静态壁纸 | `QueuedAudioTests`、`FfmpegWallpaperTests`、[Windows 媒体检查](../../../tests/Avalonia/Windows/Integration/MediaLifetime.cs) |
+| P7 安装、升级与恢复 | [用户安装器](../install.py)、[更新选择](../Backend/Downloads/PreviewUpdates.cs) | 通过，两个实际包升级、占用、磁盘写满注入、中断恢复和回退 | 受限，安装、校验、启动与卸载。无发行签名与公证 | 通过，框架依赖包与独立包互换并重开 | 安装互斥，失败恢复上个包，卸载保留用户数据 | [安装失败用例](../../../tests/Avalonia/Scripts/test_install.py)、[手动回退](INSTALL.md) |
+| P8 回归 | [预览 CI](../../../.github/workflows/avalonia.yml) | 通过，Ubuntu 原生包任务 | 通过，macOS 原生包任务 | 通过，Windows 预览任务 | 未将预览设为稳定渠道 | 正式发布、实体设备和外部服务不在 CI 结论内 |
+
+### 局部复测和待验证场景
+
+- Debian 13 x64 在隔离网络的 Xvfb 运行 `GameLaunchService`。Minecraft 1.20.1、OpenJDK 21、试玩参数、软件 OpenGL，未加载第三方账号或音乐资源。原版约 18 秒就绪，Fabric Loader 0.16.10 约 21 秒就绪。两者均验证纹理图集、854 × 480 游戏窗口及正常关窗后退出码 0。相同基础环境的原版 3D 生成另验 25 个区块中指定的 3 × 3 均返回真实方块。原生 Wayland 单独在无 DISPLAY 的 Weston 中核实 `xdg_toplevel`、窗口缓冲及提交，未覆盖输入法或游戏窗口位置控制。
+- 两个临时平台凭据库和 Windows DPAPI 都使用测试值。联网目录查询、文件校验与模拟授权各自独立。未验证有游戏授权的设备码、多角色外置服务、真实双机联机、公开分发或正式更新。未授予旧实验目录和旧版命令自动执行权限。
+- 实体 Mac 的卷更换、应用隔离与系统菜单，Linux 不同桌面的输入法和缩放，Windows 多显示器、音频设备、物理 GPU 和完整 WPF 发布回退仍需单列。Forge、NeoForge、GTNH 还缺按目标系统完成的真实游戏组合，不能由安装器下载或 Java 夹具替代。
+- 局部命令从[功能映射](../../../docs/design-maps/AVALONIA_MIGRATION_MAP.md)选择。CI 所用环境变量、原生包检查和测试过滤器在[工作流](../../../.github/workflows/avalonia.yml)。启动器页面覆盖范围见[工作台清单](WORKSPACE-PAGES.md)。试用失败可保留原目录并用 `install.py rollback` 切回已验证的旧程序。预览卸载不处理账号、游戏或世界。
 
 ## 共享运行时接入
 
@@ -30,7 +57,7 @@
 
 启动兼容性单独检查。普通实例解析父版本、主文件和加载器。MMC 实例走独立的身份和运行环境校验，所属游戏目录不向普通写入操作开放。`BackendTests` 对比同一目录在 Core 与桌面层的读取顺序和选择候选，并检查取消、跳过安装中的实例和扫描期间不写入游戏目录。
 
-## 验收矩阵
+## 2026-12-31 及更早记录
 
 2026-12-31 在 `67ce9bb8` 基础上复测。Kali x64 用 Java 17 启用网络目录测试，`dotnet test tests/Avalonia/Backend -c Release` 通过 547 项。Windows x64 上 VSTest 读取父进程被拒，改用临时 xUnit 运行器直接执行相同的测试程序集，547 项通过。另用 JDK 21 和前台 Win32 窗口完成 [200% 缩放检查](../../../docs/PHASE3-PROGRESS.md)。三端重新打包，九个共享程序集逐一一致。macOS 仅检查包内容。
 
@@ -51,7 +78,7 @@ Kali Xfce 前台用一次性配置逐组运行 `tests/Avalonia/Scripts/Linux/wor
 - Windows 迁移测试选取 `foundation`、`legacy-java`、`mmc-java`、`mmc-runtime-environment`、`mmc-profile`、`mmc-transactions`。系统临时目录写入受限，较长路径还会超过原生库目录限制。将测试进程的 `TEMP` 和 `TMP` 指向仓库内的 `src/Avalonia/obj` 后，apphost 一次遇到清理时的文件占用，随后以 `dotnet PCLLF.Migration.Tests.dll` 复测，313 项通过。
 - Windows 的 VSTest 无法访问父进程，使用临时控制台直接调用 18 个无界面用例，覆盖会话、清单、Java、进程输出、实例与文件校验，全部通过。
 
-### 分平台结果
+### 历史分平台结果
 
 “通过”只覆盖表中写明的步骤。“受限”表示有可用子集，“未测”表示缺少该平台的运行证据。编译和发布结果单列。Linux 使用 Kali x64、Xfce、前台 X11 和软件渲染。Windows 以 Win32 桌面夹具验证，未运行完整游戏。未在 GNOME、KDE、XWayland 或原生 Wayland 桌面验收。
 
@@ -67,4 +94,4 @@ Kali Xfce 前台用一次性配置逐组运行 `tests/Avalonia/Scripts/Linux/wor
 | Living 与联机 | Agent.Core、共享工作台及动效 | 受限，模拟流式回复和联机光环已测 | 未测 | 未测 | 手动检查本地文件，缺少联机组件时仅提供诊断 | tests/Avalonia/Scripts/Linux/living_fixture.py 回环服务和 9 帧采样 |
 | 安装、升级、崩溃恢复 | 独立预览目录 | 受限，手动解压 | 未测 | 未测 | 关闭预览后使用原入口 | 未做签名、自动替换或覆盖迁移 |
 
-尚需验证系统凭据存储、真实联机、深链接、外置登录、完整 Agent 工具调用及 MCP、世界与投影编辑器、输入法和多显示器。Windows 经典界面不在当前预览范围。Windows 和 macOS 的参数测试在 Linux 注入目标平台，仅用于验证架构、类路径和 JVM 选项。
+当时尚需验证系统凭据存储、真实联机、深链接、外置登录、完整 Agent 工具调用及 MCP、世界与投影编辑器、输入法和多显示器。Windows 经典界面不在当前预览范围。Windows 和 macOS 的参数测试在 Linux 注入目标平台，仅用于验证架构、类路径和 JVM 选项。

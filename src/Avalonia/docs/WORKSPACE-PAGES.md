@@ -45,7 +45,7 @@
 | Agent | Living 服务商与本地工具 | [GlassAgentChatView](../../../src/Shared/Desktop/Features/Agent/GlassAgentChatView.cs) | [LivingPage.Mcp](../Modern/Views/Living/LivingPage.Mcp.cs) | 首页对话和配置分开，逐次确认，离开或换实例撤销未完成授权 | [AgentHelpParity](../../../tests/Avalonia/Windows/UI/AgentHelpParity.cs) |
 | Tools | 百宝箱与本地作业 | [PageOtherTest.Tools](../../../src/WPF/Modern/Main/Pages/PageOther/PageOtherTest.Tools.cs) | [ToolPages](../Modern/Views/Tools/ToolPages.cs) | 读操作随页面取消，已确认的任务到任务管理查看 | [ModernPages](../../../tests/Avalonia/Windows/UI/ModernPages.cs) |
 | Help | 帮助、搜索与动作 | [GlassHelpPage](../../../src/WPF/Modern/Main/Glass/GlassHelpPage.cs) | [HelpPage.HelpDetail](../Modern/Views/About/HelpPage.HelpDetail.cs) | 先退详情，再清查询。离开后不能执行旧页面按钮 | [AgentHelpParity](../../../tests/Avalonia/Windows/UI/AgentHelpParity.cs) |
-| Logs | 启动器日志与导出 | [GlassLogsPage](../../../src/WPF/Modern/Main/Glass/GlassLogsPage.cs) | [LogPages](../Modern/Views/Logs/LogPages.cs) | 离开停止读取，导出前脱敏。游戏日志有独立窗口 | [GameLogBufferTests](../../../tests/Avalonia/Backend/Runtime/GameLogBufferTests.cs) |
+| Logs | 启动器日志、游戏异常分析与导出 | [GlassLogsPage](../../../src/WPF/Modern/Main/Glass/GlassLogsPage.cs) | [LogPages](../Modern/Views/Logs/LogPages.cs) | 离开停止读取，导出前脱敏。游戏日志有独立窗口 | [GameLogBufferTests](../../../tests/Avalonia/Backend/Runtime/GameLogBufferTests.cs) |
 | Links | 友情链接 | [GlassLinksPage](../../../src/WPF/Modern/Main/Glass/GlassLinksPage.cs) | [LinksPage](../Modern/Views/About/LinksPage.cs) | 结束链接页，释放图标引用 | [ModernPages](../../../tests/Avalonia/Windows/UI/ModernPages.cs) |
 | About | 来源和许可 | [GlassAboutPage](../../../src/WPF/Modern/Main/Glass/GlassAboutPage.cs) | [AboutPage](../Modern/Views/About/AboutPage.cs) | 链接与离线声明分开。页面卸载释放图像 | [ModernPages](../../../tests/Avalonia/Windows/UI/ModernPages.cs) |
 

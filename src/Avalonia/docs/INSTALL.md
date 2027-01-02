@@ -36,16 +36,6 @@ python3 install.py integrate
 3. `python3 install.py uninstall` 验证并删除受管理的程序和历史版本，移除本安装创建的桌面登记。发现新增或已改动的文件时停止，先把个人文件移到程序之外。保留用户数据和安装锁文件。移除系统凭据需在卸载前到账号或模型设置操作。
 4. 便携包可并排解压到新的空目录，核对后再启动。退回时退出预览并用旧目录或原 WPF 入口。系统包管理器安装的版本沿用原渠道。这里的回退只切换程序，不撤销对游戏目录、存档或整合包的操作。
 
-## 从源码准备本地测试包
-
-```sh
-python3 src/Avalonia/package.py --rid linux-x64
-python3 src/Avalonia/package.py --rid win-x64 --windows-self-contained
-python3 src/Avalonia/package.py --rid osx-arm64 --macos-app
-```
-
-省略参数会检查并打包三端的默认形式。每个独立输出目录均需 `-p:PCLLFPortablePreview=true`，确保只携带对应的种子预测库。复核已有发布目录可使用 `--published <包含各RID目录的根目录>`。输出在 `src/Avalonia/artifacts`。每个包内的 `preview.json` 记录平台、通道、包型和逐文件 SHA-256，`*.deps.json` 提供托管依赖清单。已装包的配置根目录和应用内的诊断入口见随包 README。
-
 ## 构建与依赖核对
 
 在仓库根目录运行，使用 Python 3.10+ 和 [.NET 10 SDK](../../../global.json)。版本策略从稳定版 10.0.100 开始，在已安装的 10.0 功能区间中选最新版本。本地验证使用 10.0.405。CI 按运行记录给出 SDK。Avalonia 版本在 [Directory.Build.props](../Directory.Build.props) 固定为 12.2.2。保留仓库固定的 MeloongCore 子模块版本。
@@ -62,6 +52,8 @@ python3 scripts/Check-Licenses.py
 ```
 
 可按需求只选一个 RID。直接运行 `python3 src/Avalonia/package.py` 会同时生成三份常规预览包，并检查跨平台共享程序集是否一致。每个压缩包旁有对应的 `*.dependencies.json`，包含宿主、实际 SDK、压缩包哈希、宿主依赖文件哈希、运行时项目、NuGet 名称与版本、引用关系、包哈希和许可位置。传入 `--published` 仅核对现成目录时 SDK 记为 `null`。检查宿主条目的 `dependencies` 可看到直连依赖，继续沿名称查询就是传递依赖。仓库直接引用的 DLL 会按 `reference` 标记。`preview.json` 另列逐文件 SHA-256，涵盖原生桥和非 NuGet 文件。检查单个发布目录可用 `python3 scripts/Check-Licenses.py --deps <宿主.deps.json>`。保留包内的 `licenses`，包括[字体条款](../../../licenses/HarmonyOS-Sans.txt)及自包含包实际 SDK 带入的 .NET 声明。组件有登记不等于[六项历史证据](../../../docs/licensing-audit.md)已经补齐。
+
+每个独立输出目录均需 `-p:PCLLFPortablePreview=true`，确保只携带对应的种子预测库。复核已有发布目录可使用 `--published <包含各RID目录的根目录>`。输出在 `src/Avalonia/artifacts`。每个包内的 `preview.json` 记录平台、通道、包型和逐文件 SHA-256，`*.deps.json` 提供托管依赖清单。已装包的配置根目录和应用内的诊断入口见随包 README。
 
 ### 系统边界
 

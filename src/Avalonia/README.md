@@ -4,7 +4,7 @@
 
 [第三阶段进度](../../docs/PHASE3-PROGRESS.md) 记录 Windows 现代版的控件、启动和列表验证。在有 JDK 21 的 Windows 桌面运行 `python scripts/Test-LocalCi.py --suite avalonia-desktop --config Release` 可复测。各端覆盖范围见[跨平台矩阵](docs/PHASE4-PROGRESS.md)。稳定 WPF 入口仍保留。
 
-[三、四阶段功能映射](../../docs/design-maps/AVALONIA_MIGRATION_MAP.md) · [自定义主页](docs/CUSTOM-HOME.md) · [迁移 Mac 实验设置](docs/MAC-MIGRATION.md) · [安装、升级与回退](docs/INSTALL.md) · [OptiFabric 重映射排障](docs/OPTIFABRIC.md)
+[Windows 28 项交接](../../docs/PHASE3-HANDOFF.md) · [实验版 32 组复核](docs/MAC-PARITY.md) · [随包导出](docs/BUNDLES.md) · [三、四阶段功能映射](../../docs/design-maps/AVALONIA_MIGRATION_MAP.md) · [自定义主页](docs/CUSTOM-HOME.md) · [迁移 Mac 实验设置](docs/MAC-MIGRATION.md) · [安装、升级与回退](docs/INSTALL.md) · [OptiFabric 重映射排障](docs/OPTIFABRIC.md)
 
 ## 运行时边界
 
@@ -69,15 +69,18 @@ Windows 默认保留 GPU 渲染。显卡驱动不兼容或希望减少图形内�
 ## 使用范围
 
 - 资源中心列出 Mojang 的版本清单，按正式版、预览版、远古版和愚人节版分组。支持原版、Fabric、Forge、NeoForge、Quilt、LiteLoader 和部分 OptiFine 版本。切换 Minecraft 版本会重新核对加载器。添加 Fabric API 或把 OptiFine 作为模组安装时使用独立实例。Forge 与 NeoForge 使用校验过的官方安装器，在临时目录中生成支持库。安装器只接触临时启动器配置。缺少已记录的生成文件时可以重新补全，已有同名文件内容冲突时保留原件。部分历史版本、特殊版本和组合仍不支持自动安装。预览版默认跳过游戏音乐和唱片资源。
-- 社区资源使用 Modrinth。地图搜索打开 CurseForge 网页，下载的 ZIP 可从实例存档页导入。资源详情沿用搜索指定的版本与加载器，目标不兼容时可另存为。支持筛选、翻页、查看文件、按分类管理收藏和导入导出。加载项目时会请求 Modrinth CDN 的图标。备注保存在本机，取消收藏后保留，导出收藏时会包含对应的备注。支持原版、Fabric、Forge、NeoForge 或 Quilt 的单加载器 .mrpack 安装，只下载 Modrinth CDN 上声明的客户端必需文件。Quilt 变更可预览并安装为新实例，不在原实例上直接应用。数据包安装到选定存档。启用自动补全时，会将本机 Mod 的 SHA-512 文件哈希交给 Modrinth 查询依赖。只安装信任的 Mod 和整合包。
+- 社区资源默认使用 Modrinth。可在启动前设置 `PCL_CURSEFORGE_API_KEY`，再选择 CurseForge 或全部平台。密钥只用于官方接口，预览版不将它写入设置、分享码或游戏环境。没有密钥时，地图搜索可打开 CurseForge 网页，下载的 ZIP 可从存档管理导入。浏览项目会加载相应平台的图标。
+- 可按版本、加载器和分类筛选，查看文件和依赖，批量安装或分享收藏。取消收藏后保留备注，分享前请检查导出的备注。自动补全 Modrinth 前置会把本机模组的 SHA-512 交给该平台查询。CurseForge 文件从项目记录核对编号和摘要。只安装信任的内容。
+- Mojang 为默认目录和文件源。目录和文件可分别选择 BMCLAPI。可单独另存支持的组件。在「任务管理」可以暂停、继续或取消正在传输的文件。暂停仍占用目标实例，系统安装器和文件提交阶段不能暂停。
+- 支持预检 Modrinth、CurseForge、MMC 和 Prism 的包。来源、版本和本地修改会影响可用的更新方式。Quilt 变更只可安装为新实例。导出模式、随包程序和权限见[随包说明](docs/BUNDLES.md)。
 - 游戏目录可切换、搜索和记住实例。实例页的「修改」把新配置安装到单独的实例，原实例不变，存档和模组不会自动复制。「基础设置同步」以当前实例为目标，保存前需确认。实例页还提供备注、收藏、Mod 启停与依赖检查、文件导入、按键、存档、截图、备份、克隆和导出。存档与实例还原会生成副本。共用游戏目录的存档和 Mod 也会共享，备份这种实例时请单独备份存档。删除模组和资源会请求系统回收，失败时停止。旧预览产生的 `.pcllf-trash` 目录不会自动清理，若需找回旧文件，请在文件管理器中显示隐藏文件。
 - 联机页可选装 Terracotta 0.4.2。Windows、Linux x64 和 macOS arm64 按平台选择组件，校验压缩包和可执行文件的 SHA-256。上游新版需确认后安装。macOS 只取 arm64 可执行文件，使用独立的临时 HOME，不运行 .pkg、不注册系统服务。创建或加入房间需显式操作。点击网络诊断后会连接公共节点及 STUN 服务。试玩模式不启用多人游戏。光环进场后停止旋转，准备或连接时持续旋转。关闭界面动画可跳过动效。
-- Java 按主版本分组。「启动优先级」中可上移、下移、从列表移除或打开目录，刷新会重新发现已移除的 Java。「检查更新」只读查询 Debian 的本地包索引或 Foojay，Linux 下载入口打开 Adoptium 网站。Windows 可从版本旁的更新提示进入下载和安装流程。
+- Java 按主版本分组。可调整启动优先级或手动指定路径，刷新会重新发现仍存在的 Java。预览版能补全官方运行环境，也可按发行商和架构搜索。Linux x64 和 macOS arm64 可安装经核验的受管归档，删除前复核文件。Windows 安装系统 Java 需要验证安装包与发布者，安装和提权由系统处理。
 - Microsoft 设备码登录需提供获授权的公共客户端 ID。在登录页选择「配置 Microsoft 应用」，或留空并在启动前设置 `PCL_MS_CLIENT_ID`。登录时尝试从 Minecraft 官方纹理服务读取当前皮肤。默认使用会话登录，可选择将刷新令牌保存在 [系统凭据服务](../../docs/microsoft-account-storage.md) 中并手动续期。服务不可用时仍能进行会话登录。未验证的账号不能快速进入指定世界或服务器。
 - Living 输入框的「＋ → 本地检查」可查看当前实例的日志错误摘要、模组依赖或目录计数，无需配置模型。日志检查读取最近崩溃报告开头及 latest.log 末尾各最多 128 KiB，只摘取部分错误行。自动过滤可能遗漏隐私内容，加入草稿前请检查。「＋ → 排错技能」可选内置指南或自定义技能。在「更多 → LivingAgent → 扩展」打开技能目录，每个子目录存放一份 `SKILL.md`，目录名与文件头中的 `name` 一致。手动选择、预览并加入草稿后，文本随对话发送。MCP 服务需要审阅配置并确认连接，工具调用需另外确认。
 - 「工具百宝箱」提供今日人品、启动器内存整理、清理 30 天前的压缩日志和自定义文件下载。清理先确认，然后使用桌面回收站。Windows 专属彩蛋不可用。更多页还提供种子与存档元数据和投影文件。三维世界和投影编辑器尚未移植。英文沿用 Core 翻译，尚未覆盖所有 Linux 文案。更新页仅查看上游发布信息。
 - 「更多 → 帮助与信息」可以搜索随程序附带的帮助、按分类浏览友情链接、查看鸣谢与离线许可。帮助正文支持常见卡片、图片和站内跳转，仅解析受支持的标记。部分示例中的启动游戏、下载文件等操作尚未接入。
-- 「日志」分开显示上次游戏运行和本次及此前四次启动器日志。选择对应的导出按钮后，在本地保存 ZIP。提交反馈前请检查压缩包内容，自动脱敏可能漏掉模组输出中的个人信息。
+- 「日志」分开显示上次游戏运行和本次及此前四次启动器日志。异常退出后可点击「本地分析异常退出」，只读取该次运行记录中的游戏输出、游戏日志、崩溃报告和 JVM 错误，不发送给模型。选择对应的导出按钮可在本地保存 ZIP。提交反馈前请检查压缩包内容，自动脱敏可能漏掉模组输出中的个人信息。
 
 在虚拟机上可用 `./PCLLF.Linux --software` 强制启动器以软件方式渲染，不会改变游戏的渲染方式。桌面需提供 X11 或 XWayland、Fontconfig、libICE、libSM、中文字体和可运行游戏的 OpenGL 环境。文件选择优先使用 XDG Desktop Portal，打开目录和网站使用 xdg-open。实验性的 `./PCLLF.Linux --wayland` 要求可用的 Wayland 会话，游戏本身仍可能需要 XWayland。
 
@@ -87,7 +90,7 @@ Windows 默认保留 GPU 渲染。显卡驱动不兼容或希望减少图形内�
 - 系统通知默认关闭。在「设置 → 通用」可测试通知，启用后只在隐藏或最小化时报告队列结果。Linux 使用 notify-send 或会话总线，macOS 使用系统通知脚本，Windows 使用系统托盘提示。桌面服务不可用时仍可查看任务页。
 - 选定本机 Java 和离线角色后，在实例概览导出 `.bat`、`.sh` 或 `.command`。请先退出同一配置的桌面，再运行脚本。脚本仅携带宿主路径和本次导出的标识，不存账号或 JVM 参数。配置变化后需重导，试玩限制继续生效。
 - 音乐使用 Windows WaveOut、Linux SDL2 和 macOS AudioQueue。Linux 可选 libsndfile，Mac 可用系统解码器。视频壁纸使用 Windows Media Foundation 或用户自行安装的 FFmpeg（Linux 的 `/usr/bin`、`/usr/local/bin`，Mac 的 `/opt/homebrew/bin`、`/usr/local/bin`）。解码器缺失或超时时恢复静态背景。预览包没有捆绑 FFmpeg。
-- 世界与投影共用 CPU 渲染和材质解析。Windows 可用 D3D11，三端提供对应架构的 cubiomes 种子预测库，缺少该库时仍可查看存档及史莱姆区块。种子预测结果仅供参考。
+- 世界与投影共用 CPU 渲染和材质解析。Windows 可用 D3D11，三端提供对应架构的 cubiomes 种子预测库，缺少该库时仍可查看存档及史莱姆区块。种子预测结果仅供参考。需要实际地形时，可在三维预览中确认「生成真实区块」。这会使用本地原版游戏文件和 Java，缺失的映射文件需联网获取。取消或失败时保留原预览。
 
 ## 文件位置
 
@@ -124,7 +127,7 @@ macOS 本地测试应用使用 `python3 src/Avalonia/package.py --rid osx-arm64 
 
 ## 维护与验收
 
-Backend 还使用 Core 的 McVersion、OfflineLoginPolicy 和 SkinLibraryStore。Platform 提供系统目录、Java 位置、原生库选择及桌面能力。Linux 的陶瓦组件只在 Linux x64 上开放。账号页的「登录网络诊断」复用 Core 的 MicrosoftLoginNetwork，按需探测 Microsoft、Xbox 和 Minecraft 服务，无需登录。
+Backend 还使用 Core 的 McVersion、OfflineLoginPolicy 和 SkinLibraryStore。Platform 提供系统目录、Java 位置、原生库选择及桌面能力。陶瓦组件按操作系统和架构选择，未支持的平台不会运行其他平台的程序。账号页的「登录网络诊断」复用 Core 的 MicrosoftLoginNetwork，按需探测 Microsoft、Xbox 和 Minecraft 服务，无需登录。
 
 界面回归需要 xdotool、xprop、ImageMagick 和 Python Pillow。workbench_x11.py 使用临时 XDG 目录和空白实例，不启动游戏、登录或创建房间。普通回归覆盖账号、设置和导航。联网回归按 125% 缩放访问 Mojang 和 Modrinth。外观回归检查人物预览、旋转、应用、重命名及还原。需要额外测试登录网络诊断时，为外观回归添加 `PCLLF_LOGIN_DIAGNOSTICS_UI=1`。
 

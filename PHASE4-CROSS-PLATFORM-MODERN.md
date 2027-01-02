@@ -2,7 +2,7 @@
 
 [阶段 1](PHASE1-WPF-DECOUPLING.md) · [阶段 2](PHASE2-WPF-SHELL-ISOLATION.md) · [阶段 3](PHASE3-WINDOWS-AVALONIA.md) · [阶段 4](PHASE4-CROSS-PLATFORM-MODERN.md)
 
-[当前实现与路径](docs/design-maps/AVALONIA_MIGRATION_MAP.md) · [Windows 记录](docs/PHASE3-PROGRESS.md) · [三端验证矩阵](src/Avalonia/docs/PHASE4-PROGRESS.md)
+[当前实现与路径](docs/design-maps/AVALONIA_MIGRATION_MAP.md) · [Windows 记录](docs/PHASE3-PROGRESS.md) · [三端验证矩阵](src/Avalonia/docs/PHASE4-PROGRESS.md) · [32 组复核结果](src/Avalonia/docs/MAC-PARITY.md)
 
 > Codex 任务：从第三阶段验证过的 ModernOnly 入口交付 Linux 与 macOS 现代版。Windows 沿用现代 Avalonia 预览，经典版暂时保留 WPF。三端共用 C# 业务和现代界面，平台差异由具体实现和能力查询处理。此阶段交付可安装、可启动游戏、可恢复、可诊断的版本，深度性能与视觉优化留给第五阶段。
 
@@ -81,16 +81,19 @@
 
 ### P7 打包、升级与恢复
 
-以下是命令模板。先定位第三阶段真实的中立桌面入口，设置环境变量 MODERN_PROJECT，并按锁定 SDK、包源与平台要求调整。每个目标在独立作业、干净发布目录下运行。示例使用自包含发布作验证，不预设最终分发形式。
+在仓库根目录按目标选择下列一组。`package.py` 按 RID 选择 [Linux](src/Avalonia/Linux)、[MacOS](src/Avalonia/MacOS) 或 [Windows](src/Avalonia/Windows) 入口，检查共享程序集、运行时和预览清单。第二行的安装验证只在对应的隔离桌面执行。使用的 Python、.NET SDK、系统依赖和回退方法见[安装说明](src/Avalonia/docs/INSTALL.md)。
 
-```bash
-dotnet --info
-python scripts/Test-LocalCi.py --suite migration
-: "${MODERN_PROJECT:?Set the actual Modern desktop project path}"
-: "${RID:?Set linux-x64 or osx-arm64 for this job}"
-dotnet restore "$MODERN_PROJECT" -r "$RID"
-dotnet publish "$MODERN_PROJECT" -c Release -r "$RID" --self-contained true -o "artifacts/phase4/$RID"
+```sh
+# Linux x64，已有 X11 会话
+python3 src/Avalonia/package.py --rid linux-x64
+python3 tests/Avalonia/Scripts/check_package.py linux-x64
+
+# macOS arm64，图形登录会话
+python3 src/Avalonia/package.py --rid osx-arm64 --macos-app
+python3 tests/Avalonia/Scripts/check_package.py osx-arm64
 ```
+
+Windows 两种包的构建顺序见[预览 CI](.github/workflows/avalonia.yml)。发布物位于 `src/Avalonia/artifacts/`，随附摘要和依赖清单。这里不创建 Release。
 
 - Linux 先验证可解压目录，记录依赖与最低实际测试环境，再按仓库渠道选择 AppImage 或包管理格式。检查图标、桌面入口、执行权限、升级和卸载保留用户目录。
 - macOS 组装 .app，检查 Info.plist、资源、运行时、原生库和辅助进程。通过 Finder 和终端测试。公开发布前按实际渠道完成签名、公证与验证。缺少凭据时交付明确标注的本地测试构建，不绕过系统保护，不把未签名产物列为正式发行。

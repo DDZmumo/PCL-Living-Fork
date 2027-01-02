@@ -6,7 +6,7 @@
 
 ## 页面及服务映射
 
-[三端 CI 记录](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53271274661)覆盖 Windows ModernOnly 和两套 Unix 原生包。Windows 预览与经典、现代 WPF 宿主独立构建。下表的状态描述已经验证的范围，历史截图与手工对照保留在后文。视觉调整、真实账号和特定硬件另验。
+[三端 CI 记录](https://github.com/DDZmumo/PCL-Living-Fork/actions/runs/53273106332)覆盖 Windows ModernOnly 和两套 Unix 原生包。Windows 预览与经典、现代 WPF 宿主独立构建。下表的状态描述已经验证的范围，历史截图与手工对照保留在后文。视觉调整、真实账号和特定硬件另验。
 
 | 阶段与 WPF 行为 | Avalonia 入口 | 状态 | 自动验证 | 画面证据与待办 |
 |---|---|---|---|---|
@@ -17,7 +17,7 @@
 | A3 · Agent、联机、帮助 | [Living](../src/Avalonia/Modern/Views/Living)、[联机](../src/Avalonia/Modern/Views/Multiplayer)、[帮助](../src/Avalonia/Modern/Views/About) | 受限 | AgentMcpTests、DesktopMultiplayerTests、InformationTests | 本地模拟调用覆盖同意、拒绝和撤销。外部模型与真实跨网联机未测 |
 | A4 · LauncherMarkup 自定义主页 | [兼容清单](../src/Avalonia/docs/CUSTOM-HOME.md)、[页面](../src/Avalonia/Modern/Views/Home) | 通过 | CustomHomeTests、OnlineHomeTests、[实窗预览与恢复](../tests/Avalonia/Windows/UI/CustomHome.cs) | 内置、本机和 HTTPS 快照使用受限解析。14 张历史示例卡片已读，危险动作停用。实窗截图点 `windows-home-content` |
 | A5 · 系统合成、壁纸、媒体、存档、种子和投影 | [Windows 合成](../src/Avalonia/Windows/Composition)、[媒体](../src/Avalonia/Windows/Media)、[预览会话](../src/Avalonia/Backend/Worlds) | 受限 | GlassParity、WorldPreviewParity、WorldPreviewTests、MediaTests | CPU 回退、Windows 离屏 D3D11、Media Foundation 和 WaveOut。跨屏、显卡驱动、设备丢失与音频设备热拔插仍需实机 |
-| A6 · 独立入口、转发、托盘、重启、脚本和 worker | [WindowsSession](../src/Avalonia/Windows/Integration/WindowsSession.cs)、[DesktopSession](../src/Avalonia/Backend/Runtime/DesktopSession.cs) | 受限 | DesktopSessionTests、LaunchScriptExportTests、WindowsSessionChecks、独立包检查 | 仅注册 Modern。预览读取导入项时跳过 WPF 界面偏好，后台脚本独占配置 |
+| A6 · 独立入口、转发、托盘、重启、脚本和 worker | [WindowsSession](../src/Avalonia/Windows/Integration/WindowsSession.cs)、[DesktopSession](../src/Avalonia/Backend/Runtime/DesktopSession.cs) | 受限 | DesktopSessionTests、LaunchScriptExportTests、WindowsSessionChecks、[RestartHandoff](../tests/Avalonia/Windows/Integration/RestartHandoff.cs)、独立包检查 | 成功重启后保持实例、主题和日志偏好。预览读取导入项时跳过 WPF 界面偏好，后台脚本独占配置 |
 | A7 · 升级、重装、回退与稳定版共存 | [设置导入](../src/Avalonia/Modern/ViewModels/Workbench.WpfSettings.cs)、[安装与回退](../src/Avalonia/docs/INSTALL.md) | 受限 | WpfSettings、PreviewUpdatesTests、test_install.py | 原版设置保留。安装回退不撤销用户对游戏文件的修改。未替换稳定发布入口 |
 
 ## Windows 现代版交接
