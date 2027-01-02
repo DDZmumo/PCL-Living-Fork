@@ -1,6 +1,6 @@
 # PCL Living Fork · Avalonia 现代工作台
 
-这份预览跟进上游 [avalonia-migration](https://github.com/DDZmumo/PCL-Living-Fork/tree/avalonia-migration) 的 C# 运行时。Linux、Windows 和 macOS 宿主共用 Avalonia 12.2.2 现代界面、.NET 10 和仓库里的 PCLLF.Core 与 PCLLF.Agent.Core。预览工程位于 `src/Avalonia/`。Linux x64（glibc）已验证原版试玩。Windows x64 已验证 Win32 窗口、独立 JVM 夹具和多种加载器的真实试玩，macOS arm64 已在 Apple Silicon 的 CI 环境打开本地 .app 并验证唤起与退出。Finder 人工操作、正式签名与公证另验。
+这份预览跟进上游 [avalonia-migration](https://github.com/DDZmumo/PCL-Living-Fork/tree/avalonia-migration) 的 C# 运行时。Linux、Windows 和 macOS 宿主共用 Avalonia 12.2.2 现代界面、.NET 10 和仓库里的 PCLLF.Core 与 PCLLF.Agent.Core。预览工程位于 `src/Avalonia/`。Linux x64（glibc）已验证 Minecraft 1.20.1 的原版、Fabric、Forge 和 NeoForge 试玩。Windows x64 已验证 Win32 窗口、独立 JVM 夹具和多种加载器的真实试玩，macOS arm64 已在 Apple Silicon 的 CI 环境打开本地 .app 并验证唤起与退出。Finder 人工操作、正式签名与公证另验。
 
 [第三阶段进度](../../docs/PHASE3-PROGRESS.md) 记录 Windows 现代版的控件、启动和列表验证。在有 JDK 21 的 Windows 桌面运行 `python scripts/Test-LocalCi.py --suite avalonia-desktop --config Release` 可复测。各端覆盖范围见[跨平台矩阵](docs/PHASE4-PROGRESS.md)。稳定 WPF 入口仍保留。
 
@@ -68,12 +68,12 @@ Windows 默认保留 GPU 渲染。显卡驱动不兼容或希望减少图形内�
 
 ## 使用范围
 
-- 资源中心列出 Mojang 的版本清单，按正式版、预览版、远古版和愚人节版分组。支持原版、Fabric、Forge、NeoForge、Quilt、LiteLoader 和部分 OptiFine 版本。切换 Minecraft 版本会重新核对加载器。添加 Fabric API 或把 OptiFine 作为模组安装时使用独立实例。Forge 与 NeoForge 使用校验过的官方安装器，在临时目录中生成支持库。安装器只接触临时启动器配置。缺少已记录的生成文件时可以重新补全，已有同名文件内容冲突时保留原件。部分历史版本、特殊版本和组合仍不支持自动安装。预览版默认跳过游戏音乐和唱片资源。
+- 资源中心列出 Mojang 的版本清单，按正式版、预览版、远古版和愚人节版分组。支持原版、Fabric、Forge、NeoForge、Quilt、LiteLoader 和部分 OptiFine 版本。切换 Minecraft 版本会重新核对加载器。添加 Fabric API 或把 OptiFine 作为模组安装时使用独立实例。Forge 与 NeoForge 使用校验过的官方安装器，在临时目录中生成支持库。安装器使用临时启动器配置。若 `HTTPS_PROXY` 为不含凭据的 HTTP 代理，且 `NO_PROXY` 是可转换的主机列表，安装器会使用对应的 Java 代理参数。证书校验失败时请检查安装器所用 Java 的信任库。缺少已记录的生成文件时可以重新补全，已有同名文件内容冲突时保留原件。部分历史版本、特殊版本和组合仍不支持自动安装。预览版默认跳过游戏音乐和唱片资源。
 - 社区资源默认使用 Modrinth。可在启动前设置 `PCL_CURSEFORGE_API_KEY`，再选择 CurseForge 或全部平台。密钥只用于官方接口，预览版不将它写入设置、分享码或游戏环境。没有密钥时，地图搜索可打开 CurseForge 网页，下载的 ZIP 可从存档管理导入。浏览项目会加载相应平台的图标。
 - 可按版本、加载器和分类筛选，查看文件和依赖，批量安装或分享收藏。取消收藏后保留备注，分享前请检查导出的备注。自动补全 Modrinth 前置会把本机模组的 SHA-512 交给该平台查询。CurseForge 文件从项目记录核对编号和摘要。只安装信任的内容。
 - Mojang 为默认目录和文件源。目录和文件可分别选择 BMCLAPI。可单独另存支持的组件。在「任务管理」可以暂停、继续或取消正在传输的文件。暂停仍占用目标实例，系统安装器和文件提交阶段不能暂停。
 - 支持预检 Modrinth、CurseForge、MMC 和 Prism 的包。来源、版本和本地修改会影响可用的更新方式。Quilt 变更只可安装为新实例。导出模式、随包程序和权限见[随包说明](docs/BUNDLES.md)。
-- 游戏目录可切换、搜索和记住实例。实例页的「修改」把新配置安装到单独的实例，原实例不变，存档和模组不会自动复制。「基础设置同步」以当前实例为目标，保存前需确认。实例页还提供备注、收藏、Mod 启停与依赖检查、文件导入、按键、存档、截图、备份、克隆和导出。存档与实例还原会生成副本。共用游戏目录的存档和 Mod 也会共享，备份这种实例时请单独备份存档。删除模组和资源会请求系统回收，失败时停止。旧预览产生的 `.pcllf-trash` 目录不会自动清理，若需找回旧文件，请在文件管理器中显示隐藏文件。
+- 游戏目录可切换、搜索和记住实例。实例页的「修改」把新配置安装到单独的实例，原实例不变，存档和模组不会自动复制。「基础设置同步」以当前实例为目标，保存前需确认。实例页还提供备注、收藏、Mod 启停与依赖检查、文件导入、按键、存档、截图、备份、克隆和导出。存档与实例还原会生成副本。共用游戏目录的存档和 Mod 也会共享，备份这种实例时请单独备份存档。资源包和光影更新保留本地文件名，以免游戏丢失已启用的选择。删除模组和资源会请求系统回收，失败时停止。旧预览产生的 `.pcllf-trash` 目录不会自动清理，若需找回旧文件，请在文件管理器中显示隐藏文件。
 - 联机页可选装 Terracotta 0.4.2。Windows、Linux x64 和 macOS arm64 按平台选择组件，校验压缩包和可执行文件的 SHA-256。上游新版需确认后安装。macOS 只取 arm64 可执行文件，使用独立的临时 HOME，不运行 .pkg、不注册系统服务。创建或加入房间需显式操作。点击网络诊断后会连接公共节点及 STUN 服务。试玩模式不启用多人游戏。光环进场后停止旋转，准备或连接时持续旋转。关闭界面动画可跳过动效。
 - Java 按主版本分组。可调整启动优先级或手动指定路径，刷新会重新发现仍存在的 Java。预览版能补全官方运行环境，也可按发行商和架构搜索。Linux x64 和 macOS arm64 可安装经核验的受管归档，删除前复核文件。Windows 安装系统 Java 需要验证安装包与发布者，安装和提权由系统处理。
 - Microsoft 设备码登录需提供获授权的公共客户端 ID。在登录页选择「配置 Microsoft 应用」，或留空并在启动前设置 `PCL_MS_CLIENT_ID`。登录时尝试从 Minecraft 官方纹理服务读取当前皮肤。默认使用会话登录，可选择将刷新令牌保存在 [系统凭据服务](../../docs/microsoft-account-storage.md) 中并手动续期。服务不可用时仍能进行会话登录。未验证的账号不能快速进入指定世界或服务器。

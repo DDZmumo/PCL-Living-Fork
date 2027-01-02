@@ -19,7 +19,7 @@
 |---|---|---|---|---|---|---|
 | P1 宿主与发布 | [统一入口](../Modern/App.axaml.cs)、[打包](../package.py) | 通过，自包含、X11 | 通过，本地 .app、原生窗口 | 通过，框架依赖及自包含 | 保留上一份可运行包 | [原生安装检查](../../../tests/Avalonia/Scripts/check_package.py)，依赖项分别为 70、65、67 和 68 |
 | P2 配置、目录与备份 | [目录](../Platform/System/DesktopLayout.cs)、[设置](../Backend/Settings)、[目录绑定](../../Core/PCLLF.Core/Source/Application/DirectoryBinding.cs) | 通过，隔离 XDG、中文路径、链接与回收站 | 受限，实验设置导入和回退用副本验证，外接卷未测 | 通过，旧设置导入、拒绝变化、重开与锁 | 只读预检，冲突保留原目录，按记录回退 | [迁移步骤](MAC-MIGRATION.md)、`AutomaticBackupsTests` 和 `WpfImportRecoveryTests` |
-| P3 Java 与启动 | [探测](../Backend/Java)、[启动服务](../Backend/Launch) | 通过，实际 1.20.1 原版和 Fabric 试玩 | 受限，JDK 21 实际进程，原版游戏未测 | 受限，JVM 夹具、历史试玩及 MSI 管理解包 | 手选 Java，缺少匹配架构时停止准备 | 下方实测，`AutomaticJavaTests`、`UnixJavaStoreTests` |
+| P3 Java 与启动 | [探测](../Backend/Java)、[启动服务](../Backend/Launch) | 通过，1.20.1 原版、Fabric、Forge、NeoForge 试玩 | 受限，JDK 21 实际进程，原版游戏未测 | 受限，JVM 夹具、历史试玩及 MSI 管理解包 | 手选 Java，缺少匹配架构时停止准备 | 下方实测，`AutomaticJavaTests`、`UnixJavaStoreTests` |
 | P3 托管实例 | [导入和组件计划](../Backend/Instances) | 通过，导入并启动受控 Prism ZIP | 通过，原生 Java 运行同一夹具 | 通过，JDK 21 夹具 | 原包只读，发布前取消或退回旧计划 | `ManagedInstanceChangeTests`。夹具核对工作目录、参数和退出，未包含完整 GTNH |
 | P3 OptiFabric 1.20.1 | [兼容提示](../Backend/Downloads/Downloads.OptiFabric.cs) | 失败，Loader 0.18.4、0.20.1 重映射停滞 | 未测 | 受限，有历史阻塞记录 | 可另建 0.16.10 组合，不修改原实例 | [复现及直接 Java 对照](OPTIFABRIC.md) |
 | P4 系统凭据 | [可选保存与续期](../../../docs/microsoft-account-storage.md) | 通过，临时 Secret Service | 通过，独立测试钥匙串 | 通过，当前用户 DPAPI | 锁定或不可用时使用本次会话 | `CredentialTests` 和 `MacKeychainTests`。各端真实账号、远程撤销另验 |
@@ -33,9 +33,19 @@
 
 ### 局部复测和待验证场景
 
-- Debian 13 x64 在隔离网络的 Xvfb 运行 `GameLaunchService`。Minecraft 1.20.1、OpenJDK 21、试玩参数、软件 OpenGL，未加载第三方账号或音乐资源。原版约 18 秒就绪，Fabric Loader 0.16.10 约 21 秒就绪。两者均验证纹理图集、854 × 480 游戏窗口及正常关窗后退出码 0。相同基础环境的原版 3D 生成另验 25 个区块中指定的 3 × 3 均返回真实方块。原生 Wayland 单独在无 DISPLAY 的 Weston 中核实 `xdg_toplevel`、窗口缓冲及提交，未覆盖输入法或游戏窗口位置控制。
+在 Debian 13 x64 的隔离 Xvfb 中用 `GameLaunchService` 启动 Minecraft 1.20.1。四份独立目录使用官方客户端、索引、对应平台库和软件 OpenGL。逐个核对 Java 子进程带 `--demo`，进程未接入网络，未使用账号或游戏音乐资源。观察到纹理图集和 854 × 480 游戏窗口后发送 `WM_DELETE_WINDOW`。时间是单次就绪记录，不作速度对比。
+
+| 客户端 | Java | 创建启动服务后收到就绪事件 | 正常关窗退出码 |
+|---|---|---|---|
+| 原版 | OpenJDK 21 x64 | 17.95 秒 | 0 |
+| Fabric Loader 0.16.10 | OpenJDK 21 x64 | 20.75 秒 | 0 |
+| Forge 47.2.0 | Mojang Java 17 x64 | 42.46 秒 | 0 |
+| NeoForge 47.1.106 | Mojang Java 17 x64 | 27.44 秒 | 0 |
+
+- Forge 和 NeoForge 在联网准备阶段通过 `Downloads.AddLoader` 调用官方安装器，分别完成 81 和 86 项启动库检查。两个安装器原先在 `DOWNLOAD_MOJMAPS` 阶段直接连接失败。`9f81532e` 对可表示的无凭据 HTTP 代理传递 JVM 的 HTTPS 代理参数。此测试在隔离挂载中只读使用 Debian 的 Java 系统信任库。产品未改写用户证书、信任库或游戏 JVM 参数，证书链错误会单独提示。
+- 原版 3D 生成另验 25 个区块中指定的 3 × 3 均返回真实方块。原生 Wayland 单独在无 DISPLAY 的 Weston 中核实 `xdg_toplevel`、窗口缓冲及提交，未覆盖输入法或游戏窗口位置控制。
 - 两个临时平台凭据库和 Windows DPAPI 都使用测试值。联网目录查询、文件校验与模拟授权各自独立。未验证有游戏授权的设备码、多角色外置服务、真实双机联机、公开分发或正式更新。未授予旧实验目录和旧版命令自动执行权限。
-- 实体 Mac 的卷更换、应用隔离与系统菜单，Linux 不同桌面的输入法和缩放，Windows 多显示器、音频设备、物理 GPU 和完整 WPF 发布回退仍需单列。Forge、NeoForge、GTNH 还缺按目标系统完成的真实游戏组合，不能由安装器下载或 Java 夹具替代。
+- 实体 Mac 的卷更换、应用隔离与系统菜单，Linux 不同桌面的输入法和缩放，Windows 多显示器、音频设备、物理 GPU 和完整 WPF 发布回退仍需单列。Mac 上的原版、Fabric、Forge、NeoForge 和三端的完整 GTNH 仍缺实测。
 - 局部命令从[功能映射](../../../docs/design-maps/AVALONIA_MIGRATION_MAP.md)选择。CI 所用环境变量、原生包检查和测试过滤器在[工作流](../../../.github/workflows/avalonia.yml)。启动器页面覆盖范围见[工作台清单](WORKSPACE-PAGES.md)。试用失败可保留原目录并用 `install.py rollback` 切回已验证的旧程序。预览卸载不处理账号、游戏或世界。
 
 ## 共享运行时接入
