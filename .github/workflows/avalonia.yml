@@ -104,6 +104,24 @@ jobs:
           if ($subject -match '\[java-sample\]') { "java=true" >> $env:GITHUB_OUTPUT }
           if ($subject -match '\[voxel-sample\]') { "voxel=true" >> $env:GITHUB_OUTPUT }
           if ($subject -match '\[resource-sample\]') { "resource=true" >> $env:GITHUB_OUTPUT }
+          if ($subject -match '\[wpf-shells\]') { "shells=true" >> $env:GITHUB_OUTPUT }
+      - name: Verify the three existing WPF packages and worker protocols
+        if: "!cancelled() && steps.sample.outputs.shells == 'true'"
+        timeout-minutes: 18
+        shell: pwsh
+        run: |
+          python scripts/Test-LocalCi.py --config Release --suite shells
+          if ($LASTEXITCODE -ne 0) { throw 'WPF distribution or worker check failed.' }
+          Get-Content artifacts/local-ci/Release-shells.log
+          Get-Content artifacts/local-ci/Release-workers-*.log
+      - name: Retain the WPF package inventory
+        if: "!cancelled() && steps.sample.outputs.shells == 'true'"
+        uses: actions/upload-artifact@v7
+        with:
+          name: wpf-preview-coexistence
+          retention-days: 7
+          if-no-files-found: warn
+          path: artifacts/shell-matrix/run-*/matrix.json
       - name: Compare WPF and Avalonia resource transactions on the same samples
         if: "!cancelled() && steps.sample.outputs.resource == 'true'"
         timeout-minutes: 10
@@ -193,6 +211,7 @@ jobs:
           filter+='|FullyQualifiedName~WorldPreviewTests.PackagedSeedBridge|FullyQualifiedName~LaunchScriptExportTests|FullyQualifiedName~GameLogBufferTests'
           filter+='|FullyQualifiedName~SessionTests.TwoHosts|FullyQualifiedName~SessionTests.IndependentHost'
           filter+='|FullyQualifiedName~SessionTests.LateScan|FullyQualifiedName~SessionTests.CoreCancellation|FullyQualifiedName~SessionTests.CompletingAnInstall'
+          if [[ "$RID" == linux-x64 ]]; then filter+='|FullyQualifiedName~InformationTests.LinuxReopen'; fi
           dotnet test tests/Avalonia/Backend -c Release --filter "$filter"
           python tests/Avalonia/Scripts/test_install.py
       - name: Run opt-in Apple Silicon audio and game checks
