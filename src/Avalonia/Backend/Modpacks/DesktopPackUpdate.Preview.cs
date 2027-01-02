@@ -219,8 +219,19 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
     {
         var game = source.Game;
         bool Allowed(JToken? path) => path?.Type != JTokenType.String || ContentPath(path.ToString());
-        var safe = package.Files.Keys.All(ContentPath) && baseline?["files"] is JObject old &&
-            old.Properties().All(p => ContentPath(p.Name) && Allowed(p.Value["local"]?["relative"]) && Allowed(p.Value["baselineRelative"])) &&
+        // Both verified releases may ship the same default options.txt. Keep
+        // the player's copy (including a deletion) outside the write set.
+        const string options = "options.txt";
+        static bool SamePath(JToken? field) => field == null || field.Type == JTokenType.Null ||
+            field.Type == JTokenType.String && field.ToString() == options;
+        bool keepOptions = verified && package.Files.TryGetValue(options, out var incoming) &&
+            incoming.Relative == options && incoming.Payload != null &&
+            baseline?["files"]?[options] is JObject prior && (string?)prior["hash"] == incoming.Hash &&
+            SamePath(prior["local"]?["relative"]) && SamePath(prior["baselineRelative"]);
+        var safe = package.Files.Keys.All(path => ContentPath(path) || keepOptions && path == options) &&
+            baseline?["files"] is JObject old &&
+            old.Properties().All(p => keepOptions && p.Name == options ||
+                ContentPath(p.Name) && Allowed(p.Value["local"]?["relative"]) && Allowed(p.Value["baselineRelative"])) &&
             (baseline["retained"] is not JObject retained || retained.Properties().All(p => ContentPath(p.Name)));
         if (!safe || baseline == null || !game.Isolated)
         {
@@ -238,6 +249,16 @@ public sealed class DesktopPackPreview : IDisposable, IAsyncDisposable
             return;
         }
         var plan = engine.Plan(game.Data, baseline, package, ct);
+        if (keepOptions)
+        {
+            foreach (var item in plan.Changes.Where(c => c.Relative == options))
+            {
+                item.DisplayOnly = true;
+                item.AllowAuthor = false;
+                item.Choice = PackUpdateChoice.PreservePersonal;
+                item.Reason = "保留玩家设置，不会覆盖或恢复已删除的 options.txt。";
+            }
+        }
         Status = !verified ? "无法核实两版整合包属于同一平台项目，仅提供预览。" :
             !SameRuntime(package) ? "游戏版本或加载器有变化，请安装为新实例。" : "";
         if (Status.Length == 0)

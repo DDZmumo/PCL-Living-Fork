@@ -39,7 +39,7 @@ public sealed partial class DesktopPackUpdateTests : IDisposable
             """.Replace("HASH", hash));
     }
 
-    private CatalogFile Package(string version, string text, string name = "config/example.txt")
+    private CatalogFile Package(string version, string text, string name = "config/example.txt", string? options = null)
     {
         var path = Path.Combine(root, version + ".mrpack");
         using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
@@ -53,15 +53,17 @@ public sealed partial class DesktopPackUpdateTests : IDisposable
                 {"formatVersion":1,"game":"minecraft","name":"Example","versionId":"VERSION","files":[],"dependencies":{"minecraft":"1.20.1"}}
                 """.Replace("VERSION", version));
             Add("overrides/" + name, text);
+            if (options != null) Add("overrides/options.txt", options);
         }
         return new(version, version, Path.GetFileName(path), path, Convert.ToHexStringLower(SHA512.HashData(File.ReadAllBytes(path))),
             new FileInfo(path).Length, []) { ProjectId = "Fixture", GameVersions = ["1.20.1"] };
     }
 
-    private Task<DesktopPackPreview> Prepare(string old = "player=one", string entry = "config/example.txt")
+    private Task<DesktopPackPreview> Prepare(string old = "player=one", string entry = "config/example.txt",
+        string? defaults = null, string? nextDefaults = null)
     {
-        var original = Package("old", old);
-        var next = Package("new", "player=two", entry);
+        var original = Package("old", old, options: defaults);
+        var next = Package("new", "player=two", entry, nextDefaults);
         return DesktopPackPreview.Prepare(new(game, default), null, next, null, progress, default,
             _ => Task.FromResult(new[] { original, next }), (file, path, _) =>
             {
@@ -120,6 +122,35 @@ public sealed partial class DesktopPackUpdateTests : IDisposable
         Assert.False(preview.CanApply);
         Assert.Throws<IOException>(() => preview.Apply(progress, default, () => { }));
         Assert.Equal("player=one", File.ReadAllText(config));
+        Assert.Equal("world data", File.ReadAllText(world));
+    }
+
+    [Theory]
+    [InlineData("personal", "shipped", true)]
+    [InlineData("shipped", "shipped", true)]
+    [InlineData(null, "shipped", true)]
+    [InlineData("personal", "new defaults", false)]
+    [InlineData("personal", null, false)]
+    public async Task MatchingAuthorDefaultsDoNotBlockContentOrRecreatePlayerSettings(
+        string? personal, string? incoming, bool canApply)
+    {
+        string path = Path.Combine(game.Folder, "options.txt");
+        if (personal != null) File.WriteAllText(path, personal);
+        var record = JObject.Parse(File.ReadAllText(manifest));
+        record["files"]!["options.txt"] = new JObject
+        {
+            ["hash"] = "sha1:" + Convert.ToHexStringLower(SHA1.HashData("shipped"u8)), ["optional"] = false
+        };
+        File.WriteAllText(manifest, record.ToString());
+        using var preview = await Prepare(defaults: "shipped", nextDefaults: incoming);
+        Assert.Equal(canApply, preview.CanApply);
+        if (canApply)
+        {
+            var backup = preview.Apply(progress, default, () => { });
+            Assert.DoesNotContain("options.txt", File.ReadAllText(Path.Combine(backup, "transaction.json")));
+        }
+        Assert.Equal(canApply ? "player=two" : "player=one", File.ReadAllText(config));
+        Assert.Equal(personal, File.Exists(path) ? File.ReadAllText(path) : null);
         Assert.Equal("world data", File.ReadAllText(world));
     }
 
