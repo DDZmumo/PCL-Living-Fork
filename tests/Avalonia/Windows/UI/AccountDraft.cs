@@ -45,7 +45,16 @@ internal static partial class Program
             vm.Redraw();
             await OpenPicker();
             Check(Bound(), "opening the default picker must not clear the previous site");
+            var previousAvatar = vm.Avatar;
             vm.Back();
+            Check(vm.PickingAccount == null, "leaving the instance picker retires the choice");
+            try
+            {
+                vm.SelectIdentity(vm.Data.Profiles[0], null, null);
+                throw new InvalidOperationException("A delayed offline result replaced a fixed external role.");
+            }
+            catch (IOException) { }
+            Check(ReferenceEquals(vm.Avatar, previousAvatar) && Bound(), "obsolete account result preserved the avatar and binding");
             Check(vm.Page == Route.GameAccount && Bound() && File.ReadAllBytes(config).SequenceEqual(before),
                 "back from the account picker must preserve the saved instance method");
             await OpenPicker();

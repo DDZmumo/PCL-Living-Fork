@@ -69,6 +69,21 @@ internal static partial class Program
             await CheckMediaLifetime(window, vm);
             await CheckProfileSessionAsync(window, vm);
             await CheckInstanceAdmission(vm.Selected!);
+            var saved = (window.Width, window.Height, vm.Data.Motion);
+            try
+            {
+                vm.Data.Motion = false;
+                SetTestViewport(window, 1360, 840);
+                vm.Go(Route.GameAccount);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                await CheckAccountDraft(window, vm);
+                await CheckAccountLayout(window, vm);
+            }
+            finally
+            {
+                (window.Width, window.Height, vm.Data.Motion) = saved;
+                vm.Home();
+            }
             await CheckLists(window, vm);
             await CheckWpfSettings(window, vm, Path.GetDirectoryName(vm.Root)!);
             Console.WriteLine("PASS Windows handoff navigation, input, glass and session");
