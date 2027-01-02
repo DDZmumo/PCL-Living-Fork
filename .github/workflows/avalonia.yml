@@ -101,6 +101,11 @@ jobs:
         run: |
           $subject = git show -s --format=%s $env:PR_HEAD
           if ($subject -match '\[window-sample\]') { "run=true" >> $env:GITHUB_OUTPUT }
+          if ($subject -match '\[java-sample\]') { "java=true" >> $env:GITHUB_OUTPUT }
+      - name: Verify one pinned MSI and probe a temporary administrative image
+        if: "!cancelled() && steps.sample.outputs.java == 'true'"
+        timeout-minutes: 7
+        run: dotnet run --project tests/PCLLF.Migration.Tests -c Release -p:RunAnalyzers=false -- --sample-windows-msi
       - name: Sample one isolated WPF group and the self-contained Avalonia test window
         if: "!cancelled() && steps.sample.outputs.run == 'true'"
         timeout-minutes: 18
